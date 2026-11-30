@@ -446,7 +446,7 @@ final class DragStripView: NSView {
 
 // MARK: - App
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private var window: NSWindow?
     private var server: StaticServer?
     private var webView: WKWebView?
@@ -589,6 +589,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        // 键盘焦点直接交给网页（2026-11-30 修）：窗口刚起来时 firstResponder 是窗口自己，
+        // 键盘事件不会进 WKWebView —— 表现为「刚启动时按空格 / ↑↓ / 数字键全都没反应，
+        // 必须先拿鼠标点一下页面才行」。网页里的 keydown 是快捷键的唯一入口，所以这里显式接管。
+        // 播放时盖在上面的 mpv 视图不接受 firstResponder，不会把焦点抢回去。
+        win.delegate = self
+        DispatchQueue.main.async {
+            win.makeFirstResponder(wv)
+        }
 
         self.window = win
         self.webView = wv
@@ -702,6 +710,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     })
             }
         }
+    }
+
+    /// 从别的 App 切回来时，焦点可能停在窗口本身而不是网页上，
+    /// 这时快捷键会整体失灵。只在「firstResponder 就是窗口」时纠正，
+    /// 网页内部（搜索框等）已有的焦点一律不动。
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard let w = notification.object as? NSWindow,
+              let wv = webView, w.firstResponder === w else { return }
+        w.makeFirstResponder(wv)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

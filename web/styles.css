@@ -747,8 +747,12 @@ body.touch .rail-toggle { width: 40px; height: 40px; margin-left: 4px; }
   box-sizing: content-box;
 }
 .layout { height: calc(100% - 52px - env(safe-area-inset-top)); }
-.rail-foot,
+/* 底栏留白：nowbar 需要，但 .rail-foot 不能再加 12px ——
+   侧边栏本身已有 .rail 的 padding-bottom: 12px，这条又叠上去会让
+   「显示 x / y 个频道」那行上方 11px、下方 24px，视觉明显偏上。
+   这里只保留 iOS 安全区，桌面端（env=0）等于不加。 */
 body.fs-mode .nowbar { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+.rail-foot { padding-bottom: env(safe-area-inset-bottom); }
 
 /* macOS App 保留红绿灯避让（body 上由 JS 加 .mac） */
 body.mac .topbar { padding-left: 84px; padding-top: 0; height: 52px; }
