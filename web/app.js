@@ -26,18 +26,6 @@ let aggLoaded = false;
 
 const CATS = ['央视', '卫视', '地方台', '港澳台', '少儿', '体育', '国际', '央视景观', '教育', '文旅', '其他'];
 
-/* 卫视热度榜：收视率与覆盖综合排序，榜内靠前；未上榜的走自然序兜底 */
-const HOT_SATV = ['湖南', '东方', '浙江', '江苏', '北京', '广东', '深圳', '山东',
-  '安徽', '天津', '湖北', '四川', '重庆', '东南', '辽宁', '黑龙江',
-  '贵州', '江西', '河南', '河北', '云南', '广西', '山西', '吉林',
-  '甘肃', '宁夏', '青海', '新疆', '内蒙古', '海南', '西藏', '兵团', '三沙'];
-
-function satvRank(name) {
-  const n = String(name || '');
-  const i = HOT_SATV.findIndex((k) => n.includes(k) && n.includes('卫视'));
-  return i === -1 ? 999 : i;
-}
-
 /* 频道视图的分类规则：优先用清单自带的 group-title（akira 源已按 11 类分好），
  * 名称规则只做兜底（其他源/无分组时按名判断）。
  * 「电影频道」分类已按需求移除：CCTV-6 归入央视，电影/影院/CHC 等落入其他 */
@@ -53,19 +41,6 @@ function classifyChannel(name, group) {
   if (/教育|科教/.test(n)) return '教育';
   if (/纪实|纪录|戏曲|风景|文旅|慢直播|景观/.test(n)) return '文旅';
   return '其他';
-}
-
-/* 显示层剥离清晰度标注：CCTV-3（720p）→ CCTV-3；CCTV-17 HD (1080p) → CCTV-17 */
-function stripQual(name) {
-  let n = String(name || '');
-  // 括号内是清晰度标记的整段删除（其他括号内容保留）
-  n = n.replace(/[（(【\[][^）)】\]]*[）)】\]]/g, (m) =>
-    /(\d{3,4}p|4k|8k|fhd|uhd|hd|超清|高清|标清|蓝光)/i.test(m) ? '' : m);
-  // 4K/8K/4K超高清/8K超高清 是频道身份整体保留：CCTV8K超高清 → CCTV8K（先剥"超高清"尾缀，避免只剩"CCTV8K超"）
-  n = n.replace(/(4K|8K|16K)超高清$/i, '$1');
-  // 裸尾缀只剥 HD/超清/高清/标清/蓝光/分辨率数字；4K/8K 是频道身份（CCTV-8K），不动
-  n = n.replace(/\s*(超清|高清|标清|蓝光|fhd|uhd|hd|\d{3,4}p)\s*$/i, '');
-  return n.replace(/\s{2,}/g, ' ').trim();
 }
 
 /* 从频道名里提取清晰度标记（720p / 4K / 高清…），用于源切换按钮和明细行的区分文案 */
@@ -137,14 +112,6 @@ async function loadAllSources() {
   aggLoaded = true;
 }
 
-/* 央视主台序：CCTV-1..17 取台号；衍生（CCTV4K、CCTV4欧洲、CCTV5+、CCTV-6电影…）归入 1000+ 尾部 */
-function cctvMainRank(name) {
-  const n = String(name || '').toUpperCase().replace(/[\s-]/g, '');
-  const m = /^CCTV(\d{1,2})$/.exec(n);
-  if (m) return parseInt(m[1], 10);
-  return 1000;
-}
-
 /* 高清台标映射：CCTV-1..17 / CCTV5+ / CGTN 系列 */
 function premiumLogo(name) {
   const n = String(name || '').toUpperCase().replace(/[\s-]/g, '');
@@ -155,25 +122,6 @@ function premiumLogo(name) {
     return 'https://live.fanmingming.com/tv/CGTN.png';
   }
   return '';
-}
-
-/* 自然排序：数字段按数值比较，避免 CCTV-10 排在 CCTV-2 前面；
- * 比较前抹掉连字符/下划线，让 CCTV-1 和 CCTV1 落在同一排序基线 */
-function naturalCmp(x, y) {
-  const sa = String(x).replace(/[-_]/g, '').split(/(\d+)/);
-  const sb = String(y).replace(/[-_]/g, '').split(/(\d+)/);
-  for (let i = 0; i < Math.max(sa.length, sb.length); i++) {
-    const a = sa[i], b = sb[i];
-    if (a === undefined) return -1;
-    if (b === undefined) return 1;
-    if (/^\d+$/.test(a) && /^\d+$/.test(b)) {
-      const d = +a - +b;
-      if (d) return d;
-    } else if (a !== b) {
-      return a < b ? -1 : 1;
-    }
-  }
-  return 0;
 }
 
 /* 聚合频道默认线路：优先「默认」源，其次按 sources.json 顺序取第一个。
@@ -342,7 +290,13 @@ async function mpvStop() {
 }
 
 // 原生菜单栏 → 网页 的入口（main.swift 用 evaluateJavaScript 调它）
-// 动作名与 mac-app/main.swift 里 menuItem(action:) 的字符串一一对应
+//
+// ⚠️ 新增/改名动作必须两边同时改：
+//    ① 这里加一个 case
+//    ② main.swift 的 buildMenu 里加 menuItem(action: "同名")
+//    漏掉任何一边的症状都是「菜单能点、但什么都不发生」，而且 sendAction 返回 true、
+//    evaluateJavaScript 也不报错 —— 2026-11-30 就是在这上面栽了半天（另一边传的还不是字符串）。
+//    改动后建议跑 IPTV_MENU_ACT=1 做端到端自检，判定标准是网页状态真的变了。
 window.__kaitaiMenu = function (action) {
   // 容错：原生侧历史版本传的是数组 ["fav"]，这里统一拆成字符串，
   // 免得两边签名对不上时「什么都不发生」又没有任何报错（2026-11-30 踩过）

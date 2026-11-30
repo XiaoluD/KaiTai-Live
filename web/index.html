@@ -175,6 +175,8 @@
           <button class="switch" id="setHotkeys" role="switch" aria-checked="true"><span></span></button>
         </div>
         <div class="row">
+          <!-- 只列高频键。完整列表以菜单栏为准（播放 / 频道 / 显示 三个菜单里都标了快捷键），
+               这里再加会挤成一团。⌘ 系列实际由原生 cmdShortcut 拦截，不依赖网页 keydown。 -->
           <div class="row-label kbd-help">
             <span><span class="kbd">空格</span>暂停 / 继续</span>
             <span><span class="kbd">↑</span><span class="kbd">↓</span>换台</span>

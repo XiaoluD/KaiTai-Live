@@ -83,6 +83,9 @@ final class StaticServer {
                 conn.cancel(); return
             }
 
+            // 解析请求行 "GET /path HTTP/1.1"：只取路径、去掉 query。
+            // 目录穿越（..）一律退回首页 —— 这个服务只绑 127.0.0.1，但仍不该能读到站点外的文件。
+            // 注意顺序：先解码 %2e%2e 再判断，否则 "../" 编码后能绕过检查。
             let requestLine = text.split(separator: "\r\n").first.map(String.init) ?? ""
             var path = requestLine.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
             if let q = path.firstIndex(of: "?") { path = String(path[path.startIndex..<q]) }
@@ -102,7 +105,7 @@ final class StaticServer {
             let exists = FileManager.default.fileExists(atPath: fileURL.path)
 
             let status = exists ? "200 OK" : "404 Not Found"
-            var body = exists ? ((try? Data(contentsOf: fileURL)) ?? Data()) : Data("not found".utf8)
+            let body = exists ? ((try? Data(contentsOf: fileURL)) ?? Data()) : Data("not found".utf8)
 
             let header = [
                 "HTTP/1.1 \(status)",
@@ -116,7 +119,6 @@ final class StaticServer {
 
             var out = Data(header.utf8)
             out.append(body)
-            body.removeAll()
 
             conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
         }
@@ -167,7 +169,8 @@ enum PlayerBridge {
     /// 返回实际使用的播放器名；找不到可用的返回 nil
     @discardableResult
     static func open(_ raw: String) -> String? {
-        guard let url = URL(string: raw), !raw.isEmpty else { return nil }
+        // 只校验能不能构成 URL，不做绑定：下面各分支都用原始字符串，绑定出来的 url 用不上
+        guard !raw.isEmpty, URL(string: raw) != nil else { return nil }
 
         for p in installed() {
             if let scheme = p.urlScheme,
@@ -185,7 +188,6 @@ enum PlayerBridge {
                 return p.name
             }
         }
-        _ = url
         return nil
     }
 }
@@ -202,8 +204,6 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
     var mpvView: (() -> NSView?)?
     /// 内嵌播放内核是否可用，决定 probe 回什么
     var embeddedAvailable = false
-    /// 把原生事件回灌给网页（页面里是 window.__mpv）
-    var notifyJS: ((String, String) -> Void)?
     /// 网页里的搜索框获得/失去焦点：键盘兜底要知道此刻能不能吞按键
     var editingChanged: ((Bool) -> Void)?
     /// 网页上报的「菜单需要打勾/单选」的设置状态（主题、密度、只看收藏…）。
@@ -229,15 +229,15 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         switch action {
         case "probe":
-            // 返回可用的外部播放器列表，前端据此决定按钮文案
-            NSLog("[IPTV] probe: querying players")
+            // 返回可用的外部播放器列表，前端据此决定按钮文案。
+            // 只留一条有信息的日志：另外两条「开始查询 / 已回复」纯流程噪音，排查时没人看。
             let playerNames = PlayerBridge.installed().map { $0.name }
-            NSLog("[IPTV] probe: players=[%@] embedded=%d", playerNames.joined(separator: ","), embeddedAvailable ? 1 : 0)
+            NSLog("[IPTV] probe: players=[%@] embedded=%d",
+                  playerNames.joined(separator: ","), embeddedAvailable ? 1 : 0)
             var payload: [String: Any] = ["players": playerNames]
             if embeddedAvailable { payload["embedded"] = true }
             payload["version"] = AppUpdate.currentVersion
             reply(payload, nil)
-            NSLog("[IPTV] probe: replied")
 
         case "mpv":
             handleMpv(body, replyHandler)
@@ -417,9 +417,7 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
                 reply(nil, "bad key")
                 return
             }
-            DispatchQueue.main.async {
-                (view as? MpvPlayerView)?.setOption(key, value)
-            }
+            DispatchQueue.main.async { view.setOption(key, value) }
             reply(["ok": true], nil)
 
         default:
@@ -766,7 +764,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 判定标准是**网页状态真的变了**，不是 sendAction 返回 true ——
     /// 之前就是 sendAction 全 true、菜单却毫无反应，藏了很久。
     private func runMenuActTest() {
-        var menus: [NSMenu] = NSApp.mainMenu?.items.compactMap { $0.submenu } ?? []
+        let menus: [NSMenu] = NSApp.mainMenu?.items.compactMap { $0.submenu } ?? []
         func find(_ t: String) -> NSMenuItem? {
             for m in menus { if let it = m.items.first(where: { $0.title == t }) { return it } }
             return nil
@@ -1046,6 +1044,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// ⌘ 组合键 → 动作名。只认精确的修饰键组合，其余（⌘Q / ⌘H / ⌘C / ⌘V / ⌘A …）一律放行，
     /// 免得把系统与输入框行为一起改坏。
+    ///
+    /// ⚠️ 这张表是「真机上唯一生效的 ⌘ 快捷键来源」：菜单里的 keyEquivalent 只负责在菜单上
+    /// 显示提示，实际按键走这里（原因见 installKeyFallback 的注释）。加键时三处要一起改：
+    /// ① 这张表 ② buildMenu 里对应的 menuItem(key:) ③ web/index.html 的快捷键说明。
     private static func cmdShortcut(for ev: NSEvent) -> String? {
         let m = ev.modifierFlags.intersection([.command, .shift, .option, .control])
         guard m.contains(.command), !m.contains(.option) else { return nil }
@@ -1086,7 +1088,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             webView?.evaluateJavaScript(menuCall(act), completionHandler: nil)
         }
     }
-
 
     /// keyCode → 网页约定的键名。只列快捷键用得到的键，其余返回 nil 表示放行。
     private static func shortcutKey(for code: UInt16) -> String? {
@@ -1264,11 +1265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // 但 AppKit 的 autoenable 会把它们判成「不可用」——界面上整片灰、鼠标点不动、
         // 快捷键也不响应（用户截图就是这个现象）。走响应链的「编辑」菜单不受影响，
         // 所以只有我们自己的这几个菜单需要关。项的启用状态由我们自己掌握（恒 true）。
-        for (title, m) in [("开台", appMenu), ("播放", playMenu),
-                           ("频道", chMenu), ("显示", viewMenu)] {
-            m.autoenablesItems = false
-            _ = title
-        }
+        [appMenu, playMenu, chMenu, viewMenu].forEach { $0.autoenablesItems = false }
         NSApp.mainMenu = mainMenu
     }
 
@@ -1365,7 +1362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             for it in menu.items where !it.isSeparatorItem {
                 let t = it.target
                 let ok = (t != nil && it.action != nil) ? t!.responds(to: it.action!) : false
-                NSLog("[IPTV] 开菜单[%@] %@ enabled=%@ target=%@ responds=%@ auto=%@"        ,
+                NSLog("[IPTV] 开菜单[%@] %@ enabled=%@ target=%@ responds=%@ auto=%@",
                       menu.title, it.title, it.isEnabled ? "yes" : "no",
                       t.map { String(describing: type(of: $0)) } ?? "nil",
                       ok ? "yes" : "no", menu.autoenablesItems ? "on" : "off")
@@ -1395,11 +1392,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.items.filter { junk.contains($0.title) }.forEach { menu.removeItem($0) }
     }
 
-    @objc private func toggleFullScreen(_ sender: Any?) {
-        window?.toggleFullScreen(nil)
-    }
-
-    /// 菜单「显示 → 全屏」用这个（刻意与系统 selector 区分，见 buildMenu 里的说明）
+    /// 菜单「显示 → 全屏」用这个（刻意与系统 selector 区分，见 buildMenu 里的说明）。
+    /// 注意：类里**不要**再定义名为 `toggleFullScreen:` 的方法 —— AppKit 会把菜单里
+    /// action 为它的项当成系统项收养并改写快捷键掩码，这个坑 2026-11-30 踩过一次。
     @objc private func toggleFullScreenMenu(_ sender: Any?) {
         window?.toggleFullScreen(nil)
     }
