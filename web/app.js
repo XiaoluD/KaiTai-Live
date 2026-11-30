@@ -1678,15 +1678,20 @@ function renderGroups() {
   mk(HIS_CAT, HIS_CAT, nOf(historyRows()));
 
   const order = categoryOrder();
-  // 选中的分类失效了（源被删/停用，清单改名）就退回第一个可用分类，
-  // 否则界面上没有任何分类处于选中态、列表空着且看不出为什么
-  if (state.activeCat && state.activeCat !== FAV_CAT && state.activeCat !== HIS_CAT
-      && order.indexOf(state.activeCat) < 0) {
-    state.activeCat = order[0] || '';
+  // 一次算出所有分类的「按当前过滤口径可见的条数」，选中态兜底和画行都用这一份
+  const counts = new Map();
+  order.forEach((c) => counts.set(c, nOf(state.aggregated.filter((a) => a.cat === c))));
+
+  // 当前分类不可见就跳到第一个还有内容的分类。两种情况会踩到：
+  // ① 源被删/停用，分类整个没了；②「只看收藏」开着，把这分类过滤成 0 条。
+  // 不跳的话界面会出现「分类行里找不到选中项、列表又是空的」，用户看不出为什么。
+  const isRealCat = state.activeCat && state.activeCat !== FAV_CAT && state.activeCat !== HIS_CAT;
+  if (isRealCat && !(counts.get(state.activeCat) > 0)) {
+    state.activeCat = order.find((c) => counts.get(c) > 0) || '';
   }
 
   order.forEach((c) => {
-    const n = nOf(state.aggregated.filter((a) => a.cat === c));
+    const n = counts.get(c) || 0;
     if (n > 0) mk(c, c, n);
   });
   mk('全部频道', '', nOf(state.aggregated));
@@ -1806,8 +1811,16 @@ function renderChannelList() {
   box.innerHTML = '';
   box.appendChild(frag);
 
-  $('count').textContent =
-    '显示 ' + rows.length + ' / ' + state.aggregated.length + ' 个频道';
+  // 一条都没有时把原因说清楚。最常见的是「只看收藏」开着、当前分类里一个收藏的台都没有，
+  // 光看「显示 0 / 667」完全猜不到为什么（2026-11-30 用户就是这么被卡住的）
+  if (!rows.length && settings.favOnly && cat !== FAV_CAT) {
+    $('count').textContent = '只看收藏已开，当前分类没有收藏的台 · 共 ' + state.aggregated.length + ' 个频道';
+  } else if (!rows.length && q) {
+    $('count').textContent = '没有匹配「' + $('q').value.trim() + '」的频道';
+  } else {
+    $('count').textContent =
+      '显示 ' + rows.length + ' / ' + state.aggregated.length + ' 个频道';
+  }
 
   const cur = box.querySelector('.chan.on');
   if (cur) cur.scrollIntoView({ block: 'nearest' });
