@@ -352,8 +352,6 @@ window.__kaitaiMenu = function (action) {
     case 'settings': $('settingsBtn').click(); break;
     case 'checkupd': { const b = $('checkupd'); if (!b.hidden) b.click(); break; }
     case 'update': { const b = $('update'); if (!b.hidden) b.click(); break; }
-    case 'view-sources': saveSettings({ view: 'sources' }); break;
-    case 'view-channels': saveSettings({ view: 'channels' }); break;
   }
 };
 
@@ -611,7 +609,6 @@ async function initApp() {
     return;
   }
 
-  renderSourceButtons();
   setupMobileUI();
   loadPrefs();          // 收藏 / 最近观看
   setupEpgPanel();      // 节目单面板开关（默认收合，状态记忆）
@@ -633,14 +630,8 @@ async function initApp() {
     }
   }
 
-  const want = new URLSearchParams(location.search).get('src');
-  const first = state.sources.find((s) => s.id === want) || state.sources[0];
-  // 支持 ?view=channels|sources 直连某个视图（分享链接/自动化截图用）
-  const vp = new URLSearchParams(location.search).get('view');
-  if (vp === 'channels' || vp === 'sources') settings.view = vp;
   renderView();
   const restored = await restoreLastChannel();
-  if (!restored && settings.view !== 'channels' && first) selectSource(first);
 
   // 收藏 / 最近观看以磁盘副本为权威（App 更新不覆盖 playlists/）；延迟读回，失败静默
   if (nativeBridge) setTimeout(() => { syncPrefsFromDisk().catch(() => {}); }, 200);
@@ -649,18 +640,10 @@ async function initApp() {
   if (nativeBridge) setTimeout(() => { syncTrustedSources().catch(() => {}); }, 300);
 }
 
-/* 按设置里的视图渲染侧边栏（播放源视图 / 频道视图） */
+/* 渲染侧边栏。播放源视图已移除，固定走频道视图（跨源聚合） */
 function renderView() {
-  const channels = settings.view === 'channels';
-  $('sources').style.display = channels ? 'none' : '';
-  $('srcTitle').style.display = channels ? 'none' : '';
-  $('catTitle').textContent = channels ? '分类' : '分组';
-  if (channels) {
-    loadAllSources().then(() => { renderGroups(); renderList(); });
-  } else {
-    renderGroups();
-    renderList();
-  }
+  $('catTitle').textContent = '分类';
+  loadAllSources().then(() => { renderGroups(); renderList(); });
 }
 
 /* 应用自更新：检查 GitHub Releases → 可升级时按钮变成「升级到 vX.Y.Z」 */
@@ -737,11 +720,9 @@ if (settings.hq === false || settings.hq == null) settings.hq = 'off';
 if (['off', 'std', 'sharp'].indexOf(settings.hq) < 0) settings.hq = 'off';
 
 function saveSettings(patch) {
-  const viewChanged = 'view' in patch && patch.view !== settings.view;
   Object.assign(settings, patch);
   try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch (e) {}
   applySettings();
-  if (viewChanged) renderView();
 }
 
 /* ---------- 画质增强（mpv 渲染参数，三档） ----------
@@ -873,7 +854,6 @@ function bindSettingsUI() {
     sync();
   };
   seg('setTheme', 'theme');
-  seg('setView', 'view');
   seg('setDensity', 'density');
 
   const sw = (id, key) => {
@@ -944,25 +924,16 @@ async function restoreLastChannel() {
   if (!last || !last.url) return false;
 
   // 频道视图：直接在聚合表里找这条直链，播放
-  if (settings.view === 'channels') {
-    if (!aggLoaded) await loadAllSources();
-    for (const a of state.aggregated) {
-      const it = a.items.find((x) => x.ch.url === last.url);
-      if (it) {
-        playChannel(it.ch, it.src);
-        return true;
-      }
+  // 在聚合表里按直链找回上次播放的频道
+  if (!aggLoaded) await loadAllSources();
+  for (const a of state.aggregated) {
+    const it = a.items.find((x) => x.ch.url === last.url);
+    if (it) {
+      playChannel(it.ch, it.src);
+      return true;
     }
-    return false;
   }
-
-  const src = state.sources.find((s) => s.id === last.src);
-  if (!src) return false;
-  await selectSource(src);
-  const ch = [...document.querySelectorAll('.chan')].find((e) => e.dataset.url === last.url);
-  if (!ch) return false;
-  ch.click();
-  return true;
+  return false;
 }
 
 /* 一键更新源：只有 app 内、且至少一个源带远程地址时才出现
@@ -986,7 +957,7 @@ function setupUpdateButton() {
       await (nativeBridge ? runUpdate(remote, st) : runUpdateWeb(remote, st));
       st.textContent += ' · 用时 ' + Math.round((Date.now() - started) / 1000) + ' 秒';
       if (state.activeSource) selectSource(state.activeSource);
-      else if (settings.view === 'channels') { aggLoaded = false; loadAllSources().then(() => { renderGroups(); renderList(); }); }
+      else { aggLoaded = false; loadAllSources().then(() => { renderGroups(); renderList(); }); }
     } catch (e) {
       st.textContent = '更新失败：' + ((e && e.message) || e);
     }
@@ -1078,13 +1049,9 @@ async function syncTrustedSources() {
 
   toast(lastName + '源已同步最新清单：' + lastCount + ' 条');
   aggLoaded = false;
-  if (settings.view === 'channels') {
-    await loadAllSources();
-    renderGroups();
-    renderList();
-  } else if (state.activeSource && targets.some((s) => s.id === state.activeSource.id)) {
-    selectSource(state.activeSource);
-  }
+  await loadAllSources();
+  renderGroups();
+  renderList();
   return true;
 }
 
@@ -1273,21 +1240,6 @@ async function setupExternalButton() {
   });
 }
 
-function renderSourceButtons() {
-  const box = $('sources');
-  box.innerHTML = '';
-  state.sources.forEach((s) => {
-    const btn = document.createElement('button');
-    btn.className = 'src';
-    btn.dataset.id = s.id;
-    btn.innerHTML =
-      escapeHtml(s.name) +
-      '<span class="kind">' + (s.type === 'self' ? '自建' : '公共') + '</span>';
-    btn.title = s.note || s.file;
-    btn.addEventListener('click', () => selectSource(s));
-    box.appendChild(btn);
-  });
-}
 
 /* ---------- 载入播放列表 ---------- */
 
@@ -1329,116 +1281,39 @@ async function selectSource(src) {
 }
 
 /* 侧边栏第二区：播放源视图渲染分组行，频道视图渲染五大类 */
+/* 侧边栏第二区：分类行（收藏 / 最近观看 / 上游分组 / 全部） */
 function renderGroups() {
   const box = $('groups');
   box.innerHTML = '';
 
   const mk = (label, val, n) => {
     const b = document.createElement('button');
-    b.className = 'gitem' + ((settings.view === 'channels' ? state.activeCat : state.activeGroup) === val ? ' on' : '');
+    b.className = 'gitem' + (state.activeCat === val ? ' on' : '');
     b.innerHTML =
       '<span class="gname">' + escapeHtml(label) + '</span>' +
       '<span class="gn">' + n + '</span>';
     b.addEventListener('click', () => {
-      if (settings.view === 'channels') state.activeCat = val;
-      else state.activeGroup = val;
+      state.activeCat = val;
       box.querySelectorAll('.gitem').forEach((x) => x.classList.toggle('on', x === b));
       renderList();
     });
     box.appendChild(b);
   };
 
-  if (settings.view === 'channels') {
-    // 收藏与最近观看置顶（虚拟分组，数据来自 localStorage）
-    mk(FAV_CAT, FAV_CAT, state.favs.length);
-    mk(HIS_CAT, HIS_CAT, state.history.length);
-    // 跟随 akira 内部分组：按聚合结果动态生成（已按清单顺序排序）
-    const cats = [];
-    state.aggregated.forEach((a) => { if (!cats.includes(a.cat)) cats.push(a.cat); });
-    cats.forEach((c) => {
-      const n = state.aggregated.filter((a) => a.cat === c).length;
-      if (n > 0) mk(c, c, n);
-    });
-    mk('全部频道', '', state.aggregated.length);
-    return;
-  }
-
-  mk('全部频道', '', state.channels.length);
-  state.groups.forEach((g) => {
-    mk(g, g, state.channels.filter((c) => c.group === g).length);
+  mk(FAV_CAT, FAV_CAT, state.favs.length);
+  mk(HIS_CAT, HIS_CAT, state.history.length);
+  const cats = [];
+  state.aggregated.forEach((a) => { if (!cats.includes(a.cat)) cats.push(a.cat); });
+  cats.forEach((c) => {
+    const n = state.aggregated.filter((a) => a.cat === c).length;
+    if (n > 0) mk(c, c, n);
   });
+  mk('全部频道', '', state.aggregated.length);
 }
 
+/* 列表渲染统一入口：播放源视图已移除（2026-11-30），只走跨源聚合的频道列表 */
 function renderList() {
-  if (settings.view === 'channels') return renderChannelList();
-  if (!state.channels.length) return; // 启动早期列表还没载入，保持「加载中…」
-
-  const q = $('q').value.trim().toLowerCase();
-  const g = state.activeGroup;
-  const rows = state.channels.filter((c) => {
-    if (g && c.group !== g) return false;
-    if (q && !c.name.toLowerCase().includes(q)) return false;
-    return true;
-  });
-
-  $('count').textContent =
-    '显示 ' + rows.length + ' / ' + state.channels.length + ' 个频道';
-
-  const box = $('list');
-  const frag = document.createDocumentFragment();
-  state.visibleRows = [];
-
-  // 同一频道可能有多个备用源（同名多条），加序号区分，避免看起来像重复 bug
-  const nameCount = {};
-  rows.forEach((c) => { nameCount[c.name] = (nameCount[c.name] || 0) + 1; });
-  const seen = {};
-
-  rows.forEach((c) => {
-    state.visibleRows.push({ ch: c, src: state.activeSource });
-    const isDup = nameCount[c.name] > 1;
-    const idx = (seen[c.name] = (seen[c.name] || 0) + 1);
-    const el = document.createElement('button');
-    el.className = 'chan' + (state.current && state.current.url === c.url ? ' on' : '');
-    el.dataset.url = c.url;
-
-    const img = document.createElement('img');
-    img.alt = '';
-    img.loading = 'lazy';
-    img.referrerPolicy = 'no-referrer';
-    img.style.visibility = 'hidden';
-    img.addEventListener('load', () => { img.style.visibility = 'visible'; });
-    img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
-    if (c.logo) img.src = c.logo;
-
-    const nm = document.createElement('div');
-    nm.className = 'nm';
-    nm.textContent = isDup ? c.name + ' ·' + idx : c.name;
-
-    const gp = document.createElement('div');
-    gp.className = 'gp';
-    gp.textContent = c.group;
-
-    const fav = isFav(c.group || '', c.name);
-    const star = document.createElement('span');
-    star.className = 'fav' + (fav ? ' on' : '');
-    star.textContent = fav ? '★' : '☆';
-    star.title = fav ? '取消收藏' : '收藏';
-    star.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      toggleFav(c.group || '', c.name);
-    });
-
-    el.append(img, nm, gp, star);
-    el.addEventListener('click', () => playChannel(c));
-    frag.appendChild(el);
-  });
-
-  box.innerHTML = '';
-  box.appendChild(frag);
-
-  // 当前频道在列表里的位置保持可见（换台/恢复后不丢）
-  const cur = box.querySelector('.chan.on');
-  if (cur) cur.scrollIntoView({ block: 'nearest' });
+  return renderChannelList();
 }
 
 /* 频道视图：跨源聚合列表。点行直接播（默认源优先），换源走信息条上的线路按钮 */
@@ -1880,7 +1755,7 @@ function playChannel(ch, src, auto) {
   // 记录观看历史（分组取聚合条目的 cat，保证与收藏/列表的键一致）
   const aggEntry = state.aggregated.find((a) => a.items.some((it) => it.ch.url === ch.url));
   recordHistory(aggEntry ? aggEntry.cat : (ch.group || ''), ch.name, ch.url);
-  if (settings.view === 'channels' && state.activeCat === HIS_CAT) { renderGroups(); renderList(); }
+  if (state.activeCat === HIS_CAT) { renderGroups(); renderList(); }
   document.querySelectorAll('.chan').forEach((el) => {
     el.classList.toggle('on', el.dataset.url === ch.url);
   });

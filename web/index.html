@@ -45,10 +45,7 @@
   <aside class="rail">
     <input id="q" class="rail-search" type="search" placeholder="搜索频道…" autocomplete="off">
 
-    <div class="rail-title" id="srcTitle">播放源</div>
-    <nav class="sources" id="sources"></nav>
-
-    <div class="rail-title rail-title-sub" id="catTitle">分组</div>
+    <div class="rail-title rail-title-sub" id="catTitle">分类</div>
     <nav class="groups" id="groups"></nav>
 
     <div class="rail-title rail-title-sub">频道</div>
@@ -155,13 +152,6 @@
           </div>
         </div>
         <div class="row">
-          <div class="row-label">视图<em>播放源视图按源浏览；频道视图把所有源的频道聚合在一起</em></div>
-          <div class="seg" id="setView">
-            <button data-v="sources">播放源视图</button>
-            <button data-v="channels">频道视图</button>
-          </div>
-        </div>
-        <div class="row">
           <div class="row-label">频道列表密度</div>
           <div class="seg" id="setDensity">
             <button data-v="normal">标准</button>
@@ -211,7 +201,7 @@
       <div class="settings-section">
         <div class="section-label">更新</div>
         <div class="row">
-          <div class="row-label">更新播放源<em>重新拉取并实测所有公共源，剔除播不了的频道</em></div>
+          <div class="row-label">更新播放源<em>重新拉取频道清单并实测，剔除播不了的频道</em></div>
           <button class="btn" id="setUpdateSources">立即更新</button>
         </div>
         <div class="row">

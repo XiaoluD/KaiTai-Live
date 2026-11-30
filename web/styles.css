@@ -663,6 +663,7 @@ html[data-theme='dark'] .settings { background: var(--surface); border: 1px soli
 /* 分段控件（macOS Segmented） */
 .seg {
   display: inline-flex;
+  flex: none;              /* 不被左侧长说明文字挤压（否则三档会折成竖排） */
   background: var(--surface-2);
   border-radius: 8px;
   padding: 2px;
@@ -676,6 +677,7 @@ html[data-theme='dark'] .settings { background: var(--surface); border: 1px soli
   background: transparent;
   color: var(--ink-2);
   font-size: 12px; font-weight: 500;
+  white-space: nowrap;     /* 同上：单个选项永不换行 */
   cursor: pointer;
   transition: all .12s;
 }

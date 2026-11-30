@@ -720,9 +720,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rl.target = self  // 不设 target 走 responder chain 无人响应 reload:，菜单会一直无效
         viewMenu.addItem(rl)
         viewMenu.addItem(.separator())
-        viewMenu.addItem(menuItem("播放源视图", action: "view-sources", key: "1"))
-        viewMenu.addItem(menuItem("频道视图", action: "view-channels", key: "2"))
-        viewMenu.addItem(.separator())
+        // 播放源视图已移除（2026-11-30）：只剩频道视图，两项切换菜单一并去掉
         let fs = NSMenuItem(title: "全屏", action: #selector(toggleFullScreen(_:)),
                             keyEquivalent: "f")
         fs.keyEquivalentModifierMask = [.control, .command]
