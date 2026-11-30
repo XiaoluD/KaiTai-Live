@@ -2268,7 +2268,7 @@ document.addEventListener('mousemove', () => { if (isFsMode()) fsWake(); });
 
 // Esc：任何时候都可退出播放器全屏（不受快捷键开关限制）
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && isFsMode()) exitFsMode();
+  if (normKey(e) === 'Escape' && isFsMode()) exitFsMode();
 });
 
 // ⌘F / Ctrl+F：聚焦搜索框（与菜单「频道 → 搜索频道」同效）。
@@ -2276,31 +2276,85 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keydown', (e) => {
   if (!settings.hotkeys) return;
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-  if (e.key !== 'f' && e.key !== 'F') return;
+  if (normKey(e) !== 'f') return;
   e.preventDefault();
   focusSearch();
 });
 
+/* 告诉原生层「现在是不是在搜索框里打字」：输入法候选阶段按的字母键
+ * 必须放行给输入法，不能被快捷键兜底吞掉。 */
+(function bindEditingState() {
+  const q = $('q');
+  if (!q || !nativeBridge) return;
+  const send = (on) => nativeBridge.postMessage({ action: 'editing', on: on }).catch(() => {});
+  q.addEventListener('focus', () => send(true));
+  q.addEventListener('blur', () => send(false));
+})();
+
+/* 键盘归一化（2026-11-30 修「所有快捷键都不生效」）：
+ * 中文/日文输入法处于激活状态时，macOS WebKit 会把单键的 e.key 变成
+ * "Process"（keyCode 229），switch (e.key) 全部匹配不上 —— 用户感知就是
+ * 「一个快捷键都不灵」。物理键位 e.code 不受输入法影响，所以优先用它。
+ * 顺便把大小写统一成小写，少写一倍 case。 */
+function normKey(e) {
+  const code = e.code || '';
+  const k = e.key || '';
+  const usable = k && k !== 'Process' && k !== 'Unidentified';
+  if (usable && k.length === 1) return k.toLowerCase();
+  if (usable && k.length > 1) return k;          // ArrowUp / Escape / Enter…
+  if (code === 'Space') return ' ';
+  if (/^Digit[1-9]$/.test(code)) return code.slice(5);
+  if (/^Numpad[1-9]$/.test(code)) return code.slice(6);
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  if (/^Arrow(Up|Down|Left|Right)$/.test(code)) return code;
+  if (code === 'Escape') return 'Escape';
+  return k;
+}
+
+/* 快捷键统一入口：网页 keydown 与原生层兜底（window.__kaitaiKey）都走这里，
+ * 业务只在这一处实现，避免两条路径行为不一致。返回是否处理了该键。 */
+function handleShortcut(key) {
+  if (!settings.hotkeys) return false;
+  if (/^[1-9]$/.test(key)) { playNth(+key); return true; }
+  switch (key) {
+    case ' ': $('pause').click(); return true;
+    case 'ArrowUp': stepChannel(-1); return true;
+    case 'ArrowDown': stepChannel(1); return true;
+    case 'ArrowLeft': applyVolume(Math.max(0, curVol() - 5), true); return true;
+    case 'ArrowRight': applyVolume(Math.min(100, curVol() + 5), true); return true;
+    case 'm': toggleMute(); return true;
+    case 'f': toggleFullscreen(); return true;
+    case 'r': $('retry').click(); return true;
+    case 'e': $('epgBtn').click(); return true;
+  }
+  return false;
+}
+
+/* 原生兜底入口：输入法激活时 WebKit 可能把按键整个吞掉（连 keydown 都不发），
+ * 这时只能由 App 层的 NSEvent 监视器把键位传进来。 */
+window.__kaitaiKey = function (key) {
+  key = String(key || '');
+  if (key === 'Escape') {
+    if (isFsMode()) { exitFsMode(); return true; }
+    return false;
+  }
+  return handleShortcut(key);
+};
+
 document.addEventListener('keydown', (e) => {
-  if (!settings.hotkeys) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = (e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
-  // 数字键 1–9：直接跳列表第 n 个（批量换台比 ↑↓ 快）
-  if (/^[1-9]$/.test(e.key)) { e.preventDefault(); playNth(+e.key); return; }
+  const key = normKey(e);
 
-  switch (e.key) {
-    case ' ': e.preventDefault(); $('pause').click(); break;
-    case 'ArrowUp': e.preventDefault(); stepChannel(-1); break;
-    case 'ArrowDown': e.preventDefault(); stepChannel(1); break;
-    case 'ArrowLeft': e.preventDefault(); applyVolume(Math.max(0, curVol() - 5), true); break;
-    case 'ArrowRight': e.preventDefault(); applyVolume(Math.min(100, curVol() + 5), true); break;
-    case 'm': case 'M': toggleMute(); break;
-    case 'f': case 'F': toggleFullscreen(); break;
-    case 'r': case 'R': $('retry').click(); break;
-    case 'e': case 'E': $('epgBtn').click(); break;
-  }
+  // 按键留痕：万一还有环境收不到键，可以读 window.__keylog 判断到底是
+  // 「事件没到」「被输入法吃了」还是「匹配不上」，比反复猜快得多
+  if (!window.__keylog) window.__keylog = [];
+  window.__keylog.push(key + '|' + (e.code || '') + '|' + (e.key || '') + '|' + (e.isComposing ? 'C' : ''));
+  if (window.__keylog.length > 20) window.__keylog.shift();
+
+  if (handleShortcut(key)) e.preventDefault();
 });
 
 $('retry').addEventListener('click', () => {

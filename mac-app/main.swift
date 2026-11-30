@@ -204,6 +204,8 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
     var embeddedAvailable = false
     /// 把原生事件回灌给网页（页面里是 window.__mpv）
     var notifyJS: ((String, String) -> Void)?
+    /// 网页里的搜索框获得/失去焦点：键盘兜底要知道此刻能不能吞按键
+    var editingChanged: ((Bool) -> Void)?
 
     func userContentController(_ ucc: WKUserContentController,
                                didReceive message: WKScriptMessage,
@@ -236,6 +238,12 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "mpv":
             handleMpv(body, replyHandler)
+
+        case "editing":
+            // 搜索框聚焦状态：兜底键盘监视器据此决定要不要放行按键
+            let on = body["on"] as? Bool ?? false
+            DispatchQueue.main.async { self.editingChanged?(on) }
+            reply(["ok": true], nil)
 
         case "open":
             guard let raw = body["url"] as? String else {
@@ -454,6 +462,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     #if EMBEDDED
     private var player: MpvPlayerView?
     #endif
+    /// 网页里的搜索框是否正在输入（由 JS 上报）。为 true 时键盘兜底一律放行，
+    /// 否则拼音的字母键会被当成快捷键吞掉。
+    private var webIsEditing = false
+    private var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
@@ -514,6 +526,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         self.bridge = JSBridge()
         if let bridge {
             bridge.playlistsDir = { Self.writableRoot().appendingPathComponent("playlists", isDirectory: true) }
+            bridge.editingChanged = { [weak self] on in self?.webIsEditing = on }
             config.userContentController.addScriptMessageHandler(
                 bridge, contentWorld: .page, name: JSBridge.name)
         }
@@ -600,6 +613,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         self.window = win
         self.webView = wv
+        installKeyFallback()
 
         // 诊断：定时轮询网页里的 window.__diag，观察 JS 侧桥挂点
         if ProcessInfo.processInfo.environment["IPTV_DIAG"] != nil {
@@ -719,6 +733,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard let w = notification.object as? NSWindow,
               let wv = webView, w.firstResponder === w else { return }
         w.makeFirstResponder(wv)
+    }
+
+    /// 键盘兜底（2026-11-30）：输入法激活时 WebKit 可能整段吞掉按键 ——
+    /// 要么 e.key 变成 "Process"，要么连 keydown 都不发。用户看到的就是
+    /// 「一个快捷键都不灵」。这里在 App 层拦一道：只认快捷键用得到的固定键位，
+    /// 命中就转给网页的 window.__kaitaiKey，其余按键一律原样放行（不影响打字和输入法）。
+    /// 因为命中的键在这里被吞掉，网页侧不会再收到一次，所以不存在双触发。
+    private func installKeyFallback() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+            guard let self, let win = self.window, ev.window === win else { return ev }
+            guard !self.webIsEditing else { return ev }
+            // 带 ⌘ / ⌃ / ⌥ 的组合键留给菜单系统（⌘F、⌃⌘F、⌘= 等）
+            let mods: NSEvent.ModifierFlags = [.command, .control, .option]
+            if !ev.modifierFlags.intersection(mods).isEmpty { return ev }
+            guard let key = Self.shortcutKey(for: ev.keyCode) else { return ev }
+            self.webView?.evaluateJavaScript(
+                "window.__kaitaiKey && window.__kaitaiKey('\(key)');", completionHandler: nil)
+            return nil
+        }
+    }
+
+    /// keyCode → 网页约定的键名。只列快捷键用得到的键，其余返回 nil 表示放行。
+    private static func shortcutKey(for code: UInt16) -> String? {
+        switch code {
+        case 49: return " "
+        case 53: return "Escape"
+        case 123: return "ArrowLeft"
+        case 124: return "ArrowRight"
+        case 125: return "ArrowDown"
+        case 126: return "ArrowUp"
+        case 18: return "1"
+        case 19: return "2"
+        case 20: return "3"
+        case 21: return "4"
+        case 23: return "5"
+        case 22: return "6"
+        case 26: return "7"
+        case 28: return "8"
+        case 25: return "9"
+        case 3: return "f"
+        case 46: return "m"
+        case 15: return "r"
+        case 14: return "e"
+        default: return nil
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
