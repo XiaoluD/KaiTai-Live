@@ -20,17 +20,32 @@ final class StaticServer {
     }
 
     func start() throws -> UInt16 {
+        // 固定端口优先：WebView 的 origin 是 http://127.0.0.1:<port>，端口一变 origin 就变，
+        // localStorage 里的设置（主题、画质档、密度、只看收藏…）会整片失效 ——
+        // 表现为「改过的设置重启就回默认」。这个是实测踩到的（2026-11-30）。
+        // 端口被别的程序占用时退回随机端口：功能照常，只是设置重新开始记。
+        if let p = try? listen(fixedPort: StaticServer.preferredPort) { return p }
+        NSLog("[IPTV] 固定端口 \(StaticServer.preferredPort) 不可用，退回随机端口")
+        return try listen(fixedPort: nil)
+    }
+
+    /// 39107 是随手挑的高位端口，避开常用服务
+    private static let preferredPort: UInt16 = 39107
+
+    private func listen(fixedPort: UInt16?) throws -> UInt16 {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        let endpointPort: NWEndpoint.Port = fixedPort.flatMap { NWEndpoint.Port(rawValue: $0) } ?? .any
+        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: endpointPort)
 
         let listener = try NWListener(using: params)
         let ready = DispatchSemaphore(value: 0)
+        var bound: UInt16 = 0
 
-        listener.stateUpdateHandler = { [weak self] state in
+        listener.stateUpdateHandler = { state in
             switch state {
             case .ready:
-                if let p = listener.port { self?.port = p.rawValue }
+                if let p = listener.port { bound = p.rawValue }
                 ready.signal()
             case .failed, .cancelled:
                 ready.signal()
@@ -44,12 +59,14 @@ final class StaticServer {
         listener.start(queue: queue)
         _ = ready.wait(timeout: .now() + 3)
 
-        guard port > 0 else {
+        guard bound > 0 else {
+            listener.cancel()
             throw NSError(domain: "iptv", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "无法监听 127.0.0.1"])
         }
         self.listener = listener
-        return port
+        self.port = bound
+        return bound
     }
 
     func stop() {
@@ -429,7 +446,7 @@ final class DragStripView: NSView {
 
 // MARK: - App
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var window: NSWindow?
     private var server: StaticServer?
     private var webView: WKWebView?
@@ -475,7 +492,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         win.isMovableByWindowBackground = true
         win.title = "开台直播"
         win.minSize = NSSize(width: 900, height: 600)
-        win.center()
+        // 关掉系统的「窗口状态恢复」：它会连全屏状态一起恢复，导致启动直接进全屏、
+        // 或把窗口放回已拔掉的外接屏坐标。位置记忆交给下面的 frameAutosaveName。
+        win.isRestorable = false
+        // 窗口尺寸/位置记忆：有存档就恢复，没有才居中。
+        // 必须先 setFrameUsingName 再 setFrameAutosaveName，否则首次运行会把居中后的
+        // 默认 frame 当成用户偏好写进去，之后再也回不到「自动居中」。
+        var frameRestored = win.setFrameUsingName("KaiTaiMainWindow")
+        if frameRestored {
+            // 存档可能来自已断开的外接屏：与任一屏幕的可见区都不相交就当作没恢复
+            frameRestored = NSScreen.screens.contains { $0.visibleFrame.intersects(win.frame) }
+        }
+        if !frameRestored {
+            win.center()
+        }
+        win.setFrameAutosaveName("KaiTaiMainWindow")
 
         let config = WKWebViewConfiguration()
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
@@ -637,6 +668,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                           item.title, it.title,
                           it.target.map { String(describing: type(of: $0)) } ?? "nil",
                           it.isEnabled ? "yes" : "no")
+                    // 二级菜单（画质增强、睡眠定时）也要列出来，否则自检看不到它们
+                    if let deep = it.submenu {
+                        for d in deep.items {
+                            NSLog("[IPTV] 菜单自检:   [%@ → %@] %@ enabled=%@",
+                                  item.title, it.title, d.title, d.isEnabled ? "yes" : "no")
+                        }
+                    }
                     if it.title.contains("设置"), let act = it.action {
                         let ok = NSApp.sendAction(act, to: it.target, from: it)
                         NSLog("[IPTV] 菜单自检: sendAction(设置…) = %@", ok ? "true" : "false")
@@ -691,42 +729,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appItem.submenu = appMenu
         mainMenu.addItem(appItem)
 
+        // 播放：暂停 / 重试 / 画质 / 收藏 / 音量 / 复制 / 浏览器
+        // 原「源」菜单只有一项，独占一级菜单浪费横向空间，已并入这里（2026-11-30）
         let playItem = NSMenuItem()
         let playMenu = NSMenu(title: "播放")
         playMenu.addItem(menuItem("暂停 / 继续", action: "pause", key: "p"))
         playMenu.addItem(menuItem("重试当前频道", action: "retry", key: "r", shift: true))
+        playMenu.addItem(.separator())
+
+        // 画质三档：以前只能点控制条或进设置，全屏时得先把控制条呼出来
+        let hqItem = NSMenuItem(title: "画质增强", action: nil, keyEquivalent: "")
+        let hqMenu = NSMenu(title: "画质增强")
+        hqMenu.addItem(menuItem("关", action: "hq-off", key: ""))
+        hqMenu.addItem(menuItem("标准", action: "hq-std", key: ""))
+        hqMenu.addItem(menuItem("锐化", action: "hq-sharp", key: ""))
+        hqItem.submenu = hqMenu
+        playMenu.addItem(hqItem)
+
+        playMenu.addItem(menuItem("收藏 / 取消收藏当前频道", action: "fav", key: "d", shift: true))
+        playMenu.addItem(.separator())
+        playMenu.addItem(menuItem("音量 +", action: "volup", key: "="))
+        playMenu.addItem(menuItem("音量 −", action: "voldown", key: "-"))
+        playMenu.addItem(.separator())
         playMenu.addItem(menuItem("复制当前频道直链", action: "copy", key: "c", shift: true))
         playMenu.addItem(menuItem("在浏览器打开当前直链", action: "", key: "o", shift: true,
                                   selector: #selector(openCurrentURLInBrowser(_:))))
         playItem.submenu = playMenu
         mainMenu.addItem(playItem)
 
-        let srcItem = NSMenuItem()
-        let srcMenu = NSMenu(title: "源")
-        srcMenu.addItem(menuItem("更新播放源", action: "update", key: "u", shift: true))
-        srcItem.submenu = srcMenu
-        mainMenu.addItem(srcItem)
+        // 频道：切台 / 搜索 / 更新清单（原「源」菜单改名扩充）
+        let chItem = NSMenuItem()
+        let chMenu = NSMenu(title: "频道")
+        chMenu.addItem(menuItem("上一频道", action: "prev", key: ""))
+        chMenu.addItem(menuItem("下一频道", action: "next", key: ""))
+        chMenu.addItem(.separator())
+        chMenu.addItem(menuItem("搜索频道", action: "search", key: "f"))
+        chMenu.addItem(.separator())
+        chMenu.addItem(menuItem("更新播放清单", action: "update", key: "u", shift: true))
+        chItem.submenu = chMenu
+        mainMenu.addItem(chItem)
 
         let editItem = NSMenuItem()
         let editMenu = NSMenu(title: "编辑")
         editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.delegate = self   // 清掉系统注入的 AutoFill / 听写 / 表情
         editItem.submenu = editMenu
         mainMenu.addItem(editItem)
 
         let viewItem = NSMenuItem()
         let viewMenu = NSMenu(title: "显示")
+        viewMenu.delegate = self   // 用它清掉 AppKit 自动注入的英文「Enter Full Screen」
         let rl = NSMenuItem(title: "重新载入", action: #selector(reload(_:)), keyEquivalent: "r")
         rl.target = self  // 不设 target 走 responder chain 无人响应 reload:，菜单会一直无效
         viewMenu.addItem(rl)
         viewMenu.addItem(.separator())
-        // 播放源视图已移除（2026-11-30）：只剩频道视图，两项切换菜单一并去掉
         let fs = NSMenuItem(title: "全屏", action: #selector(toggleFullScreen(_:)),
                             keyEquivalent: "f")
         fs.keyEquivalentModifierMask = [.control, .command]
         viewMenu.addItem(fs)
+
+        // 睡眠定时：看电视看到睡着是刚需，到点只暂停
+        let sleepItem = NSMenuItem(title: "睡眠定时", action: nil, keyEquivalent: "")
+        let sleepMenu = NSMenu(title: "睡眠定时")
+        sleepMenu.addItem(menuItem("关闭定时", action: "sleep-off", key: ""))
+        sleepMenu.addItem(menuItem("30 分钟后暂停", action: "sleep-30", key: ""))
+        sleepMenu.addItem(menuItem("60 分钟后暂停", action: "sleep-60", key: ""))
+        sleepMenu.addItem(menuItem("90 分钟后暂停", action: "sleep-90", key: ""))
+        sleepItem.submenu = sleepMenu
+        viewMenu.addItem(sleepItem)
+
         viewItem.submenu = viewMenu
         mainMenu.addItem(viewItem)
+
+        // AppKit 会在窗口成为 key 之后往菜单里注入系统项（全屏、AutoFill、听写、表情）。
+        // 注入时机晚于 buildMenu，所以先延迟清一次；menuWillOpen 里再兜一次底。
+        let vm = viewMenu
+        let em = editMenu
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            AppDelegate.stripSystemItems(vm)
+            AppDelegate.stripSystemItems(em)
+        }
 
         NSApp.mainMenu = mainMenu
     }
@@ -773,6 +857,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     NSLog("[IPTV] 菜单 JS 执行失败: %@", err.localizedDescription)
                 }
             })
+    }
+
+    /// AppKit 往菜单里塞系统项：view 菜单一个「全屏」、编辑菜单一堆 AutoFill/听写/表情。
+    /// 坑：注入项的标题会跟随系统语言——中文系统下是「全屏」而不是 "Enter Full Screen"，
+    /// 所以不能按英文标题匹配（2026-11-30 实测踩到，菜单里出现两个「全屏」）。
+    /// 改为按 action 识别：留着自建那个（target 非空），其余同 action 的删掉。
+    func menuWillOpen(_ menu: NSMenu) {
+        AppDelegate.stripSystemItems(menu)
+    }
+
+    static func stripSystemItems(_ menu: NSMenu) {
+        var keptOwnFullScreen = false
+        for item in menu.items where item.action == #selector(NSWindow.toggleFullScreen(_:)) {
+            if item.target != nil && !keptOwnFullScreen {
+                keptOwnFullScreen = true
+                continue
+            }
+            menu.removeItem(item)
+        }
+        // 系统塞进「编辑」的：自动填充、听写、表情符号。直播软件用不上，留着只是噪音
+        let junk: Set<String> = ["AutoFill", "Start Dictation…", "Start Dictation", "Emoji & Symbols"]
+        for item in menu.items where junk.contains(item.title) {
+            menu.removeItem(item)
+        }
     }
 
     @objc private func toggleFullScreen(_ sender: Any?) {

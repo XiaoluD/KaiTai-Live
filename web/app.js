@@ -342,6 +342,7 @@ async function mpvStop() {
 }
 
 // 原生菜单栏 → 网页 的入口（main.swift 用 evaluateJavaScript 调它）
+// 动作名与 mac-app/main.swift 里 menuItem(action:) 的字符串一一对应
 window.__kaitaiMenu = function (action) {
   switch (action) {
     case 'pause': $('pause').click(); break;
@@ -352,6 +353,23 @@ window.__kaitaiMenu = function (action) {
     case 'settings': $('settingsBtn').click(); break;
     case 'checkupd': { const b = $('checkupd'); if (!b.hidden) b.click(); break; }
     case 'update': { const b = $('update'); if (!b.hidden) b.click(); break; }
+    // 画质三档（菜单「播放 → 画质增强」）
+    case 'hq-off': saveSettings({ hq: 'off' }); break;
+    case 'hq-std': saveSettings({ hq: 'std' }); break;
+    case 'hq-sharp': saveSettings({ hq: 'sharp' }); break;
+    // 频道
+    case 'fav': favCurrent(); break;
+    case 'prev': stepChannel(-1); break;
+    case 'next': stepChannel(1); break;
+    case 'search': focusSearch(); break;
+    // 音量（菜单「播放 → 音量 ±」，与 ←→ 同样的步长 5）
+    case 'volup': applyVolume(Math.min(100, curVol() + 5), true); break;
+    case 'voldown': applyVolume(Math.max(0, curVol() - 5), true); break;
+    // 睡眠定时（菜单「显示 → 睡眠定时」）
+    case 'sleep-off': setSleep(0); break;
+    case 'sleep-30': setSleep(30); break;
+    case 'sleep-60': setSleep(60); break;
+    case 'sleep-90': setSleep(90); break;
   }
 };
 
@@ -710,8 +728,8 @@ const SET_KEY = 'kaitai-settings';
 let savedSettings = {};
 try { savedSettings = JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {}; } catch (e) {}
 const settings = Object.assign(
-  { theme: 'light', view: 'channels', density: 'normal', resume: true, hwdec: true, hq: 'off',
-    hotkeys: true, autoCheck: true, autoInstall: true },
+  { theme: 'light', density: 'normal', resume: true, hwdec: true, hq: 'off',
+    hotkeys: true, autoCheck: true, autoInstall: true, favOnly: false },
   savedSettings
 );
 // hq 早期是布尔开关（true=标准、false=关），归一成三档的字符串，兼容已存的旧值
@@ -792,6 +810,8 @@ function syncHqButton() {
 }
 
 const sysDark = window.matchMedia('(prefers-color-scheme: dark)');
+// 「只看收藏」上一次生效值：用于判断这次是否真的变了，只在变化时重渲染列表
+let favOnlyApplied = null;
 function applySettings() {
   const t = settings.theme === 'system'
     ? (sysDark.matches ? 'dark' : 'light')
@@ -800,6 +820,13 @@ function applySettings() {
   document.body.classList.toggle('compact', settings.density === 'compact');
   // 控制条上的画质按钮：无论从设置面板还是按钮自身切换，状态都跟着走
   syncHqButton();
+  // 「只看收藏」切换后列表要立即重算（首次调用只记基线，避免启动时空渲染）
+  const favOnlyNow = !!settings.favOnly;
+  if (favOnlyApplied !== null && favOnlyApplied !== favOnlyNow
+      && state.aggregated && state.aggregated.length) {
+    renderList();
+  }
+  favOnlyApplied = favOnlyNow;
   if (mpvOn) {
     mpvCall('setopt', { key: 'hwdec', value: settings.hwdec ? 'videotoolbox' : 'no' });
     applyVideoQuality();
@@ -879,6 +906,7 @@ function bindSettingsUI() {
       saveSettings({ hq: next });
     });
   }
+  sw('setFavOnly', 'favOnly');
   sw('setHotkeys', 'hotkeys');
   sw('setAutoCheck', 'autoCheck');
   sw('setAutoInstall', 'autoInstall');
@@ -1333,6 +1361,11 @@ function renderChannelList() {
       if (q && !a.name.toLowerCase().includes(q)) return false;
       return true;
     });
+  }
+
+  // 「只看收藏」：在分类/搜索的基础结果上再收敛一层（收藏分组本身已是收藏，不用再过滤）
+  if (settings.favOnly && cat !== FAV_CAT) {
+    rows = rows.filter((a) => isFav(a.cat, a.name));
   }
 
   const box = $('list');
@@ -2120,6 +2153,54 @@ function stepChannel(dir) {
   playChannel(rows[idx].ch, rows[idx].src);
 }
 
+/* 数字键 1–9：直接播当前列表的第 n 个（顺序与侧边栏所见一致） */
+function playNth(n) {
+  const rows = state.visibleRows || [];
+  const r = rows[n - 1];
+  if (!r) return;
+  playChannel(r.ch, r.src);
+}
+
+/* ⌘F / 菜单「频道 → 搜索频道」：聚焦搜索框并全选，方便直接覆盖输入 */
+function focusSearch() {
+  const q = $('q');
+  if (!q) return;
+  q.focus();
+  q.select();
+}
+
+/* 收藏当前正在播的频道（菜单 ⇧⌘D）。
+ * state.current 只有 url/name/group，收藏键要的是聚合条目的 cat，
+ * 所以按 url 反查聚合表，保证与列表里点星标落到同一个 key。 */
+function favCurrent() {
+  if (!state.current) { toast('还没有在播的频道'); return; }
+  const ch = state.current;
+  const agg = state.aggregated.find((a) => a.items.some((it) => it.ch.url === ch.url));
+  const cat = agg ? agg.cat : (ch.group || '');
+  toggleFav(cat, ch.name);
+  toast(isFav(cat, ch.name) ? '已收藏：' + ch.name : '已取消收藏：' + ch.name);
+}
+
+/* 睡眠定时：minutes 为 0 表示取消。到点只暂停播放，
+ * 不退出全屏、不关应用 —— 看电视看到睡着是最常见的使用场景。 */
+let sleepTimer = null;
+let sleepEndAt = 0;
+function setSleep(minutes) {
+  clearTimeout(sleepTimer);
+  sleepTimer = null;
+  sleepEndAt = 0;
+  if (!minutes) { toast('已取消睡眠定时'); return; }
+  const ms = minutes * 60 * 1000;
+  sleepEndAt = Date.now() + ms;
+  sleepTimer = setTimeout(() => {
+    sleepTimer = null;
+    sleepEndAt = 0;
+    if (!$('pause').disabled && !mpvPaused) $('pause').click();
+    toast('睡眠定时到点，已暂停播放');
+  }, ms);
+  toast('睡眠定时：' + minutes + ' 分钟后自动暂停');
+}
+
 function toggleMute() {
   if (curVol() > 0) {
     state.prevVol = curVol();
@@ -2190,11 +2271,24 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && isFsMode()) exitFsMode();
 });
 
+// ⌘F / Ctrl+F：聚焦搜索框（与菜单「频道 → 搜索频道」同效）。
+// 单独一条是因为下面那个全局处理器遇到 metaKey 会直接 return。
+document.addEventListener('keydown', (e) => {
+  if (!settings.hotkeys) return;
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+  if (e.key !== 'f' && e.key !== 'F') return;
+  e.preventDefault();
+  focusSearch();
+});
+
 document.addEventListener('keydown', (e) => {
   if (!settings.hotkeys) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = (e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+  // 数字键 1–9：直接跳列表第 n 个（批量换台比 ↑↓ 快）
+  if (/^[1-9]$/.test(e.key)) { e.preventDefault(); playNth(+e.key); return; }
 
   switch (e.key) {
     case ' ': e.preventDefault(); $('pause').click(); break;
