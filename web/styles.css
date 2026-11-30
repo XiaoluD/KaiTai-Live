@@ -439,6 +439,20 @@ body.fs-mode .stage { position: relative; }
   border: none; color: #fff;
 }
 .ctl.primary:hover { filter: brightness(1.05); color: #fff; }
+/* 开关型按钮的「已开启」态（控制条上的画质增强） */
+.ctl.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.ctl.on .ctl-ico { color: var(--accent); }
+/* 锐化档：实心橙，和标准档的淡橙底区分开，一眼能看出当前是哪一档 */
+.ctl.on.hq-sharp {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.ctl.on.hq-sharp .ctl-ico { color: #fff; }
 .ctl-ico { font-size: 13px; }
 
 .volwrap {

@@ -727,10 +727,14 @@ const SET_KEY = 'kaitai-settings';
 let savedSettings = {};
 try { savedSettings = JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {}; } catch (e) {}
 const settings = Object.assign(
-  { theme: 'light', view: 'channels', density: 'normal', resume: true, hwdec: true, hq: false,
+  { theme: 'light', view: 'channels', density: 'normal', resume: true, hwdec: true, hq: 'off',
     hotkeys: true, autoCheck: true, autoInstall: true },
   savedSettings
 );
+// hq 早期是布尔开关（true=标准、false=关），归一成三档的字符串，兼容已存的旧值
+if (settings.hq === true) settings.hq = 'std';
+if (settings.hq === false || settings.hq == null) settings.hq = 'off';
+if (['off', 'std', 'sharp'].indexOf(settings.hq) < 0) settings.hq = 'off';
 
 function saveSettings(patch) {
   const viewChanged = 'view' in patch && patch.view !== settings.view;
@@ -740,14 +744,14 @@ function saveSettings(patch) {
   if (viewChanged) renderView();
 }
 
-/* ---------- 画质增强（mpv 渲染参数） ----------
- * 直播源码率有限，肉眼最明显的两个问题是「放大到全屏发糊」和「渐变处色带」，
- * 所以这组只做高质量缩放 + 去色带，不动帧率：
- *   - 不开 interpolation：会增加 1 帧以上延迟，直播不能接受
- *   - 不加 sharpen：低码率源锐化会放大块效应、产生边缘光晕
- * 全部走 setopt 桥（Swift 侧是 mpv_set_property_string），播放中即时生效，无需重开频道。
+/* ---------- 画质增强（mpv 渲染参数，三档） ----------
+ * off   ：全部还原 mpv 默认值
+ * std   ：高质量缩放 + 去色带，不加锐化。画面干净，副作用最小
+ * sharp ：在 std 基础上加边缘锐化。低码率源观感更利落，但块效应和暗部噪点会被一起放大
+ * 三档都不开 interpolation：会增加 1 帧以上延迟，直播不能接受。
+ * 全部走 setopt 桥（Swift 侧是 mpv_set_property_string），播放中即时生效。
  */
-const HQ_ON = {
+const HQ_BASE = {
   scale: 'ewa_lanczossharp',      // 上采样最锐，1080p → Retina 全屏收益最大
   cscale: 'ewa_lanczossoft',      // 色度单独用软一点的，减少彩边
   dscale: 'mitchell',
@@ -758,20 +762,52 @@ const HQ_ON = {
   'deband-threshold': '64',
   'deband-grain': '24'            // 保留少量颗粒，避免「涂抹感」
 };
-// 关闭时逐项还原 mpv 默认值（scale 默认 lanczos、cscale 默认 bilinear、deband 默认 no）
+// 还原 mpv 默认：scale=lanczos、cscale=bilinear、deband=no、sharpen=0
 const HQ_OFF = {
   scale: 'lanczos',
   cscale: 'bilinear',
   dscale: 'mitchell',
   'sigmoid-upscaling': 'no',
   'correct-downscaling': 'no',
-  deband: 'no'
+  deband: 'no',
+  sharpen: '0'
 };
+
+const HQ_LEVELS = ['off', 'std', 'sharp'];
+
+function hqLevel() {
+  const v = settings.hq;
+  if (v === true) return 'std';
+  if (!v || v === false) return 'off';
+  return HQ_LEVELS.indexOf(v) >= 0 ? v : 'off';
+}
 
 function applyVideoQuality() {
   if (!mpvOn) return;   // 网页版没有内嵌内核，跳过
-  const map = settings.hq ? HQ_ON : HQ_OFF;
+  const lv = hqLevel();
+  let map;
+  if (lv === 'off') {
+    map = HQ_OFF;
+  } else {
+    map = Object.assign({}, HQ_BASE);
+    // 锐化 0.35：低于这个值几乎看不出；再高会明显放大块效应
+    map.sharpen = lv === 'sharp' ? '0.35' : '0';
+  }
   Object.keys(map).forEach((k) => mpvCall('setopt', { key: k, value: map[k] }));
+}
+
+/* 控制条按钮跟随档位：关闭时显示「画质」，标准「标准」，锐化「锐化」 */
+function syncHqButton() {
+  const b = $('hqBtn');
+  if (!b) return;
+  const lv = hqLevel();
+  b.classList.toggle('on', lv !== 'off');
+  b.classList.toggle('hq-sharp', lv === 'sharp');
+  const lb = $('hqLabel');
+  if (lb) lb.textContent = lv === 'off' ? '画质' : (lv === 'std' ? '标准' : '锐化');
+  b.title = lv === 'off' ? '画质增强：当前关闭（点击开启标准档）'
+    : lv === 'std' ? '画质增强：标准档（点击切到锐化档）'
+    : '画质增强：锐化档（点击关闭）';
 }
 
 const sysDark = window.matchMedia('(prefers-color-scheme: dark)');
@@ -781,6 +817,8 @@ function applySettings() {
     : settings.theme;
   document.documentElement.dataset.theme = t;
   document.body.classList.toggle('compact', settings.density === 'compact');
+  // 控制条上的画质按钮：无论从设置面板还是按钮自身切换，状态都跟着走
+  syncHqButton();
   if (mpvOn) {
     mpvCall('setopt', { key: 'hwdec', value: settings.hwdec ? 'videotoolbox' : 'no' });
     applyVideoQuality();
@@ -849,7 +887,18 @@ function bindSettingsUI() {
   };
   sw('setResume', 'resume');
   sw('setHwdec', 'hwdec');
-  sw('setHq', 'hq');
+  seg('setHq', 'hq');
+
+  // 控制条上的「画质」按钮：三档循环 关 → 标准 → 锐化 → 关
+  // 与设置面板同一个 settings.hq，走 saveSettings → applySettings → applyVideoQuality
+  const hqBtn = $('hqBtn');
+  if (hqBtn) {
+    hqBtn.addEventListener('click', () => {
+      const lv = hqLevel();
+      const next = lv === 'off' ? 'std' : (lv === 'std' ? 'sharp' : 'off');
+      saveSettings({ hq: next });
+    });
+  }
   sw('setHotkeys', 'hotkeys');
   sw('setAutoCheck', 'autoCheck');
   sw('setAutoInstall', 'autoInstall');
@@ -869,8 +918,12 @@ function bindSettingsUI() {
     $('aboutVersionDetail').textContent = 'v' + window.__appVersion + ' · 与 GitHub Releases 同步';
   }
 
-  // 无内嵌内核时隐藏播放设置（网页版不涉及 mpv）
-  if (!hasEmbeddedPlayer) $('setPlaySection').hidden = true;
+  // 无内嵌内核时隐藏播放设置与控制条上的画质开关（网页版不涉及 mpv）
+  if (!hasEmbeddedPlayer) {
+    $('setPlaySection').hidden = true;
+    const hqb2 = $('hqBtn');
+    if (hqb2) hqb2.hidden = true;
+  }
   } catch (e) { console.warn('设置项绑定部分失败：', e); }
 }
 

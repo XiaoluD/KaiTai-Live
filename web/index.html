@@ -93,6 +93,9 @@
         <button id="epgBtn" class="ctl" title="节目单 / 回看（E）">
           <span class="ctl-ico">☰</span><span class="ctl-label">节目单</span>
         </button>
+        <button id="hqBtn" class="ctl" title="画质增强：关 → 标准 → 锐化（点击切换）">
+          <span class="ctl-ico">✦</span><span class="ctl-label" id="hqLabel">画质</span>
+        </button>
         <!-- iOS 外部播放器：VLC/Infuse 内核全格式强容错，网页点频道一键跳转（App Store 免签） -->
         <button id="openVlc" class="ctl" hidden title="用 VLC 播放">
           <span class="ctl-ico">▶</span><span class="ctl-label">VLC</span>
@@ -196,8 +199,12 @@
           <button class="switch" id="setHwdec" role="switch" aria-checked="true"><span></span></button>
         </div>
         <div class="row">
-          <div class="row-label">画质增强<em>高质量缩放 + 去色带。低码率直播收益最明显，GPU 占用略升；不影响延迟</em></div>
-          <button class="switch" id="setHq" role="switch" aria-checked="false"><span></span></button>
+          <div class="row-label">画质增强<em>标准＝高质量缩放＋去色带；锐化＝再加边缘锐化，更利落但低码率下可能放大块效应</em></div>
+          <div class="seg" id="setHq">
+            <button data-v="off">关</button>
+            <button data-v="std">标准</button>
+            <button data-v="sharp">锐化</button>
+          </div>
         </div>
       </div>
 
