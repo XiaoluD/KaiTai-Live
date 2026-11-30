@@ -328,6 +328,7 @@ async function mpvPlay(url) {
   startMpvRectWatch();
   await mpvCall('play', { url });
   await mpvCall('setopt', { key: 'hwdec', value: settings.hwdec ? 'videotoolbox' : 'no' });
+  applyVideoQuality();   // 每个新频道都重设一次（mpv 换流后部分属性会回落）
   await mpvCall('overlay', { hidden: false }); // 确保画面层可见（暂停时会被隐藏）
   // mpv 内核的音量跟随全局设置（新内核默认 100，得推一次）
   applyVolume(curVol(), false);
@@ -641,6 +642,9 @@ async function initApp() {
   const restored = await restoreLastChannel();
   if (!restored && settings.view !== 'channels' && first) selectSource(first);
 
+  // 收藏 / 最近观看以磁盘副本为权威（App 更新不覆盖 playlists/）；延迟读回，失败静默
+  if (nativeBridge) setTimeout(() => { syncPrefsFromDisk().catch(() => {}); }, 200);
+
   // 启动后用空闲时间静默同步服务端精选源（延迟 300ms 不拖慢首屏；失败静默）
   if (nativeBridge) setTimeout(() => { syncTrustedSources().catch(() => {}); }, 300);
 }
@@ -723,7 +727,7 @@ const SET_KEY = 'kaitai-settings';
 let savedSettings = {};
 try { savedSettings = JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {}; } catch (e) {}
 const settings = Object.assign(
-  { theme: 'light', view: 'channels', density: 'normal', resume: true, hwdec: true,
+  { theme: 'light', view: 'channels', density: 'normal', resume: true, hwdec: true, hq: false,
     hotkeys: true, autoCheck: true, autoInstall: true },
   savedSettings
 );
@@ -736,6 +740,40 @@ function saveSettings(patch) {
   if (viewChanged) renderView();
 }
 
+/* ---------- 画质增强（mpv 渲染参数） ----------
+ * 直播源码率有限，肉眼最明显的两个问题是「放大到全屏发糊」和「渐变处色带」，
+ * 所以这组只做高质量缩放 + 去色带，不动帧率：
+ *   - 不开 interpolation：会增加 1 帧以上延迟，直播不能接受
+ *   - 不加 sharpen：低码率源锐化会放大块效应、产生边缘光晕
+ * 全部走 setopt 桥（Swift 侧是 mpv_set_property_string），播放中即时生效，无需重开频道。
+ */
+const HQ_ON = {
+  scale: 'ewa_lanczossharp',      // 上采样最锐，1080p → Retina 全屏收益最大
+  cscale: 'ewa_lanczossoft',      // 色度单独用软一点的，减少彩边
+  dscale: 'mitchell',
+  'sigmoid-upscaling': 'yes',     // 抑制振铃
+  'correct-downscaling': 'yes',   // 缩小画面时不丢细节
+  deband: 'yes',                  // 去色带：低码率直播最直观的一项
+  'deband-iterations': '4',
+  'deband-threshold': '64',
+  'deband-grain': '24'            // 保留少量颗粒，避免「涂抹感」
+};
+// 关闭时逐项还原 mpv 默认值（scale 默认 lanczos、cscale 默认 bilinear、deband 默认 no）
+const HQ_OFF = {
+  scale: 'lanczos',
+  cscale: 'bilinear',
+  dscale: 'mitchell',
+  'sigmoid-upscaling': 'no',
+  'correct-downscaling': 'no',
+  deband: 'no'
+};
+
+function applyVideoQuality() {
+  if (!mpvOn) return;   // 网页版没有内嵌内核，跳过
+  const map = settings.hq ? HQ_ON : HQ_OFF;
+  Object.keys(map).forEach((k) => mpvCall('setopt', { key: k, value: map[k] }));
+}
+
 const sysDark = window.matchMedia('(prefers-color-scheme: dark)');
 function applySettings() {
   const t = settings.theme === 'system'
@@ -743,7 +781,10 @@ function applySettings() {
     : settings.theme;
   document.documentElement.dataset.theme = t;
   document.body.classList.toggle('compact', settings.density === 'compact');
-  if (mpvOn) mpvCall('setopt', { key: 'hwdec', value: settings.hwdec ? 'videotoolbox' : 'no' });
+  if (mpvOn) {
+    mpvCall('setopt', { key: 'hwdec', value: settings.hwdec ? 'videotoolbox' : 'no' });
+    applyVideoQuality();
+  }
 }
 sysDark.addEventListener('change', () => { if (settings.theme === 'system') applySettings(); });
 
@@ -808,6 +849,7 @@ function bindSettingsUI() {
   };
   sw('setResume', 'resume');
   sw('setHwdec', 'hwdec');
+  sw('setHq', 'hq');
   sw('setHotkeys', 'hotkeys');
   sw('setAutoCheck', 'autoCheck');
   sw('setAutoInstall', 'autoInstall');
@@ -1439,15 +1481,96 @@ const HIS_KEY = 'kaitai-history-v1';
 const FAV_CAT = '★ 收藏';
 const HIS_CAT = '↺ 最近观看';
 
+/* 收藏 / 最近观看的持久化（2026-11-30 改造）
+ *
+ * 原来只存 localStorage：WKWebView 的 data store 不在 App 包内，重装 / 换
+ * bundle id / 清缓存都会丢，用户反馈「更新应用就没了」。
+ * 现在改为**磁盘文件为权威副本**：
+ *   ~/Library/Application Support/IPTVWeb/playlists/user-prefs.json
+ * 这个目录是 App 明确声明的「用户数据」区（contentRoot 走包内前端，只有
+ * playlists/ 作为 overlay 可写），版本更新替换的是包内前端，不会碰它。
+ * localStorage 降级为缓存：读盘失败（网页版没有原生桥）时仍可正常工作。
+ */
+const PREFS_FILE = 'user-prefs.json';
+
 function loadPrefs() {
   try { state.favs = JSON.parse(localStorage.getItem(FAV_KEY) || '[]') || []; } catch (e) { state.favs = []; }
   try { state.history = JSON.parse(localStorage.getItem(HIS_KEY) || '[]') || []; } catch (e) { state.history = []; }
 }
+
+/* 落盘：切台会连续触发 recordHistory，用 400ms 节流合并写入 */
+let prefsFlushTimer = null;
+function flushPrefsToDisk() {
+  if (!nativeBridge) return;   // 网页版没有原生桥，保持 localStorage 单轨
+  const payload = JSON.stringify({
+    v: 1,
+    favs: state.favs,
+    history: state.history,
+    updatedAt: Date.now()
+  }, null, 2);
+  nativeBridge.postMessage({ action: 'save', file: PREFS_FILE, content: payload }).catch(() => {});
+}
+
 function savePrefs() {
   try {
     localStorage.setItem(FAV_KEY, JSON.stringify(state.favs));
     localStorage.setItem(HIS_KEY, JSON.stringify(state.history));
   } catch (e) { /* 隐私模式下忽略 */ }
+  clearTimeout(prefsFlushTimer);
+  prefsFlushTimer = setTimeout(flushPrefsToDisk, 400);
+}
+
+/* 启动时把磁盘副本读回来。
+ * - 文件不存在（首次运行新版本）→ 把 localStorage 现有内容写过去，完成迁移
+ * - 文件存在 → 以文件为准
+ * - 文件里某个数组为空、本地非空 → 认定为异常（被清空），保留本地并回写，避免误删收藏
+ */
+async function syncPrefsFromDisk() {
+  if (!nativeBridge) return false;
+  let disk = null;
+  try {
+    const res = await fetch('./playlists/' + PREFS_FILE, { cache: 'no-store' });
+    if (res.ok) disk = await res.json();
+  } catch (e) { /* 读不到按不存在处理 */ }
+
+  if (!disk) {
+    if (state.favs.length || state.history.length) flushPrefsToDisk();
+    return false;
+  }
+
+  const diskFavs = Array.isArray(disk.favs) ? disk.favs : [];
+  const diskHist = Array.isArray(disk.history) ? disk.history : [];
+  let changed = false;
+  let needWriteBack = false;
+
+  if (diskFavs.length || !state.favs.length) {
+    if (JSON.stringify(diskFavs) !== JSON.stringify(state.favs)) {
+      state.favs = diskFavs;
+      changed = true;
+    }
+  } else {
+    needWriteBack = true;
+  }
+  if (diskHist.length || !state.history.length) {
+    if (JSON.stringify(diskHist) !== JSON.stringify(state.history)) {
+      state.history = diskHist;
+      changed = true;
+    }
+  } else {
+    needWriteBack = true;
+  }
+
+  if (needWriteBack) flushPrefsToDisk();
+
+  if (changed) {
+    try {
+      localStorage.setItem(FAV_KEY, JSON.stringify(state.favs));
+      localStorage.setItem(HIS_KEY, JSON.stringify(state.history));
+    } catch (e) {}
+    renderGroups();
+    renderList();
+  }
+  return changed;
 }
 const favKeyOf = (cat, name) => cat + '::' + name;
 const isFav = (cat, name) => state.favs.includes(favKeyOf(cat, name));
