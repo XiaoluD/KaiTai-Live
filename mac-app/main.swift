@@ -466,6 +466,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 否则拼音的字母键会被当成快捷键吞掉。
     private var webIsEditing = false
     private var keyMonitor: Any?
+    /// 最近一次由菜单触发的动作名，只给热键自检用（区分「菜单没绑对」和「事件被抢走」）
+    private var lastMenuAction = ""
+    private var hotkeyTestDone = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
@@ -677,8 +680,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     // 自检：IPTV_MENU_TEST=1 时 3 秒后逐个检查菜单接线并触发「设置…」，
     // 验证 target/action → menuAction → evaluateJavaScript 这条链路
     func applicationDidBecomeActive(_ notification: Notification) {
+        if ProcessInfo.processInfo.environment["IPTV_HOTKEY_TEST"] != nil && !hotkeyTestDone {
+            hotkeyTestDone = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                self?.runHotkeyTest()
+            }
+            return
+        }
         guard ProcessInfo.processInfo.environment["IPTV_MENU_TEST"] != nil else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+        // 7 秒：等 AppKit 把系统项注入完、几轮 strip 也跑完，再打印才有意义
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in
             guard let main = NSApp.mainMenu else {
                 NSLog("[IPTV] 菜单自检失败: mainMenu 为空")
                 return
@@ -686,10 +697,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             for item in main.items {
                 guard let sub = item.submenu else { continue }
                 for it in sub.items {
-                    NSLog("[IPTV] 菜单自检: [%@] %@ | target=%@ enabled=%@",
+                    NSLog("[IPTV] 菜单自检: [%@] %@ | target=%@ enabled=%@ key='%@' mask=%lu act=%@",
                           item.title, it.title,
                           it.target.map { String(describing: type(of: $0)) } ?? "nil",
-                          it.isEnabled ? "yes" : "no")
+                          it.isEnabled ? "yes" : "no",
+                          it.keyEquivalent, it.keyEquivalentModifierMask.rawValue,
+                          it.action.map(NSStringFromSelector) ?? "nil")
                     // 二级菜单（画质增强、睡眠定时）也要列出来，否则自检看不到它们
                     if let deep = it.submenu {
                         for d in deep.items {
@@ -726,6 +739,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
+    /// 热键自检（2026-11-30）：用户在界面上反馈「含 ⌘ 的菜单快捷键不生效」。
+    /// 用 NSApp.postEvent 把合成的 ⌘ 事件塞进真实事件队列 —— 这样会依次经过
+    /// 本地监视器（installKeyFallback）→ 菜单 performKeyEquivalent → 响应链，
+    /// 和真人按键的路径基本一致（而且不需要辅助功能权限）。
+    /// 判定方式：看日志里 「快捷键拦截: <动作>」 是否按投递顺序一条条出现。
+    private func runHotkeyTest() {
+        // (字符, shift, control, keyCode, 期望动作)
+        let cases: [(String, Bool, Bool, UInt16, String)] = [
+            ("p", false, false, 35, "pause"),
+            ("R", true, false, 15, "retry"),
+            ("D", true, false, 2, "fav"),
+            ("=", false, false, 24, "volup"),
+            ("-", false, false, 27, "voldown"),
+            ("C", true, false, 8, "copy"),
+            ("O", true, false, 31, "openbrowser"),
+            ("F", false, false, 3, "search"),
+            ("U", false, false, 32, "checkupd"),
+            ("U", true, false, 32, "update"),
+            (",", false, false, 43, "settings"),
+            ("f", false, true, 3, "fullscreen"),
+        ]
+        NSLog("[IPTV] 热键自检开始（窗口 #%ld, key=%@）",
+              window?.windowNumber ?? -1, window?.isKeyWindow == true ? "yes" : "no")
+        for (i, c) in cases.enumerated() {
+            let (ch, shift, ctl, code, expect) = c
+            var mods: NSEvent.ModifierFlags = [.command]
+            if shift { mods.insert(.shift) }
+            if ctl { mods.insert(.control) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 * Double(i + 1)) { [weak self] in
+                guard let self, let win = self.window else { return }
+                // 真机按键的 charactersIgnoringModifiers 带 Shift 的大写形态
+                guard let ev = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: mods,
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: win.windowNumber, context: nil,
+                    characters: ch, charactersIgnoringModifiers: ch,
+                    isARepeat: false, keyCode: code) else { return }
+                self.lastMenuAction = ""
+                NSApp.postEvent(ev, atStart: false)
+                NSLog("[IPTV] 热键自检 投递 %@ key=%u mask=%lu 期望动作=%@",
+                      ch, code, mods.rawValue, expect)
+            }
+        }
+        let wait = 0.4 * Double(cases.count) + 2.0
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            // 收尾：确认网页侧还活着、⌘F 之后焦点确实落在搜索框
+            self?.webView?.evaluateJavaScript(
+                "JSON.stringify({act:document.activeElement&&document.activeElement.id," +
+                "menu:typeof window.__kaitaiMenu,key:typeof window.__kaitaiKey})") { r, _ in
+                NSLog("[IPTV] 热键自检 收尾: %@", String(describing: r))
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    NSLog("[IPTV] 热键自检结束，退出")
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+    }
+
     /// 从别的 App 切回来时，焦点可能停在窗口本身而不是网页上，
     /// 这时快捷键会整体失灵。只在「firstResponder 就是窗口」时纠正，
     /// 网页内部（搜索框等）已有的焦点一律不动。
@@ -743,16 +814,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func installKeyFallback() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
             guard let self, let win = self.window, ev.window === win else { return ev }
+
+            // ① ⌘ 系列（2026-11-30 晚追加）：不再依赖菜单 keyEquivalent。
+            //    实测 mainMenu.performKeyEquivalent 对「⇧⌘D」只有在字符传小写时才命中，
+            //    而真机按键的 charactersIgnoringModifiers 是大写 "D" —— 也就是带 Shift 的
+            //    组合键在真机上永远匹配不上。再加上中文输入法可能整体吞键、WKWebView 会抢
+            //    ⌘F/⌘= 这类，菜单那条路太不可控。这里统一在进程内拦截：
+            //    精确匹配 keyCode + 修饰键 → 直接走网页已有的 window.__kaitaiMenu。
+            if ev.modifierFlags.contains(.command) {
+                guard let act = Self.cmdShortcut(for: ev) else { return ev }
+                self.runShortcutAction(act)
+                return nil
+            }
+
+            // ② 裸键（空格 / 方向键 / 数字 / f m r e）。
+            //    搜索框在输入时必须全部放行，否则拼音的字母键会被当快捷键吞掉。
             guard !self.webIsEditing else { return ev }
-            // 带 ⌘ / ⌃ / ⌥ 的组合键留给菜单系统（⌘F、⌃⌘F、⌘= 等）
-            let mods: NSEvent.ModifierFlags = [.command, .control, .option]
-            if !ev.modifierFlags.intersection(mods).isEmpty { return ev }
             guard let key = Self.shortcutKey(for: ev.keyCode) else { return ev }
             self.webView?.evaluateJavaScript(
                 "window.__kaitaiKey && window.__kaitaiKey('\(key)');", completionHandler: nil)
             return nil
         }
     }
+
+    /// ⌘ 组合键 → 动作名。只认精确的修饰键组合，其余（⌘Q / ⌘H / ⌘C / ⌘V / ⌘A …）一律放行，
+    /// 免得把系统与输入框行为一起改坏。
+    private static func cmdShortcut(for ev: NSEvent) -> String? {
+        let m = ev.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard m.contains(.command), !m.contains(.option) else { return nil }
+        let shift = m.contains(.shift)
+        if m.contains(.control) {
+            // ⌃⌘F 全屏
+            return (ev.keyCode == 3 && !shift) ? "fullscreen" : nil
+        }
+        switch (ev.keyCode, shift) {
+        case (35, false): return "pause"        // ⌘P
+        case (15, false): return "reload"       // ⌘R
+        case (15, true): return "retry"         // ⇧⌘R
+        case (2, true): return "fav"            // ⇧⌘D
+        case (24, false): return "volup"        // ⌘=
+        case (27, false): return "voldown"      // ⌘-
+        case (8, true): return "copy"           // ⇧⌘C
+        case (3, false): return "search"        // ⌘F
+        case (32, false): return "checkupd"     // ⌘U
+        case (32, true): return "update"        // ⇧⌘U
+        case (43, false): return "settings"     // ⌘,
+        case (31, true): return "openbrowser"   // ⇧⌘O
+        default: return nil
+        }
+    }
+
+    /// 执行一个动作名：大部分直接转给网页的 __kaitaiMenu（和菜单点选走同一套实现），
+    /// 少数必须原生做的（全屏 / 重新载入 / 交给浏览器）在这里分流。
+    private func runShortcutAction(_ act: String) {
+        NSLog("[IPTV] 快捷键拦截: %@", act)
+        switch act {
+        case "fullscreen":
+            window?.toggleFullScreen(nil)
+        case "reload":
+            webView?.reload()
+        case "openbrowser":
+            openCurrentURLInBrowser(NSMenuItem())
+        default:
+            let json = "['" + act + "']"
+            webView?.evaluateJavaScript(
+                "window.__kaitaiMenu && window.__kaitaiMenu(\(json));", completionHandler: nil)
+        }
+    }
+
 
     /// keyCode → 网页约定的键名。只列快捷键用得到的键，其余返回 nil 表示放行。
     private static func shortcutKey(for code: UInt16) -> String? {
@@ -827,6 +956,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         playMenu.addItem(menuItem("音量 +", action: "volup", key: "="))
         playMenu.addItem(menuItem("音量 −", action: "voldown", key: "-"))
         playMenu.addItem(.separator())
+
+        // 睡眠定时：看电视看到睡着是刚需，到点只暂停。
+        // 2026-11-30 从「显示」挪到这里 —— 它属于播放控制，跟音量/暂停是一类。
+        let sleepItem = NSMenuItem(title: "睡眠定时", action: nil, keyEquivalent: "")
+        let sleepMenu = NSMenu(title: "睡眠定时")
+        sleepMenu.addItem(menuItem("关闭定时", action: "sleep-off", key: ""))
+        sleepMenu.addItem(menuItem("30 分钟后暂停", action: "sleep-30", key: ""))
+        sleepMenu.addItem(menuItem("60 分钟后暂停", action: "sleep-60", key: ""))
+        sleepMenu.addItem(menuItem("90 分钟后暂停", action: "sleep-90", key: ""))
+        sleepItem.submenu = sleepMenu
+        playMenu.addItem(sleepItem)
+        playMenu.addItem(.separator())
+
         playMenu.addItem(menuItem("复制当前频道直链", action: "copy", key: "c", shift: true))
         playMenu.addItem(menuItem("在浏览器打开当前直链", action: "", key: "o", shift: true,
                                   selector: #selector(openCurrentURLInBrowser(_:))))
@@ -861,21 +1003,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         rl.target = self  // 不设 target 走 responder chain 无人响应 reload:，菜单会一直无效
         viewMenu.addItem(rl)
         viewMenu.addItem(.separator())
-        let fs = NSMenuItem(title: "全屏", action: #selector(toggleFullScreen(_:)),
+        // 全屏：用「自己的」selector，不能直接用 toggleFullScreen:（2026-11-30 实测）——
+        // AppKit 会把 action 为 toggleFullScreen: 的项当成系统项收养，把
+        // keyEquivalentModifierMask 改成 .function，菜单里就不显示 ⌃⌘F 了。
+        let fs = NSMenuItem(title: "全屏", action: #selector(toggleFullScreenMenu(_:)),
                             keyEquivalent: "f")
         fs.keyEquivalentModifierMask = [.control, .command]
+        fs.target = self
         viewMenu.addItem(fs)
-
-        // 睡眠定时：看电视看到睡着是刚需，到点只暂停
-        let sleepItem = NSMenuItem(title: "睡眠定时", action: nil, keyEquivalent: "")
-        let sleepMenu = NSMenu(title: "睡眠定时")
-        sleepMenu.addItem(menuItem("关闭定时", action: "sleep-off", key: ""))
-        sleepMenu.addItem(menuItem("30 分钟后暂停", action: "sleep-30", key: ""))
-        sleepMenu.addItem(menuItem("60 分钟后暂停", action: "sleep-60", key: ""))
-        sleepMenu.addItem(menuItem("90 分钟后暂停", action: "sleep-90", key: ""))
-        sleepItem.submenu = sleepMenu
-        viewMenu.addItem(sleepItem)
-
         viewItem.submenu = viewMenu
         mainMenu.addItem(viewItem)
 
@@ -883,9 +1018,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // 注入时机晚于 buildMenu，所以先延迟清一次；menuWillOpen 里再兜一次底。
         let vm = viewMenu
         let em = editMenu
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            AppDelegate.stripSystemItems(vm)
-            AppDelegate.stripSystemItems(em)
+        for delay in [1.0, 3.0, 6.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                AppDelegate.stripSystemItems(vm)
+                AppDelegate.stripSystemItems(em)
+            }
         }
 
         NSApp.mainMenu = mainMenu
@@ -926,6 +1063,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return
         }
         NSLog("[IPTV] 菜单动作: %@", act)
+        lastMenuAction = act
         webView?.evaluateJavaScript(
             "window.__kaitaiMenu && window.__kaitaiMenu(\(json));",
             completionHandler: { _, err in
@@ -938,28 +1076,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// AppKit 往菜单里塞系统项：view 菜单一个「全屏」、编辑菜单一堆 AutoFill/听写/表情。
     /// 坑：注入项的标题会跟随系统语言——中文系统下是「全屏」而不是 "Enter Full Screen"，
     /// 所以不能按英文标题匹配（2026-11-30 实测踩到，菜单里出现两个「全屏」）。
-    /// 改为按 action 识别：留着自建那个（target 非空），其余同 action 的删掉。
+    /// 改为按 action 识别：自建项用的是 toggleFullScreenMenu(_:)，同 action 的即系统注入项。
     func menuWillOpen(_ menu: NSMenu) {
         AppDelegate.stripSystemItems(menu)
     }
 
+    /// NSMenuDelegate 里真正「显示前必调」的是这个：AppKit 注入系统项的时机
+    /// 在窗口成为 key 之后（实测启动 1~3 秒内都有可能），光靠 buildMenu 里的
+    /// 定时清理会漏。这里每次要显示前再清一遍，保证用户看到的是唯一那份。
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        AppDelegate.stripSystemItems(menu)
+    }
+
     static func stripSystemItems(_ menu: NSMenu) {
-        var keptOwnFullScreen = false
-        for item in menu.items where item.action == #selector(NSWindow.toggleFullScreen(_:)) {
-            if item.target != nil && !keptOwnFullScreen {
-                keptOwnFullScreen = true
-                continue
-            }
-            menu.removeItem(item)
+        // 全屏项：自建项的 action 是 toggleFullScreenMenu(_:)。AppKit 会把它
+        // 「克隆」一份插到前面，并且把克隆体的 keyEquivalentModifierMask 改成 .function
+        // （菜单里就不显示 ⌃⌘F 了）—— 两份的 action 完全一样，只能靠掩码区分：
+        // 保留带 ⌘ 的那份，其余删掉。
+        let fsItems = menu.items.filter { $0.action == #selector(toggleFullScreenMenu(_:)) }
+        if fsItems.count > 1 {
+            let keep = fsItems.first { $0.keyEquivalentModifierMask.contains(.command) } ?? fsItems[0]
+            fsItems.filter { $0 !== keep }.forEach { menu.removeItem($0) }
         }
         // 系统塞进「编辑」的：自动填充、听写、表情符号。直播软件用不上，留着只是噪音
         let junk: Set<String> = ["AutoFill", "Start Dictation…", "Start Dictation", "Emoji & Symbols"]
-        for item in menu.items where junk.contains(item.title) {
-            menu.removeItem(item)
-        }
+        menu.items.filter { junk.contains($0.title) }.forEach { menu.removeItem($0) }
     }
 
     @objc private func toggleFullScreen(_ sender: Any?) {
+        window?.toggleFullScreen(nil)
+    }
+
+    /// 菜单「显示 → 全屏」用这个（刻意与系统 selector 区分，见 buildMenu 里的说明）
+    @objc private func toggleFullScreenMenu(_ sender: Any?) {
         window?.toggleFullScreen(nil)
     }
 

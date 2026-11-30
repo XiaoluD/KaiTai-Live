@@ -365,7 +365,7 @@ window.__kaitaiMenu = function (action) {
     // 音量（菜单「播放 → 音量 ±」，与 ←→ 同样的步长 5）
     case 'volup': applyVolume(Math.min(100, curVol() + 5), true); break;
     case 'voldown': applyVolume(Math.max(0, curVol() - 5), true); break;
-    // 睡眠定时（菜单「显示 → 睡眠定时」）
+    // 睡眠定时（菜单「播放 → 睡眠定时」）
     case 'sleep-off': setSleep(0); break;
     case 'sleep-30': setSleep(30); break;
     case 'sleep-60': setSleep(60); break;
