@@ -1,16 +1,30 @@
 {
-  "updated": "2026-11-24",
-  "note": "页面按 type 区分：public=公共源（别人维护），self=自建（服务端已逐条实测的精选清单）。sources 数组顺序就是界面按钮顺序。带 url 的源支持「更新源」一键重新拉取；sync:true 的源还会在 App 启动时静默比对同步；trusted:true 表示服务端已验过，更新时跳过客户端 <video> 实测（避免误杀组播源）。removed:true 的条目只留档不显示。",
+  "updated": "2026-12-01",
+  "note": "这里只放「内置源」（随包发布、只读）。用户自己加的源另存一份：App 落盘到 playlists/sources-local.json，网页/PWA 存 localStorage，启动时合并进 state.sources。字段含义——builtin:内置源，不可删除；enabled:是否参与聚合，false 的源不加载但保留配置；default:聚合频道默认走这个源的线路；file:相对 web/ 的清单路径（App 写盘只允许 playlists/ 下的扁平文件名）；url:远程地址，有它才支持「更新源」一键重拉；sync:启动时静默比对远程清单；trusted:服务端已验过，更新时跳过客户端实测。",
   "sources": [
     {
+      "id": "cctv",
+      "name": "央视",
+      "type": "builtin",
+      "builtin": true,
+      "default": true,
+      "enabled": true,
+      "file": "playlists/cctv.m3u",
+      "url": "https://***REDACTED***/playlists/cctv.m3u",
+      "trusted": false,
+      "note": "默认源 | 63 台：央视频公开频道 30（CCTV1-17 / 5+ / 4K / CGTN 六套 / CETV1 / 国学）+ 全国卫视 33 | 10 个会员剧场台匿名接口不可播，未收录 | 分片直连官方 CDN，不占服务器带宽"
+    },
+    {
       "id": "akira",
-      "name": "默认",
+      "name": "全网聚合",
       "type": "self",
+      "builtin": true,
+      "enabled": false,
       "file": "playlists/kaitai-0x152k.m3u",
       "url": "https://***REDACTED***/playlists/kaitai-0x152k.m3u",
       "sync": true,
       "trusted": true,
-      "note": "自托管聚合源（基于开源项目 akira），本项目唯一源 | 667 频道，分组跟随上游透传 | 视频分片直连 CDN，不占用服务器带宽 | 节目单走同一站点 | 旧聚合清单见 git 历史（e3ca436 及更早）"
+      "note": "可选源，默认停用（在「设置 → 播放源」里打开） | 自托管聚合清单，667 频道，含各省地方台、港澳台、少儿体育等 | 视频分片直连 CDN"
     }
   ]
 }

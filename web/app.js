@@ -4,13 +4,11 @@ const $ = (id) => document.getElementById(id);
 
 const state = {
   sources: [],
-  activeSource: null,
-  channels: [],
-  groups: [],
-  activeGroup: '',
-  // 频道视图：跨源聚合 + 五大类
+  activeSource: null,        // 当前频道是从哪个源起的播，用于「记得上次频道」
+  // 频道视图：跨源聚合 + 分类
   aggregated: [],
-  activeCat: '央视频', // 进入程序默认打开央视（akira 内部分组名）
+  customCats: new Set(),     // 自定义源贡献的分类名，renderGroups 排序时优先
+  activeCat: '央视频',        // 进入程序默认打开央视源的央视频组（见 CNY_CAT）
   current: null,
   hls: null,
   timer: null,
@@ -25,6 +23,37 @@ const state = {
 let aggLoaded = false;
 
 const CATS = ['央视', '卫视', '地方台', '港澳台', '少儿', '体育', '国际', '央视景观', '教育', '文旅', '其他'];
+
+/* ---------- 播放源体系 ----------
+ *
+ * 内置源写死在 web/sources.json（随包发布、只读）；用户自己加的源另存一份：
+ *   App（macOS/Win）→ playlists/sources-local.json
+ *     macOS 的 StaticServer 对 playlists/ 走 overlay 目录（见 main.swift），
+ *     Windows 的 save 直接写 web/playlists/，两边都能被 fetch('./playlists/…') 读到
+ *   网页/PWA → localStorage
+ * 启动时两者合并成 state.sources，内置源在前、自定义源在后（仅影响列表展示，
+ * 分类排序另有规则，见 renderGroups）。
+ */
+const LOCAL_SRC_KEY = 'kaitai-sources-local-v1';
+const LOCAL_SRC_FILE = 'playlists/sources-local.json';
+
+/* 央视源的分类名。这一组要按台号 1→17 排，不能跟其他分类一样按热度 */
+const CNY_CAT = '央视频';
+
+/* 央视台号排序键：CCTV5+ 排在 CCTV5 与 CCTV6 之间，4K/CGTN/付费剧场/CETV 依次靠后。
+ * 负向断言必须同时挡数字和字母：CCTV4K超高清 既不能被当成 CCTV4（挡字母），
+ * 也不能让 CCTV-1 这类补零写法漏掉（挡数字） */
+function cctvRank(name) {
+  const n = String(name || '').toUpperCase().replace(/\s/g, '');
+  const m = /^CCTV(\d{1,2})(\+)?(?![A-Z0-9])/.exec(n);
+  if (m) return parseInt(m[1], 10) * 10 + (m[2] ? 5 : 0);
+  const k = /^CCTV(\d{1,2})K/.exec(n);          // CCTV4K超高清 / CCTV8K超高清
+  if (k) return 900 + parseInt(k[1], 10);
+  if (/^CGTN/.test(n)) return 1000;
+  if (/^CCTV/.test(n)) return 1100;             // 风云剧场 / 第一剧场 / 怀旧剧场 等付费频道
+  if (/^CETV/.test(n)) return 1200;
+  return 1300;                                   // 国学频道等
+}
 
 /* 频道视图的分类规则：优先用清单自带的 group-title（akira 源已按 11 类分好），
  * 名称规则只做兜底（其他源/无分组时按名判断）。
@@ -59,11 +88,65 @@ function normName(name) {
     .replace(/(超清|高清|标清|蓝光|fhd|uhd|hd|4k|8k|50fps|60fps)$/i, '');
 }
 
+/* 参与聚合的源：enabled !== false。停用的源保留配置但完全不读文件 */
+function enabledSources() {
+  return state.sources.filter((s) => s && s.file && s.enabled !== false);
+}
+
+/* 聚合顺序 ≠ 列表展示顺序：自定义源排前面，让用户自己定义的分类优先出现 */
+function sourcesForAgg() {
+  return enabledSources().slice()
+    .sort((a, b) => (a.builtin ? 1 : 0) - (b.builtin ? 1 : 0));
+}
+
+/* 读自定义源：App 优先读盘（macOS 走 overlay 目录、Win 读 web/playlists/），
+   读不到再退回 localStorage；网页/PWA 只有 localStorage。
+   返回 { list, builtinEnabled }——后者是内置源的启用开关覆盖值。 */
+async function loadLocalSources() {
+  let raw = '';
+  if (nativeBridge) {
+    try {
+      const r = await fetch('./' + LOCAL_SRC_FILE, { cache: 'no-store' });
+      if (r.ok) raw = (await r.text()).trim();
+    } catch (e) { /* 首次运行文件还不存在，正常 */ }
+  }
+  if (!raw) {
+    try { raw = localStorage.getItem(LOCAL_SRC_KEY) || ''; } catch (e) {}
+  }
+  if (!raw) return { list: [], builtinEnabled: {} };
+  let cfg = null;
+  try { cfg = JSON.parse(raw); } catch (e) { return { list: [], builtinEnabled: {} }; }
+  const list = (Array.isArray(cfg && cfg.sources) ? cfg.sources : [])
+    .filter((s) => s && !s.removed && s.file)
+    .map((s) => Object.assign({}, s, { type: 'custom', builtin: false, enabled: s.enabled !== false }));
+  const be = (cfg && cfg.builtinEnabled && typeof cfg.builtinEnabled === 'object') ? cfg.builtinEnabled : {};
+  return { list, builtinEnabled: be };
+}
+
+/* 写自定义源：App 落盘 + localStorage 双写（localStorage 兼作读盘失败时的缓存）。
+   清单内容不在这里，另存 playlists/custom-<id>.m3u。 */
+async function saveLocalSources(list) {
+  const payload = {
+    updated: new Date().toISOString().slice(0, 10),
+    note: '用户自定义播放源。清单文件是同目录的 custom-<id>.m3u。删源只移除这里的条目，清单文件保留（同名重加可复用）。builtinEnabled 存内置源（sources.json 里的源）的启用开关覆盖值。',
+    builtinEnabled: builtinEnabled,
+    sources: list.map((s) => ({
+      id: s.id, name: s.name, type: 'custom', file: s.file,
+      url: s.url, enabled: s.enabled !== false, addedAt: s.addedAt
+    }))
+  };
+  const json = JSON.stringify(payload, null, 2);
+  try { localStorage.setItem(LOCAL_SRC_KEY, json); } catch (e) {}
+  if (nativeBridge) {
+    await nativeBridge.postMessage({ action: 'save', file: LOCAL_SRC_FILE, content: json });
+  }
+}
+
 /* 把所有源的 m3u 一次性拉下来聚合成频道列表（频道视图数据底座） */
 async function loadAllSources() {
   if (aggLoaded) return;
   $('count').textContent = '聚合所有源…';
-  const results = await Promise.all(state.sources.map(async (s) => {
+  const results = await Promise.all(sourcesForAgg().map(async (s) => {
     const meta = { tvgUrl: '', catchup: '', catchupSource: '' };
     try {
       // 网页/PWA 的「更新源」结果存本地：优先用本机最新实测列表，覆盖服务器文件
@@ -87,6 +170,7 @@ async function loadAllSources() {
   // 同频道的多线路仍可通过播放页的「换线路」找到（按 normName 动态关联）
   state.aggregated = [];
   for (const { src, channels } of results) {
+    src.channelCount = channels.length;   // 源管理面板直接显示这个数，省得为计数再解析一遍
     for (const ch of channels) {
       if (!normName(ch.name)) continue;
       state.aggregated.push({
@@ -105,10 +189,30 @@ async function loadAllSources() {
     }
   }
 
-  // 排序：只按清单原生分组出现顺序（跟随 akira 内部分组），组内保持源 m3u 原生条序不重排
-  // —— 与《IPTV频道分类一比一清单》Excel 的分组对比逐行一致
+  // 自定义源产出的分类单独记一份：分类行排序时它们优先（避免每次渲染都重扫 items）
+  state.customCats = new Set();
+  for (const { src, channels } of results) {
+    if (src.builtin) continue;
+    for (const ch of channels) {
+      const c = (ch.group || '').trim() || classifyChannel(ch.name, ch.group);
+      if (c) state.customCats.add(c);
+    }
+  }
+
+  // 排序：按清单原生分组出现顺序（自定义源在前、内置源在后，见 sourcesForAgg），
+  // 组内保持源 m3u 原生条序。央视频这一组例外，紧随其后按台号重排。
   const groupOrder = [...new Set(state.aggregated.map((a) => a.cat))];
   state.aggregated.sort((a, b) => groupOrder.indexOf(a.cat) - groupOrder.indexOf(b.cat));
+
+  // 央视频组内按台号 1→17 排：清单里的顺序跟随上游，不保证是台号序
+  const idx = [];
+  state.aggregated.forEach((a, i) => { if (a.cat === CNY_CAT) idx.push(i); });
+  if (idx.length > 1) {
+    const block = idx.map((i) => state.aggregated[i])
+      .sort((x, y) => cctvRank(x.name) - cctvRank(y.name));
+    idx.forEach((i, k) => { state.aggregated[i] = block[k]; });
+  }
+
   aggLoaded = true;
 }
 
@@ -124,16 +228,19 @@ function premiumLogo(name) {
   return '';
 }
 
-/* 聚合频道默认线路：优先「默认」源，其次按 sources.json 顺序取第一个。
+/* 聚合频道默认线路：优先「默认」源（sources.json 里 default:true 的那条，现在是央视源），
+   其次按 sources.json 顺序取第一个。
    浏览器/PWA 没有播放内核，<video> 解不了 FLV 直播流——默认线路优先挑 HLS/MP4 */
 function pickDefaultItem(agg) {
-  const def = agg.items.find((it) => it.src.name === '默认' || it.src.id === 'self-iptv-api');
+  const enabled = agg.items.filter((it) => it.src.enabled !== false);
+  const pool = enabled.length ? enabled : agg.items;
+  const def = pool.find((it) => it.src.default || it.src.name === '默认' || it.src.id === 'self-iptv-api');
   if (def) return def;
   if (!hasEmbeddedPlayer) {
-    const playable = agg.items.find((it) => /\.(m3u8|mp4)(\?|$)/i.test(it.ch.url));
+    const playable = pool.find((it) => /\.(m3u8|mp4)(\?|$)/i.test(it.ch.url));
     if (playable) return playable;
   }
-  return agg.items[0];
+  return pool[0];
 }
 
 /* ---------- 外部播放器（macOS app 有原生桥；Windows app 走 WebView2 桥） ---------- */
@@ -584,10 +691,17 @@ async function initApp() {
     const res = await fetch('./sources.json', { cache: 'no-store' });
     if (!res.ok) throw new Error('sources.json ' + res.status);
     const cfg = await res.json();
-    // 留档条目（removed:true）和没有 file 的半成品都不渲染成按钮
-    state.sources = (Array.isArray(cfg.sources) ? cfg.sources : []).filter(
-      (s) => s && !s.removed && s.file
-    );
+    // 留档条目（removed:true）和没有 file 的半成品都不渲染
+    const builtin = (Array.isArray(cfg.sources) ? cfg.sources : [])
+      .filter((s) => s && !s.removed && s.file)
+      .map((s) => Object.assign({}, s, { builtin: true }));
+    // 内置源在前、自定义源在后：这个顺序只影响「设置 → 播放源」列表和更新顺序，
+    // 聚合与分类排序另有规则（见 sourcesForAgg / renderGroups）
+    const local = await loadLocalSources();
+    builtinEnabled = local.builtinEnabled || {};
+    // sources.json 是只读的，用户在面板里改的启用开关存在本地，合并时盖回去
+    builtin.forEach((s) => { if (s.id in builtinEnabled) s.enabled = builtinEnabled[s.id]; });
+    state.sources = builtin.concat(local.list);
   } catch (err) {
     $('count').textContent = '配置读取失败';
     setOverlay('缺少 sources.json', '请确认 web/sources.json 已随站点一起部署。', true);
@@ -628,7 +742,9 @@ async function initApp() {
 /* 渲染侧边栏。播放源视图已移除，固定走频道视图（跨源聚合） */
 function renderView() {
   $('catTitle').textContent = '分类';
-  loadAllSources().then(() => { renderGroups(); renderList(); });
+  // 聚合完成后顺便把源列表也刷一遍：设置面板在 initApp 里就先绑定了，
+  // 那时 channelCount 还没算出来，面板上会显示「待加载」
+  loadAllSources().then(() => { renderGroups(); renderList(); renderSourceList(); });
 }
 
 /* 应用自更新：检查 GitHub Releases → 可升级时按钮变成「升级到 vX.Y.Z」 */
@@ -919,6 +1035,9 @@ function bindSettingsUI() {
   sw('setAutoCheck', 'autoCheck');
   sw('setAutoInstall', 'autoInstall');
 
+  // 「播放源」区块：列表 + 添加表单（内置源只能启用/停用，自定义源可增删）
+  bindSourceManager(syncers);
+
   // 设置面板里的「更新播放源」：关面板后在侧边栏底部状态区看进度
   $('setUpdateSources').addEventListener('click', () => {
     const b = $('update');
@@ -948,6 +1067,226 @@ function syncSettingsUI() {
   const list = window.__settingsSyncers || [];
   for (const fn of list) { try { fn(); } catch (e) {} }
 }
+
+/* ---------- 播放源管理（设置 → 播放源） ----------
+ *
+ * 内置源来自 sources.json，只能启用/停用（文件随包发布、装完就是只读）；
+ * 自定义源可增删，元数据存 playlists/sources-local.json，清单内容存 playlists/custom-<id>.m3u。
+ *
+ * 注意：这里不能用 confirm()。macOS 侧没有实现 WKUIDelegate 的 runJavaScriptConfirmPanel，
+ * 未实现的 JS 弹窗在 WKWebView 里直接静默返回 false——删源按钮会「点了没反应」。
+ * 所以删除做成两次点击确认（第一次变成「确认删除」，3 秒后自己收回）。
+ */
+
+// 内置源的启用开关覆盖值。sources.json 不能改，用户的改动只能存本地
+let builtinEnabled = {};
+
+function makeSourceId() {
+  return 'c-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+/* 统一取清单文本：App 走原生桥（ATS 放行、无跨域限制），网页/PWA 只能 fetch */
+async function fetchPlaylistText(url) {
+  if (nativeBridge) {
+    const dl = await nativeBridge.postMessage({ action: 'download', urls: [url] });
+    const t = dl && dl.texts && dl.texts[url];
+    if (t) return t;
+    const err = (dl && dl.errors && dl.errors[url]) || '没有返回内容';
+    throw new Error(err);
+  }
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return await res.text();
+}
+
+/* 源变更后统一走这里：聚合缓存作废 → 重算 → 分类行/频道列表/源列表一起重画 */
+function refreshAfterSourceChange() {
+  aggLoaded = false;
+  return loadAllSources().then(() => {
+    renderGroups();
+    renderList();
+    renderSourceList();
+  });
+}
+
+async function toggleSource(s) {
+  s.enabled = s.enabled === false;   // 取反
+  if (s.builtin) builtinEnabled[s.id] = s.enabled;   // 内置源只能记覆盖值（sources.json 只读）
+  await saveLocalSources(state.sources.filter((x) => !x.builtin));
+  await refreshAfterSourceChange();
+}
+
+async function addCustomSource(name, url) {
+  const id = makeSourceId();
+  const file = 'playlists/custom-' + id + '.m3u';
+  const raw = await fetchPlaylistText(url);
+  const channels = parseM3U(raw);
+  if (!channels.length) throw new Error('这个链接解析不出频道，确认给的是 m3u / m3u8 清单');
+
+  // 添加时不逐个实测：一个源几十上百条，<video> 试播要几分钟。
+  // 原文先落盘，用户想筛掉死链可以点「设置 → 更新播放源」，那条链路会做实测。
+  if (nativeBridge) {
+    await nativeBridge.postMessage({ action: 'save', file, content: raw });
+  } else {
+    const ov = readPlaylistOverrides();
+    ov[id] = raw;
+    try { localStorage.setItem(PLAYLIST_OVERRIDES_KEY, JSON.stringify(ov)); } catch (e) {}
+  }
+
+  state.sources.push({
+    id, name, type: 'custom', builtin: false, enabled: true,
+    file, url, addedAt: Date.now(), channelCount: channels.length
+  });
+  await saveLocalSources(state.sources.filter((x) => !x.builtin));
+  await refreshAfterSourceChange();
+  return channels.length;
+}
+
+async function removeCustomSource(s) {
+  state.sources = state.sources.filter((x) => x.id !== s.id);
+  const ov = readPlaylistOverrides();
+  if (ov[s.id]) { delete ov[s.id]; try { localStorage.setItem(PLAYLIST_OVERRIDES_KEY, JSON.stringify(ov)); } catch (e) {} }
+  await saveLocalSources(state.sources.filter((x) => !x.builtin));
+  await refreshAfterSourceChange();
+  // 清单文件不删：App 侧没有 delete 通道，playlists/custom-*.m3u 留着也占不了多少空间，
+  // 而且同名重加还能直接复用
+  toast('已删除源「' + s.name + '」');
+}
+
+/* 画「设置 → 播放源」的源列表 */
+function renderSourceList() {
+  const box = $('srcList');
+  if (!box) return;
+  box.innerHTML = '';
+
+  if (!state.sources.length) {
+    const empty = document.createElement('div');
+    empty.className = 'src-empty';
+    empty.textContent = '还没有任何源。点下面添加一个自定义源，或在 sources.json 里补内置源。';
+    box.appendChild(empty);
+    return;
+  }
+
+  state.sources.forEach((s) => {
+    const row = document.createElement('div');
+    row.className = 'src-item' + (s.enabled === false ? ' off' : '');
+
+    const main = document.createElement('div');
+    main.className = 'src-main';
+
+    const nm = document.createElement('div');
+    nm.className = 'src-name';
+    nm.appendChild(document.createTextNode(s.name || s.id));
+    const tag = document.createElement('span');
+    tag.className = 'src-tag' + (s.builtin ? '' : ' custom');
+    tag.textContent = s.builtin ? '内置' : '自定义';
+    nm.appendChild(tag);
+    if (s.default) {
+      const d = document.createElement('span');
+      d.className = 'src-tag def';
+      d.textContent = '默认线路';
+      nm.appendChild(d);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'src-meta';
+    if (s.enabled === false) {
+      meta.textContent = '已停用 · 重新打开后参与聚合';
+    } else {
+      const n = s.channelCount ? s.channelCount + ' 个频道' : '待加载';
+      meta.textContent = n + (s.url ? ' · 支持一键更新' : ' · 仅本地文件');
+    }
+    main.append(nm, meta);
+
+    const ops = document.createElement('div');
+    ops.className = 'src-ops';
+
+    const sw = document.createElement('button');
+    sw.className = 'switch';
+    sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-checked', String(s.enabled !== false));
+    sw.title = s.enabled === false ? '启用这个源' : '停用这个源';
+    sw.appendChild(document.createElement('span'));
+    sw.addEventListener('click', () => {
+      sw.disabled = true;
+      toggleSource(s).catch(() => { sw.disabled = false; });
+    });
+    ops.appendChild(sw);
+
+    if (!s.builtin) {
+      const del = document.createElement('button');
+      del.className = 'src-del';
+      del.type = 'button';
+      const label = () => { del.textContent = '✕'; del.classList.remove('armed'); del.title = '删除这个源'; };
+      label();
+      del.addEventListener('click', () => {
+        if (!del.classList.contains('armed')) {
+          // 第一次点：进入待确认态，3 秒内再点一次才真删
+          del.classList.add('armed');
+          del.textContent = '确认删除';
+          del.title = '再点一次删除「' + s.name + '」';
+          clearTimeout(del._t);
+          del._t = setTimeout(label, 3000);
+          return;
+        }
+        clearTimeout(del._t);
+        del.disabled = true;
+        removeCustomSource(s).catch(() => { del.disabled = false; label(); });
+      });
+      ops.appendChild(del);
+    }
+
+    row.append(main, ops);
+    box.appendChild(row);
+  });
+}
+
+function bindSourceManager(syncers) {
+  const form = $('srcForm');
+  const msg = $('srcMsg');
+  const nameEl = $('srcName');
+  const urlEl = $('srcUrl');
+  const submit = $('srcSubmit');
+  const toggle = $('srcAddToggle');
+  if (!form || !toggle || !submit) return;
+
+  const setFormOpen = (open) => {
+    form.hidden = !open;
+    toggle.textContent = open ? '收起' : '＋ 添加自定义源';
+    if (open) { msg.textContent = ''; nameEl.focus(); }
+  };
+  toggle.addEventListener('click', () => setFormOpen(form.hidden));
+  $('srcCancel').addEventListener('click', () => setFormOpen(false));
+
+  submit.addEventListener('click', async () => {
+    const name = nameEl.value.trim();
+    const url = urlEl.value.trim();
+    if (!name) { msg.textContent = '先给这个源起个名字'; nameEl.focus(); return; }
+    if (!/^https?:\/\//i.test(url)) { msg.textContent = '链接要以 http:// 或 https:// 开头'; urlEl.focus(); return; }
+    if (state.sources.some((s) => s.url === url)) { msg.textContent = '这个链接已经加过了'; return; }
+
+    submit.disabled = true;
+    msg.textContent = '下载清单…';
+    try {
+      const n = await addCustomSource(name, url);
+      nameEl.value = '';
+      urlEl.value = '';
+      setFormOpen(false);
+      toast('已添加源「' + name + '」：' + n + ' 个频道');
+    } catch (e) {
+      // 网页/PWA 最常见的失败是跨域（源站不给 Access-Control-Allow-Origin），
+      // 这里把话说清楚，免得以为是链接写错了
+      const text = String((e && e.message) || e);
+      msg.textContent = '添加失败：' + text +
+        (/Failed to fetch|NetworkError|跨域/i.test(text) ? '（源站不允许跨域，App 内添加不受此限制）' : '');
+    }
+    submit.disabled = false;
+  });
+
+  renderSourceList();
+  if (syncers) syncers.push(renderSourceList);
+}
+
 
 /* 恢复上次频道：记住 源 + 频道URL，启动后静默重放 */
 function rememberChannel() {
@@ -988,7 +1327,8 @@ function setupUpdateButton() {
   const st = $('updStatus');
   // 自建源现在也带 url（服务端精选清单），一并纳入更新范围——原先按 local 排除，
   // 导致「服务端补了 CCTV-5/6，App 里永远看不到」，这是 11-24 那次事故的根因
-  const remote = state.sources.filter((s) => s.url);
+  // 停用的源不参与：用户点「更新源」是刷新正在用的清单，没必要把 667 条的全量源也拉一遍
+  const remote = enabledSources().filter((s) => s.url);
 
   const run = async (ev) => {
     const btnEl = ev && ev.currentTarget;
@@ -998,8 +1338,9 @@ function setupUpdateButton() {
     try {
       await (nativeBridge ? runUpdate(remote, st) : runUpdateWeb(remote, st));
       st.textContent += ' · 用时 ' + Math.round((Date.now() - started) / 1000) + ' 秒';
-      if (state.activeSource) selectSource(state.activeSource);
-      else { aggLoaded = false; loadAllSources().then(() => { renderGroups(); renderList(); }); }
+      // 清单文件被覆盖了，聚合结果整份作废——原先走 selectSource 只重读当前源，
+      // 而列表早就不看 state.channels 了，结果是「更新成功但界面还是旧频道」
+      await refreshAfterSourceChange();
     } catch (e) {
       st.textContent = '更新失败：' + ((e && e.message) || e);
     }
@@ -1064,7 +1405,7 @@ async function runUpdate(remote, st) {
  */
 async function syncTrustedSources() {
   if (!nativeBridge) return false;
-  const targets = state.sources.filter((s) => s.sync && s.url && s.trusted);
+  const targets = enabledSources().filter((s) => s.sync && s.url && s.trusted);
   if (!targets.length) return false;
 
   let changed = 0;
@@ -1170,7 +1511,6 @@ async function runUpdateWeb(remote, st) {
     } catch (e) {
       throw new Error('本地存储空间不足，无法保存更新结果');
     }
-    parts.push(src.name + ' ' + channels.length + ' → ' + kept.length + ' 条');
   }
   st.textContent = parts.join('｜');
 }
@@ -1284,45 +1624,33 @@ async function setupExternalButton() {
 
 
 /* ---------- 载入播放列表 ---------- */
+/* 原先这里有一个 selectSource(src)：按源单独读清单、单独渲染分组。
+ * 2026-11-30 播放源视图移除后，侧边栏只走跨源聚合（loadAllSources + renderGroups），
+ * 这个函数的产物 state.channels / state.groups 已经没人读了 —— 保留它只会让
+ * 「更新源之后界面不刷新」这类 bug 反复出现，故删除。 */
 
-async function selectSource(src) {
-  state.activeSource = src;
-  document.querySelectorAll('.src').forEach((b) => {
-    b.classList.toggle('on', b.dataset.id === src.id);
+/* 分类行顺序（2026-12-01 需求）：
+ *   ① 自定义源贡献的分类，按源顺序/出现顺序原样靠前 —— 用户自己定的分类优先
+ *   ② 央视频：固定在自定义分类之后，组内频道按 CCTV 台号 1→17
+ *   ③ 其余分类按「热度」＝该分类下的频道条数降序（条数相同保持出现顺序）
+ *   「全部频道」由 renderGroups 固定放最末。
+ * 注意 cat 名可能同时被自定义源和内置源产出（比如两边都有「卫视」），
+ * 只要有一个自定义源用了它，就按自定义分类处理。 */
+function categoryOrder() {
+  const cats = [];
+  const count = new Map();
+  state.aggregated.forEach((a) => {
+    if (cats.indexOf(a.cat) < 0) cats.push(a.cat);
+    count.set(a.cat, (count.get(a.cat) || 0) + 1);
   });
-
-  $('count').textContent = '读取列表…';
-  $('list').innerHTML = '';
-
-  let text = '';
-  try {
-    const res = await fetch('./' + src.file, { cache: 'no-store' });
-    if (!res.ok) throw new Error(String(res.status));
-    text = await res.text();
-  } catch (err) {
-    $('count').textContent = '列表不可用';
-    setOverlay(
-      '这个源还没同步到服务器',
-      '缺少文件 ' + src.file + '（或返回 ' + err.message + '）。按 02-自建Fork/README.md 里的同步步骤拉一次即可。',
-      true
-    );
-    return;
-  }
-
-  state.channels = parseM3U(text);
-  if (!state.channels.length) {
-    $('count').textContent = '0 个频道';
-    setOverlay('列表为空', '文件解析不到有效频道，检查 ' + src.file + ' 的格式。', true);
-    return;
-  }
-
-  state.groups = [...new Set(state.channels.map((c) => c.group))];
-  state.activeGroup = '';
-  renderGroups();
-  renderList();
+  const custom = cats.filter((c) => state.customCats.has(c));
+  const rest = cats.filter((c) => !state.customCats.has(c) && c !== CNY_CAT);
+  rest.sort((a, b) => (count.get(b) || 0) - (count.get(a) || 0));
+  const out = custom.slice();
+  if (cats.indexOf(CNY_CAT) >= 0 && !state.customCats.has(CNY_CAT)) out.push(CNY_CAT);
+  return out.concat(rest);
 }
 
-/* 侧边栏第二区：播放源视图渲染分组行，频道视图渲染五大类 */
 /* 侧边栏第二区：分类行（收藏 / 最近观看 / 上游分组 / 全部） */
 function renderGroups() {
   const box = $('groups');
@@ -1348,11 +1676,17 @@ function renderGroups() {
   const favOnly = !!settings.favOnly;
   const nOf = (list) => list.filter((a) => !favOnly || isFav(a.cat, a.name)).length;
   mk(HIS_CAT, HIS_CAT, nOf(historyRows()));
-  const cats = [];
-  state.aggregated.forEach((a) => { if (!cats.includes(a.cat)) cats.push(a.cat); });
-  cats.forEach((c) => {
-    const list = state.aggregated.filter((a) => a.cat === c);
-    const n = nOf(list);
+
+  const order = categoryOrder();
+  // 选中的分类失效了（源被删/停用，清单改名）就退回第一个可用分类，
+  // 否则界面上没有任何分类处于选中态、列表空着且看不出为什么
+  if (state.activeCat && state.activeCat !== FAV_CAT && state.activeCat !== HIS_CAT
+      && order.indexOf(state.activeCat) < 0) {
+    state.activeCat = order[0] || '';
+  }
+
+  order.forEach((c) => {
+    const n = nOf(state.aggregated.filter((a) => a.cat === c));
     if (n > 0) mk(c, c, n);
   });
   mk('全部频道', '', nOf(state.aggregated));

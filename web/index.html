@@ -209,6 +209,28 @@
         </div>
       </div>
 
+      <div class="settings-section" id="setSrcSection">
+        <div class="section-label">播放源</div>
+        <!-- 源列表由 app.js 的 renderSourceList() 动态生成：每行是「名称 + 内置/自定义标签 +
+             频道数 + 启用开关」，自定义源多一个删除键（两次点击确认，见源码注释） -->
+        <div class="src-list" id="srcList"></div>
+        <div class="row src-add-row">
+          <div class="row-label">自定义源<em>粘贴 m3u 链接即可，分类按清单里的 group-title 走，排序靠前</em></div>
+          <button class="btn" id="srcAddToggle">＋ 添加自定义源</button>
+        </div>
+        <div class="src-form" id="srcForm" hidden>
+          <input id="srcName" class="src-input" type="text" maxlength="24" autocomplete="off"
+                 placeholder="源名称，例如「我的地方台」">
+          <input id="srcUrl" class="src-input" type="url" autocomplete="off" spellcheck="false"
+                 placeholder="m3u 链接，http:// 或 https:// 开头">
+          <div class="src-form-foot">
+            <span class="src-msg" id="srcMsg"></span>
+            <button class="btn" id="srcCancel">取消</button>
+            <button class="btn ok" id="srcSubmit">添加</button>
+          </div>
+        </div>
+      </div>
+
       <div class="settings-section">
         <div class="section-label">更新</div>
         <div class="row">

@@ -660,6 +660,71 @@ html[data-theme='dark'] .settings { background: var(--surface); border: 1px soli
   margin-top: 2px;
 }
 
+/* ---------- 设置 · 播放源 ---------- */
+.src-list { border-top: 1px solid var(--line); }
+.src-empty {
+  padding: 12px 16px;
+  font-size: 12px; color: var(--ink-3);
+  border-top: 1px solid var(--line);
+}
+.src-item {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+}
+.src-item:first-child { border-top: none; }
+.src-item.off .src-name { color: var(--ink-3); }
+.src-main { min-width: 0; }
+.src-name {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 13px; font-weight: 600;
+}
+.src-tag {
+  font-size: 10px; font-weight: 600;
+  padding: 1px 6px; border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink-3);
+  white-space: nowrap;
+}
+.src-tag.custom { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.src-tag.def { border-color: transparent; background: transparent; color: var(--ok); }
+.src-meta {
+  margin-top: 2px;
+  font-size: 11px; color: var(--ink-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.src-ops { display: flex; align-items: center; gap: 8px; flex: none; }
+/* 删除键：没有原生 confirm 可用（见 app.js 注释），第一次点是「待确认」，按钮自己变红 */
+.src-del {
+  min-width: 26px; height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong); border-radius: 6px;
+  background: transparent; color: var(--ink-3);
+  font-size: 11px; line-height: 1; cursor: pointer;
+  transition: all .12s;
+}
+.src-del:hover { border-color: var(--danger); color: var(--danger); }
+.src-del.armed { border-color: var(--danger); background: var(--danger); color: #fff; }
+.src-add-row { border-top: 1px solid var(--line); }
+
+.src-form {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.src-input {
+  width: 100%; height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong); border-radius: 7px;
+  background: var(--surface); color: var(--ink);
+  font: inherit; font-size: 12px;
+}
+.src-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.src-form-foot { display: flex; align-items: center; gap: 8px; }
+.src-msg { flex: 1; min-width: 0; font-size: 11px; line-height: 1.4; color: var(--danger); }
+
 /* 分段控件（macOS Segmented） */
 .seg {
   display: inline-flex;
