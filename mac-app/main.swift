@@ -206,6 +206,9 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
     var notifyJS: ((String, String) -> Void)?
     /// 网页里的搜索框获得/失去焦点：键盘兜底要知道此刻能不能吞按键
     var editingChanged: ((Bool) -> Void)?
+    /// 网页上报的「菜单需要打勾/单选」的设置状态（主题、密度、只看收藏…）。
+    /// 菜单开合是同步的，原生没法当场等网页回话，所以由网页在设置变化时主动推。
+    var uiStateChanged: (([String: Any]) -> Void)?
 
     func userContentController(_ ucc: WKUserContentController,
                                didReceive message: WKScriptMessage,
@@ -243,6 +246,11 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             // 搜索框聚焦状态：兜底键盘监视器据此决定要不要放行按键
             let on = body["on"] as? Bool ?? false
             DispatchQueue.main.async { self.editingChanged?(on) }
+            reply(["ok": true], nil)
+
+        case "uistate":
+            // 网页把当前设置推过来，原生存一份用于菜单勾选
+            DispatchQueue.main.async { self.uiStateChanged?(body) }
             reply(["ok": true], nil)
 
         case "open":
@@ -469,6 +477,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 最近一次由菜单触发的动作名，只给热键自检用（区分「菜单没绑对」和「事件被抢走」）
     private var lastMenuAction = ""
     private var hotkeyTestDone = false
+    /// 网页上报的设置状态（主题 / 密度 / 只看收藏 / 恢复上次频道 / 硬解），用于菜单打勾
+    private var uiState: [String: Any] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
@@ -530,6 +540,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if let bridge {
             bridge.playlistsDir = { Self.writableRoot().appendingPathComponent("playlists", isDirectory: true) }
             bridge.editingChanged = { [weak self] on in self?.webIsEditing = on }
+            bridge.uiStateChanged = { [weak self] st in
+                guard let self else { return }
+                self.uiState = st
+                self.refreshMenuStates()
+            }
             config.userContentController.addScriptMessageHandler(
                 bridge, contentWorld: .page, name: JSBridge.name)
         }
@@ -589,7 +604,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 player.isHidden = false
                 player.play(u)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 18) {
+            // 时长可调：默认 18 秒够看「通不通」，验证长播稳定性用 IPTV_PLAY_SECS
+            let secs = Double(ProcessInfo.processInfo.environment["IPTV_PLAY_SECS"] ?? "") ?? 18
+            DispatchQueue.main.asyncAfter(deadline: .now() + secs) {
                 NSLog("[IPTV] 自检结束，退出")
                 NSApp.terminate(nil)
             }
@@ -677,9 +694,193 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         true
     }
 
+    /// 设置项接进菜单的自检：点菜单里的「深色」「只看收藏」，网页状态必须真的变。
+    private func runMenuCfgTest() {
+        let main = NSApp.mainMenu
+        func menu(_ t: String) -> NSMenu? {
+            main?.items.compactMap { $0.submenu }.first { $0.title == t }
+        }
+        /// 支持两级：传入 ["显示","主题","深色"]
+        func item(_ path: [String]) -> NSMenuItem? {
+            guard var m = menu(path[0]) else { return nil }
+            for (i, name) in path.dropFirst().enumerated() {
+                guard let it = m.items.first(where: { $0.title == name }) else { return nil }
+                if i == path.count - 2 { return it }
+                guard let s = it.submenu else { return nil }
+                m = s
+            }
+            return nil
+        }
+        func fire(_ path: [String], _ next: @escaping () -> Void) {
+            guard let it = item(path), let a = it.action else {
+                NSLog("[IPTV] 配置自检: 找不到 %@", path.joined(separator: " → ")); next(); return
+            }
+            let ok = NSApp.sendAction(a, to: it.target, from: it)
+            NSLog("[IPTV] 配置自检: 点「%@」= %@", path.joined(separator: " → "), ok ? "true" : "false")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { next() }
+        }
+        func snap(_ tag: String, _ done: @escaping () -> Void) {
+            webView?.evaluateJavaScript(
+                "JSON.stringify({theme:settings.theme,data:document.documentElement.dataset.theme," +
+                "density:settings.density,favOnly:!!settings.favOnly," +
+                "compact:document.body.classList.contains('compact')})") { r, _ in
+                NSLog("[IPTV] 配置自检[%@]: %@", tag, String(describing: r))
+                done()
+            }
+        }
+        // 顺便验「最近观看」：点分类行，看列表真渲染出多少条（历史 13 条应该出 13 行）
+        func checkHistory(_ done: @escaping () -> Void) {
+            webView?.evaluateJavaScript(
+                "(function(){var b=[].slice.call(document.querySelectorAll('#groups .gitem'))" +
+                ".filter(function(x){return x.textContent.indexOf('最近观看')>=0})[0];" +
+                "if(!b) return 'no-row'; b.click();" +
+                "return JSON.stringify({rows:document.querySelectorAll('#list .chan').length," +
+                "hist:state.history.length,active:state.activeCat});})()") { r, _ in
+                NSLog("[IPTV] 配置自检[最近观看]: %@", String(describing: r))
+                done()
+            }
+        }
+
+        snap("初始") {
+            fire(["显示", "主题", "深色"]) {
+                snap("切深色后") {
+                    fire(["频道", "只看收藏"]) {
+                        snap("只看收藏后") {
+                            checkHistory {
+                                fire(["显示", "主题", "跟随系统"]) {
+                                    snap("恢复跟随系统") {
+                                        NSLog("[IPTV] 配置自检结束，退出")
+                                        NSApp.terminate(nil)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 菜单动作端到端自检：完全按「鼠标点菜单项」的路径（sendAction → menuAction →
+    /// evaluateJavaScript → window.__kaitaiMenu）跑一遍，每步前后读网页状态。
+    /// 判定标准是**网页状态真的变了**，不是 sendAction 返回 true ——
+    /// 之前就是 sendAction 全 true、菜单却毫无反应，藏了很久。
+    private func runMenuActTest() {
+        var menus: [NSMenu] = NSApp.mainMenu?.items.compactMap { $0.submenu } ?? []
+        func find(_ t: String) -> NSMenuItem? {
+            for m in menus { if let it = m.items.first(where: { $0.title == t }) { return it } }
+            return nil
+        }
+        func snap(_ tag: String, _ done: @escaping () -> Void) {
+            webView?.evaluateJavaScript(
+                "JSON.stringify({vol:document.getElementById('vol').value," +
+                "q:document.activeElement&&document.activeElement.id," +
+                "toast:(document.getElementById('toast')||{}).textContent||''," +
+                "scrim:(document.getElementById('settingsScrim')||{}).hidden})") { r, _ in
+                NSLog("[IPTV] 动作自检[%@] 状态: %@", tag, String(describing: r))
+                done()
+            }
+        }
+        func js(_ code: String, _ done: @escaping () -> Void) {
+            webView?.evaluateJavaScript(code) { r, e in
+                if let e { NSLog("[IPTV] 动作自检 JS 失败: %@", e.localizedDescription) }
+                else { NSLog("[IPTV] 动作自检 JS 返回: %@", String(describing: r)) }
+                done()
+            }
+        }
+        func fire(_ title: String, _ next: @escaping () -> Void) {
+            guard let it = find(title), let act = it.action else {
+                NSLog("[IPTV] 动作自检: 找不到 %@", title); next(); return
+            }
+            let ok = NSApp.sendAction(act, to: it.target, from: it)
+            NSLog("[IPTV] 动作自检: sendAction(%@) = %@", title, ok ? "true" : "false")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { next() }
+        }
+
+        // 先把音量压到 40，否则「音量 +」在 100 封顶看不出任何变化（上一轮就是这么误判的）
+        js("applyVolume(40, true);") {
+            snap("初始(vol 应为 40)") {
+                fire("音量 +") {
+                    snap("音量+ 之后(应 45)") {
+                        fire("收藏 / 取消收藏当前频道") {
+                            snap("收藏之后(toast 要有字)") {
+                                fire("设置…") {
+                                    snap("设置之后(scrim 应为 false)") {
+                                        NSLog("[IPTV] 动作自检结束，退出")
+                                        NSApp.terminate(nil)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // 自检：IPTV_MENU_TEST=1 时 3 秒后逐个检查菜单接线并触发「设置…」，
     // 验证 target/action → menuAction → evaluateJavaScript 这条链路
     func applicationDidBecomeActive(_ notification: Notification) {
+        // 自检：IPTV_MENU_ACT=1 直接按「点击菜单」的同等路径（sendAction）逐项触发，
+        // 每一步读一次网页状态，判断「点了没反应」到底是菜单没派发还是网页没生效
+        if ProcessInfo.processInfo.environment["IPTV_MENU_ACT"] != nil,
+           ProcessInfo.processInfo.environment["IPTV_MENU_ACT_TAG"] == nil {
+            setenv("IPTV_MENU_ACT_TAG", "1", 1)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                self?.runMenuActTest()
+            }
+            return
+        }
+        // 自检：IPTV_MENU_OPEN=播放 真的把某个一级菜单弹出来，配合外部截图看
+        // 「菜单项是不是灰的」—— 读 isEnabled 不可靠（缓存值），只能看画面
+        if let title = ProcessInfo.processInfo.environment["IPTV_MENU_OPEN"],
+           ProcessInfo.processInfo.environment["IPTV_MENU_OPEN_TAG"] == nil {
+            setenv("IPTV_MENU_OPEN_TAG", "1", 1)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                guard let self, let win = self.window, let menu = NSApp.mainMenu else { return }
+                guard let m = menu.items.compactMap({ $0.submenu }).first(where: { $0.title == title })
+                else { NSLog("[IPTV] 找不到菜单 %@", title); return }
+                NSLog("[IPTV] 弹出菜单: %@", title)
+                m.popUp(positioning: nil, at: NSPoint(x: 180, y: win.frame.height - 120),
+                       in: win.contentView!)
+                NSLog("[IPTV] 菜单已收起")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { NSApp.terminate(nil) }
+            }
+            return
+        }
+        // 自检：IPTV_MENU_CFG=1 验证「设置项接进菜单」这条线：
+        // 点菜单改主题/只看收藏 → 网页状态要真的变 → 再点回来
+        if ProcessInfo.processInfo.environment["IPTV_MENU_CFG"] != nil,
+           ProcessInfo.processInfo.environment["IPTV_MENU_CFG_TAG"] == nil {
+            setenv("IPTV_MENU_CFG_TAG", "1", 1)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                self?.runMenuCfgTest()
+            }
+            return
+        }
+        if ProcessInfo.processInfo.environment["IPTV_THEME_TEST"] != nil,
+           ProcessInfo.processInfo.environment["IPTV_THEME_TAG"] == nil {
+            setenv("IPTV_THEME_TAG", "1", 1)
+            // 先切到「跟随系统」，之后每秒报一次：网页看到的系统深浅 + 实际主题
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                self?.webView?.evaluateJavaScript(
+                    "(function(){var b=document.querySelector('#setTheme button[data-v=system]');" +
+                    "if(b)b.click();return 'clicked';})()") { r, _ in
+                    NSLog("[IPTV] 主题自检: 点击跟随系统 = %@", String(describing: r))
+                }
+                for i in 1...14 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8 * Double(i)) {
+                        self?.webView?.evaluateJavaScript(
+                            "JSON.stringify({dark:window.matchMedia('(prefers-color-scheme: dark)').matches," +
+                            "data:document.documentElement.dataset.theme,theme:settings.theme})") { r, _ in
+                            NSLog("[IPTV] 主题自检 %@s: %@", String(i), String(describing: r))
+                        }
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 13) { NSApp.terminate(nil) }
+            }
+            return
+        }
         if ProcessInfo.processInfo.environment["IPTV_HOTKEY_TEST"] != nil && !hotkeyTestDone {
             hotkeyTestDone = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
@@ -696,18 +897,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
             for item in main.items {
                 guard let sub = item.submenu else { continue }
+                // 关键：先 update() 走一遍真正的启用校验（菜单要显示时系统就是这么做的），
+                // 否则读到的 isEnabled 是旧的缓存值 —— 之前自检全绿、界面上却整片灰的就是这个坑
+                sub.update()
                 for it in sub.items {
-                    NSLog("[IPTV] 菜单自检: [%@] %@ | target=%@ enabled=%@ key='%@' mask=%lu act=%@",
+                    NSLog("[IPTV] 菜单自检: [%@] %@ | target=%@ enabled=%@ key='%@' mask=%lu act=%@ state=%ld",
                           item.title, it.title,
                           it.target.map { String(describing: type(of: $0)) } ?? "nil",
                           it.isEnabled ? "yes" : "no",
                           it.keyEquivalent, it.keyEquivalentModifierMask.rawValue,
-                          it.action.map(NSStringFromSelector) ?? "nil")
+                          it.action.map(NSStringFromSelector) ?? "nil", it.state.rawValue)
                     // 二级菜单（画质增强、睡眠定时）也要列出来，否则自检看不到它们
                     if let deep = it.submenu {
                         for d in deep.items {
-                            NSLog("[IPTV] 菜单自检:   [%@ → %@] %@ enabled=%@",
-                                  item.title, it.title, d.title, d.isEnabled ? "yes" : "no")
+                            NSLog("[IPTV] 菜单自检:   [%@ → %@] %@ enabled=%@ state=%ld act=%@",
+                                  item.title, it.title, d.title, d.isEnabled ? "yes" : "no",
+                                  d.state.rawValue, d.action.map(NSStringFromSelector) ?? "nil")
                         }
                     }
                     if it.title.contains("设置"), let act = it.action {
@@ -785,8 +990,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let wait = 0.4 * Double(cases.count) + 2.0
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             // 收尾：确认网页侧还活着、⌘F 之后焦点确实落在搜索框
+            // toast 有字说明 ⇧⌘D 真的执行到了 favCurrent（不是「派发了但网页没反应」）
             self?.webView?.evaluateJavaScript(
                 "JSON.stringify({act:document.activeElement&&document.activeElement.id," +
+                "toast:(document.getElementById('toast')||{}).textContent||''," +
                 "menu:typeof window.__kaitaiMenu,key:typeof window.__kaitaiKey})") { r, _ in
                 NSLog("[IPTV] 热键自检 收尾: %@", String(describing: r))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -876,9 +1083,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case "openbrowser":
             openCurrentURLInBrowser(NSMenuItem())
         default:
-            let json = "['" + act + "']"
-            webView?.evaluateJavaScript(
-                "window.__kaitaiMenu && window.__kaitaiMenu(\(json));", completionHandler: nil)
+            webView?.evaluateJavaScript(menuCall(act), completionHandler: nil)
         }
     }
 
@@ -972,6 +1177,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         playMenu.addItem(menuItem("复制当前频道直链", action: "copy", key: "c", shift: true))
         playMenu.addItem(menuItem("在浏览器打开当前直链", action: "", key: "o", shift: true,
                                   selector: #selector(openCurrentURLInBrowser(_:))))
+        playMenu.addItem(.separator())
+        // 播放相关的开关：原来只在设置面板里，看完就忘；菜单里能直接看到勾选状态
+        playMenu.addItem(menuItem("硬件解码（VideoToolbox）", action: "hwdec", key: ""))
         playItem.submenu = playMenu
         mainMenu.addItem(playItem)
 
@@ -982,6 +1190,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         chMenu.addItem(menuItem("下一频道", action: "next", key: ""))
         chMenu.addItem(.separator())
         chMenu.addItem(menuItem("搜索频道", action: "search", key: "f"))
+        chMenu.addItem(.separator())
+        chMenu.addItem(menuItem("只看收藏", action: "favonly", key: ""))
         chMenu.addItem(.separator())
         chMenu.addItem(menuItem("更新播放清单", action: "update", key: "u", shift: true))
         chItem.submenu = chMenu
@@ -999,6 +1209,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let viewItem = NSMenuItem()
         let viewMenu = NSMenu(title: "显示")
         viewMenu.delegate = self   // 用它清掉 AppKit 自动注入的英文「Enter Full Screen」
+
+        // 外观类设置从面板搬到菜单（2026-11-30）：主题与列表密度是「看一眼就想改」的，
+        // 藏在设置面板里每次都要三步。面板仍然是完整入口（⌘,）。
+        let themeItem = NSMenuItem(title: "主题", action: nil, keyEquivalent: "")
+        let themeMenu = NSMenu(title: "主题")
+        themeMenu.addItem(menuItem("浅色", action: "theme-light", key: ""))
+        themeMenu.addItem(menuItem("深色", action: "theme-dark", key: ""))
+        themeMenu.addItem(menuItem("跟随系统", action: "theme-system", key: ""))
+        themeItem.submenu = themeMenu
+        viewMenu.addItem(themeItem)
+
+        let densItem = NSMenuItem(title: "频道列表密度", action: nil, keyEquivalent: "")
+        let densMenu = NSMenu(title: "频道列表密度")
+        densMenu.addItem(menuItem("标准", action: "density-normal", key: ""))
+        densMenu.addItem(menuItem("紧凑", action: "density-compact", key: ""))
+        densItem.submenu = densMenu
+        viewMenu.addItem(densItem)
+
+        viewMenu.addItem(menuItem("启动时恢复上次频道", action: "resume", key: ""))
+        viewMenu.addItem(.separator())
+
         let rl = NSMenuItem(title: "重新载入", action: #selector(reload(_:)), keyEquivalent: "r")
         rl.target = self  // 不设 target 走 responder chain 无人响应 reload:，菜单会一直无效
         viewMenu.addItem(rl)
@@ -1025,6 +1256,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
         }
 
+        // 每个子菜单都挂 delegate：清理系统注入项要覆盖全部菜单，
+        // 顺便让 menuWillOpen/menuNeedsUpdate 里的自检对每个菜单都生效
+        mainMenu.items.compactMap { $0.submenu }.forEach { $0.delegate = self }
+
+        // 关掉自动启用校验（2026-11-20 实锤）：这些菜单项都是 target=self + menuAction:，
+        // 但 AppKit 的 autoenable 会把它们判成「不可用」——界面上整片灰、鼠标点不动、
+        // 快捷键也不响应（用户截图就是这个现象）。走响应链的「编辑」菜单不受影响，
+        // 所以只有我们自己的这几个菜单需要关。项的启用状态由我们自己掌握（恒 true）。
+        for (title, m) in [("开台", appMenu), ("播放", playMenu),
+                           ("频道", chMenu), ("显示", viewMenu)] {
+            m.autoenablesItems = false
+            _ = title
+        }
         NSApp.mainMenu = mainMenu
     }
 
@@ -1034,6 +1278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let act = selector ?? #selector(menuAction(_:))
         let item = NSMenuItem(title: title, action: act, keyEquivalent: key)
         item.target = self
+        item.isEnabled = true      // 菜单已关自动校验，启用状态由这里说了算
         item.representedObject = action
         if shift { item.keyEquivalentModifierMask = [.command, .shift] }
         return item
@@ -1055,17 +1300,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             })
     }
 
+    /// 把动作名包成一段 JS 调用。
+    /// 坑（2026-11-30 实锤）：网页端签名是 `function (action)`，switch 比的是**字符串**。
+    /// 之前这里传的是数组 `["fav"]`，switch 永远匹配不上 —— 菜单点了没反应、
+    /// sendAction 却返回 true，日志里也看不出问题，藏了很久。这里必须传裸字符串。
+    private func menuCall(_ act: String) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: act,
+                                                options: .fragmentsAllowed)) ?? Data()
+        let lit = String(data: data, encoding: .utf8) ?? "\"\""
+        return "window.__kaitaiMenu && window.__kaitaiMenu(\(lit));"
+    }
+
+    /// 按网页上报的状态刷新菜单勾选。
+    /// 菜单开合是同步的，不能等网页回话，所以状态由网页在设置变化时主动推过来（uistate）。
+    private func refreshMenuStates() {
+        guard let main = NSApp.mainMenu else { return }
+        let theme = uiState["theme"] as? String ?? "light"
+        let density = uiState["density"] as? String ?? "normal"
+        func mark(_ item: NSMenuItem, _ on: Bool) { item.state = on ? .on : .off }
+        func walk(_ menu: NSMenu) {
+            for it in menu.items {
+                if let act = it.representedObject as? String {
+                    switch act {
+                    case "theme-light":   mark(it, theme == "light")
+                    case "theme-dark":    mark(it, theme == "dark")
+                    case "theme-system":  mark(it, theme == "system")
+                    case "density-normal":  mark(it, density == "normal")
+                    case "density-compact": mark(it, density == "compact")
+                    case "favonly": mark(it, (uiState["favOnly"] as? Bool) ?? false)
+                    case "resume":  mark(it, (uiState["resume"] as? Bool) ?? false)
+                    case "hwdec":   mark(it, (uiState["hwdec"] as? Bool) ?? false)
+                    default: break
+                    }
+                }
+                if let sub = it.submenu { walk(sub) }
+            }
+        }
+        walk(main)
+    }
+
     @objc private func menuAction(_ sender: NSMenuItem) {
-        guard let act = sender.representedObject as? String,
-              let data = try? JSONSerialization.data(withJSONObject: [act]),
-              let json = String(data: data, encoding: .utf8) else {
+        guard let act = sender.representedObject as? String else {
             NSLog("[IPTV] 菜单动作缺失 representedObject")
             return
         }
         NSLog("[IPTV] 菜单动作: %@", act)
         lastMenuAction = act
-        webView?.evaluateJavaScript(
-            "window.__kaitaiMenu && window.__kaitaiMenu(\(json));",
+        webView?.evaluateJavaScript(menuCall(act),
             completionHandler: { _, err in
                 if let err {
                     NSLog("[IPTV] 菜单 JS 执行失败: %@", err.localizedDescription)
@@ -1079,6 +1360,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 改为按 action 识别：自建项用的是 toggleFullScreenMenu(_:)，同 action 的即系统注入项。
     func menuWillOpen(_ menu: NSMenu) {
         AppDelegate.stripSystemItems(menu)
+        refreshMenuStates()
+        if ProcessInfo.processInfo.environment["IPTV_MENU_DEBUG"] != nil {
+            for it in menu.items where !it.isSeparatorItem {
+                let t = it.target
+                let ok = (t != nil && it.action != nil) ? t!.responds(to: it.action!) : false
+                NSLog("[IPTV] 开菜单[%@] %@ enabled=%@ target=%@ responds=%@ auto=%@"        ,
+                      menu.title, it.title, it.isEnabled ? "yes" : "no",
+                      t.map { String(describing: type(of: $0)) } ?? "nil",
+                      ok ? "yes" : "no", menu.autoenablesItems ? "on" : "off")
+            }
+        }
     }
 
     /// NSMenuDelegate 里真正「显示前必调」的是这个：AppKit 注入系统项的时机

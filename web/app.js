@@ -344,6 +344,9 @@ async function mpvStop() {
 // 原生菜单栏 → 网页 的入口（main.swift 用 evaluateJavaScript 调它）
 // 动作名与 mac-app/main.swift 里 menuItem(action:) 的字符串一一对应
 window.__kaitaiMenu = function (action) {
+  // 容错：原生侧历史版本传的是数组 ["fav"]，这里统一拆成字符串，
+  // 免得两边签名对不上时「什么都不发生」又没有任何报错（2026-11-30 踩过）
+  if (Array.isArray(action)) action = action[0];
   switch (action) {
     case 'pause': $('pause').click(); break;
     case 'retry': $('retry').click(); break;
@@ -370,6 +373,16 @@ window.__kaitaiMenu = function (action) {
     case 'sleep-30': setSleep(30); break;
     case 'sleep-60': setSleep(60); break;
     case 'sleep-90': setSleep(90); break;
+    // 设置项也接到菜单上（2026-11-30）：面板保留为完整入口，常用项在菜单里直接勾选。
+    // 改完 applySettings 会把状态回推给原生，菜单里的勾/单选跟着变。
+    case 'theme-light': saveSettings({ theme: 'light' }); break;
+    case 'theme-dark': saveSettings({ theme: 'dark' }); break;
+    case 'theme-system': saveSettings({ theme: 'system' }); break;
+    case 'density-normal': saveSettings({ density: 'normal' }); break;
+    case 'density-compact': saveSettings({ density: 'compact' }); break;
+    case 'favonly': saveSettings({ favOnly: !settings.favOnly }); break;
+    case 'resume': saveSettings({ resume: !settings.resume }); break;
+    case 'hwdec': saveSettings({ hwdec: !settings.hwdec }); break;
   }
 };
 
@@ -824,6 +837,7 @@ function applySettings() {
   const favOnlyNow = !!settings.favOnly;
   if (favOnlyApplied !== null && favOnlyApplied !== favOnlyNow
       && state.aggregated && state.aggregated.length) {
+    renderGroups();   // 分类行上的条数也要跟着过滤口径重算
     renderList();
   }
   favOnlyApplied = favOnlyNow;
@@ -831,8 +845,38 @@ function applySettings() {
     mpvCall('setopt', { key: 'hwdec', value: settings.hwdec ? 'videotoolbox' : 'no' });
     applyVideoQuality();
   }
+  pushUiState();
 }
+
+/* 把「菜单上要打勾/选中的设置项」推给原生菜单（macOS）。
+ * 菜单开合时原生没法同步等网页回话，所以由网页在设置变化时主动推过去，
+ * 原生存一份，画勾时直接用它。Windows / 纯网页没有原生菜单，直接跳过。 */
+function pushUiState() {
+  if (typeof nativeBridge === 'undefined' || !nativeBridge) return;
+  try {
+    nativeBridge.postMessage({
+      action: 'uistate',
+      theme: settings.theme,
+      density: settings.density,
+      favOnly: !!settings.favOnly,
+      resume: !!settings.resume,
+      hwdec: !!settings.hwdec
+    }).catch(() => {});
+  } catch (e) {}
+}
+
 sysDark.addEventListener('change', () => { if (settings.theme === 'system') applySettings(); });
+
+/* 睡眠/息屏期间系统可能已经切了深浅色，唤醒后 matchMedia 的 change 事件不保证补发，
+ * 表现为「晚上打开还是浅色，非要重启才变」。这里在重新可见/获得焦点时补判一次。 */
+function syncSystemTheme() {
+  if (settings.theme !== 'system') return;
+  const want = sysDark.matches ? 'dark' : 'light';
+  if (document.documentElement.dataset.theme !== want) applySettings();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSystemTheme(); });
+window.addEventListener('focus', syncSystemTheme);
+setInterval(syncSystemTheme, 60 * 1000);
 
 /* 设置面板开关的唯一入口。
  * macOS App 里播放画面是原生 libmpv 图层，盖在 WKWebView 之上 —— 弹窗打开时
@@ -842,6 +886,9 @@ function setSettingsOpen(open) {
   if (!sc) return;
   if (sc.hidden === !open) return;   // 状态没变就不重复发指令（多监听器会重复触发）
   sc.hidden = !open;
+  // 菜单里也能改设置，面板每次打开都按最新 settings 重刷一次控件状态，
+  // 否则会出现「菜单里切了深色，打开面板还显示浅色高亮」
+  if (open && typeof syncSettingsUI === 'function') syncSettingsUI();
   try { mpvCall('overlay', { hidden: open ? true : mpvPaused }); } catch (e) { /* 网页版无 mpv */ }
 }
 
@@ -868,8 +915,12 @@ function bindSettingsUI() {
 
   // 以下是设置项绑定：任何一项缺元素都不该拖垮面板本身
   try {
+    // 每个控件把「按当前 settings 刷新自身显示」的闭包登记进来，
+    // 面板打开时统一跑一遍 —— 菜单里改了设置，面板打开也要显示对
+    const syncers = (window.__settingsSyncers = window.__settingsSyncers || []);
     const seg = (id, key) => {
     const box = $(id);
+    if (!box) return;
     const sync = () => box.querySelectorAll('button').forEach((b) =>
       b.classList.toggle('on', b.dataset.v === settings[key]));
     box.addEventListener('click', (e) => {
@@ -879,18 +930,21 @@ function bindSettingsUI() {
       sync();
     });
     sync();
+    syncers.push(sync);
   };
   seg('setTheme', 'theme');
   seg('setDensity', 'density');
 
   const sw = (id, key) => {
     const el = $(id);
+    if (!el) return;
     const sync = () => el.setAttribute('aria-checked', String(!!settings[key]));
     el.addEventListener('click', () => {
       saveSettings({ [key]: !settings[key] });
       sync();
     });
     sync();
+    syncers.push(sync);
   };
   sw('setResume', 'resume');
   sw('setHwdec', 'hwdec');
@@ -933,6 +987,12 @@ function bindSettingsUI() {
     if (hqb2) hqb2.hidden = true;
   }
   } catch (e) { console.warn('设置项绑定部分失败：', e); }
+}
+
+/* 按最新 settings 刷新面板控件（菜单里改了设置后，打开面板要看到正确状态） */
+function syncSettingsUI() {
+  const list = window.__settingsSyncers || [];
+  for (const fn of list) { try { fn(); } catch (e) {} }
 }
 
 /* 恢复上次频道：记住 源 + 频道URL，启动后静默重放 */
@@ -1329,14 +1389,19 @@ function renderGroups() {
   };
 
   mk(FAV_CAT, FAV_CAT, state.favs.length);
-  mk(HIS_CAT, HIS_CAT, state.history.length);
+  // 「只看收藏」开着时，分类行数字要跟着过滤 —— 否则出现「写着最近观看 13、
+  // 点进去只有 3 条」的矛盾（2026-11-30 用户反馈的正是这个）
+  const favOnly = !!settings.favOnly;
+  const nOf = (list) => list.filter((a) => !favOnly || isFav(a.cat, a.name)).length;
+  mk(HIS_CAT, HIS_CAT, nOf(historyRows()));
   const cats = [];
   state.aggregated.forEach((a) => { if (!cats.includes(a.cat)) cats.push(a.cat); });
   cats.forEach((c) => {
-    const n = state.aggregated.filter((a) => a.cat === c).length;
+    const list = state.aggregated.filter((a) => a.cat === c);
+    const n = nOf(list);
     if (n > 0) mk(c, c, n);
   });
-  mk('全部频道', '', state.aggregated.length);
+  mk('全部频道', '', nOf(state.aggregated));
 }
 
 /* 列表渲染统一入口：播放源视图已移除（2026-11-30），只走跨源聚合的频道列表 */
@@ -1345,15 +1410,42 @@ function renderList() {
 }
 
 /* 频道视图：跨源聚合列表。点行直接播（默认源优先），换源走信息条上的线路按钮 */
+/* 最近观看 → 当前聚合条目的映射（列表渲染与分类计数共用，口径必须一致）。
+ * 历史里存的是「当时那个台的 cat + name + url」，清单更新后分组可能改名、频道可能下架，
+ * 严格按 cat+name 匹配会大面积落空（表现为点进「最近观看」空空荡荡）。三级匹配，
+ * 最后兜底用历史自身造一行 —— 保证「看过的一定还看得见」。（2026-11-30 修） */
+function historyRows() {
+  const seen = new Set();
+  const out = [];
+  state.history.forEach((h) => {
+    let a = state.aggregated.find((x) => x.cat === h.cat && x.name === h.name);
+    if (!a) a = state.aggregated.find((x) => normName(x.name) === normName(h.name));
+    if (!a) a = state.aggregated.find((x) => x.items.some((it) => it.ch.url === h.url));
+    if (a) {
+      const k = a.cat + '|' + a.name;
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(a);
+      return;
+    }
+    const k = 'h|' + h.cat + '|' + h.name;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({
+      name: h.name, cat: h.cat || '', logo: '', fallbackLogo: '', fromHistory: true,
+      items: [{ src: { id: 'history', name: '历史' },
+                ch: { name: h.name, url: h.url, group: h.cat || '', logo: '' } }]
+    });
+  });
+  return out;
+}
+
 function renderChannelList() {
   const q = $('q').value.trim().toLowerCase();
   const cat = state.activeCat;
   let rows;
   if (cat === HIS_CAT) {
-    // 最近观看：按观看时间倒序，映射回聚合条目（键为 分组+频道名）
-    rows = state.history
-      .map((h) => state.aggregated.find((a) => a.cat === h.cat && a.name === h.name))
-      .filter(Boolean);
+    rows = historyRows();
     if (q) rows = rows.filter((a) => a.name.toLowerCase().includes(q));
   } else {
     rows = state.aggregated.filter((a) => {
