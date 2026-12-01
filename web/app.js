@@ -2182,7 +2182,15 @@ async function loadEpg(force) {
     if (!map.has(k)) map.set(k, []);
     map.get(k).push({ start, stop, title: tn ? tn.textContent.trim() : '' });
   });
-  map.forEach((list) => list.sort((a, b) => a.start - b.start));
+  // 内存裁剪：XMLTV 全量约 7 天 × 116 频道，数万条节目对象常驻 JS 堆。
+  // 节目单面板（整档渲染 + 已播回看）最多用到现在往前 12 小时，
+  // 预约/录制对齐用的也是近几天 → 过滤到 [now-12h, now+6d]，堆减一半以上。
+  const keepFrom = Date.now() - 12 * 3600 * 1000;
+  const keepTo = Date.now() + 6 * 24 * 3600 * 1000;
+  map.forEach((list, key) => {
+    list.sort((a, b) => a.start - b.start);
+    map.set(key, list.filter((p) => p.stop > keepFrom && p.start < keepTo));
+  });
   state.epg = { map, fetchedAt: Date.now() };
   return state.epg;
 }
