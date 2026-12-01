@@ -3002,6 +3002,19 @@ const REC_FORMAT_KEY = 'kaitai-rec-format';
 const REC_RULES_KEY = 'kaitai-rec-rules';
 const REC_COMPRESS_KEY = 'kaitai-rec-compress';
 const AI_CFG_KEY = 'kaitai-ai-cfg';
+const AI_CHAT_KEY = 'kaitai-ai-chat';
+
+/* AI 会话持久化（2026-12-01 用户要求）：重启 App 后二次打开抽屉仍能看到历史。
+ * 存 localStorage，保留最近 60 条；恢复的「创建录制」按钮仍可用（rec.url 存在消息里）。 */
+function saveAiChat() {
+  try { localStorage.setItem(AI_CHAT_KEY, JSON.stringify(aiMsgs.slice(-60))); } catch (e) {}
+}
+function loadAiChat() {
+  try {
+    const a = JSON.parse(localStorage.getItem(AI_CHAT_KEY) || '[]');
+    return Array.isArray(a) ? a : [];
+  } catch (e) { return []; }
+}
 
 /* 录制后压缩（HEVC 1080p 硬件转码）：默认关；开时 mp4 录完转码体积约减半 */
 function recCompress() {
@@ -3269,7 +3282,11 @@ function openAiDrawer() {
     $('aiScrim').hidden = false;
     mpvCall('overlay', { hidden: true });
     if (!aiMsgs.length) {
-      aiMsgs.push({ role: 'assistant', text: '我是你的节目管家，直接问我「今晚有什么好看的」或「帮我录 XX 台的 XX」。' });
+      aiMsgs = loadAiChat();   // 恢复上次会话（含可点击的创建录制按钮）
+      if (!aiMsgs.length) {
+        aiMsgs.push({ role: 'assistant', text: '我是你的节目管家，直接问我「今晚有什么好看的」或「帮我录 XX 台的 XX」。' });
+        saveAiChat();
+      }
       aiChatRender(aiMsgs);
     }
     loadAiModels(false);   // 静默刷新模型下拉；失败保留手填模型
@@ -3592,6 +3609,7 @@ async function aiSendFlow(text) {
   aiBusy = true;
   $('aiHint').textContent = '';
   aiMsgs.push({ role: 'user', text: text.trim() });
+  saveAiChat();
   aiChatRender(aiMsgs);
   $('aiSend').disabled = true;
   $('aiInput').value = '';
@@ -3604,10 +3622,14 @@ async function aiSendFlow(text) {
   try {
     const context = await buildAIContext();
     const sys = '你是 IPTV 应用的「AI 节目管家」。根据节目表回答用户问题、推荐节目。' +
+      '介绍节目时：节目表里的信息（频道/时间/片名）必须与给出的节目表一致；' +
+      '剧情、演员等背景知识可以用你自己的知识补充，但没把握就明说「我不确定」，绝不编造。' +
+      '节目表里没有的深度资料（剧情简介等），如实说明拿不到，再用自己的知识尽力介绍。' +
       '用户确认要录（或明确说录/记一下/帮我录）时，输出录制指令，格式严格为：\n' +
       '<<REC>>{"channel":"频道名","title":"节目名","url":"上面给的url原样","startAt":毫秒时间戳,"durMin":分钟数,"time":"HH:MM"}<<END>>\n' +
       '规则：startAt = 节目开播时间减 2 分钟；durMin = 节目时长加 4 分钟；' +
-      '只推荐节目表里真实存在的节目，不编造；回复用简体中文，简洁口语。';
+      '只推荐节目表里真实存在的节目，不编造；录制指令只基于节目表给出的 url；' +
+      '回复用简体中文，简洁口语。';
     const payload = {
       model: cfg.model,
       messages: [
@@ -3642,6 +3664,7 @@ async function aiSendFlow(text) {
       } catch (e) { /* 单块坏了不拖垮整体 */ }
     }
     aiMsgs.push({ role: 'assistant', text: content, recs });
+    saveAiChat();
     aiChatRender(aiMsgs);
   } catch (e) {
     thinking.remove();
@@ -3740,6 +3763,13 @@ function setupAI() {
 
     // ---- 抽屉：模型选择 ----
     $('aiModelRefresh').addEventListener('click', () => loadAiModels(true));
+    $('aiClear').addEventListener('click', () => {
+      aiMsgs = [];
+      try { localStorage.removeItem(AI_CHAT_KEY); } catch (e) {}
+      aiMsgs.push({ role: 'assistant', text: '已清空会话。直接问我「今晚有什么好看的」或「帮我录 XX 台的 XX」。' });
+      saveAiChat();
+      aiChatRender(aiMsgs);
+    });
     $('aiModelSel').addEventListener('change', () => {
       const v = $('aiModelSel').value;
       if (!v) return;
