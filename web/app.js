@@ -3858,17 +3858,25 @@ function setupRecording() {
       : (epgHit && epgHit.title ? epgHit.title + '（' + t + ' ' + ch.name + '）' : ch.name + ' 定时录制');
     const url = resolvePlayUrl(ch.url);
 
-    // 开始时间已过但节目还在播：直接立即录制剩余部分到节目结束（用户 2026-12-01 指定）。
+    // 开始时间已过：若节目大概率还在播（EPG stop 未到；无节目表时按「目标时间+录制时长」兜底），
+    // 直接立即录制剩余部分到结束（用户 2026-12-01 指定）。
     // 仅一次不落规则（任务已在列表里）；每天/工作日/周末仍建规则供后续日期使用
-    if (epgHit && epgHit.start <= Date.now() && epgHit.stop > Date.now()) {
-      const remainSec = Math.round((epgHit.stop - Date.now()) / 1000) + 240;
+    const passed = target <= Date.now();
+    let immStop = 0;   // 立即录制的预计结束时间（epoch ms）
+    if (passed) {
+      if (epgHit && epgHit.stop > Date.now()) immStop = epgHit.stop;
+      else if (!epgHit && target + dur * 60000 > Date.now()) immStop = target + dur * 60000;
+    }
+    if (immStop) {
+      const remainSec = Math.round((immStop - Date.now()) / 1000) + 240;
       const [, err] = await recCreate(url, ch.name, title, Date.now(), remainSec);
       if (days !== 'once') {
         recAddRule({ channel: ch.name, url, tvgId: ch.tvgId || '', title, timeHM: t, durMin: dur, days });
       }
       toast(err ? '创建失败：' + err
-        : '节目已开播，直接开始录制剩余 ' + Math.max(1, Math.round((epgHit.stop - Date.now()) / 60000)) + ' 分钟：' + title);
-      if (!err) { updateRecBadge(); refreshRecDrawer(); } else { refreshRecDrawer(); }
+        : '节目已开播，直接开始录制剩余 ' + Math.max(1, Math.round((immStop - Date.now()) / 60000)) + ' 分钟：' + title);
+      refreshRecDrawer();
+      if (!err) updateRecBadge();
       return;
     }
 
