@@ -358,6 +358,12 @@
         <div class="rec-empty" id="recRulesEmpty">还没有定时规则。<br>最顺手的方式：下面选频道 → 点节目行 → 添加；或在节目单里点「每天」。</div>
         <div class="rec-rule-add">
           <select id="ruleChannel" class="src-input" title="选频道"></select>
+          <select id="ruleDays" class="src-input" title="重复方式">
+            <option value="once" selected>仅一次</option>
+            <option value="all">每天</option>
+            <option value="weekday">仅工作日</option>
+            <option value="weekend">仅周末</option>
+          </select>
           <input id="ruleTime" type="time" class="src-input" value="20:00">
           <input id="ruleDur" type="number" class="src-input" min="5" max="600" value="30" title="录制时长（分钟）">
           <span class="rec-rule-unit">分钟</span>

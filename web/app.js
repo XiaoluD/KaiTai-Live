@@ -3240,14 +3240,14 @@ function renderRecRules() {
         saveRecRules(rules);
         toast('已切换为：' + REC_DAYS_LABEL[rules[ri].days] +
           (rules[ri].days === 'once' ? '（录完自动清除）' : ''));
-        renderRecRules();
+        refreshRecDrawer();   // 规则徽标也影响任务列表里的「定时待录」展示
         return;
       }
       const rules = loadRecRules();
       const gone = rules.splice(ri, 1)[0];
       saveRecRules(rules);
       toast('已删除定时规则：' + ((gone && (gone.title || gone.channel)) || ''));
-      renderRecRules();
+      refreshRecDrawer();
     });
   });
 }
@@ -3307,6 +3307,8 @@ async function updateRecBadge() {
   const n = tasks.filter((t) => t.status === 'recording' || t.status === 'remuxing').length;
   badge.hidden = !n;
   badge.textContent = n > 9 ? '9+' : String(n);
+  // 抽屉开着时顺带刷新任务列表：确保「开始录制/定时到点」20 秒内必然出现在列表里
+  if (!$('recScrim').hidden) refreshRecDrawer();
 }
 
 /* 「录当前台」：立即开录 N 分钟，地址用当前播放链路（含中继解析） */
@@ -3432,9 +3434,11 @@ function setupRecording() {
     recAddRule({
       channel: ch.name, url: resolvePlayUrl(ch.url), tvgId: ch.tvgId || '',
       title, timeHM: t, durMin: dur,
+      days: $('ruleDays') ? $('ruleDays').value : 'once',
     });
-    toast('已添加定时规则：' + title + '（默认仅一次，可点徽标切每天/仅工作日/仅周末）');
-    renderRecRules();
+    const daysTxt = REC_DAYS_LABEL[($('ruleDays') && $('ruleDays').value) || 'once'] || '仅一次';
+    toast('已添加定时规则：' + title + '（' + daysTxt + '，到点自动录）');
+    refreshRecDrawer();   // 任务列表 + 规则区一起刷新（v1.3.2 只刷规则区，列表停留旧状态）
   });
 
   /* 定时配置的节目预览：选频道后列出今日节目，点节目行填时间 */
@@ -3596,7 +3600,11 @@ async function recRuleTick() {
     if (rule.days === 'once' && !err) rule.done = true;   // 仅一次：成功排队即消费
     if (!err) toast('定时录制已排队：' + rule.title);
   }
-  if (dirty) saveRecRules(rules);
+  if (dirty) {
+    saveRecRules(rules);
+    // 仅一次规则被消费/清除、或任务派发后，抽屉开着就同步刷新列表
+    if (!$('recScrim').hidden) refreshRecDrawer();
+  }
 }
 
 /* 错过的定时录制提示：抽屉规则行上会出现「补录」按钮（仅源支持回看时） */

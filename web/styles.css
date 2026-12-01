@@ -588,7 +588,7 @@ html[data-theme='dark'] .chan-sub:hover { background: var(--surface-2); }
   background: rgba(20,22,28,.32);
   display: grid; place-items: center;
   z-index: 100;
-  backdrop-filter: blur(2px);
+  /* 用户反馈：弹窗后面的画面不要模糊（原 backdrop-filter: blur(2px) 已去掉） */
 }
 .settings-scrim[hidden] { display: none; }
 
@@ -1269,6 +1269,7 @@ body.fs-mode .stage-top { display: none; }
 /* ---------- 录制抽屉：定时规则添加行 ---------- */
 .rec-rule-add { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .rec-rule-add select { flex: 1; min-width: 120px; max-width: 220px; }
+#ruleDays { flex: none !important; width: 88px; min-width: 88px !important; max-width: 88px !important; }
 .rec-rule-add input[type="time"] { width: 92px; flex: none; }
 .rec-rule-add input[type="number"] { width: 62px; flex: none; }
 .rec-rule-unit { flex: none; font-size: 12px; color: var(--ink-3); }
