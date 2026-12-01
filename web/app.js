@@ -750,6 +750,8 @@ async function initApp() {
   await setupExternalButton();
   setupUpdateButton();
   setupAppUpdate();
+  setupRecording();   // 录制任务入口/徽标/「每天」规则（仅内嵌版生效）
+  setupAI();          // AI 节目管家抽屉（仅内嵌版生效）
 
   // 「检查更新」只在 App 内出现（网页版没有原生桥）
   // 设置面板绑定与原生桥解耦：桥没识别到（或网页/PWA）时设置也必须能打开
@@ -2186,9 +2188,18 @@ function epgRowHtml(p, cls, canReplay, now) {
   const attr = clickable ? ' data-start="' + p.start + '" data-stop="' + p.stop + '"' : '';
   const tag = cls === 'now' ? '<span class="epg-tag live">直播中</span>'
     : (clickable ? '<span class="epg-tag re">回看</span>' : '');
+  // 录制按钮（App 内）：当前/未来节目可「录一次」或「每天自动录」（2026-12-02）
+  const recBtns = (REC_SUPPORT && cls !== 'past')
+    ? '<span class="epg-rec">' +
+      '<button class="epg-rec-btn" data-rec="once" data-s="' + p.start + '" data-e="' + p.stop + '"' +
+      ' data-t="' + escapeHtml(p.title || '') + '" title="录制这一档节目">录</button>' +
+      '<button class="epg-rec-btn day" data-rec="daily" data-s="' + p.start + '" data-e="' + p.stop + '"' +
+      ' data-t="' + escapeHtml(p.title || '') + '" title="每天到点自动录这一档（按节目标题对齐）">每天</button>' +
+      '</span>'
+    : '';
   return '<div class="epg-row ' + cls + '"' + attr + '>' +
     '<time>' + hm(p.start) + '</time>' +
-    '<span class="epg-t">' + escapeHtml(p.title || '—') + '</span>' + bar + tag + '</div>';
+    '<span class="epg-t">' + escapeHtml(p.title || '—') + '</span>' + bar + tag + recBtns + '</div>';
 }
 
 let epgSeq = 0;
@@ -2246,6 +2257,27 @@ async function renderEpg() {
       setOverlay('回看中', hm(start) + '–' + hm(stop) + ' · ' + ch.name, false);
     });
   });
+
+  // EPG 行内录制按钮（App 内）：录一次 / 每天自动录
+  if (REC_SUPPORT) {
+    box.querySelectorAll('.epg-rec-btn').forEach((el) => {
+      el.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const mode = el.dataset.rec;
+        const start = +el.dataset.s, stop = +el.dataset.e, title = el.dataset.t || ch.name;
+        // 缓冲 ±2 分钟：EPG 秒表常有偏差，掐头去尾更保险
+        const url = resolvePlayUrl(ch.url);
+        if (mode === 'once') {
+          const [, err] = await recCreate(url, ch.name, title, start - 120000, (stop - start) / 1000 + 240);
+          toast(err ? '创建失败：' + err : '已创建录制：' + title);
+        } else {
+          recAddRule({ channel: ch.name, url, tvgId: ch.tvgId || '', title,
+            timeHM: hm(start), durMin: Math.max(5, Math.round((stop - start) / 60000)) });
+          toast('已加每天自动录：' + title + '（' + hm(start) + '）');
+        }
+      });
+    });
+  }
 
   // 整档节目一次铺开，打开时把「正在播」滚到面板上部 1/4 处（既不遮住当前，
   // 又留出后面几小时可翻）；没有当前节目就停在第一条
@@ -2941,5 +2973,398 @@ $('volico').addEventListener('keydown', (e) => {
 });
 $('vol').value = curVol();
 applyVolume(curVol(), false); // 启动即渲染音量图标与初始状态
+
+/* ---------- 录制任务（仅内嵌版；观看与录制分离，2026-12-02） ----------
+ * 原生侧 RecordingManager：每路任务 = 独立 headless mpv + stream-record 字节级
+ * 流拷贝（零转码），并发上限 5、磁盘余量 10GB 闸；mp4 录完走 AVFoundation 无损
+ * 转封装。网页侧职责：入口按钮/徽标、任务抽屉、EPG「每天」循环规则（存
+ * localStorage，60s tick 到点派发 rec-create；规则在网页层，重启 App 也不丢）。 */
+
+const REC_SUPPORT = !!(nativeBridge && window.__recSupport);
+const AI_SUPPORT = !!(nativeBridge && window.__aiSupport);
+const REC_FORMAT_KEY = 'kaitai-rec-format';
+const REC_RULES_KEY = 'kaitai-rec-rules';
+const AI_CFG_KEY = 'kaitai-ai-cfg';
+
+let recBadgeTimer = null;
+let recRuleTimer = null;
+
+function recFormat() {
+  try { return localStorage.getItem(REC_FORMAT_KEY) === 'ts' ? 'ts' : 'mp4'; }
+  catch (e) { return 'mp4'; }
+}
+
+/* 桥调用统一包装：原生 reply(nil, err) 会让 Promise reject（WKWebView 语义），
+ * 这里不吞掉——包成 {__error} 让调用方能拿到错误文案（如「并发已满」「磁盘空间不足」） */
+async function recCall(action, extra) {
+  if (!nativeBridge) return null;
+  try {
+    return await nativeBridge.postMessage(Object.assign({ action }, extra || {}));
+  } catch (e) {
+    return { __error: (e && e.message) || String(e) };
+  }
+}
+
+async function recListTasks() {
+  const r = await recCall('rec-list');
+  return (r && r.tasks) || [];
+}
+
+/* 返回 [id, err]：err 为 null 即成功。startAt/stopAfter 毫秒（stopAfter=录多久）。 */
+async function recCreate(url, channel, title, startAt, stopAfter) {
+  if (!REC_SUPPORT) return [null, '录制仅 App 内可用'];
+  if (!url) return [null, '该频道地址不支持录制'];
+  const r = await recCall('rec-create', {
+    url, channel, title: title || channel,
+    format: recFormat(),
+    startAt: startAt || Date.now(),
+    stopAfter: stopAfter || 0,
+  });
+  if (!r) return [null, '原生桥无响应'];
+  if (r.__error) return [null, r.__error];
+  updateRecBadge();
+  return [r.id, null];
+}
+
+function esc(s) { return escapeHtml(String(s == null ? '' : s)); }
+
+function recStatusText(t) {
+  if (t.status === 'recording') return '<span class="rec-dot"></span>录制中';
+  if (t.status === 'queued') return '等待开始';
+  if (t.status === 'remuxing') return '转封装中…';
+  if (t.status === 'done') return '已完成';
+  if (t.status === 'failed') return '<span class="rec-err">失败</span>';
+  return esc(t.status || '—');
+}
+
+const fmtSize = (n) => !n ? '' : (n >= 1 << 30 ? (n / (1 << 30)).toFixed(2) + ' GB' : (n / (1 << 20)).toFixed(1) + ' MB');
+
+function recItemHtml(t) {
+  const live = t.status === 'recording';
+  const q = t.status === 'queued';
+  const done = t.status === 'done';
+  const when = t.startAt ? hm(t.startAt) + ' 起' : '';
+  const dur = t.stopAfter ? ' · 录 ' + Math.round(t.stopAfter / 60000) + ' 分钟' : '';
+  const size = t.size ? ' · ' + fmtSize(t.size) : '';
+  const file = done && t.file
+    ? '<div class="rec-file" title="' + esc(t.file) + '">' + esc(t.file.split('/').pop()) + '</div>' : '';
+  const err = t.error ? '<div class="rec-file rec-err">' + esc(t.error) + '</div>' : '';
+  const acts = live
+    ? '<button class="rec-act stop" data-op="stop" data-id="' + esc(t.id) + '">停止</button>'
+    : (q ? '<button class="rec-act" data-op="cancel" data-id="' + esc(t.id) + '">取消</button>' : '');
+  const acts2 = done || t.status === 'failed'
+    ? '<button class="rec-act" data-op="reveal" data-id="' + esc(t.id) + '">Finder</button>' +
+      '<button class="rec-act" data-op="remove" data-id="' + esc(t.id) + '">删除</button>'
+    : '';
+  return '<div class="rec-item' + (live ? ' live' : '') + '">' +
+    '<div class="rec-top"><span class="rec-title">' + esc(t.title || t.channel) + '</span>' +
+    '<span class="rec-state">' + recStatusText(t) + '</span></div>' +
+    '<div class="rec-meta">' + esc(t.channel) + ' · ' + esc(t.format || 'mp4') +
+    ' · ' + when + dur + size + '</div>' + file + err +
+    ((acts || acts2) ? '<div class="rec-acts">' + acts + acts2 + '</div>' : '') +
+    '</div>';
+}
+
+function renderRecList(tasks) {
+  const box = $('recList'), empty = $('recEmpty');
+  if (!box) return;
+  tasks = tasks || [];
+  empty.hidden = tasks.length > 0;
+  box.hidden = !tasks.length;
+  if (!tasks.length) return;
+  const order = { recording: 0, remuxing: 1, queued: 2, done: 3, failed: 4 };
+  tasks.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || (b.startAt || 0) - (a.startAt || 0));
+  box.innerHTML = tasks.map(recItemHtml).join('');
+  box.querySelectorAll('.rec-act').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const op = el.dataset.op, id = el.dataset.id;
+      el.disabled = true;
+      const r = await recCall('rec-' + op, { id, deleteFile: op === 'remove' });
+      if (r && r.__error) toast('操作失败：' + r.__error);
+      updateRecBadge();
+      refreshRecDrawer();
+    });
+  });
+}
+
+async function refreshRecDrawer() {
+  if ($('recScrim').hidden) return;
+  renderRecList(await recListTasks());
+}
+
+async function updateRecBadge() {
+  const badge = $('recBadge');
+  if (!badge) return;
+  const tasks = await recListTasks();
+  const n = tasks.filter((t) => t.status === 'recording' || t.status === 'remuxing').length;
+  badge.hidden = !n;
+  badge.textContent = n > 9 ? '9+' : String(n);
+}
+
+/* 「录当前台」：立即开录 N 分钟，地址用当前播放链路（含中继解析） */
+async function recCurrentChannel(min) {
+  const cur = state.current;
+  if (!cur) { toast('先选一个频道再录'); return; }
+  const url = resolvePlayUrl(cur.url);
+  const [, err] = await recCreate(url, cur.name, cur.name + ' ' + hm(Date.now()), Date.now(), min * 60000);
+  toast(err ? '创建失败：' + err : '开始录制 ' + cur.name + ' ' + min + ' 分钟');
+  if (!err) { updateRecBadge(); refreshRecDrawer(); }
+}
+
+function setupRecording() {
+  if (!REC_SUPPORT) return;
+  $('screenBtns').hidden = false;
+
+  // 保存格式 seg：持久化，创建任务时带上
+  const seg = $('recFormat');
+  const syncSeg = () => seg.querySelectorAll('button').forEach((b) =>
+    b.classList.toggle('on', b.dataset.v === recFormat()));
+  seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    try { localStorage.setItem(REC_FORMAT_KEY, b.dataset.v); } catch (err) {}
+    syncSeg();
+  });
+  syncSeg();
+
+  $('recBtn').addEventListener('click', () => { $('recScrim').hidden = false; refreshRecDrawer(); });
+  $('recClose').addEventListener('click', () => { $('recScrim').hidden = true; });
+  $('recScrim').addEventListener('click', (e) => { if (e.target === $('recScrim')) $('recScrim').hidden = true; });
+
+  // 「立即录制当前台」快捷时长
+  document.querySelectorAll('.rec-quick button').forEach((b) => {
+    b.addEventListener('click', () => recCurrentChannel(+b.dataset.min || 30));
+  });
+
+  // 徽标 20s 轮询 + 「每天」规则 60s tick（录制是原生侧的事，网页只管派发和展示）
+  updateRecBadge();
+  recBadgeTimer = setInterval(updateRecBadge, 20000);
+  recRuleTimer = setInterval(recRuleTick, 60000);
+  setTimeout(recRuleTick, 3000);
+}
+
+/* ---------- EPG「每天」循环规则 ----------
+ * 规则按「频道 + HH:MM + 标题」对齐：到点前先查 EPG 拿到当天的实际起止
+ * （节目表每天会漂几分钟），再按 ±2 分钟缓冲派发一次性任务。 */
+
+function loadRecRules() {
+  try { return JSON.parse(localStorage.getItem(REC_RULES_KEY) || '[]') || []; }
+  catch (e) { return []; }
+}
+function saveRecRules(rules) {
+  try { localStorage.setItem(REC_RULES_KEY, JSON.stringify(rules)); } catch (e) {}
+}
+function recAddRule(rule) {
+  const rules = loadRecRules();
+  const k = rule.channel + '|' + rule.timeHM + '|' + rule.title;
+  if (rules.some((r) => r.channel + '|' + r.timeHM + '|' + r.title === k)) return;
+  rules.push(Object.assign({ id: 'r' + Date.now() + Math.random().toString(36).slice(2, 6) }, rule));
+  saveRecRules(rules);
+}
+
+async function recRuleTick() {
+  const rules = loadRecRules();
+  if (!rules.length) return;
+  let epg;
+  try { epg = await loadEpg(); } catch (e) { return; }
+  const now = Date.now();
+  const today = new Date().toISOString().slice(0, 10);
+  let dirty = false;
+  for (const rule of rules) {
+    if (rule.lastDay === today) continue;
+    // 时间窗：今天该节目开播前后 40 分钟内找匹配（节目表漂移兜底）
+    const [h, m] = String(rule.timeHM || '').split(':').map(Number);
+    if (!(h >= 0 && m >= 0)) continue;
+    const noon = new Date(); noon.setHours(h, m, 0, 0);
+    if (Math.abs(noon.getTime() - now) > 40 * 60000) continue;
+    const key = normName(rule.tvgId) || normName(rule.channel);
+    const list = epg.map.get(key) || epg.map.get(normName(rule.channel)) || [];
+    const hit = list.find((p) => Math.abs(p.start - noon.getTime()) < 25 * 60000 &&
+      (!rule.title || (p.title || '').includes(rule.title.split(' ')[0])));
+    if (!hit || hit.start <= now) continue;
+    rule.lastDay = today;
+    dirty = true;
+    const [, err] = await recCreate(rule.url || '',
+      rule.channel, rule.title, hit.start - 120000, (hit.stop - hit.start) / 1000 + 240);
+    if (!err) toast('每天自动录已排队：' + rule.title);
+  }
+  if (dirty) saveRecRules(rules);
+}
+
+/* ---------- AI 节目管家（App 内；对话式推荐 + 一句话建录制任务） ----------
+ * 请求由原生 ai 桥代理（绕 CORS，OpenAI 兼容 /chat/completions）。
+ * 协议：模型用 <<REC>>{json}<<END>> 标记要录的节目，前端解析成任务按钮。 */
+
+function loadAiCfg() {
+  try { return JSON.parse(localStorage.getItem(AI_CFG_KEY) || '{}') || {}; }
+  catch (e) { return {}; }
+}
+function saveAiCfg(cfg) {
+  try { localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg)); } catch (e) {}
+}
+
+/* 给模型的节目上下文：收藏频道 + 当前台优先，最多 30 个台、未来 12 小时，
+ * 每行带可录地址（resolvePlayUrl 解析过，AI 原样回传即可建任务）。 */
+async function buildAIContext() {
+  const now = Date.now();
+  const horizon = now + 12 * 3600 * 1000;
+  let epg = null;
+  try { epg = await loadEpg(); } catch (e) {}
+  const cur = state.current;
+  const favNames = state.favs.map((k) => k.split('::').pop());
+  const seen = new Set();
+  const chans = [];
+  const push = (c) => {
+    const k = normName(c.name);
+    if (!k || seen.has(k) || chans.length >= 30) return;
+    seen.add(k); chans.push(c);
+  };
+  if (cur) push(cur);
+  state.aggregated.filter((c) => favNames.includes(c.name)).forEach(push);
+  state.aggregated.forEach(push);
+  const lines = [];
+  for (const c of chans) {
+    const key = normName(c.tvgId) || normName(c.name);
+    const list = epg ? (epg.map.get(key) || epg.map.get(normName(c.name)) || []) : [];
+    const progs = list.filter((p) => p.stop > now && p.start < horizon);
+    const head = c.name + ' [url=' + resolvePlayUrl(c.url) + ']';
+    if (!progs.length) { lines.push(head + ': 节目表暂无'); continue; }
+    lines.push(head + ': ' + progs.map((p) => hm(p.start) + '-' + hm(p.stop) + ' ' + (p.title || '?')).join('、'));
+  }
+  return '当前时间：' + new Date().toLocaleString('zh-CN') +
+    '。用户正在看：' + (cur ? cur.name : '无') +
+    '。可用频道及未来 12 小时节目表（url 为录制用地址）：\n' + lines.join('\n');
+}
+
+function aiChatRender(msgs) {
+  $('aiMsgs').innerHTML = msgs.map((m, mi) => {
+    if (m.role === 'user') return '<div class="ai-msg user">' + esc(m.text) + '</div>';
+    // 助手消息：<<REC>>…<<END>> 块解析成「创建录制任务」按钮，其余按纯文本显示
+    const recs = m.recs || [];
+    const plain = (m.text || '').replace(/<<REC>>[\s\S]*?<<END>>/g, '');
+    let html = '<div class="ai-msg bot">' + esc(plain.trim()).replace(/\n/g, '<br>') + '</div>';
+    if (recs.length) {
+      html += recs.map((r, ri) =>
+        '<button class="ai-rec-btn" data-mi="' + mi + '" data-ri="' + ri + '">⏺ 创建录制：' + esc(r.title || r.channel) +
+        (r.time ? '（' + esc(r.time) + '）' : '') + '</button>').join('');
+    }
+    return html;
+  }).join('');
+  $('aiMsgs').querySelectorAll('.ai-rec-btn').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const msg = aiMsgs[+el.dataset.mi] || {};
+      const rec = (msg.recs || [])[+el.dataset.ri] || {};
+      el.disabled = true;
+      const [, err] = await recCreate(rec.url, rec.channel || '录制', rec.title || rec.channel,
+        rec.startAt || Date.now(), rec.durMin ? rec.durMin * 60000 : 0);
+      if (err) { el.disabled = false; toast('创建失败：' + err); return; }
+      el.textContent = '✓ 已创建录制任务';
+      updateRecBadge();
+    });
+  });
+  $('aiMsgs').scrollTop = $('aiMsgs').scrollHeight;
+}
+
+/* 会话态：文本 + REC 块都挂在 aiMsgs 各消息上，渲染和按钮引用同一份数据 */
+let aiMsgs = [];
+let aiBusy = false;
+
+async function aiSendFlow(text) {
+  const cfg = loadAiCfg();
+  if (!cfg.url || !cfg.model) {
+    $('aiHint').textContent = '请先在 设置 → AI 管家 里填写接口地址和模型名';
+    return;
+  }
+  if (aiBusy || !text.trim()) return;
+  aiBusy = true;
+  $('aiHint').textContent = '';
+  aiMsgs.push({ role: 'user', text: text.trim() });
+  aiChatRender(aiMsgs);
+  $('aiSend').disabled = true;
+  $('aiInput').value = '';
+  const thinking = document.createElement('div');
+  thinking.className = 'ai-msg bot dim';
+  thinking.textContent = '思考中…';
+  $('aiMsgs').appendChild(thinking);
+  $('aiMsgs').scrollTop = $('aiMsgs').scrollHeight;
+
+  try {
+    const context = await buildAIContext();
+    const sys = '你是 IPTV 应用的「AI 节目管家」。根据节目表回答用户问题、推荐节目。' +
+      '用户确认要录（或明确说录/记一下/帮我录）时，输出录制指令，格式严格为：\n' +
+      '<<REC>>{"channel":"频道名","title":"节目名","url":"上面给的url原样","startAt":毫秒时间戳,"durMin":分钟数,"time":"HH:MM"}<<END>>\n' +
+      '规则：startAt = 节目开播时间减 2 分钟；durMin = 节目时长加 4 分钟；' +
+      '只推荐节目表里真实存在的节目，不编造；回复用简体中文，简洁口语。';
+    const payload = {
+      model: cfg.model,
+      messages: [
+        { role: 'system', content: sys + '\n\n' + context },
+        ...aiMsgs.slice(-8).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.text })),
+      ],
+      temperature: 0.5,
+    };
+    const r = await recCall('ai', { url: cfg.url, apiKey: cfg.key || '', payload });
+    thinking.remove();
+    if (!r) throw new Error('原生桥无响应');
+    if (r.__error) throw new Error(r.__error);
+    let content = '';
+    try {
+      const j = JSON.parse(r.text);
+      content = (j.choices && j.choices[0] && j.choices[0].message &&
+        (j.choices[0].message.content || j.choices[0].message.reasoning_content)) || '';
+      if (!content && j.error) throw new Error(j.error.message || '接口报错');
+    } catch (e) {
+      if (r.text && r.text.trim().startsWith('{')) throw new Error('响应解析失败');
+      content = r.text || '';
+    }
+    // GLM 等推理模型把正文放 reasoning_content、content 为 null 的兜底已含在上面
+    if (!content) throw new Error('模型返回为空');
+    const recs = [];
+    const re = /<<REC>>([\s\S]*?)<<END>>/g;
+    let m;
+    while ((m = re.exec(content))) {
+      try {
+        const rec = JSON.parse(m[1].trim());
+        if (rec && rec.url) recs.push(rec);
+      } catch (e) { /* 单块坏了不拖垮整体 */ }
+    }
+    aiMsgsRecs = recs;
+    aiMsgs.push({ role: 'assistant', text: content, recs });
+    aiChatRender(aiMsgs);
+  } catch (e) {
+    thinking.remove();
+    $('aiHint').textContent = '请求失败：' + ((e && e.message) || e);
+  } finally {
+    aiBusy = false;
+    $('aiSend').disabled = false;
+  }
+}
+
+function setupAI() {
+  if (!AI_SUPPORT) return;
+  const cfg = loadAiCfg();
+  const iu = $('aiUrl'), ik = $('aiKey'), im = $('aiModel');
+  iu.value = cfg.url || ''; ik.value = cfg.key || ''; im.value = cfg.model || '';
+  const persist = () => saveAiCfg({ url: iu.value.trim(), key: ik.value.trim(), model: im.value.trim() });
+  [iu, ik, im].forEach((el) => el.addEventListener('change', persist));
+
+  $('aiBtn').addEventListener('click', () => {
+    $('aiScrim').hidden = false;
+    if (!aiMsgs.length) {
+      aiMsgs.push({ role: 'assistant', text: '我是你的节目管家，直接问我「今晚有什么好看的」或「帮我录 XX 台的 XX」。' });
+      aiChatRender(aiMsgs);
+    }
+  });
+  $('aiClose').addEventListener('click', () => { $('aiScrim').hidden = true; });
+  $('aiScrim').addEventListener('click', (e) => { if (e.target === $('aiScrim')) $('aiScrim').hidden = true; });
+
+  $('aiQuick').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b) aiSendFlow(b.dataset.q);
+  });
+  const send = () => aiSendFlow($('aiInput').value);
+  $('aiSend').addEventListener('click', send);
+  $('aiInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+}
 
 boot();

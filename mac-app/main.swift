@@ -305,6 +305,88 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             DispatchQueue.main.async { self.uiStateChanged?(body) }
             reply(["ok": true], nil)
 
+        // ---- 录制任务（仅内嵌版；RecordingManager 单例内部自带并发/磁盘闸）----
+        case "rec-list":
+            reply(["tasks": RecordingManager.shared.list()], nil)
+
+        case "rec-create":
+            guard embeddedAvailable else { reply(nil, "录制仅内嵌版可用"); return }
+            guard let url = body["url"] as? String, let channel = body["channel"] as? String else {
+                reply(nil, "missing url/channel")
+                return
+            }
+            let title = body["title"] as? String ?? channel
+            let format = body["format"] as? String ?? "mp4"
+            let startAt = (body["startAt"] as? NSNumber)?.doubleValue
+                ?? Date().timeIntervalSince1970 * 1000
+            let stopAfter = (body["stopAfter"] as? NSNumber)?.doubleValue ?? 0
+            let (id, err) = RecordingManager.shared.create(
+                url: url, channel: channel, title: title, format: format,
+                startAt: startAt, stopAfter: stopAfter)
+            if let err { reply(nil, err) } else { reply(["id": id], nil) }
+
+        case "rec-stop":
+            guard let id = body["id"] as? String else { reply(nil, "missing id"); return }
+            if let err = RecordingManager.shared.stop(id: id) { reply(nil, err) }
+            else { reply(["ok": true], nil) }
+
+        case "rec-remove":
+            guard let id = body["id"] as? String else { reply(nil, "missing id"); return }
+            let del = (body["deleteFile"] as? NSNumber)?.boolValue ?? false
+            if let err = RecordingManager.shared.remove(id: id, deleteFile: del) { reply(nil, err) }
+            else { reply(["ok": true], nil) }
+
+        case "rec-reveal":
+            guard let id = body["id"] as? String else { reply(nil, "missing id"); return }
+            if let err = RecordingManager.shared.reveal(id: id) { reply(nil, err) }
+            else { reply(["ok": true], nil) }
+
+        case "rec-open":
+            guard let id = body["id"] as? String else { reply(nil, "missing id"); return }
+            if let err = RecordingManager.shared.open(id: id) { reply(nil, err) }
+            else { reply(["ok": true], nil) }
+
+        // ---- AI 节目管家：原生代理 LLM 请求（绕开 CORS，OpenAI 兼容 /chat/completions）----
+        case "ai":
+            guard let urlStr = body["url"] as? String,
+                  let apiKey = body["apiKey"] as? String,
+                  let payload = body["payload"] as? [String: Any] else {
+                reply(nil, "missing url/apiKey/payload")
+                return
+            }
+            guard var comps = URLComponents(string: urlStr) else {
+                reply(nil, "接口地址无效")
+                return
+            }
+            comps.path = (comps.path as NSString).hasSuffix("/")
+                ? comps.path + "chat/completions" : comps.path + "/chat/completions"
+            guard let url = comps.url else { reply(nil, "接口地址无效"); return }
+            var req = URLRequest(url: url, timeoutInterval: 120)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if !apiKey.isEmpty { req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
+            guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
+                reply(nil, "payload 序列化失败")
+                return
+            }
+            req.httpBody = bodyData
+            Task {
+                do {
+                    let (data, resp) = try await URLSession.shared.data(for: req)
+                    if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
+                        let detail = String(data: data.prefix(500), encoding: .utf8) ?? ""
+                        await MainActor.run {
+                            reply(nil, "HTTP \(http.statusCode) \(detail)")
+                        }
+                        return
+                    }
+                    let text = String(decoding: data, as: UTF8.self)
+                    await MainActor.run { reply(["text": text], nil) }
+                } catch {
+                    await MainActor.run { reply(nil, error.localizedDescription) }
+                }
+            }
+
         case "open":
             guard let raw = body["url"] as? String else {
                 reply(nil, "missing url")
@@ -532,6 +614,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
+        #if EMBEDDED
+        RecordingManager.shared.bootstrap()
+        #endif
 
         let root = Self.contentRoot()
         NSLog("[IPTV] 内容目录: %@", root.path)
@@ -603,7 +688,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         if ProcessInfo.processInfo.environment["KAITAI_NO_USERSCRIPT"] == nil {
             let verScript = WKUserScript(
-                source: "window.__appVersion = '\(ver)'; window.__yspRelay = true;",
+                source: "window.__appVersion = '\(ver)'; window.__yspRelay = true;"
+                    + " window.__recSupport = true; window.__aiSupport = true;",
                 injectionTime: .atDocumentStart, forMainFrameOnly: true)
             config.userContentController.addUserScript(verScript)
         }

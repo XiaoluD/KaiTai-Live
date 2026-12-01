@@ -51,9 +51,11 @@ mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
 echo "== 编译 Swift"
 SRC=("$HERE/main.swift" "$HERE/Updater.swift"
-     "$HERE/YspTicket.swift" "$HERE/YspRelay.swift" "$HERE/YspChannels.swift")
+     "$HERE/YspTicket.swift" "$HERE/YspRelay.swift" "$HERE/YspChannels.swift"
+     "$HERE/RecordingManager.swift")
 FLAGS=(-O -swift-version 5 -target "${ARCH}-apple-macosx13.0")
 FLAGS+=(-framework AppKit -framework WebKit -framework Network)
+FLAGS+=(-framework AVFoundation -framework UserNotifications)
 
 if [ "$VARIANT" = "embedded" ]; then
   # libmpv 从哪来找：显式指定 > 本仓库自带的独立前缀 > Homebrew 默认位置

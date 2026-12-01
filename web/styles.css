@@ -1079,3 +1079,138 @@ body.ios .volwrap { display: none; }
 }
 .chan:hover .fav, .fav.on { opacity: 1; }
 .fav.on { color: #f5a623; }
+
+/* ---------- 画面右上角任务按钮（录制 / AI 管家，仅 App 显示） ---------- */
+.screen-btns {
+  position: absolute;
+  top: 10px; right: 12px;
+  z-index: 6;
+  display: flex;
+  gap: 8px;
+}
+.screen-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px; font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--card-shadow);
+  opacity: .92;
+  transition: all .12s;
+}
+.screen-btn:hover { opacity: 1; border-color: var(--accent); color: var(--accent); }
+.rec-badge {
+  position: absolute;
+  top: -6px; right: -6px;
+  min-width: 18px; height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent-to);
+  color: #fff;
+  font-size: 11px; font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 1px 4px rgba(255,78,107,.5);
+}
+
+/* ---------- 录制任务抽屉 ---------- */
+.rec-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.rec-quick .btn { height: 28px; padding: 0 12px; font-size: 12px; }
+.rec-list { display: flex; flex-direction: column; gap: 8px; }
+.rec-empty { color: var(--ink-3); font-size: 12px; line-height: 1.7; padding: 6px 0; }
+.rec-item {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+}
+.rec-item.live { border-color: var(--accent); }
+.rec-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rec-title { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-state { flex: none; font-size: 12px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 5px; }
+.rec-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent-to);
+  animation: recPulse 1.2s ease-in-out infinite;
+}
+@keyframes recPulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+.rec-err { color: #E5484D; }
+.rec-meta { margin-top: 4px; font-size: 11px; color: var(--ink-3); }
+.rec-file { margin-top: 4px; font-size: 11px; color: var(--ink-2); word-break: break-all; }
+.rec-acts { margin-top: 8px; display: flex; gap: 8px; }
+.rec-act {
+  height: 24px; padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 11px; font-weight: 500;
+  cursor: pointer;
+  transition: all .12s;
+}
+.rec-act:hover { border-color: var(--accent); color: var(--accent); }
+.rec-act.stop { border-color: var(--accent-to); color: var(--accent-to); }
+.rec-act:disabled { opacity: .45; cursor: default; }
+
+/* ---------- AI 节目管家抽屉 ---------- */
+.settings-body.ai-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.ai-msgs {
+  flex: 1;
+  min-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+.ai-msg {
+  max-width: 92%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+.ai-msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 3px; }
+.ai-msg.bot { align-self: flex-start; background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-bottom-left-radius: 3px; }
+.ai-msg.dim { color: var(--ink-3); }
+.ai-rec-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px; font-weight: 600;
+  cursor: pointer;
+  transition: all .12s;
+}
+.ai-rec-btn:hover { background: var(--accent); color: #fff; }
+.ai-rec-btn:disabled { opacity: .6; cursor: default; }
+.ai-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.ai-quick button {
+  height: 26px; padding: 0 12px;
+  border-radius: 13px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all .12s;
+}
+.ai-quick button:hover { border-color: var(--accent); color: var(--accent); }
+.ai-input-row { display: flex; gap: 8px; }
+.ai-input-row .src-input { flex: 1; }
+.ai-input-row .btn.ok { flex: none; height: 32px; padding: 0 16px; }
+.ai-hint { min-height: 16px; font-size: 11px; color: var(--ink-3); }

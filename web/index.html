@@ -77,6 +77,18 @@
         <div class="ov-title">选一个频道开始</div>
         <div class="ov-sub">视频流由本机直连源站，不经任何中转</div>
       </div>
+      <!-- 观看/录制分离：右上角浮动按钮组（录制任务 + AI 节目管家，App 内才显示） -->
+      <div class="screen-btns" id="screenBtns" hidden>
+        <button id="aiBtn" class="screen-btn" title="AI 节目管家" aria-label="AI 节目管家">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 14l.9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9z"/></svg>
+          <span class="screen-btn-label">AI 管家</span>
+        </button>
+        <button id="recBtn" class="screen-btn" title="录制任务（观看与录制互不干扰）" aria-label="录制任务">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+          <span class="screen-btn-label">录制</span>
+          <span class="rec-badge" id="recBadge" hidden></span>
+        </button>
+      </div>
     </div>
 
     <div class="nowbar">
@@ -247,6 +259,25 @@
         </div>
       </div>
 
+      <div class="settings-section" id="setAiSection" hidden>
+        <div class="section-label">AI 节目管家</div>
+        <div class="row">
+          <div class="row-label">接口地址<em>OpenAI 兼容接口，如 https://api.example.com/v1</em></div>
+          <input id="aiUrl" class="src-input" type="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://…/v1" style="max-width:220px">
+        </div>
+        <div class="row">
+          <div class="row-label">API Key</div>
+          <input id="aiKey" class="src-input" type="password" autocomplete="off"
+                 placeholder="sk-…" style="max-width:220px">
+        </div>
+        <div class="row">
+          <div class="row-label">模型名<em>会结合全量节目单回答，并可一键创建录制任务</em></div>
+          <input id="aiModel" class="src-input" type="text" autocomplete="off"
+                 placeholder="如 glm-4-flash / gpt-4o-mini" style="max-width:220px">
+        </div>
+      </div>
+
       <div class="settings-section">
         <div class="section-label">关于</div>
         <div class="row">
@@ -257,6 +288,72 @@
           <div class="row-label">版本详情<em id="aboutVersionDetail">—</em></div>
         </div>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- 录制任务抽屉（App 内）：观看与录制分离，录制中换台互不影响 -->
+<div class="settings-scrim" id="recScrim" hidden>
+  <div class="settings" role="dialog" aria-label="录制任务">
+    <div class="settings-head">
+      <span class="settings-title">录制任务</span>
+      <button class="iconbtn" id="recClose" aria-label="关闭">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="settings-body">
+      <div class="settings-section">
+        <div class="section-label">录制设置</div>
+        <div class="row">
+          <div class="row-label">保存格式<em>mp4 无损转封装；ts 原样流拷贝，零 CPU</em></div>
+          <div class="seg" id="recFormat">
+            <button data-v="mp4">mp4</button>
+            <button data-v="ts">ts</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="row-label">保存位置<em>~/Downloads/Movies/开台录制/按频道分目录</em></div>
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="section-label">立即录制</div>
+        <div class="rec-quick">
+          <button class="btn" data-min="30">当前台 · 30 分钟</button>
+          <button class="btn" data-min="60">当前台 · 60 分钟</button>
+          <button class="btn" data-min="120">当前台 · 2 小时</button>
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="section-label">任务列表</div>
+        <div class="rec-list" id="recList"></div>
+        <div class="rec-empty" id="recEmpty">还没有录制任务。<br>在节目单里点「录」即可创建，或点右上角录制按钮录当前台。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- AI 节目管家抽屉（App 内）：对话式推荐 + 一句话建录制任务 -->
+<div class="settings-scrim" id="aiScrim" hidden>
+  <div class="settings" role="dialog" aria-label="AI 节目管家">
+    <div class="settings-head">
+      <span class="settings-title">AI 节目管家</span>
+      <button class="iconbtn" id="aiClose" aria-label="关闭">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="settings-body ai-body">
+      <div class="ai-msgs" id="aiMsgs"></div>
+      <div class="ai-quick" id="aiQuick">
+        <button data-q="今晚有什么值得看的节目？推荐几个">今晚看点</button>
+        <button data-q="现在各台都在播什么？">正在播</button>
+        <button data-q="明天有什么体育比赛？帮我记一下">明天体育</button>
+      </div>
+      <div class="ai-input-row">
+        <input id="aiInput" class="src-input" type="text" autocomplete="off"
+               placeholder="比如「今晚有什么好看的纪录片？帮我录上」">
+        <button class="btn ok" id="aiSend">发送</button>
+      </div>
+      <div class="ai-hint" id="aiHint"></div>
     </div>
   </div>
 </div>
