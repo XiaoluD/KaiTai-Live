@@ -1313,14 +1313,14 @@ body.ios .volwrap { display: none; }
 .book-st { flex: none; }
 .book-st-done { color: var(--ink-3); }
 .book-st-warn { color: var(--accent); font-weight: 600; }
-/* 时间线（甘特图）：每天一条泳道，泳道内双轴——轴1白天 9-21 时、轴2夜间 21-次日9 时（2026-12-01） */
-.book-gantt { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+/* 时间线（甘特图）：按「白天 9-21 / 夜间 21-次日9」分两组，组头刻度紧贴组内轨道（2026-12-01） */
+.book-gantt { position: relative; display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.book-group { margin-bottom: 8px; }
+.book-group-head { font-size: 11px; font-weight: 700; color: var(--ink-2); margin: 2px 0 4px; padding-left: 2px; }
 .book-lane { display: flex; align-items: center; gap: 6px; }
 .book-lane-day { flex: none; width: 56px; font-size: 11px; font-weight: 700; color: var(--ink-2); }
-.book-seg-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .book-track {
-  /* 在 .book-seg-col（纵向 flex）里排布：高度必须由 inline style 决定，
-     flex:1 会把主轴尺寸压成 0 导致轨道塌陷成细线（2026-12-01 双轴改造踩坑） */
+  /* 高度由 inline style 决定（按组内 3 天最大行数统一），别用 flex 拉伸 */
   flex: none;
   position: relative; height: 30px; width: 100%;
   border: 1px solid var(--line); border-radius: 8px;
@@ -1350,6 +1350,17 @@ body.ios .volwrap { display: none; }
 .book-tick:last-child { transform: translateX(-100%); }
 /* 块文字加大一点（子行拆分后有空间显示时间+标题） */
 .book-block { height: 20px; min-width: 56px; font-size: 10px; line-height: 18px; }
+/* 甘特块详情气泡：点击块就地展开节目完整信息 */
+.book-pop {
+  position: absolute; z-index: 5; width: 248px;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
+}
+.book-pop-title { font-size: 13px; font-weight: 700; color: var(--ink); margin-bottom: 4px; word-break: break-all; }
+.book-pop-meta { font-size: 11px; color: var(--ink-2); line-height: 1.7; }
+.book-pop-acts { display: flex; gap: 6px; margin-top: 8px; }
+.book-pop-acts .rec-act { height: 24px; padding: 0 10px; font-size: 11px; }
 .rec-item.flash { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 /* 任务列表内联编辑规则表单 */
 .rec-edit { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

@@ -3471,6 +3471,9 @@ function renderBookGantt(list, now) {
   const g = $('bookGantt');
   if (!g) return;
   if (!list || !list.length) { g.hidden = true; g.innerHTML = ''; return; }
+  // 重画前记住已打开气泡对应的预约 id（重画后原位恢复）
+  const prevPop = g.querySelector('.book-pop');
+  const popBid = prevPop && prevPop._bid ? prevPop._bid : null;
   now = now || Date.now();
   const dayMs = 24 * 3600 * 1000;
   const h12 = 12 * 3600 * 1000;                       // 每条轴 12 小时
@@ -3538,14 +3541,6 @@ function renderBookGantt(list, now) {
 
   const mkTicks = (vals, labels, originH) => vals.map((h, idx) =>
     '<span class="book-tick" style="left:' + ((h - originH) / 12 * 100).toFixed(2) + '%">' + labels[idx] + '</span>').join('');
-  // 刻度行（所有泳道共享两条横轴）
-  let html = '<div class="book-lane book-ruler"><span class="book-lane-day">时段</span>' +
-    '<div class="book-seg-col">' +
-    '<div class="book-track book-ruler-track" style="height:' + H1 + 'px">' +
-    mkTicks([9, 12, 15, 18, 21], ['9时', '12时', '15时', '18时', '21时'], 9) + '</div>' +
-    '<div class="book-track book-ruler-track" style="height:' + H2 + 'px">' +
-    mkTicks([21, 24, 27, 30, 33], ['21时', '24时', '3时', '6时', '9时'], 21) + '</div>' +
-    '</div></div>';
 
   const blockHtml = (s, dayStart) => '<div class="book-block" data-bid="' + esc(s.b.id) +
     '" title="' + esc((s.b.title || s.b.channel) + ' ' + hm(dayStart + (s.t0 % dayMs)) + '-' + hm(dayStart + (s.t1 % dayMs))) +
@@ -3553,35 +3548,121 @@ function renderBookGantt(list, now) {
     '%;top:' + (6 + s.row * 24) + 'px">' +
     esc(hm(dayStart + (s.t0 % dayMs)) + ' ' + (s.b.title || s.b.channel)) + '</div>';
 
-  for (let i = 0; i < days.length; i++) {
-    const d = days[i];
-    if (!d.seg1.length && !d.seg2.length && i > 0) continue;
-    // now 线只画今天：落在哪条轴就画哪条
-    let now1 = '', now2 = '';
-    if (i === 0) {
-      const t = now - base;
-      if (t >= W1 && t < W2) now1 = '<div class="book-nowline" style="left:' + ((t - W1) / h12 * 100).toFixed(2) + '%"></div>';
-      else if (t >= W2) now2 = '<div class="book-nowline" style="left:' + ((t - W2) / h12 * 100).toFixed(2) + '%"></div>';
-      else if (t < W1) now2 = '<div class="book-nowline" style="left:' + ((t + dayMs - W2) / h12 * 100).toFixed(2) + '%"></div>';
+  // 分组布局（2026-12-01 用户反馈：两条刻度堆在顶部与泳道对不上号）：
+  //   「白天 9–21」和「夜间 21–次日9」各成一组，组头刻度紧贴组内第一条轨道，
+  //   同组内 3 天轨道同宽对齐，一眼看出哪条刻度配哪些轨道。
+  const groups = [
+    { seg: 'seg1', H: H1, name: '白天 · 9时 – 21时',
+      ticks: mkTicks([9, 12, 15, 18, 21], ['9时', '12时', '15时', '18时', '21时'], 9) },
+    { seg: 'seg2', H: H2, name: '夜间 · 21时 – 次日9时',
+      ticks: mkTicks([21, 24, 27, 30, 33], ['21时', '24时', '3时', '6时', '9时'], 21) },
+  ];
+  let html = '';
+  for (const gp of groups) {
+    html += '<div class="book-group"><div class="book-group-head">' + gp.name + '</div>' +
+      '<div class="book-lane book-ruler"><span class="book-lane-day"></span>' +
+      '<div class="book-track book-ruler-track" style="height:' + gp.H + 'px">' + gp.ticks + '</div></div>';
+    for (let i = 0; i < days.length; i++) {
+      const d = days[i], seg = d[gp.seg];
+      if (!seg.length && i > 0) continue;   // 空轨道且非今天：不渲染（今天始终渲染，给 now 线留锚点）
+      let nowline = '';
+      if (i === 0) {
+        const t = now - base;
+        if (gp.seg === 'seg1' && t >= W1 && t < W2) nowline = '<div class="book-nowline" style="left:' + ((t - W1) / h12 * 100).toFixed(2) + '%"></div>';
+        if (gp.seg === 'seg2' && t >= W2) nowline = '<div class="book-nowline" style="left:' + ((t - W2) / h12 * 100).toFixed(2) + '%"></div>';
+        if (gp.seg === 'seg2' && t < W1) nowline = '<div class="book-nowline" style="left:' + ((t + dayMs - W2) / h12 * 100).toFixed(2) + '%"></div>';
+      }
+      html += '<div class="book-lane"><span class="book-lane-day">' + dayLabel(d.dayStart) + '</span>' +
+        '<div class="book-track" style="height:' + gp.H + 'px" data-day="' + d.dayStart + '">' + nowline +
+        seg.map((x) => blockHtml(x, d.dayStart)).join('') + '</div></div>';
     }
-    html += '<div class="book-lane"><span class="book-lane-day">' + dayLabel(d.dayStart) + '</span>' +
-      '<div class="book-seg-col">' +
-      '<div class="book-track" style="height:' + H1 + 'px">' + now1 + d.seg1.map((x) => blockHtml(x, d.dayStart)).join('') + '</div>' +
-      '<div class="book-track" style="height:' + H2 + 'px">' + now2 + d.seg2.map((x) => blockHtml(x, d.dayStart)).join('') + '</div>' +
-      '</div></div>';
+    html += '</div>';
   }
   g.innerHTML = html;
   g.hidden = false;
+  // 20s 轮询会重画列表把气泡清掉：重画后按记录的 bid 原位恢复气泡
+  if (popBid) {
+    const el = g.querySelector('.book-block[data-bid="' + popBid + '"]');
+    const b = loadBook().find((x) => x.id === popBid);
+    if (el && b) openBookPop(b, dayLabel(Number(el.closest('.book-track').dataset.day) || base), el);
+  }
+  // 点击块 → 就地弹出节目详情气泡（完整标题/频道/时段/状态 + 切台/删除）
   g.querySelectorAll('.book-block').forEach((el) => {
-    el.addEventListener('click', () => {
-      const card = $('bookList').querySelector('.rec-item[data-bid="' + el.dataset.bid + '"]');
-      if (card) {
-        card.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        card.classList.add('flash');
-        setTimeout(() => card.classList.remove('flash'), 1400);
+    el.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const track = el.closest('.book-track');
+      const dayStart = Number(track && track.dataset.day) || base;
+      const list2 = loadBook();
+      const b = list2.find((x) => x.id === el.dataset.bid);
+      if (!b) return;
+      openBookPop(b, dayLabel(dayStart), el);
+    });
+  });
+}
+
+/* 甘特块详情气泡：展示完整节目信息，可就地切台/删除 */
+function closeBookPop() {
+  const p = document.querySelector('.book-pop');
+  if (p) p.remove();
+}
+
+function openBookPop(b, dayLabel_, anchor) {
+  closeBookPop();
+  const g = $('bookGantt');
+  if (!g) return;
+  const now = Date.now();
+  const st = bookStatus(b, now);
+  const recurring = b.days && b.days !== 'once';
+  const win = bookWindow(b, now);
+  const pop = document.createElement('div');
+  pop.className = 'book-pop';
+  pop._bid = b.id;   // 重画恢复用
+  pop.innerHTML =
+    '<div class="book-pop-title">' + esc(b.title || b.channel) + '</div>' +
+    '<div class="book-pop-meta">' + esc(b.channel) + ' · ' + esc(dayLabel_) + (recurring ? ' · ' + esc(REC_DAYS_LABEL[b.days] || '重复') : '') + '</div>' +
+    '<div class="book-pop-meta">' + hm(win.s) + ' – ' + hm(win.e) + ' · 到点自动切台</div>' +
+    '<div class="book-pop-meta">状态：' + esc(st) + '</div>' +
+    '<div class="book-pop-acts">' +
+    '<button class="rec-act" data-bop="play">切到该节目</button>' +
+    '<button class="rec-act stop" data-bop="del">删除</button>' +
+    '<button class="rec-act" data-bop="close">收起</button></div>';
+  g.appendChild(pop);
+  // 定位：块正下方，左右夹在容器内；块下方在抽屉可视区放不下时才翻到块上方
+  // （翻转判断必须用 .settings-body 可视区，不能用 g 高度——气泡 absolute 超出 g
+  //  底部只会让抽屉出滚动条，不影响显示；误判会把气泡翻到莫名其妙的位置）
+  const gr = g.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+  const body = g.closest('.settings-body');
+  const br2 = body ? body.getBoundingClientRect() : gr;
+  const w = 248, estH = 150;
+  let left = Math.min(Math.max(ar.left - gr.left, 4), gr.width - w - 4);
+  let top = ar.bottom - gr.top + 4;
+  const absBottom = gr.top + top + estH;
+  if (absBottom > br2.bottom - 8 && ar.top - br2.top > estH + 16) {
+    top = ar.top - gr.top - estH - 4;
+  }
+  pop.style.left = Math.max(4, left) + 'px';
+  pop.style.top = Math.max(4, top) + 'px';
+  pop.addEventListener('click', (ev) => ev.stopPropagation());
+  pop.querySelectorAll('.rec-act').forEach((el) => {
+    el.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const op = el.dataset.bop;
+      if (op === 'close') { closeBookPop(); return; }
+      if (op === 'play') { closeBookPop(); bookPlay(b); return; }
+      if (op === 'del') {
+        const list2 = loadBook();
+        const idx = list2.findIndex((x) => x.id === b.id);
+        if (idx >= 0) {
+          list2.splice(idx, 1);
+          saveBook(list2);
+          toast('已删除预约：' + (b.title || b.channel));
+          closeBookPop();
+          renderBookList();
+        }
       }
     });
   });
+  document.addEventListener('click', closeBookPop, { once: true });
 }
 
 function renderBookList() {
