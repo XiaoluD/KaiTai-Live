@@ -3169,6 +3169,7 @@ function openAiDrawer() {
       aiMsgs.push({ role: 'assistant', text: '我是你的节目管家，直接问我「今晚有什么好看的」或「帮我录 XX 台的 XX」。' });
       aiChatRender(aiMsgs);
     }
+    loadAiModels(false);   // 静默刷新模型下拉；失败保留手填模型
   } catch (e) { toast('AI 管家打开失败：' + e.message); }
 }
 function closeAiDrawer() {
@@ -3279,6 +3280,18 @@ async function recRuleTick() {
 /* ---------- AI 节目管家（App 内；对话式推荐 + 一句话建录制任务） ----------
  * 请求由原生 ai 桥代理（绕 CORS，OpenAI 兼容 /chat/completions）。
  * 协议：模型用 <<REC>>{json}<<END>> 标记要录的节目，前端解析成任务按钮。 */
+
+/* 主流服务商预设（2026-12-01）：全走 OpenAI 兼容 /chat/completions，
+ * 地址必须带版本段（DeepSeek 的 /anthropic 是 Claude 兼容端点，拼
+ * /chat/completions 会 404 —— 用户已实测踩坑） */
+const AI_PRESETS = [
+  { id: 'deepseek', name: 'DeepSeek', url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  { id: 'qwen', name: '通义千问', url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
+  { id: 'kimi', name: 'Kimi', url: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
+  { id: 'glm', name: '智谱GLM', url: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
+  { id: 'openai', name: 'OpenAI', url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  { id: 'custom', name: '自定义', url: '', model: '' },
+];
 
 function loadAiCfg() {
   try { return JSON.parse(localStorage.getItem(AI_CFG_KEY) || '{}') || {}; }
@@ -3425,6 +3438,30 @@ async function aiSendFlow(text) {
   }
 }
 
+/* 从接口拉模型列表（GET {base}/models）填进抽屉下拉；失败静默保留手填模型 */
+async function loadAiModels(manual) {
+  const cfg = loadAiCfg();
+  const sel = $('aiModelSel');
+  if (!cfg.url) {
+    if (manual) toast('先在设置 → AI 管家 填接口地址和 Key');
+    sel.innerHTML = '<option value="">模型：未配置</option>';
+    return;
+  }
+  if (manual) toast('正在获取模型列表…');
+  const r = await recCall('ai-models', { url: cfg.url, apiKey: cfg.key || '' });
+  if (r && !r.__error && Array.isArray(r.models) && r.models.length) {
+    const cur = cfg.model || '';
+    sel.innerHTML = '<option value="">模型：' + esc(cur || '未选') + '</option>' +
+      r.models.map((m) => '<option value="' + esc(m) + '"' + (m === cur ? ' selected' : '') + '>' +
+        esc(m) + '</option>').join('');
+    if (manual) toast('获取到 ' + r.models.length + ' 个模型');
+  } else {
+    const detail = r && r.__error ? '：' + r.__error.slice(0, 80) : '';
+    sel.innerHTML = '<option value="">模型：' + esc(cfg.model || '未配置') + '</option>';
+    if (manual) toast('获取模型列表失败' + detail);
+  }
+}
+
 function setupAI() {
   if (!AI_SUPPORT) return;
   try {
@@ -3434,11 +3471,69 @@ function setupAI() {
     const iu = $('aiUrl'), ik = $('aiKey'), im = $('aiModel');
     iu.value = cfg.url || ''; ik.value = cfg.key || ''; im.value = cfg.model || '';
     const persist = () => saveAiCfg({ url: iu.value.trim(), key: ik.value.trim(), model: im.value.trim() });
-    [iu, ik, im].forEach((el) => el.addEventListener('change', persist));
 
     $('aiBtn').addEventListener('click', openAiDrawer);
     $('aiClose').addEventListener('click', closeAiDrawer);
     $('aiScrim').addEventListener('click', (e) => { if (e.target === $('aiScrim')) closeAiDrawer(); });
+
+    // ---- 设置面板：服务商预设 ----
+    const presetBox = $('aiPresets');
+    const syncPresets = () => {
+      const cfg = loadAiCfg();
+      presetBox.querySelectorAll('button').forEach((b) =>
+        b.classList.toggle('on', AI_PRESETS.find((p) => p.id === b.dataset.id).url === cfg.url ||
+          (b.dataset.id === 'custom' && !AI_PRESETS.some((p) => p.url && p.url === cfg.url))));
+    };
+    presetBox.innerHTML = AI_PRESETS.map((p) =>
+      '<button data-id="' + p.id + '">' + esc(p.name) + '</button>').join('');
+    presetBox.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const p = AI_PRESETS.find((x) => x.id === b.dataset.id);
+      iu.value = p.url; im.value = p.model;
+      persist();
+      syncPresets();
+      toast(p.id === 'custom' ? '已切换为自定义，填入接口地址' : '已填入 ' + p.name + ' 预设，输入 API Key 后点「测试连接」');
+    });
+    [iu, ik, im].forEach((el) => el.addEventListener('change', () => { persist(); syncPresets(); }));
+
+    // ---- 设置面板：测试连接 / 保存 ----
+    $('aiSaveBtn').addEventListener('click', () => { persist(); toast('AI 管家配置已保存'); });
+    $('aiTestBtn').addEventListener('click', async () => {
+      const st = $('aiTestStatus');
+      const url = iu.value.trim(), key = ik.value.trim(), model = im.value.trim();
+      if (!url || !model) { st.textContent = '✗ 请先填接口地址和模型名'; st.className = 'ai-test-status bad'; return; }
+      persist();
+      st.textContent = '测试中…'; st.className = 'ai-test-status';
+      const t0 = Date.now();
+      const r = await recCall('ai', {
+        url, apiKey: key,
+        payload: { model, messages: [{ role: 'user', content: '回复OK' }], max_tokens: 8 },
+      });
+      const ms = Date.now() - t0;
+      if (!r) { st.textContent = '✗ 原生桥无响应'; st.className = 'ai-test-status bad'; return; }
+      if (r.__error) { st.textContent = '✗ 失败：' + r.__error.slice(0, 160); st.className = 'ai-test-status bad'; return; }
+      let ok = false;
+      try {
+        const j = JSON.parse(r.text);
+        ok = !!(j.choices && j.choices[0] && j.choices[0].message);
+        if (!ok && j.error) { st.textContent = '✗ 接口报错：' + (j.error.message || '').slice(0, 140); st.className = 'ai-test-status bad'; return; }
+      } catch (e) { ok = false; }
+      if (ok) { st.textContent = '✓ 连接成功 · ' + ms + 'ms · ' + model; st.className = 'ai-test-status good'; }
+      else { st.textContent = '✗ 响应不是 OpenAI 兼容格式（确认地址是 /v1 而非 /anthropic 等专用端点）'; st.className = 'ai-test-status bad'; }
+    });
+    syncPresets();
+
+    // ---- 抽屉：模型选择 ----
+    $('aiModelRefresh').addEventListener('click', () => loadAiModels(true));
+    $('aiModelSel').addEventListener('change', () => {
+      const v = $('aiModelSel').value;
+      if (!v) return;
+      const cfg = loadAiCfg();
+      saveAiCfg(Object.assign(cfg, { model: v }));
+      im.value = v;
+      toast('已切换模型：' + v);
+    });
 
     $('aiQuick').addEventListener('click', (e) => {
       const b = e.target.closest('button');

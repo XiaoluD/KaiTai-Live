@@ -278,6 +278,10 @@
       <div class="settings-section" id="setAiSection" hidden>
         <div class="section-label">AI 节目管家</div>
         <div class="row">
+          <div class="row-label">服务商预设<em>选中自动填地址和默认模型，可再手改</em></div>
+          <div class="ai-presets" id="aiPresets"></div>
+        </div>
+        <div class="row">
           <div class="row-label">接口地址<em>OpenAI 兼容接口，如 https://api.example.com/v1</em></div>
           <input id="aiUrl" class="src-input" type="url" autocomplete="off" spellcheck="false"
                  placeholder="https://…/v1" style="max-width:220px">
@@ -290,7 +294,15 @@
         <div class="row">
           <div class="row-label">模型名<em>会结合全量节目单回答，并可一键创建录制任务</em></div>
           <input id="aiModel" class="src-input" type="text" autocomplete="off"
-                 placeholder="如 glm-4-flash / gpt-4o-mini" style="max-width:220px">
+                 placeholder="如 deepseek-chat / glm-4-flash" style="max-width:220px">
+        </div>
+        <div class="row">
+          <div class="row-label">连通性<em>发一条测试消息验证地址/Key/模型是否可用</em></div>
+          <div class="ai-test-row">
+            <button class="btn" id="aiTestBtn">测试连接</button>
+            <button class="btn ok" id="aiSaveBtn">保存</button>
+          </div>
+          <div class="ai-test-status" id="aiTestStatus"></div>
         </div>
       </div>
 
@@ -353,6 +365,14 @@
   <div class="settings" role="dialog" aria-label="AI 节目管家">
     <div class="settings-head">
       <span class="settings-title">AI 节目管家</span>
+      <div class="ai-model-row">
+        <select id="aiModelSel" class="src-input" title="选择模型（从接口获取）">
+          <option value="">模型：未配置</option>
+        </select>
+        <button class="iconbtn" id="aiModelRefresh" title="从接口获取模型列表" aria-label="刷新模型列表">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
+      </div>
       <button class="iconbtn" id="aiClose" aria-label="关闭">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>

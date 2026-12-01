@@ -1227,3 +1227,41 @@ body.ios .volwrap { display: none; }
 /* fs-mode：全屏时顶条归零，画面回到独占 */
 body.fs-mode .stage-top { display: none; }
 .ctl-ico.ai { color: var(--accent); }
+
+/* ---------- AI 设置：服务商预设 / 测试状态 / 抽屉模型选择 ---------- */
+.ai-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-presets button {
+  height: 26px; padding: 0 12px;
+  border-radius: 13px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px; font-weight: 500;
+  cursor: pointer;
+  transition: all .12s;
+}
+.ai-presets button:hover { border-color: var(--accent); color: var(--accent); }
+.ai-presets button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ai-test-row { display: flex; gap: 8px; }
+.ai-test-row .btn { height: 28px; padding: 0 14px; font-size: 12px; }
+.ai-test-status {
+  margin-top: 6px;
+  font-size: 12px; line-height: 1.5;
+  color: var(--ink-3);
+  word-break: break-all;
+  min-height: 16px;
+}
+.ai-test-status.good { color: #2DA44E; font-weight: 600; }
+.ai-test-status.bad { color: #E5484D; }
+.ai-model-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+}
+.ai-model-row select {
+  height: 28px;
+  max-width: 180px;
+  font-size: 12px;
+  padding: 0 6px;
+}

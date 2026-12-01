@@ -399,6 +399,42 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
                 }
             }
 
+        case "ai-models":
+            // 拉模型列表（OpenAI 兼容 GET {base}/models），供 AI 抽屉的模型下拉
+            guard let urlStr = body["url"] as? String else {
+                reply(nil, "missing url"); return
+            }
+            let apiKey = body["apiKey"] as? String ?? ""
+            guard var comps = URLComponents(string: urlStr) else {
+                reply(nil, "接口地址无效"); return
+            }
+            comps.path = (comps.path as NSString).hasSuffix("/")
+                ? comps.path + "models" : comps.path + "/models"
+            guard let url = comps.url else { reply(nil, "接口地址无效"); return }
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            if !apiKey.isEmpty { req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
+            Task {
+                do {
+                    let (data, resp) = try await URLSession.shared.data(for: req)
+                    guard let http = resp as? HTTPURLResponse else {
+                        await MainActor.run { reply(nil, "响应异常") }
+                        return
+                    }
+                    guard http.statusCode == 200 else {
+                        await MainActor.run { reply(nil, "HTTP \(http.statusCode)（检查地址/Key）") }
+                        return
+                    }
+                    var ids: [String] = []
+                    if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let arr = j["data"] as? [[String: Any]] {
+                        ids = arr.compactMap { $0["id"] as? String }.sorted()
+                    }
+                    await MainActor.run { reply(["models": ids], nil) }
+                } catch {
+                    await MainActor.run { reply(nil, error.localizedDescription) }
+                }
+            }
+
         case "open":
             guard let raw = body["url"] as? String else {
                 reply(nil, "missing url")
@@ -1363,12 +1399,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         playMenu.addItem(.separator())
         // 播放相关的开关：原来只在设置面板里，看完就忘；菜单里能直接看到勾选状态
         playMenu.addItem(menuItem("硬件解码（VideoToolbox）", action: "hwdec", key: ""))
-        playMenu.addItem(.separator())
-        // 录制与 AI 管家（2026-12-01 补齐菜单入口，⇧⌘T / ⇧⌘A）
-        playMenu.addItem(menuItem("录制任务…", action: "rec", key: "t", shift: true))
-        playMenu.addItem(menuItem("AI 节目管家…", action: "ai", key: "a", shift: true))
         playItem.submenu = playMenu
         mainMenu.addItem(playItem)
+
+        // 任务：录制与 AI 管家独立父项（2026-12-01 用户指定，从「播放」挪出）
+        let taskItem = NSMenuItem()
+        let taskMenu = NSMenu(title: "任务")
+        taskMenu.addItem(menuItem("录制任务…", action: "rec", key: "t", shift: true))
+        taskMenu.addItem(menuItem("AI 节目管家…", action: "ai", key: "a", shift: true))
+        taskMenu.addItem(.separator())
+        taskMenu.addItem(menuItem("打开录制文件夹", action: "", key: "",
+                                  selector: #selector(openRecFolderInFinder(_:))))
+        taskItem.submenu = taskMenu
+        mainMenu.addItem(taskItem)
 
         // 频道：切台 / 搜索 / 更新清单（原「源」菜单改名扩充）
         let chItem = NSMenuItem()
@@ -1474,10 +1517,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return item
     }
 
+    /// 任务菜单「打开录制文件夹」：原生直达 Finder，不依赖网页
+    @objc private func openRecFolderInFinder(_ sender: NSMenuItem) {
+        #if EMBEDDED
+        if let err = RecordingManager.shared.openRoot() {
+            NSLog("[IPTV] 打开录制文件夹失败: %@", err)
+        }
+        #endif
+    }
+
     /// 「在浏览器打开当前直链」：先从网页取当前频道的 url，再交给系统默认浏览器
     /// （WKWebView 不会自动响应 target=_blank，必须走 NSWorkspace）
-    @objc private func openCurrentURLInBrowser(_ sender: NSMenuItem) {
-        webView?.evaluateJavaScript(
+    @objc private func openCurrentURLInBrowser(_ sender: NSMenuItem) {        webView?.evaluateJavaScript(
             "window.__kaitaiCurrentURL ? window.__kaitaiCurrentURL() : '';",
             completionHandler: { result, _ in
                 guard let s = result as? String, !s.isEmpty,
