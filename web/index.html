@@ -83,7 +83,6 @@
   <main class="stage">
     <div class="screen" id="screen">
       <video id="video" playsinline></video>
-      <img id="chanLogo" class="chan-logo" alt="" hidden>
       <div class="play-state" id="playState"><div class="badge" id="playStateBadge"></div></div>
       <div class="overlay" id="overlay">
         <div class="ov-title">选一个频道开始</div>
@@ -134,8 +133,6 @@
 
     <!-- 节目单面板：正在播 + 接下来 + 已播可回看（数据来自清单头 x-tvg-url） -->
     <div class="epg" id="epg" hidden></div>
-
-    <div class="tip" id="tip" hidden></div>
   </main>
 </div>
 
@@ -265,21 +262,6 @@
         <div class="row">
           <div class="row-label">自动下载并安装更新<em>下载完成后自动换包重启，无需手动确认</em></div>
           <button class="switch" id="setAutoInstall" role="switch" aria-checked="true"><span></span></button>
-        </div>
-      </div>
-
-      <div class="settings-section" id="setRecSection" hidden>
-        <div class="section-label">录制</div>
-        <div class="row">
-          <div class="row-label">保存格式<em>mp4 无损转封装；ts 原样流拷贝零 CPU</em></div>
-          <div class="seg" id="setRecFormat">
-            <button data-v="mp4">mp4</button>
-            <button data-v="ts">ts</button>
-          </div>
-        </div>
-        <div class="row">
-          <div class="row-label">保存位置<em>~/Downloads/Movies/开台录制/按频道分目录</em></div>
-          <button class="btn" id="recFolderBtn">打开文件夹</button>
         </div>
       </div>
 

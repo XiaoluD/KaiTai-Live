@@ -1939,7 +1939,7 @@ function renderChannelList() {
     const nowTs = Date.now();
     for (const a of pool) {
       const pick = pickDefaultItem(a);
-      const key = normName(pick.ch.tvgId) || normName(pick.ch.name) || normName(a.name);
+      const key = epgKey(pick.ch.tvgId, pick.ch.name || a.name);
       const plist = state.epg.map.get(key) || state.epg.map.get(normName(a.name)) || [];
       const hit = plist.find((p) => p.stop > nowTs && p.title.toLowerCase().includes(q));
       if (hit) progHits.push({ a, hit });
@@ -2190,6 +2190,11 @@ async function loadEpg(force) {
 const pad2 = (n) => (n < 10 ? '0' + n : '' + n);
 const hm = (ts) => { const d = new Date(ts); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
 
+/* EPG 匹配键（全站统一，之前 8 处各写一遍）：先 tvg-id（清单已对齐 fanmingming
+   e.xml 的 id，如 CCTV1综合→CCTV1），再退频道显示名（卫视类两者本就一致；
+   4K 后缀会被 normName 归一化掉） */
+const epgKey = (tvgId, name) => normName(tvgId) || normName(name);
+
 function catchupTemplate() {
   const t = state.playlistMeta && state.playlistMeta.catchupSource;
   return t || '?playbackbegin=${(b)yyyyMMddHHmmss}&playbackend=${(e)yyyyMMddHHmmss}';
@@ -2292,8 +2297,7 @@ async function renderEpg() {
   if (seq !== epgSeq) return;
   // 匹配键两级：先 tvg-id（清单里已对齐 fanmingming e.xml 的 id，如 CCTV1综合→CCTV1），
   // 再退频道显示名（卫视类两者本就一致；4K 后缀会被 normName 归一化掉）
-  const list = epg.map.get(normName(cur.tvgId)) ||
-    epg.map.get(normName(cur.name)) || [];
+  const list = epg.map.get(epgKey(cur.tvgId, cur.name)) || [];
   if (!list.length) {
     box.innerHTML = '<div class="epg-head"><span>节目单 · ' + escapeHtml(cur.name) +
       '</span><span class="epg-sub">暂无数据</span></div>';
@@ -3374,7 +3378,6 @@ function fillChannelSelect(selId) {
   sel.innerHTML = ruleChansData.html;
   sel._chans = ruleChansData.chans;
 }
-function fillRuleChannels(selId) { fillChannelSelect(selId || 'ruleChannel'); }
 
 /* ---------- 预约节目：按时间线预约，到点自动切台播放（2026-12-01） ----------
  * 与定时录制同构但语义不同：预约是「某天某时刻看某节目」（一次性、绝对时间），
@@ -3728,12 +3731,21 @@ function renderBookList() {
   });
 }
 
+/* 抽屉通用关闭：收抽屉 + 恢复 mpv 覆盖层（预约/录制/AI 三抽屉同构，之前各写一遍） */
+function closeDrawer(id) {
+  const el = $(id);
+  if (el) el.hidden = true;
+  try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
+}
+function hideAllDrawers() {
+  ['recScrim', 'bookScrim', 'aiScrim'].forEach(closeDrawer);
+}
+
 /* 到点执行：切台播放。先收所有抽屉并恢复画面层（mpv 层在网页之上） */
 function bookPlay(b) {
   const a = state.aggregated.find((x) => normName(x.name) === normName(b.channel));
   if (!a || !a.items.length) { toast('频道不在当前清单里：' + b.channel); return false; }
-  ['recScrim', 'aiScrim', 'bookScrim'].forEach((id) => { const el = $(id); if (el && !el.hidden) el.hidden = true; });
-  try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
+  hideAllDrawers();
   playChannel(a.items[0].ch, null, false);
   toast('预约播放：' + (b.title || b.channel) + '（' + b.channel + '）');
   return true;
@@ -3800,6 +3812,43 @@ function bookTick() {
   }
 }
 
+/* 预约序号：冲突裁决「最新添加的赢」依赖 seq 递增 */
+let BOOK_SEQ = Date.now() % 100000;
+
+/* 频道节目预览公共渲染：预约抽屉与定时录制同款交互——选频道列今日节目，
+   点节目行回填时间。onPick 收 { title, hm, start, stop }（start/stop 为节目起止时间戳） */
+async function renderChannelEpgPreview(boxId, sel, onPick) {
+  const box = $(boxId);
+  if (!box) return;
+  const ch = (sel._chans || []).find((c) => normName(c.name) === sel.value);
+  if (!ch) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = '<div class="rec-empty">节目表加载中…</div>';
+  let list = [];
+  try {
+    const epg = await loadEpg();
+    const key = epgKey(ch.tvgId, ch.name);
+    list = epg.map.get(key) || epg.map.get(normName(ch.name)) || [];
+  } catch (e) { /* 无节目表静默 */ }
+  const now = Date.now();
+  const rows = list.filter((p) => p.stop > now).slice(0, 12);
+  if (!rows.length) {
+    box.innerHTML = '<div class="rec-empty">该频道暂无节目表数据，直接填时间添加即可。</div>';
+    return;
+  }
+  box.innerHTML = rows.map((p) =>
+    '<div class="rule-epg-row" data-t="' + esc(p.title || '') + '" data-hm="' + hm(p.start) +
+    '" data-s="' + p.start + '" data-e="' + p.stop + '">' +
+    '<span class="rule-epg-time">' + hm(p.start) + '–' + hm(p.stop) + '</span>' +
+    '<span class="rule-epg-name">' + esc(p.title || '—') + '</span></div>').join('');
+  box.querySelectorAll('.rule-epg-row').forEach((el) => {
+    el.addEventListener('click', () => {
+      onPick({ title: el.dataset.t, hm: el.dataset.hm, start: +el.dataset.s, stop: +el.dataset.e });
+      box.querySelectorAll('.rule-epg-row').forEach((x) => x.classList.toggle('on', x === el));
+    });
+  });
+}
+
 function setupBooking() {
   try {
     if (window.__bookBound) return;
@@ -3810,37 +3859,10 @@ function setupBooking() {
 
     // 频道下拉 + 节目预览（点节目行填开播时间，与定时录制同款交互）
     const bookSel = $('bookChannel');
-    const renderBookEpg = async () => {
-      const box = $('bookEpg');
-      const ch = (bookSel._chans || []).find((c) => normName(c.name) === bookSel.value);
-      if (!ch) { box.hidden = true; return; }
-      box.hidden = false;
-      box.innerHTML = '<div class="rec-empty">节目表加载中…</div>';
-      let list = [];
-      try {
-        const epg = await loadEpg();
-        const key = normName(ch.tvgId) || normName(ch.name);
-        list = epg.map.get(key) || epg.map.get(normName(ch.name)) || [];
-      } catch (e) { /* 无节目表静默 */ }
-      const now = Date.now();
-      const rows = list.filter((p) => p.stop > now).slice(0, 12);
-      if (!rows.length) {
-        box.innerHTML = '<div class="rec-empty">该频道暂无节目表数据，直接填时间添加即可。</div>';
-        return;
-      }
-      box.innerHTML = rows.map((p) =>
-        '<div class="rule-epg-row" data-t="' + esc(p.title || '') + '" data-s="' + p.start + '" data-e="' + p.stop + '">' +
-        '<span class="rule-epg-time">' + hm(p.start) + '–' + hm(p.stop) + '</span>' +
-        '<span class="rule-epg-name">' + esc(p.title || '—') + '</span></div>').join('');
-      box.querySelectorAll('.rule-epg-row').forEach((el) => {
-        el.addEventListener('click', () => {
-          bookSel._epg = { title: el.dataset.t, start: +el.dataset.s, stop: +el.dataset.e };
-          const d = new Date(+el.dataset.s);
-          $('bookTime').value = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-          box.querySelectorAll('.rule-epg-row').forEach((x) => x.classList.toggle('on', x === el));
-        });
-      });
-    };
+    const renderBookEpg = () => renderChannelEpgPreview('bookEpg', bookSel, (p) => {
+      bookSel._epg = { title: p.title, start: p.start, stop: p.stop };
+      $('bookTime').value = p.hm;
+    });
     bookSel.addEventListener('change', () => { bookSel._epg = null; renderBookEpg(); });
     $('bookAddBtn').addEventListener('click', () => {
       const chans = bookSel._chans || [];
@@ -3886,7 +3908,7 @@ function setupBooking() {
       // 手动填时间（没点节目行）时异步按时间查 EPG 补节目名与时长
       if (!title) {
         loadEpg().then((epg) => {
-          const key = normName(ch.tvgId) || normName(ch.name);
+          const key = epgKey(ch.tvgId, ch.name);
           const hit = (epg.map.get(key) || epg.map.get(normName(ch.name)) || [])
             .find((p) => Math.abs(p.start - bookTargetTs(entry)) < 25 * 60000);
           if (hit) {
@@ -3912,7 +3934,6 @@ function setupBooking() {
     bookEpgRenderer = renderBookEpg;
   } catch (e) { toast('预约面板初始化失败：' + e.message); }
 }
-let BOOK_SEQ = Date.now() % 100000;
 let bookEpgRenderer = null;
 
 /* 抽屉开/关（与录制抽屉同款：mpv 画面层收起/恢复） */
@@ -3926,8 +3947,7 @@ function openBookDrawer() {
   } catch (e) { toast('预约面板打开失败：' + e.message); }
 }
 function closeBookDrawer() {
-  $('bookScrim').hidden = true;
-  try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
+  closeDrawer('bookScrim');
 }
 
 function refreshRecDirLabel() {
@@ -3972,14 +3992,13 @@ function openRecDrawer() {
   try {
     $('recScrim').hidden = false;
     mpvCall('overlay', { hidden: true });
-    fillRuleChannels();   // 定时规则下拉（当前台/收藏/最近/央视，幂等）
+    fillChannelSelect('ruleChannel');   // 定时规则下拉（当前台/收藏/最近/央视，幂等）
     if (ruleEpgRenderer) ruleEpgRenderer();   // 节目预览
     refreshRecDrawer();
   } catch (e) { toast('录制面板打开失败：' + e.message); }
 }
 function closeRecDrawer() {
-  $('recScrim').hidden = true;
-  try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
+  closeDrawer('recScrim');
 }
 function openAiDrawer() {
   try {
@@ -3997,8 +4016,7 @@ function openAiDrawer() {
   } catch (e) { toast('AI 管家打开失败：' + e.message); }
 }
 function closeAiDrawer() {
-  $('aiScrim').hidden = true;
-  try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
+  closeDrawer('aiScrim');
 }
 
 function setupRecording() {
@@ -4006,31 +4024,22 @@ function setupRecording() {
   try {
     $('stageTop').hidden = false;   // 画面上方工具条：录制任务入口
 
-  // 保存格式 seg：设置面板与录制抽屉两处，同一份持久化
+  // 保存格式 seg：录制抽屉内（设置面板里的重复入口已随死 section 移除）
   const bindSeg = (id) => {
     const seg = $(id);
     if (!seg) return;
-    const sync = () => seg.querySelectorAll('button').forEach((b) =>
-      b.classList.toggle('on', b.dataset.v === recFormat()));
+    const syncOther = (x) => { const el = $(x); if (el) el.querySelectorAll('button').forEach((n) =>
+      n.classList.toggle('on', n.dataset.v === recFormat())); };
+    const sync = () => syncOther(id);
     seg.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
       try { localStorage.setItem(REC_FORMAT_KEY, b.dataset.v); } catch (err) {}
-      ['recFormat', 'setRecFormat'].forEach(syncOther);
-      function syncOther(x) { const el = $(x); if (el) el.querySelectorAll('button').forEach((n) =>
-        n.classList.toggle('on', n.dataset.v === recFormat())); }
+      sync();
     });
     sync();
   };
   bindSeg('recFormat');
-  bindSeg('setRecFormat');
-
-  // 设置面板「打开录制文件夹」
-  const fb = $('recFolderBtn');
-  if (fb) fb.addEventListener('click', async () => {
-    const r = await recCall('rec-folder');
-    if (r && r.__error) toast('打开失败：' + r.__error);
-  });
 
   // 保存位置：自定义目录（系统选择面板）+ 恢复默认
   $('recPickDirBtn').addEventListener('click', async () => {
@@ -4063,7 +4072,7 @@ function setupRecording() {
     let epgHit = null;
     try {
       const epg = await loadEpg();
-      const key = normName(ch.tvgId) || normName(ch.name);
+      const key = epgKey(ch.tvgId, ch.name);
       const list = epg.map.get(key) || epg.map.get(normName(ch.name)) || [];
       epgHit = list.find((p) => Math.abs(p.start - target) < 25 * 60000) || null;
     } catch (e) { /* 无节目表照常建规则 */ }
@@ -4101,37 +4110,11 @@ function setupRecording() {
     refreshRecDrawer();   // 任务列表 + 规则区一起刷新（v1.3.2 只刷规则区，列表停留旧状态）
   });
 
-  /* 定时配置的节目预览：选频道后列出今日节目，点节目行填时间 */
-  async function renderRuleEpg() {
-    const box = $('ruleEpg');
-    const ch = ($('ruleChannel')._chans || []).find((c) => normName(c.name) === $('ruleChannel').value);
-    if (!ch) { box.hidden = true; return; }
-    box.hidden = false;
-    box.innerHTML = '<div class="rec-empty">节目表加载中…</div>';
-    let list = [];
-    try {
-      const epg = await loadEpg();
-      const key = normName(ch.tvgId) || normName(ch.name);
-      list = epg.map.get(key) || epg.map.get(normName(ch.name)) || [];
-    } catch (e) { /* 无节目表静默 */ }
-    const now = Date.now();
-    const rows = list.filter((p) => p.stop > now).slice(0, 12);
-    if (!rows.length) {
-      box.innerHTML = '<div class="rec-empty">该频道暂无节目表数据，直接填时间添加即可。</div>';
-      return;
-    }
-    box.innerHTML = rows.map((p) =>
-      '<div class="rule-epg-row" data-t="' + esc(p.title || '') + '" data-hm="' + hm(p.start) + '">' +
-      '<span class="rule-epg-time">' + hm(p.start) + '–' + hm(p.stop) + '</span>' +
-      '<span class="rule-epg-name">' + esc(p.title || '—') + '</span></div>').join('');
-      box.querySelectorAll('.rule-epg-row').forEach((el) => {
-      el.addEventListener('click', () => {
-        $('ruleTime').value = el.dataset.hm;
-        ruleSel._epgTitle = el.dataset.t;
-        box.querySelectorAll('.rule-epg-row').forEach((x) => x.classList.toggle('on', x === el));
-      });
-    });
-  }
+  /* 定时配置的节目预览：选频道后列出今日节目，点节目行填时间（公共渲染，openRecDrawer 也调用） */
+  const renderRuleEpg = () => renderChannelEpgPreview('ruleEpg', ruleSel, (p) => {
+    $('ruleTime').value = p.hm;
+    ruleSel._epgTitle = p.title;
+  });
   ruleEpgRenderer = renderRuleEpg;
 
   // 压缩开关
@@ -4250,7 +4233,7 @@ async function recRuleTick() {
       continue;
     }
     if (Math.abs(target - nowTs) > 40 * 60000) continue;
-    const key = normName(rule.tvgId) || normName(rule.channel);
+    const key = epgKey(rule.tvgId, rule.channel);
     const list = epg.map.get(key) || epg.map.get(normName(rule.channel)) || [];
     tickLog('probe ' + rule.channel + ' ' + rule.timeHM + ' key=' + key + ' listLen=' + list.length +
       ' lastDay=' + (rule.lastDay || '-') + ' days=' + (rule.days || '-'));
@@ -4389,7 +4372,7 @@ async function buildAIContext() {
   state.aggregated.forEach(push);
   const lines = [];
   for (const c of chans) {
-    const key = normName(c.tvgId) || normName(c.name);
+    const key = epgKey(c.tvgId, c.name);
     const list = epg ? (epg.map.get(key) || epg.map.get(normName(c.name)) || []) : [];
     const progs = list.filter((p) => p.stop > now && p.start < horizon);
     const head = c.name + ' [url=' + resolvePlayUrl(c.url) + ']';

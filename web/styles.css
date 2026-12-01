@@ -56,8 +56,6 @@ body {
   overflow: hidden;
 }
 
-.micro { font-size: 11px; font-weight: 500; color: var(--ink-3); }
-
 /* ---------- 顶栏（标题栏融入：左侧留出红绿灯空间） ---------- */
 .topbar {
   height: 52px;
@@ -70,7 +68,6 @@ body {
   -webkit-app-region: drag;
 }
 
-.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 #volico {
   display: inline-flex; align-items: center;
   padding: 4px;
@@ -296,20 +293,6 @@ html[data-theme='dark'] .brand-logo {
 .screen .overlay { position: absolute; inset: 0; }
 .screen video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 
-/* 播放画面右上角的频道台标 */
-.chan-logo {
-  position: absolute;
-  top: 4%;
-  right: 2%;
-  max-width: 14%;
-  max-height: 14%;
-  object-fit: contain;
-  opacity: .85;
-  filter: drop-shadow(0 1px 6px rgba(0,0,0,.55));
-  z-index: 3;
-  pointer-events: none;
-}
-
 /* ---------- 播放器全屏模式：画面铺满整个屏幕，UI 淡出 ---------- */
 body.fs-mode .topbar,
 body.fs-mode aside { display: none; }
@@ -468,19 +451,6 @@ body.fs-mode .stage { position: relative; }
 }
 .volwrap input[type='range'] { width: 90px; accent-color: var(--accent); cursor: pointer; }
 
-/* ---------- 提示条 ---------- */
-.tip {
-  margin: 0 2px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--accent);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--ink-2);
-  font-size: 12px; line-height: 1.65;
-  box-shadow: var(--card-shadow);
-}
-
 /* ---------- 频道列表（侧边栏行式） ---------- */
 .chans {
   flex: 1;
@@ -546,41 +516,6 @@ body.compact .chan img { width: 30px; height: 20px; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .chan.on .meta { color: var(--accent); opacity: .75; }
-.chan .chev {
-  flex: 0 0 auto;
-  font-size: 9px; color: var(--ink-3);
-  width: 12px; text-align: center;
-}
-.chan-sub {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px 4px 30px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  width: 100%;
-  transition: background .12s;
-}
-.chan-sub:hover { background: rgba(0,0,0,.05); }
-html[data-theme='dark'] .chan-sub:hover { background: var(--surface-2); }
-.chan-sub.on { background: var(--accent-soft); }
-.chan-sub .sub-src {
-  font-size: 12px; font-weight: 500;
-  color: var(--ink);
-  flex: 1;
-  min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.chan-sub.on .sub-src { color: var(--accent); font-weight: 600; }
-.chan-sub .sub-gp {
-  flex: 0 0 auto;
-  max-width: 90px;
-  font-size: 10px; color: var(--ink-3);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 
 /* ---------- 设置面板（macOS 设置风格） ---------- */
 .settings-scrim {
@@ -1080,14 +1015,7 @@ body.ios .volwrap { display: none; }
 .chan:hover .fav, .fav.on { opacity: 1; }
 .fav.on { color: #f5a623; }
 
-/* ---------- 画面右上角任务按钮（录制 / AI 管家，仅 App 显示） ---------- */
-.screen-btns {
-  position: absolute;
-  top: 10px; right: 12px;
-  z-index: 6;
-  display: flex;
-  gap: 8px;
-}
+/* ---------- 顶栏右侧任务按钮（预约 / 录制，仅 App 显示） ---------- */
 .screen-btn {
   position: relative;
   display: inline-flex;
