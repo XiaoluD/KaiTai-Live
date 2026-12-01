@@ -1,6 +1,7 @@
 #EXTM3U
 # 开台直播 · 默认央视源（63 台）
-# 央视频公开频道 30 台 + 全国卫视 33 台，重组自自托管聚合清单 kaitai-0x152k.m3u
+# 央视频公开频道 30 台 + 全国卫视 33 台（自托管服务域名 ***REDACTED*** 部署后生效；
+# App 内央视频线路自动改走本地中继，不依赖该域名）
 # 台标、catchup 标记与上游一致；10 个会员台（剧场类）匿名接口不可播，未收录
 #EXTINF:-1 tvg-id="CCTV1综合" tvg-name="CCTV1综合" tvg-logo="https://***REDACTED***/akira/logo-pack/CCTV1%E7%BB%BC%E5%90%88.png?v=32485d091d" catchup="none" group-title="央视频",CCTV1综合
 https://***REDACTED***/akira/relay/ysp-cctv1.m3u8

@@ -55,8 +55,8 @@ function cctvRank(name) {
   return 1300;                                   // 国学频道等
 }
 
-/* 频道视图的分类规则：优先用清单自带的 group-title（akira 源已按 11 类分好），
- * 名称规则只做兜底（其他源/无分组时按名判断）。
+/* 频道视图的分类规则：优先用清单自带的 group-title（内置央视源已按「央视频/卫视」分好，
+ * 自定义源自带分组），名称规则只做兜底（其他源/无分组时按名判断）。
  * 「电影频道」分类已按需求移除：CCTV-6 归入央视，电影/影院/CHC 等落入其他 */
 function classifyChannel(name, group) {
   const g = String(group || '').trim();
@@ -250,7 +250,8 @@ function pickDefaultItem(agg) {
  * 把分片改写成 /seg/<台>/<sid>.ts 这类跨换票稳定的地址，并负责换票、换 CDN 边、
  * 预取与剔除未就绪片。
  *
- * 这里只做一件事：把清单里指向 akira 中继的央视频地址，在本机改走内置中继。
+ * 这里只做一件事：把清单里央视频形状（…/ysp-<台号>.m3u8）的线路地址，
+ * 在本机改走内置中继。
  * 网页/PWA 没有 window.__yspRelay（由 WKUserScript 注入），原样不动。
  * 中继支持哪些台不在这里抄名单——启动时问一次 /ysp/index.json，两边永远对得上。
  */
@@ -264,12 +265,14 @@ async function loadYspChannels() {
   } catch (e) { /* 中继没起来就当作不支持，播放仍走原地址 */ }
 }
 
-/* /akira/relay/ysp-cctv1.m3u8 → http://127.0.0.1:<端口>/ysp/cctv1.m3u8
- * 只接管 yspIds 里的台：会员台（ysp-vip-*）中继不做，改了反而播不了 */
+/* …/ysp-cctv1.m3u8 → http://127.0.0.1:<端口>/ysp/cctv1.m3u8
+ * 按「ysp-<台号>.m3u8」结尾的形状匹配，不挑主机（2026-12-01 起 akira 源已删，
+ * 清单里央视频线路仍沿用这个 URL 形状）；只接管 yspIds 里的台，
+ * 会员台（ysp-vip-*）中继不做，改了反而播不了 */
 function resolvePlayUrl(url) {
   if (!window.__yspRelay || !yspIds) return url;
   const path = String(url || '').split('?')[0];
-  const m = /\/akira\/relay\/ysp-([a-z0-9]+)\.m3u8$/.exec(path);
+  const m = /ysp-([a-z0-9]+)\.m3u8$/.exec(path);
   if (!m || !yspIds.has(m[1])) return url;
   return location.origin + '/ysp/' + m[1] + '.m3u8';
 }
@@ -1466,6 +1469,18 @@ function setupUpdateButton() {
   $('updSourcesBtn').addEventListener('click', run);
 }
 
+/* 内置源远程更新失败时的回落计数（2026-12-01）：
+ * 读随包清单（App 内即包内文件，经本地静态服务下发），解析出频道数；
+ * 非内置源或清单不可读返回 0，调用方继续走失败文案 */
+async function builtinFallbackCount(src) {
+  if (!src || !src.builtin || !src.file) return 0;
+  try {
+    const res = await fetch('./' + src.file, { cache: 'no-store' });
+    if (!res.ok) return 0;
+    return parseM3U(await res.text()).length;
+  } catch (e) { return 0; }
+}
+
 async function runUpdate(remote, st) {
   st.textContent = '下载列表…';
   const dl = await nativeBridge.postMessage({
@@ -1479,6 +1494,10 @@ async function runUpdate(remote, st) {
   for (const src of remote) {
     const raw = texts[src.url];
     if (!raw) {
+      // 内置源兜底（2026-12-01）：远程清单还没上线/下载失败时回落随包清单，
+      // 不落盘（内容与包内一致，写了也是白写），别让按钮报吓人的 404
+      const n = await builtinFallbackCount(src);
+      if (n) { parts.push(src.name + ' ' + n + ' 条（随包清单，远程暂未上线）'); continue; }
       parts.push(src.name + ' 失败：' + (errs[src.url] || '没有内容'));
       continue;
     }
@@ -1591,14 +1610,20 @@ async function runUpdateWeb(remote, st) {
   for (const src of remote) {
     st.textContent = '下载 ' + src.name + '…';
     let raw = '';
+    let errMsg = '';
     try {
       const res = await fetch(src.url, { cache: 'no-store' });
       raw = res.ok ? await res.text() : '';
-      if (!raw) parts.push(src.name + ' 失败：HTTP ' + res.status);
+      if (!raw) errMsg = 'HTTP ' + res.status;
     } catch (e) {
-      parts.push(src.name + ' 失败：下载被拒（跨域/网络）');
+      errMsg = '下载被拒（跨域/网络）';
     }
-    if (!raw) continue;
+    // 内置源兜底（2026-12-01）：远程未上线时回落随包清单，不写 override
+    if (!raw && errMsg) {
+      const n = await builtinFallbackCount(src);
+      if (n) { parts.push(src.name + ' ' + n + ' 条（随包清单，远程暂未上线）'); continue; }
+    }
+    if (!raw) { parts.push(src.name + ' 失败：' + errMsg); continue; }
 
     const channels = parseM3U(raw);
     if (!channels.length) {

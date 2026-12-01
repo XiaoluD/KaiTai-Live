@@ -1,6 +1,6 @@
 {
   "updated": "2026-12-01",
-  "note": "这里只放「内置源」（随包发布、只读）。用户自己加的源另存一份：App 落盘到 playlists/sources-local.json，网页/PWA 存 localStorage，启动时合并进 state.sources。字段含义——builtin:内置源，不可删除；enabled:是否参与聚合，false 的源不加载但保留配置；default:聚合频道默认走这个源的线路；file:相对 web/ 的清单路径（App 写盘只允许 playlists/ 下的扁平文件名）；url:远程地址，有它才支持「更新源」一键重拉；sync:启动时静默比对远程清单；trusted:服务端已验过，更新时跳过客户端实测。",
+  "note": "这里只放「内置源」（随包发布、只读）。用户自己加的源另存一份：App 落盘到 playlists/sources-local.json，网页/PWA 存 localStorage，启动时合并进 state.sources。字段含义——builtin:内置源，不可删除；enabled:是否参与聚合，false 的源不加载但保留配置；default:聚合频道默认走这个源的线路；file:相对 web/ 的清单路径（App 写盘只允许 playlists/ 下的扁平文件名）；url:远程地址，有它才支持「更新源」一键重拉（远程未上线时自动回落随包清单）；sync:启动时静默比对远程清单；trusted:服务端已验过，更新时跳过客户端实测。历史源「全网聚合」（akira，667 台自托管聚合清单）已于 2026-12-01 从代码层移除。",
   "sources": [
     {
       "id": "cctv",
@@ -12,19 +12,7 @@
       "file": "playlists/cctv.m3u",
       "url": "https://***REDACTED***/playlists/cctv.m3u",
       "trusted": false,
-      "note": "默认源 | 63 台：央视频公开频道 30（CCTV1-17 / 5+ / 4K / CGTN 六套 / CETV1 / 国学）+ 全国卫视 33 | 10 个会员剧场台匿名接口不可播，未收录 | 分片直连官方 CDN，不占服务器带宽"
-    },
-    {
-      "id": "akira",
-      "name": "全网聚合",
-      "type": "self",
-      "builtin": true,
-      "enabled": false,
-      "file": "playlists/kaitai-0x152k.m3u",
-      "url": "https://***REDACTED***/playlists/kaitai-0x152k.m3u",
-      "sync": true,
-      "trusted": true,
-      "note": "可选源，默认停用（在「设置 → 播放源」里打开） | 自托管聚合清单，667 频道，含各省地方台、港澳台、少儿体育等 | 视频分片直连 CDN"
+      "note": "默认源 | 63 台：央视频公开频道 30（CCTV1-17 / 5+ / 4K / CGTN 六套 / CETV1 / 国学）+ 全国卫视 33 | 10 个会员剧场台匿名接口不可播，未收录 | App 内央视频线路走本地中继（YspRelay）"
     }
   ]
 }
