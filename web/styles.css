@@ -1313,15 +1313,19 @@ body.ios .volwrap { display: none; }
 .book-st { flex: none; }
 .book-st-done { color: var(--ink-3); }
 .book-st-warn { color: var(--accent); font-weight: 600; }
-/* 时间线（甘特图）：每天一条泳道，0-24h 刻度，预约块按起止定位 */
+/* 时间线（甘特图）：每天一条泳道，泳道内双轴——轴1白天 9-21 时、轴2夜间 21-次日9 时（2026-12-01） */
 .book-gantt { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
 .book-lane { display: flex; align-items: center; gap: 6px; }
 .book-lane-day { flex: none; width: 56px; font-size: 11px; font-weight: 700; color: var(--ink-2); }
+.book-seg-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .book-track {
-  position: relative; flex: 1; height: 30px;
+  /* 在 .book-seg-col（纵向 flex）里排布：高度必须由 inline style 决定，
+     flex:1 会把主轴尺寸压成 0 导致轨道塌陷成细线（2026-12-01 双轴改造踩坑） */
+  flex: none;
+  position: relative; height: 30px; width: 100%;
   border: 1px solid var(--line); border-radius: 8px;
   background-color: var(--surface-2);
-  background-image: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px calc(100% / 12));
+  background-image: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px calc(100% / 4));
   overflow: hidden;
 }
 .book-block {
@@ -1334,8 +1338,8 @@ body.ios .volwrap { display: none; }
 }
 .book-block:hover { background: var(--accent); color: #fff; }
 .book-nowline { position: absolute; top: 2px; bottom: 2px; width: 2px; background: var(--accent); opacity: .65; border-radius: 1px; }
-/* 0-24h 时间刻度行 */
-.book-ruler-track { height: 14px !important; border: none; background: none; overflow: visible; }
+/* 时间刻度行：两条轴各自与泳道同高（高度由 JS inline 指定，取 3 天同轴最大行数保证对齐） */
+.book-ruler-track { border: none; background: none; overflow: visible; }
 .book-tick {
   position: absolute; top: 1px;
   font-size: 9px; color: var(--ink-3);

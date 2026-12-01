@@ -3473,17 +3473,19 @@ function renderBookGantt(list, now) {
   if (!list || !list.length) { g.hidden = true; g.innerHTML = ''; return; }
   now = now || Date.now();
   const dayMs = 24 * 3600 * 1000;
+  const h12 = 12 * 3600 * 1000;                       // 每条轴 12 小时
+  const W1 = 9 * 3600 * 1000, W2 = 21 * 3600 * 1000;  // 轴1从 9 时起、轴2从 21 时起
   const n = new Date(now);
   const base = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
-  // 时间刻度行：所有泳道共享同一 0-24h 横轴
-  let html = '<div class="book-lane book-ruler"><span class="book-lane-day"></span>' +
-    '<div class="book-track book-ruler-track">' +
-    [0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) =>
-      '<span class="book-tick" style="left:' + (h / 24 * 100).toFixed(2) + '%">' + h + '时</span>').join('') +
-    '</div></div>';
+
+  // 双轴设计（2026-12-01 用户反馈：0-24h 一根轴晚间块太窄看不清节目名）：
+  //   轴1「白天」 09:00–21:00；轴2「夜间」21:00→24:00→次日 0:00→9:00 连续排布。
+  // 块与轴窗口求交集归属，跨 21 点的块拆两段分别画（各自带时间标注不歧义）。
+  // 分行高度取 3 天同轴最大行数，保证刻度行与所有泳道上下对齐。
+  const days = [];
   for (let i = 0; i < 3; i++) {
     const dayStart = base + i * dayMs;
-    const blocks = [];
+    const raw = [];
     for (const b of list) {
       let s = -1, e = -1;
       if (b.days === 'once') {
@@ -3497,28 +3499,75 @@ function renderBookGantt(list, now) {
       if (s < 0) continue;
       const cs = Math.max(s, dayStart), ce = Math.min(e, dayStart + dayMs);
       if (ce <= cs) continue;
-      blocks.push({ b, cs, ce, left: ((cs - dayStart) / dayMs) * 100, width: Math.max(1.2, ((ce - cs) / dayMs) * 100) });
+      raw.push({ b, cs, ce });
     }
-    if (!blocks.length && i > 0) continue;
+    const seg1 = [], seg2 = [];
+    for (const r of raw) {
+      const t0 = r.cs - dayStart, t1 = r.ce - dayStart;   // 相对当天 0 点的毫秒
+      const a0 = Math.max(t0, W1), a1 = Math.min(t1, W2);
+      if (a1 > a0) seg1.push({ b: r.b, t0: a0, t1: a1 });
+      const n0 = Math.max(t0, W2), n1 = Math.min(t1, dayMs);
+      if (n1 > n0) seg2.push({ b: r.b, t0: n0, t1: n1 });           // 21:00–24:00 段
+      if (t0 < W1) {                                                 // 凌晨 0:00–9:00 段
+        const m0 = t0, m1 = Math.min(t1, W1);
+        if (m1 > m0) seg2.push({ b: r.b, t0: m0 + dayMs, t1: m1 + dayMs });  // 映射到 24h–33h 虚拟域，紧接夜间段
+      }
+    }
     // 贪心分行：与前序块重叠或间隔不足 2 分钟的换子行，最多 4 行
     // （命中已有行时必须把块 push 进该行，否则行内只有一个首块、重叠检测失效）
-    const rows = [];
-    for (const blk of blocks) {
-      let ri = rows.findIndex((row) => row.every((x) => x.ce + 2 * 60000 <= blk.cs));
-      if (ri < 0 && rows.length < 4) { rows.push([blk]); ri = rows.length - 1; }
-      else if (ri < 0) ri = 0;   // 超过 4 行的极端情况放回第一行
-      rows[ri].push(blk);
-      blk.row = ri;
+    const place = (segs, origin) => {
+      segs.sort((x, y) => x.t0 - y.t0);
+      const rows = [];
+      for (const s of segs) {
+        s.left = (s.t0 - origin) / h12 * 100;   // origin：轴1=9时、轴2=21时（凌晨块已 +24h 平移到虚拟域）
+        s.width = Math.max(1.2, (s.t1 - s.t0) / h12 * 100);
+        let ri = rows.findIndex((row) => row.every((x) => x.t1 + 2 * 60000 <= s.t0));
+        if (ri < 0 && rows.length < 4) { rows.push([s]); ri = rows.length - 1; }
+        else if (ri < 0) ri = 0;
+        rows[ri].push(s);
+        s.row = ri;
+      }
+      return rows.length;
+    };
+    place(seg1, W1);
+    place(seg2, W2);
+    days.push({ dayStart, seg1, seg2 });
+  }
+  const H1 = Math.max(1, ...days.map((d) => d.seg1.length ? Math.max(...d.seg1.map((x) => x.row)) + 1 : 0)) * 24 + 8;
+  const H2 = Math.max(1, ...days.map((d) => d.seg2.length ? Math.max(...d.seg2.map((x) => x.row)) + 1 : 0)) * 24 + 8;
+
+  const mkTicks = (vals, labels, originH) => vals.map((h, idx) =>
+    '<span class="book-tick" style="left:' + ((h - originH) / 12 * 100).toFixed(2) + '%">' + labels[idx] + '</span>').join('');
+  // 刻度行（所有泳道共享两条横轴）
+  let html = '<div class="book-lane book-ruler"><span class="book-lane-day">时段</span>' +
+    '<div class="book-seg-col">' +
+    '<div class="book-track book-ruler-track" style="height:' + H1 + 'px">' +
+    mkTicks([9, 12, 15, 18, 21], ['9时', '12时', '15时', '18时', '21时'], 9) + '</div>' +
+    '<div class="book-track book-ruler-track" style="height:' + H2 + 'px">' +
+    mkTicks([21, 24, 27, 30, 33], ['21时', '24时', '3时', '6时', '9时'], 21) + '</div>' +
+    '</div></div>';
+
+  const blockHtml = (s, dayStart) => '<div class="book-block" data-bid="' + esc(s.b.id) +
+    '" title="' + esc((s.b.title || s.b.channel) + ' ' + hm(dayStart + (s.t0 % dayMs)) + '-' + hm(dayStart + (s.t1 % dayMs))) +
+    '" style="left:' + s.left.toFixed(2) + '%;width:' + s.width.toFixed(2) +
+    '%;top:' + (6 + s.row * 24) + 'px">' +
+    esc(hm(dayStart + (s.t0 % dayMs)) + ' ' + (s.b.title || s.b.channel)) + '</div>';
+
+  for (let i = 0; i < days.length; i++) {
+    const d = days[i];
+    if (!d.seg1.length && !d.seg2.length && i > 0) continue;
+    // now 线只画今天：落在哪条轴就画哪条
+    let now1 = '', now2 = '';
+    if (i === 0) {
+      const t = now - base;
+      if (t >= W1 && t < W2) now1 = '<div class="book-nowline" style="left:' + ((t - W1) / h12 * 100).toFixed(2) + '%"></div>';
+      else if (t >= W2) now2 = '<div class="book-nowline" style="left:' + ((t - W2) / h12 * 100).toFixed(2) + '%"></div>';
+      else if (t < W1) now2 = '<div class="book-nowline" style="left:' + ((t + dayMs - W2) / h12 * 100).toFixed(2) + '%"></div>';
     }
-    const trackH = Math.max(1, rows.length) * 24 + 8;
-    const nowline = i === 0 ? '<div class="book-nowline" style="left:' + (((now - base) / dayMs) * 100).toFixed(2) + '%"></div>' : '';
-    html += '<div class="book-lane"><span class="book-lane-day">' + dayLabel(dayStart) + '</span>' +
-      '<div class="book-track" style="height:' + trackH + 'px">' + nowline +
-      blocks.map((x) => '<div class="book-block" data-bid="' + esc(x.b.id) +
-        '" title="' + esc((x.b.title || x.b.channel) + ' ' + hm(x.cs) + '-' + hm(x.ce)) +
-        '" style="left:' + x.left.toFixed(2) + '%;width:' + x.width.toFixed(2) +
-        '%;top:' + (6 + x.row * 24) + 'px">' +
-        esc(hm(x.cs) + ' ' + (x.b.title || x.b.channel)) + '</div>').join('') +
+    html += '<div class="book-lane"><span class="book-lane-day">' + dayLabel(d.dayStart) + '</span>' +
+      '<div class="book-seg-col">' +
+      '<div class="book-track" style="height:' + H1 + 'px">' + now1 + d.seg1.map((x) => blockHtml(x, d.dayStart)).join('') + '</div>' +
+      '<div class="book-track" style="height:' + H2 + 'px">' + now2 + d.seg2.map((x) => blockHtml(x, d.dayStart)).join('') + '</div>' +
       '</div></div>';
   }
   g.innerHTML = html;
