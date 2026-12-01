@@ -3212,30 +3212,41 @@ function renderRecRules() {
   });
 }
 
-/* 手动添加规则下拉：当前台 + 收藏 + 最近观看 + 央视频（数量可控，避免上千项） */
+/* 手动添加规则下拉：常用（当前台/收藏/最近观看）+ 按分类分组的全部频道（optgroup） */
 let ruleChansLoaded = false;
 function fillRuleChannels() {
   if (ruleChansLoaded) return;
   const sel = $('ruleChannel');
   if (!sel) return;
-  const pool = [];
+  const favNames = state.favs.map((k) => k.split('::').pop());
+  const common = [];
   const seen = new Set();
-  const push = (c) => {
+  const push = (c, arr) => {
     if (!c || !c.name || seen.has(normName(c.name))) return;
     seen.add(normName(c.name));
-    pool.push(c);
+    arr.push(c);
   };
-  if (state.current) push(state.current);
-  const favNames = state.favs.map((k) => k.split('::').pop());
-  state.aggregated.filter((c) => favNames.includes(c.name)).forEach(push);
+  push(state.current, common);
+  state.aggregated.filter((c) => favNames.includes(c.name)).forEach((c) => push(c, common));
   state.history.slice(0, 15).forEach((h) => {
-    push(state.aggregated.find((a) => a.name === h.name));
+    push(state.aggregated.find((a) => a.name === h.name), common);
   });
-  state.aggregated.filter((c) => c.cat === CNY_CAT).forEach(push);
-  if (!pool.length) return;   // 频道还没聚合完，下次抽屉打开再填
-  sel.innerHTML = pool.map((c) =>
-    '<option value="' + esc(normName(c.name)) + '">' + esc(c.name) + '</option>').join('');
-  sel._chans = pool;
+  if (!state.aggregated.length) return;   // 频道还没聚合完，下次抽屉打开再填
+
+  // 按分类分组（与侧栏分类同口径），组内按名称排序
+  const cats = categoryOrder().filter((c) => state.aggregated.some((a) => a.cat === c));
+  let html = '<optgroup label="★ 常用">' +
+    common.map((c) => '<option value="' + esc(normName(c.name)) + '">' + esc(c.name) + '</option>').join('') +
+    '</optgroup>';
+  cats.forEach((cat) => {
+    const list = state.aggregated.filter((a) => a.cat === cat)
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+    html += '<optgroup label="' + esc(cat) + '">' +
+      list.map((c) => '<option value="' + esc(normName(c.name)) + '">' + esc(c.name) + '</option>').join('') +
+      '</optgroup>';
+  });
+  sel.innerHTML = html;
+  sel._chans = [...common, ...state.aggregated];
   ruleChansLoaded = true;
 }
 
@@ -3264,7 +3275,10 @@ async function recCurrentChannel(min) {
   if (!cur) { toast('先选一个频道再录'); return; }
   const url = resolvePlayUrl(cur.url);
   const [, err] = await recCreate(url, cur.name, cur.name + ' ' + hm(Date.now()), Date.now(), min * 60000);
-  toast(err ? '创建失败：' + err : '开始录制 ' + cur.name + ' ' + min + ' 分钟');
+  const durTxt = min === 0 ? '（不限时长）'
+    : min >= 60 ? '（' + (min % 60 === 0 ? (min / 60) + ' 小时' : Math.floor(min / 60) + ' 小时 ' + (min % 60) + ' 分') + '）'
+    : '（' + min + ' 分钟）';
+  toast(err ? '创建失败：' + err : '开始录制 ' + cur.name + durTxt);
   if (!err) { updateRecBadge(); refreshRecDrawer(); }
 }
 
@@ -3435,16 +3449,19 @@ function setupRecording() {
   $('recClose').addEventListener('click', closeRecDrawer);
   $('recScrim').addEventListener('click', (e) => { if (e.target === $('recScrim')) closeRecDrawer(); });
 
-  // 「立即录制当前台」：滑杆选时长（30分钟~12小时离散档位）
-  const REC_DUR_STEPS = [30, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720];
-  const durLabel = (min) => min >= 60
-    ? '当前台 · ' + (min % 60 === 0 ? (min / 60) + ' 小时' : Math.floor(min / 60) + ' 小时 ' + (min % 60) + ' 分')
-    : '当前台 · ' + min + ' 分钟';
+  // 「立即录制当前台」：滑杆选时长（0=不限时长，手动点停止；30分钟~12小时离散档位）
+  const REC_DUR_STEPS = [0, 30, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720];
+  const durLabel = (min) => min === 0
+    ? '当前台 · 不限时长（点「停止」结束）'
+    : min >= 60
+      ? '当前台 · ' + (min % 60 === 0 ? (min / 60) + ' 小时' : Math.floor(min / 60) + ' 小时 ' + (min % 60) + ' 分')
+      : '当前台 · ' + min + ' 分钟';
   const range = $('recDurRange'), durL = $('recDurLabel');
-  const syncDur = () => { durL.textContent = durLabel(REC_DUR_STEPS[+range.value] || 60); };
+  const stepMin = () => { const v = REC_DUR_STEPS[+range.value]; return v === undefined ? 60 : v; };
+  const syncDur = () => { durL.textContent = durLabel(stepMin()); };
   range.addEventListener('input', syncDur);
   syncDur();
-  $('recDurGo').addEventListener('click', () => recCurrentChannel(REC_DUR_STEPS[+range.value] || 60));
+  $('recDurGo').addEventListener('click', () => recCurrentChannel(stepMin()));
 
   // 徽标 20s 轮询 + 「每天」规则 60s tick（录制是原生侧的事，网页只管派发和展示）
   updateRecBadge();

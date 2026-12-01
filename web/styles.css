@@ -1274,7 +1274,7 @@ body.fs-mode .stage-top { display: none; }
 .rec-rule-unit { flex: none; font-size: 12px; color: var(--ink-3); }
 
 /* ---------- AI 对话抽屉加大（2026-12-01 用户反馈窗口太小） ---------- */
-#aiScrim .settings { width: 760px; max-height: 88vh; }
+#aiScrim .settings { max-height: 88vh; }
 #aiScrim .ai-msgs { min-height: 340px; }
 #aiScrim .ai-quick { margin-top: 2px; }
 
@@ -1287,14 +1287,26 @@ body.fs-mode .stage-top { display: none; }
 [hidden] { display: none !important; }
 
 /* ---------- 设置页加宽 / 立即录制滑杆 / 定时节目预览 ---------- */
-.settings { width: 640px; }
-#aiScrim .settings { width: 760px; }
+/* 全部抽屉统一 760px（设置页 / 录制 / AI 管家一致） */
+.settings { width: 760px; }
 .rec-quick { display: flex; flex-direction: column; gap: 6px; }
 .rec-quick input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
 .rec-dur-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .rec-dur-label { font-size: 13px; font-weight: 600; color: var(--ink); }
 .rec-dur-row .btn.ok { height: 28px; padding: 0 16px; font-size: 12px; }
-.rec-dur-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--ink-3); }
+.rec-dur-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--ink-3); padding: 0 2px; }
+
+/* ---------- 录制抽屉对齐统一 ---------- */
+/* 「添加规则」行内控件高度统一 30px（按钮默认 32px 会比输入框高一截） */
+.rec-rule-add > * { height: 30px; box-sizing: border-box; }
+.rec-rule-add .btn { height: 30px; padding: 0 16px; }
+.rec-rule-add input[type="number"] { text-align: right; }
+.rec-rule-unit { height: auto !important; }
+/* 滑杆刻度与滑轨两端对齐（滑轨自身有内边距，刻度行同步内收） */
+.rec-quick input[type="range"] { margin: 0; }
+/* 各区块之间统一留白节奏 */
+.rec-dur-row .btn.ok { height: 30px; }
+.rec-acts .btn { height: 30px; }
 .rule-epg {
   margin-top: 10px;
   border: 1px solid var(--line);
