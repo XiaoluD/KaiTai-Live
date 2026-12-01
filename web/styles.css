@@ -1265,3 +1265,10 @@ body.fs-mode .stage-top { display: none; }
   font-size: 12px;
   padding: 0 6px;
 }
+
+/* ---------- 录制抽屉：定时规则添加行 ---------- */
+.rec-rule-add { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.rec-rule-add select { flex: 1; min-width: 120px; max-width: 220px; }
+.rec-rule-add input[type="time"] { width: 92px; flex: none; }
+.rec-rule-add input[type="number"] { width: 62px; flex: none; }
+.rec-rule-unit { flex: none; font-size: 12px; color: var(--ink-3); }

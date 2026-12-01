@@ -3125,6 +3125,72 @@ function renderRecList(tasks) {
 async function refreshRecDrawer() {
   if ($('recScrim').hidden) return;
   renderRecList(await recListTasks());
+  renderRecRules();
+  refreshRecDirLabel();
+}
+
+/* 定时录制规则列表：抽屉里可见可删（入口：节目单行「每天」按钮或下方手动添加） */
+function renderRecRules() {
+  const box = $('recRules'), empty = $('recRulesEmpty');
+  if (!box) return;
+  const rules = loadRecRules();
+  empty.hidden = rules.length > 0;
+  box.hidden = !rules.length;
+  box.innerHTML = rules.map((r, i) =>
+    '<div class="rec-item"><div class="rec-top">' +
+    '<span class="rec-title">' + esc(r.title || r.channel) + '</span>' +
+    '<span class="rec-state">每天 ' + esc(r.timeHM || '--:--') + '</span></div>' +
+    '<div class="rec-meta">' + esc(r.channel) +
+    ' · 录 ' + (r.durMin ? Math.round(r.durMin) + ' 分钟' : '至节目结束') +
+    (r.lastDay ? ' · 今日已排' : '') + '</div>' +
+    '<div class="rec-acts"><button class="rec-act" data-ri="' + i + '">删除规则</button></div>' +
+    '</div>').join('');
+  box.querySelectorAll('.rec-act').forEach((el) => {
+    el.addEventListener('click', () => {
+      const rules = loadRecRules();
+      const gone = rules.splice(+el.dataset.ri, 1)[0];
+      saveRecRules(rules);
+      toast('已删除定时规则：' + ((gone && (gone.title || gone.channel)) || ''));
+      renderRecRules();
+    });
+  });
+}
+
+/* 手动添加规则下拉：当前台 + 收藏 + 最近观看 + 央视频（数量可控，避免上千项） */
+let ruleChansLoaded = false;
+function fillRuleChannels() {
+  if (ruleChansLoaded) return;
+  const sel = $('ruleChannel');
+  if (!sel) return;
+  const pool = [];
+  const seen = new Set();
+  const push = (c) => {
+    if (!c || !c.name || seen.has(normName(c.name))) return;
+    seen.add(normName(c.name));
+    pool.push(c);
+  };
+  if (state.current) push(state.current);
+  const favNames = state.favs.map((k) => k.split('::').pop());
+  state.aggregated.filter((c) => favNames.includes(c.name)).forEach(push);
+  state.history.slice(0, 15).forEach((h) => {
+    push(state.aggregated.find((a) => a.name === h.name));
+  });
+  state.aggregated.filter((c) => c.cat === CNY_CAT).forEach(push);
+  if (!pool.length) return;   // 频道还没聚合完，下次抽屉打开再填
+  sel.innerHTML = pool.map((c) =>
+    '<option value="' + esc(normName(c.name)) + '">' + esc(c.name) + '</option>').join('');
+  sel._chans = pool;
+  ruleChansLoaded = true;
+}
+
+function refreshRecDirLabel() {
+  recCall('rec-dir').then((r) => {
+    if (!r || !r.dir) return;
+    const em = $('recDirLabel');
+    const home = r.dir.startsWith('/Users/') ? r.dir.replace(/^\/Users\/[^/]+/, '~') : r.dir;
+    if (em) em.textContent = home + '/按频道分目录';
+    $('recDirResetBtn').hidden = !!r.default;
+  });
 }
 
 async function updateRecBadge() {
@@ -3154,6 +3220,7 @@ function openRecDrawer() {
   try {
     $('recScrim').hidden = false;
     mpvCall('overlay', { hidden: true });
+    fillRuleChannels();   // 定时规则下拉（当前台/收藏/最近/央视，幂等）
     refreshRecDrawer();
   } catch (e) { toast('录制面板打开失败：' + e.message); }
 }
@@ -3206,6 +3273,35 @@ function setupRecording() {
   if (fb) fb.addEventListener('click', async () => {
     const r = await recCall('rec-folder');
     if (r && r.__error) toast('打开失败：' + r.__error);
+  });
+
+  // 保存位置：自定义目录（系统选择面板）+ 恢复默认
+  $('recPickDirBtn').addEventListener('click', async () => {
+    const r = await recCall('rec-pickdir');
+    if (r && r.__error) { toast('选择失败：' + r.__error); return; }
+    if (r && r.dir) { toast('保存位置已更改'); refreshRecDirLabel(); }
+  });
+  $('recDirResetBtn').addEventListener('click', async () => {
+    await recCall('rec-dir', { path: '' });
+    toast('已恢复默认保存位置');
+    refreshRecDirLabel();
+  });
+
+  // 定时录制：手动添加规则
+  $('ruleAddBtn').addEventListener('click', () => {
+    const sel = $('ruleChannel');
+    const chans = sel._chans || [];
+    const ch = chans.find((c) => normName(c.name) === sel.value);
+    const t = $('ruleTime').value;
+    const dur = Math.max(5, +$('ruleDur').value || 30);
+    if (!ch) { toast('请先选一个频道'); return; }
+    if (!t) { toast('请设置每天的开播时间'); return; }
+    recAddRule({
+      channel: ch.name, url: resolvePlayUrl(ch.url), tvgId: ch.tvgId || '',
+      title: ch.name + ' 定时录制', timeHM: t, durMin: dur,
+    });
+    toast('已添加每天 ' + t + ' 定时录制：' + ch.name);
+    renderRecRules();
   });
 
   $('recBtn').addEventListener('click', openRecDrawer);

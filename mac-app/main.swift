@@ -358,6 +358,38 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             if let err = RecordingManager.shared.openRoot() { reply(nil, err) }
             else { reply(["ok": true], nil) }
 
+        case "rec-dir":
+            // 保存位置读取/设置：body.path 为空串=恢复默认；返回当前生效目录
+            if let p = body["path"] as? String {
+                UserDefaults.standard.set(p.isEmpty ? nil : p, forKey: "recRootDir")
+                if !p.isEmpty {
+                    try? FileManager.default.createDirectory(atPath: p, withIntermediateDirectories: true)
+                }
+            }
+            reply(["dir": RecordingManager.shared.rootDir.path,
+                   "default": RecordingManager.shared.rootDir.path == RecordingManager.defaultRootDir.path], nil)
+
+        case "rec-pickdir":
+            // 系统目录选择面板（sheet 挂主窗口，不阻塞）
+            guard let win = NSApp.windows.first(where: { $0.isVisible }) else {
+                reply(nil, "找不到主窗口"); return
+            }
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.canCreateDirectories = true
+            panel.message = "选择录制文件的保存目录"
+            panel.beginSheetModal(for: win) { resp in
+                if resp == .OK, let url = panel.url {
+                    UserDefaults.standard.set(url.path, forKey: "recRootDir")
+                    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                    reply(["dir": url.path, "default": false], nil)
+                } else {
+                    reply(["dir": NSNull()], nil)   // 用户取消，不当作错误
+                }
+            }
+
         // ---- AI 节目管家：原生代理 LLM 请求（绕开 CORS，OpenAI 兼容 /chat/completions）----
         case "ai":
             guard let urlStr = body["url"] as? String,

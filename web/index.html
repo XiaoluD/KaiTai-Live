@@ -331,6 +331,24 @@
     </div>
     <div class="settings-body">
       <div class="settings-section">
+        <div class="section-label">任务列表</div>
+        <div class="rec-list" id="recList"></div>
+        <div class="rec-empty" id="recEmpty">还没有录制任务。<br>在节目单里点「录」即可创建，或点下方立即录制。</div>
+      </div>
+      <div class="settings-section">
+        <div class="section-label">定时录制（按节目单）</div>
+        <div class="rec-list" id="recRules" hidden></div>
+        <div class="rec-empty" id="recRulesEmpty">还没有定时规则。<br>最顺手的方式：打开节目单，在节目行上点「每天」。<br>也可以在下面手动添加。</div>
+        <div class="rec-rule-add">
+          <select id="ruleChannel" class="src-input" title="选频道"></select>
+          <input id="ruleTime" type="time" class="src-input" value="20:00">
+          <input id="ruleDur" type="number" class="src-input" min="5" max="600" value="30" title="录制时长（分钟）">
+          <span class="rec-rule-unit">分钟</span>
+          <button class="btn" id="ruleAddBtn">添加</button>
+        </div>
+        <div class="ai-test-status">每天到点自动对齐节目单开播（±2 分钟掐头去尾）。需 App 在开播前处于运行状态；规则按「频道+时间」对齐，节目表每天漂移几分钟不影响。</div>
+      </div>
+      <div class="settings-section">
         <div class="section-label">录制设置</div>
         <div class="row">
           <div class="row-label">保存格式<em>mp4 无损转封装；ts 原样流拷贝，零 CPU</em></div>
@@ -340,7 +358,11 @@
           </div>
         </div>
         <div class="row">
-          <div class="row-label">保存位置<em>~/Downloads/Movies/开台录制/按频道分目录</em></div>
+          <div class="row-label">保存位置<em id="recDirLabel">~/Downloads/Movies/开台录制/按频道分目录</em></div>
+          <div class="ai-test-row">
+            <button class="btn" id="recPickDirBtn">更改…</button>
+            <button class="btn" id="recDirResetBtn" hidden>恢复默认</button>
+          </div>
         </div>
       </div>
       <div class="settings-section">
@@ -350,11 +372,6 @@
           <button class="btn" data-min="60">当前台 · 60 分钟</button>
           <button class="btn" data-min="120">当前台 · 2 小时</button>
         </div>
-      </div>
-      <div class="settings-section">
-        <div class="section-label">任务列表</div>
-        <div class="rec-list" id="recList"></div>
-        <div class="rec-empty" id="recEmpty">还没有录制任务。<br>在节目单里点「录」即可创建，或点右上角录制按钮录当前台。</div>
       </div>
     </div>
   </div>

@@ -159,14 +159,22 @@ final class RecordingManager {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("recordings.json")
     }()
-    /// 录制根目录：~/Downloads/Movies/开台录制
-    let rootDir: URL = {
+    /// 录制根目录：默认 ~/Downloads/Movies/开台录制；用户可在设置里改
+    /// （UserDefaults recRootDir 持久化，目录不存在时回退默认）
+    static let defaultRootDir: URL = {
         let base = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Movies", isDirectory: true)
             .appendingPathComponent("开台录制", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
     }()
+    var rootDir: URL {
+        if let p = UserDefaults.standard.string(forKey: "recRootDir"),
+           !p.isEmpty, FileManager.default.fileExists(atPath: p) {
+            return URL(fileURLWithPath: p, isDirectory: true)
+        }
+        return Self.defaultRootDir
+    }
 
     private init() {}
 
