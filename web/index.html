@@ -182,6 +182,10 @@
           <button class="switch" id="setFavOnly" role="switch" aria-checked="false"><span></span></button>
         </div>
         <div class="row">
+          <div class="row-label">频道按名称排序<em>默认保持清单原始顺序；开启后列表按频道名排序方便查找</em></div>
+          <button class="switch" id="setNameSort" role="switch" aria-checked="false"><span></span></button>
+        </div>
+        <div class="row">
           <div class="row-label">启用键盘快捷键<em>输入框聚焦时不生效，不影响打字和搜索</em></div>
           <button class="switch" id="setHotkeys" role="switch" aria-checked="true"><span></span></button>
         </div>
@@ -338,9 +342,20 @@
         <div class="rec-empty" id="recEmpty">还没有录制任务。<br>在节目单里点「录」即可创建，或点下方立即录制。</div>
       </div>
       <div class="settings-section">
+        <div class="section-label">立即录制</div>
+        <div class="rec-quick">
+          <input type="range" id="recDurRange" min="0" max="10" step="1" value="1">
+          <div class="rec-dur-row">
+            <span class="rec-dur-label" id="recDurLabel">当前台 · 60 分钟</span>
+            <button class="btn ok" id="recDurGo">开始录制</button>
+          </div>
+          <div class="rec-dur-scale"><span>30分</span><span>1时</span><span>2时</span><span>4时</span><span>6时</span><span>12时</span></div>
+        </div>
+      </div>
+      <div class="settings-section">
         <div class="section-label">定时录制（按节目单）</div>
         <div class="rec-list" id="recRules" hidden></div>
-        <div class="rec-empty" id="recRulesEmpty">还没有定时规则。<br>最顺手的方式：打开节目单，在节目行上点「每天」。<br>也可以在下面手动添加。</div>
+        <div class="rec-empty" id="recRulesEmpty">还没有定时规则。<br>最顺手的方式：下面选频道 → 点节目行 → 添加；或在节目单里点「每天」。</div>
         <div class="rec-rule-add">
           <select id="ruleChannel" class="src-input" title="选频道"></select>
           <input id="ruleTime" type="time" class="src-input" value="20:00">
@@ -348,7 +363,8 @@
           <span class="rec-rule-unit">分钟</span>
           <button class="btn" id="ruleAddBtn">添加</button>
         </div>
-        <div class="ai-test-status">每天到点自动对齐节目单开播（±2 分钟掐头去尾）。需 App 在开播前处于运行状态；规则按「频道+时间」对齐，节目表每天漂移几分钟不影响。</div>
+        <div class="rule-epg" id="ruleEpg" hidden></div>
+        <div class="ai-test-status">点节目行自动填开播时间；每天到点对齐节目单（±2 分钟掐头去尾）。需 App 开播前处于运行状态。</div>
       </div>
       <div class="settings-section">
         <div class="section-label">录制设置</div>
@@ -369,14 +385,6 @@
         <div class="row">
           <div class="row-label">录制后压缩<em>HEVC 1080p 硬件转码，体积约减半；需等转码完成，画质略有折损</em></div>
           <button class="switch" id="recCompress" role="switch" aria-checked="false"><span></span></button>
-        </div>
-      </div>
-      <div class="settings-section">
-        <div class="section-label">立即录制</div>
-        <div class="rec-quick">
-          <button class="btn" data-min="30">当前台 · 30 分钟</button>
-          <button class="btn" data-min="60">当前台 · 60 分钟</button>
-          <button class="btn" data-min="120">当前台 · 2 小时</button>
         </div>
       </div>
     </div>

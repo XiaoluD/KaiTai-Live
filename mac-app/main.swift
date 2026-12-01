@@ -729,7 +729,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 "openAiDrawer();var b=document.getElementById('aiScrim').hidden;" +
                 "document.getElementById('recScrim').hidden=true;" +
                 "document.getElementById('aiScrim').hidden=true;" +
-                "JSON.stringify({recOpened:!a,aiOpened:!b})}catch(e){JSON.stringify({err:String(e)})}") { r, err in
+                "JSON.stringify({recBound:!!window.__recBound,aiBound:!!window.__aiBound," +
+                "recOpened:!a,aiOpened:!b})}catch(e){JSON.stringify({err:String(e)})}") { r, err in
                     writeSelfcheck("开抽屉", "result=\(String(describing: r)) err=\(String(describing: err))")
                 }
         }

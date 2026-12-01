@@ -1098,6 +1098,7 @@ function bindSettingsUI() {
     });
   }
   sw('setFavOnly', 'favOnly');
+  sw('setNameSort', 'nameSort');
   sw('setHotkeys', 'hotkeys');
   sw('setAutoCheck', 'autoCheck');
   sw('setAutoInstall', 'autoInstall');
@@ -1903,6 +1904,11 @@ function renderChannelList() {
   // 「只看收藏」：在分类/搜索的基础结果上再收敛一层（收藏分组本身已是收藏，不用再过滤）
   if (settings.favOnly && cat !== FAV_CAT) {
     rows = rows.filter((a) => isFav(a.cat, a.name));
+  }
+
+  // 「频道按名称排序」（设置开关，2026-12-01）：默认保持清单原始顺序
+  if (settings.nameSort) {
+    rows = [...rows].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
   }
 
   const box = $('list');
@@ -3042,6 +3048,7 @@ window.addEventListener('unhandledrejection', (e) => {
 
 let recBadgeTimer = null;
 let recRuleTimer = null;
+let ruleEpgRenderer = null;   // setupRecording 里赋值，openRecDrawer 触发节目预览渲染
 
 function recFormat() {
   try { return localStorage.getItem(REC_FORMAT_KEY) === 'ts' ? 'ts' : 'mp4'; }
@@ -3270,6 +3277,7 @@ function openRecDrawer() {
     $('recScrim').hidden = false;
     mpvCall('overlay', { hidden: true });
     fillRuleChannels();   // 定时规则下拉（当前台/收藏/最近/央视，幂等）
+    if (ruleEpgRenderer) ruleEpgRenderer();   // 节目预览
     refreshRecDrawer();
   } catch (e) { toast('录制面板打开失败：' + e.message); }
 }
@@ -3340,26 +3348,33 @@ function setupRecording() {
     refreshRecDirLabel();
   });
 
-  // 定时录制：手动添加规则（按节目单自动生成节目标题；无节目表则用频道名）
+  const ruleSel = $('ruleChannel');   // v1.2.9 重写时漏了定义导致 sel 未定义崩溃（自检抓出）
+  ruleSel._epgTitle = '';
+  ruleSel.addEventListener('change', () => { ruleSel._epgTitle = ''; renderRuleEpg(); });
+  /* 定时配置的节目预览：选频道后列出今日节目，点节目行填时间（模块级，openRecDrawer 也调用） */
   $('ruleAddBtn').addEventListener('click', async () => {
-    const sel = $('ruleChannel');
-    const chans = sel._chans || [];
-    const ch = chans.find((c) => normName(c.name) === sel.value);
+    const sel2 = $('ruleChannel');
+    const chans = sel2._chans || [];
+    const ch = chans.find((c) => normName(c.name) === sel2.value);
     const t = $('ruleTime').value;
     const dur = Math.max(5, +$('ruleDur').value || 30);
     if (!ch) { toast('请先选一个频道'); return; }
     if (!t) { toast('请设置每天的开播时间'); return; }
-    // 按节目单生成：找今天该时间的节目名（±25 分钟），节目表为准
+    // 按节目单生成标题：优先点选的节目行，其次按时间查节目表，最后回退频道名
     let title = ch.name + ' 定时录制';
-    try {
-      const epg = await loadEpg();
-      const key = normName(ch.tvgId) || normName(ch.name);
-      const list = epg.map.get(key) || epg.map.get(normName(ch.name)) || [];
-      const [hh, mm] = t.split(':').map(Number);
-      const noon = new Date(); noon.setHours(hh, mm, 0, 0);
-      const hit = list.find((p) => Math.abs(p.start - noon.getTime()) < 25 * 60000);
-      if (hit && hit.title) title = hit.title + '（' + t + ' ' + ch.name + '）';
-    } catch (e) { /* 无节目表照常建规则 */ }
+    if (sel2._epgTitle) {
+      title = sel2._epgTitle + '（' + t + ' ' + ch.name + '）';
+    } else {
+      try {
+        const epg = await loadEpg();
+        const key = normName(ch.tvgId) || normName(ch.name);
+        const list = epg.map.get(key) || epg.map.get(normName(ch.name)) || [];
+        const [hh, mm] = t.split(':').map(Number);
+        const noon = new Date(); noon.setHours(hh, mm, 0, 0);
+        const hit = list.find((p) => Math.abs(p.start - noon.getTime()) < 25 * 60000);
+        if (hit && hit.title) title = hit.title + '（' + t + ' ' + ch.name + '）';
+      } catch (e) { /* 无节目表照常建规则 */ }
+    }
     recAddRule({
       channel: ch.name, url: resolvePlayUrl(ch.url), tvgId: ch.tvgId || '',
       title, timeHM: t, durMin: dur,
@@ -3367,6 +3382,39 @@ function setupRecording() {
     toast('已添加定时规则：' + title + '（可在列表里切换仅工作日/周末）');
     renderRecRules();
   });
+
+  /* 定时配置的节目预览：选频道后列出今日节目，点节目行填时间 */
+  async function renderRuleEpg() {
+    const box = $('ruleEpg');
+    const ch = ($('ruleChannel')._chans || []).find((c) => normName(c.name) === $('ruleChannel').value);
+    if (!ch) { box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = '<div class="rec-empty">节目表加载中…</div>';
+    let list = [];
+    try {
+      const epg = await loadEpg();
+      const key = normName(ch.tvgId) || normName(ch.name);
+      list = epg.map.get(key) || epg.map.get(normName(ch.name)) || [];
+    } catch (e) { /* 无节目表静默 */ }
+    const now = Date.now();
+    const rows = list.filter((p) => p.stop > now).slice(0, 12);
+    if (!rows.length) {
+      box.innerHTML = '<div class="rec-empty">该频道暂无节目表数据，直接填时间添加即可。</div>';
+      return;
+    }
+    box.innerHTML = rows.map((p) =>
+      '<div class="rule-epg-row" data-t="' + esc(p.title || '') + '" data-hm="' + hm(p.start) + '">' +
+      '<span class="rule-epg-time">' + hm(p.start) + '–' + hm(p.stop) + '</span>' +
+      '<span class="rule-epg-name">' + esc(p.title || '—') + '</span></div>').join('');
+      box.querySelectorAll('.rule-epg-row').forEach((el) => {
+      el.addEventListener('click', () => {
+        $('ruleTime').value = el.dataset.hm;
+        ruleSel._epgTitle = el.dataset.t;
+        box.querySelectorAll('.rule-epg-row').forEach((x) => x.classList.toggle('on', x === el));
+      });
+    });
+  }
+  ruleEpgRenderer = renderRuleEpg;
 
   // 压缩开关
   const cmp = $('recCompress');
@@ -3387,10 +3435,16 @@ function setupRecording() {
   $('recClose').addEventListener('click', closeRecDrawer);
   $('recScrim').addEventListener('click', (e) => { if (e.target === $('recScrim')) closeRecDrawer(); });
 
-  // 「立即录制当前台」快捷时长
-  document.querySelectorAll('.rec-quick button').forEach((b) => {
-    b.addEventListener('click', () => recCurrentChannel(+b.dataset.min || 30));
-  });
+  // 「立即录制当前台」：滑杆选时长（30分钟~12小时离散档位）
+  const REC_DUR_STEPS = [30, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720];
+  const durLabel = (min) => min >= 60
+    ? '当前台 · ' + (min % 60 === 0 ? (min / 60) + ' 小时' : Math.floor(min / 60) + ' 小时 ' + (min % 60) + ' 分')
+    : '当前台 · ' + min + ' 分钟';
+  const range = $('recDurRange'), durL = $('recDurLabel');
+  const syncDur = () => { durL.textContent = durLabel(REC_DUR_STEPS[+range.value] || 60); };
+  range.addEventListener('input', syncDur);
+  syncDur();
+  $('recDurGo').addEventListener('click', () => recCurrentChannel(REC_DUR_STEPS[+range.value] || 60));
 
   // 徽标 20s 轮询 + 「每天」规则 60s tick（录制是原生侧的事，网页只管派发和展示）
   updateRecBadge();
@@ -3400,6 +3454,7 @@ function setupRecording() {
   window.__recBound = true;   // 原生启动自检读这个标记
   } catch (e) {
     toast('录制功能初始化失败：' + e.message);
+    try { localStorage.setItem('kaitai-rec-err', String(e.stack || e.message)); } catch (err) {}
     nativeBridge && nativeBridge.postMessage({ action: 'jslog', msg: 'setupRecording: ' + e.message });
   }
 }

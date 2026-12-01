@@ -1281,3 +1281,38 @@ body.fs-mode .stage-top { display: none; }
 /* ---------- 定时规则天数徽标 / 搜索框 ---------- */
 .rec-act.days { border-color: var(--accent); color: var(--accent); border-radius: 12px; height: 22px; }
 #recSearch { height: 30px; font-size: 12px; }
+
+/* hidden 属性兜底：author display 规则（如 .rec-list 的 flex）会覆盖 UA 的
+   [hidden]{display:none}，导致「删完规则卡片还在/空态同显」类 bug */
+[hidden] { display: none !important; }
+
+/* ---------- 设置页加宽 / 立即录制滑杆 / 定时节目预览 ---------- */
+.settings { width: 640px; }
+#aiScrim .settings { width: 760px; }
+.rec-quick { display: flex; flex-direction: column; gap: 6px; }
+.rec-quick input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+.rec-dur-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rec-dur-label { font-size: 13px; font-weight: 600; color: var(--ink); }
+.rec-dur-row .btn.ok { height: 28px; padding: 0 16px; font-size: 12px; }
+.rec-dur-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--ink-3); }
+.rule-epg {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-height: 200px;
+  overflow-y: auto;
+  background: var(--surface-2);
+}
+.rule-epg-row {
+  display: flex; gap: 10px; align-items: baseline;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+  border-bottom: 1px solid var(--line);
+}
+.rule-epg-row:last-child { border-bottom: none; }
+.rule-epg-row:hover { background: var(--accent-soft); }
+.rule-epg-row.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.rule-epg-time { flex: none; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.rule-epg-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
