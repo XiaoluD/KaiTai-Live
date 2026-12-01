@@ -1,7 +1,7 @@
 {
   "name": "开台直播 · 网络电视",
   "short_name": "开台直播",
-  "description": "内置播放内核的 IPTV 直播：多源聚合、分类导航",
+  "description": "内置 libmpv 的 IPTV 直播：AI 节目管家、定时录制、预约播放",
   "lang": "zh-CN",
   "start_url": "./index.html?view=channels",
   "scope": "./",
