@@ -1259,7 +1259,7 @@ body.ios .volwrap { display: none; }
 /* 预约块两行版式（2026-12-01 用户反馈：单行时节目名被时间挤掉看不见）：
    第一行节目名、第二行起止时间，块高 32px，行距按 36px 步进 */
 .book-block {
-  position: absolute; top: 4px; height: 32px; min-width: 72px;
+  position: absolute; top: 4px; height: 32px; min-width: 144px;
   border-radius: 5px;
   background: var(--accent-soft); border: 1px solid var(--accent);
   color: var(--ink); font-size: 10px; line-height: 14px;

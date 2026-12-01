@@ -3545,13 +3545,19 @@ function renderBookGantt(list, now) {
   const mkTicks = (vals, labels, originH) => vals.map((h, idx) =>
     '<span class="book-tick" style="left:' + ((h - originH) / 12 * 100).toFixed(2) + '%">' + labels[idx] + '</span>').join('');
 
-  const blockHtml = (s, dayStart) => '<div class="book-block" data-bid="' + esc(s.b.id) +
-    '" title="' + esc((s.b.title || s.b.channel) + ' ' + hm(dayStart + (s.t0 % dayMs)) + '-' + hm(dayStart + (s.t1 % dayMs))) +
-    '" style="left:' + s.left.toFixed(2) + '%;width:' + s.width.toFixed(2) +
-    '%;top:' + (4 + s.row * 36) + 'px">' +
-    // 两行版式：节目名一行 + 起止时间一行（截断时保住的是节目名）
-    '<div class="bb-t">' + esc(s.b.title || s.b.channel) + '</div>' +
-    '<div class="bb-h">' + esc(hm(dayStart + (s.t0 % dayMs)) + '–' + hm(dayStart + (s.t1 % dayMs))) + '</div></div>';
+  const blockHtml = (s, dayStart) => {
+    // 最小宽度 144px（2026-12-01 用户要求翻倍，节目名尽量显完）；
+    // 块靠轨道右缘时按剩余空间收缩（最低 56px），否则 min-width 会溢出被裁掉
+    const room = 100 - s.left - s.width;
+    const mw = Math.round(Math.max(56, Math.min(144, room > 12 ? 144 : 144 * room / 12)));
+    return '<div class="book-block" data-bid="' + esc(s.b.id) +
+      '" title="' + esc((s.b.title || s.b.channel) + ' ' + hm(dayStart + (s.t0 % dayMs)) + '-' + hm(dayStart + (s.t1 % dayMs))) +
+      '" style="left:' + s.left.toFixed(2) + '%;width:' + s.width.toFixed(2) +
+      '%;min-width:' + mw + 'px;top:' + (4 + s.row * 36) + 'px">' +
+      // 两行版式：节目名一行 + 起止时间一行（截断时保住的是节目名）
+      '<div class="bb-t">' + esc(s.b.title || s.b.channel) + '</div>' +
+      '<div class="bb-h">' + esc(hm(dayStart + (s.t0 % dayMs)) + '–' + hm(dayStart + (s.t1 % dayMs))) + '</div></div>';
+  };
 
   // 分组布局（2026-12-01 用户反馈：两条刻度堆在顶部与泳道对不上号）：
   //   「白天 9–21」和「夜间 21–次日9」各成一组，组头刻度紧贴组内第一条轨道，
