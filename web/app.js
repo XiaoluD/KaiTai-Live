@@ -2294,8 +2294,9 @@ async function renderEpg() {
           toast(err ? '创建失败：' + err : '已创建录制：' + title);
         } else {
           recAddRule({ channel: ch.name, url, tvgId: ch.tvgId || '', title,
-            timeHM: hm(start), durMin: Math.max(5, Math.round((stop - start) / 60000)) });
-          toast('已加定时录制：' + title + '（' + hm(start) + '）· 可在录制抽屉里改为仅工作日/周末');
+            timeHM: hm(start), durMin: Math.max(5, Math.round((stop - start) / 60000)),
+            days: 'all' });   // 按钮文案就是「每天」，显式传 all（recAddRule 默认已改为仅一次）
+          toast('已加每天自动录制：' + title + '（' + hm(start) + '）· 可在录制抽屉改为仅一次/仅工作日/仅周末');
         }
       });
     });
@@ -3174,12 +3175,12 @@ function renderRecRules() {
   box.hidden = !rules.length;
   if (!rules.length) return;
   box.innerHTML = rules.map((r, i) => {
-    const days = REC_DAYS_LABEL[r.days] || REC_DAYS_LABEL.all;
+    const days = REC_DAYS_LABEL[r.days] || REC_DAYS_LABEL.once;
     const missed = r.canCatchup && r.missedStart;
     return '<div class="rec-item">' +
       '<div class="rec-top">' +
       '<span class="rec-title">' + esc(r.title || r.channel) + '</span>' +
-      '<button class="rec-act days" data-op="days" data-ri="' + i + '" title="点击切换：每天 → 仅工作日 → 仅周末">' +
+      '<button class="rec-act days" data-op="days" data-ri="' + i + '" title="点击切换：仅一次 → 每天 → 仅工作日 → 仅周末">' +
       days + '</button></div>' +
       '<div class="rec-meta">' + esc(r.channel) + ' · ' + esc(r.timeHM || '--:--') +
       ' · 录 ' + (r.durMin ? Math.round(r.durMin) + ' 分钟' : '至节目结束') +
@@ -3195,11 +3196,12 @@ function renderRecRules() {
       if (op === 'catchup') { await recCatchupMissed(ri); return; }
       if (op === 'days') {
         const rules = loadRecRules();
-        const order = ['all', 'weekday', 'weekend'];
-        const cur = order.indexOf(rules[ri] && rules[ri].days || 'all');
+        const order = ['once', 'all', 'weekday', 'weekend'];
+        const cur = order.indexOf(rules[ri] && rules[ri].days || 'once');
         rules[ri].days = order[(cur + 1) % order.length];
         saveRecRules(rules);
-        toast('已切换为：' + REC_DAYS_LABEL[rules[ri].days]);
+        toast('已切换为：' + REC_DAYS_LABEL[rules[ri].days] +
+          (rules[ri].days === 'once' ? '（录完自动清除）' : ''));
         renderRecRules();
         return;
       }
@@ -3393,7 +3395,7 @@ function setupRecording() {
       channel: ch.name, url: resolvePlayUrl(ch.url), tvgId: ch.tvgId || '',
       title, timeHM: t, durMin: dur,
     });
-    toast('已添加定时规则：' + title + '（可在列表里切换仅工作日/周末）');
+    toast('已添加定时规则：' + title + '（默认仅一次，可点徽标切每天/仅工作日/仅周末）');
     renderRecRules();
   });
 
@@ -3479,8 +3481,8 @@ function setupRecording() {
 /* ---------- EPG 定时规则 ----------
  * 规则按「频道 + HH:MM + 标题」对齐：到点前先查 EPG 拿到当天的实际起止
  * （节目表每天会漂几分钟），再按 ±2 分钟缓冲派发一次性任务。
- * days: 'all'（每天）/ 'weekday'（周一~五）/ 'weekend'（周六日），
- * 规则列表里点击天数徽标循环切换。 */
+ * days: 'once'（仅一次，默认；录完自动清除）/ 'all'（每天）/ 'weekday'（周一~五）/
+ * 'weekend'（周六日），规则列表里点击天数徽标循环切换。 */
 
 function loadRecRules() {
   try { return JSON.parse(localStorage.getItem(REC_RULES_KEY) || '[]') || []; }
@@ -3491,18 +3493,18 @@ function saveRecRules(rules) {
 }
 function recAddRule(rule) {
   const rules = loadRecRules();
-  if (!rule.days) rule.days = 'all';
+  if (!rule.days) rule.days = 'once';   // 默认仅一次：录完自动清除，要重复得手动切「每天」
   const k = rule.channel + '|' + rule.timeHM + '|' + rule.title;
   if (rules.some((r) => r.channel + '|' + r.timeHM + '|' + r.title === k)) return;
   rules.push(Object.assign({ id: 'r' + Date.now() + Math.random().toString(36).slice(2, 6) }, rule));
   saveRecRules(rules);
 }
-const REC_DAYS_LABEL = { all: '每天', weekday: '仅工作日', weekend: '仅周末' };
+const REC_DAYS_LABEL = { once: '仅一次', all: '每天', weekday: '仅工作日', weekend: '仅周末' };
 function ruleDayMatch(days, date) {
   const dow = date.getDay();
   if (days === 'weekday') return dow >= 1 && dow <= 5;
   if (days === 'weekend') return dow === 0 || dow === 6;
-  return true;
+  return true;   // once / all：不限星期（once 的一次性由 done 标记保证）
 }
 
 async function recRuleTick() {
@@ -3515,6 +3517,13 @@ async function recRuleTick() {
   const today = now.toISOString().slice(0, 10);
   let dirty = false;
   for (const rule of rules) {
+    // 仅一次：已触发（done）的规则，错过补录窗口（6 小时）过后自动清除——
+    // 任务本身已在任务列表里，规则留着只会误导
+    if (rule.days === 'once' && rule.done) {
+      const stale = !rule.missedStart || (nowTs - rule.missedStart > 6 * 3600 * 1000);
+      if (stale) { rules.splice(rules.indexOf(rule), 1); dirty = true; }
+      continue;
+    }
     if (rule.lastDay === today) continue;
     // 天数模式不匹配今天（仅工作日/仅周末）→ 整天跳过
     if (!ruleDayMatch(rule.days, now)) continue;
@@ -3527,6 +3536,7 @@ async function recRuleTick() {
     if (missed > 40 * 60000) {
       // 已过窗：标记 lastDay 防止每天重复提醒；近 6 小时内的错过提供补录
       rule.lastDay = today;
+      if (rule.days === 'once') rule.done = true;   // 仅一次：错过也视为已消费，补录窗口过后自动清除
       if (missed < 6 * 3600 * 1000 && !rule.missedNotified) {
         rule.missedNotified = true;
         dirty = true;
@@ -3545,6 +3555,7 @@ async function recRuleTick() {
     dirty = true;
     const [, err] = await recCreate(rule.url || '',
       rule.channel, rule.title, hit.start - 120000, (hit.stop - hit.start) / 1000 + 240);
+    if (rule.days === 'once' && !err) rule.done = true;   // 仅一次：成功排队即消费
     if (!err) toast('定时录制已排队：' + rule.title);
   }
   if (dirty) saveRecRules(rules);
