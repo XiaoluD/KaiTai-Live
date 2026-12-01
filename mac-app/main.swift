@@ -305,6 +305,13 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             DispatchQueue.main.async { self.uiStateChanged?(body) }
             reply(["ok": true], nil)
 
+        case "jslog":
+            // 网页 JS 错误回传（window.onerror / unhandledrejection / setup 失败）：
+            // WKWebView 里 JS 静默挂掉排查全靠统一日志
+            let msg = body["msg"] as? String ?? "?"
+            NSLog("[IPTV][JS] %@", msg)
+            reply(["ok": true], nil)
+
         // ---- 录制任务（仅内嵌版；RecordingManager 单例内部自带并发/磁盘闸）----
         case "rec-list":
             reply(["tasks": RecordingManager.shared.list()], nil)
@@ -622,6 +629,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         #if EMBEDDED
         RecordingManager.shared.bootstrap()
         #endif
+        // 录制/AI 功能自检（2026-12-01）：启动 6 秒后读网页绑定标记与入口可见性，
+        // 8 秒时再真实调用一次 openRecDrawer/openAiDrawer 验证抽屉能打开；
+        // 结果落盘 Application Support/KaiTai/selfcheck.txt（统一日志在部分环境读不到）
+        func writeSelfcheck(_ tag: String, _ text: String) {
+            let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("KaiTai", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let line = "[\(Date())] \(tag): \(text)\n"
+            if let fh = FileHandle(forWritingAtPath: dir.appendingPathComponent("selfcheck.txt").path) {
+                fh.seekToEndOfFile(); fh.write(line.data(using: .utf8)!); fh.closeFile()
+            } else {
+                try? line.write(to: dir.appendingPathComponent("selfcheck.txt"), atomically: true, encoding: .utf8)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            self?.webView?.evaluateJavaScript(
+                "JSON.stringify({recSupport:!!window.__recSupport," +
+                "recBound:!!window.__recBound,aiBound:!!window.__aiBound," +
+                "stageHidden:document.getElementById('stageTop')?.hidden," +
+                "aiBtnHidden:document.getElementById('aiBtn')?.hidden," +
+                "aiSectionHidden:document.getElementById('setAiSection')?.hidden})") { r, err in
+                    writeSelfcheck("状态", "selfcheck=\(String(describing: r)) err=\(String(describing: err))")
+                    NSLog("[IPTV] 录制/AI 自检: %@", String(describing: r))
+                }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            self?.webView?.evaluateJavaScript(
+                "try{openRecDrawer();var a=document.getElementById('recScrim').hidden;" +
+                "openAiDrawer();var b=document.getElementById('aiScrim').hidden;" +
+                "document.getElementById('recScrim').hidden=true;" +
+                "document.getElementById('aiScrim').hidden=true;" +
+                "JSON.stringify({recOpened:!a,aiOpened:!b})}catch(e){JSON.stringify({err:String(e)})}") { r, err in
+                    writeSelfcheck("开抽屉", "result=\(String(describing: r)) err=\(String(describing: err))")
+                }
+        }
 
         let root = Self.contentRoot()
         NSLog("[IPTV] 内容目录: %@", root.path)

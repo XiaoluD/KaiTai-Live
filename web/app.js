@@ -166,27 +166,32 @@ async function loadAllSources() {
     if (r.meta && (r.meta.tvgUrl || r.meta.catchupSource)) { state.playlistMeta = r.meta; break; }
   }
 
-  // 一比一聚合：清单里每条线路独立成条（与源 m3u 逐行对应，不做同名合并）；
-  // 同频道的多线路仍可通过播放页的「换线路」找到（按 normName 动态关联）。
-  // 唯一例外：**完全重复**的行（归一名+URL 全等，源里复制粘贴产生的）只保留
-  // 第一条 —— 它们不是可用线路，只是同一份流的重复登记，列表上看着是垃圾行。
-  state.aggregated = [];
-  const seenExact = new Set();
-  let dupDropped = 0;
+  // 按频道名去重聚合（2026-12-01 用户明确要求）：同一条频道名只出**一行**，
+  // 不同源/不同地址的线路全部挂进该行的 items —— 播放页「换线路」和失败自动
+  // 换线（按 normName 跨 entry 收集候选）对合并后的结构完全兼容。
+  // 注意：这会改变 11-24 的「一比一逐行对应」决策——那是为与 Excel 核对源清
+  // 单服务的临时形态，用户现在要的是干净的按名去重视图。
+  const totalLines = results.reduce((n, r) => n + r.channels.length, 0);
+  const byName = new Map();
   for (const { src, channels } of results) {
-    src.channelCount = channels.length;   // 源管理面板直接显示这个数，省得为计数再解析一遍
+    src.channelCount = channels.length;   // 源管理面板显示源内行数，与去重无关
     for (const ch of channels) {
-      if (!normName(ch.name)) continue;
-      const key = normName(ch.name) + '|' + String(ch.url || '').replace(/\/+$/, '');
-      if (seenExact.has(key)) { dupDropped++; continue; }
-      seenExact.add(key);
-      state.aggregated.push({
-        name: ch.name, logo: ch.logo || '', fallbackLogo: '',
-        cat: (ch.group || '').trim() || classifyChannel(ch.name, ch.group), items: [{ src, ch }]
-      });
+      const k = normName(ch.name);
+      if (!k) continue;
+      let a = byName.get(k);
+      if (!a) {
+        a = {
+          name: ch.name, logo: ch.logo || '', fallbackLogo: '',
+          cat: (ch.group || '').trim() || classifyChannel(ch.name, ch.group),
+          items: [],
+        };
+        byName.set(k, a);
+      }
+      a.items.push({ src, ch });
     }
   }
-  if (dupDropped > 0) console.info('[聚合] 已折叠完全重复线路 ' + dupDropped + ' 条（同频道同地址）');
+  state.aggregated = [...byName.values()];
+  console.info('[聚合] 按频道名去重：' + totalLines + ' 行 → ' + state.aggregated.length + ' 个频道');
 
   // CCTV 系列统一换成高清台标（fanmingming/live 图床，640×360 透明底）；失败回退源 logo
   for (const a of state.aggregated) {
@@ -465,8 +470,8 @@ window.__kaitaiMenu = function (action) {
     // 源管理（2026-12-02 菜单「频道 → 源管理…」，原侧边栏按钮已移除）
     case 'sources': openSourcePanel(); break;
     // 录制任务 / AI 节目管家（菜单「播放」，⇧⌘T / ⇧⌘A；仅 App 内可用）
-    case 'rec': if (REC_SUPPORT) $('recBtn').click(); break;
-    case 'ai': if (AI_SUPPORT) $('aiBtn').click(); break;
+    case 'rec': if (typeof openRecDrawer === 'function') openRecDrawer(); break;
+    case 'ai': if (typeof openAiDrawer === 'function') openAiDrawer(); break;
     case 'checkupd': { const b = $('checkupd'); if (!b.hidden) b.click(); break; }
     case 'update': { const b = $('update'); if (!b.hidden) b.click(); break; }
     // 画质三档（菜单「播放 → 画质增强」）
@@ -2997,6 +3002,25 @@ const REC_FORMAT_KEY = 'kaitai-rec-format';
 const REC_RULES_KEY = 'kaitai-rec-rules';
 const AI_CFG_KEY = 'kaitai-ai-cfg';
 
+/* JS 错误回传原生 NSLog（2026-12-01）：WKWebView 里 JS 静默挂掉已坑过多次
+ * （设置面板打不开、快捷键失灵都是），界面无反应时统一日志是唯一线索 */
+window.addEventListener('error', (e) => {
+  try {
+    nativeBridge && nativeBridge.postMessage({
+      action: 'jslog',
+      msg: (e.message || 'error') + ' @ ' + (e.filename || '').split('/').pop() + ':' + e.lineno,
+    });
+  } catch (err) { /* 忽略 */ }
+});
+window.addEventListener('unhandledrejection', (e) => {
+  try {
+    nativeBridge && nativeBridge.postMessage({
+      action: 'jslog',
+      msg: 'unhandled rejection: ' + String((e.reason && (e.reason.message || e.reason)) || e.reason),
+    });
+  } catch (err) { /* 忽略 */ }
+});
+
 let recBadgeTimer = null;
 let recRuleTimer = null;
 
@@ -3122,9 +3146,28 @@ async function recCurrentChannel(min) {
   if (!err) { updateRecBadge(); refreshRecDrawer(); }
 }
 
+/* 抽屉打开动作独立成函数：按钮点击与菜单（__kaitaiMenu 'rec'/'ai'）共用同一路径，
+ * 就算按钮绑定环节出意外，菜单/快捷键也一定能打开 */
+function openRecDrawer() {
+  try {
+    $('recScrim').hidden = false;
+    refreshRecDrawer();
+  } catch (e) { toast('录制面板打开失败：' + e.message); }
+}
+function openAiDrawer() {
+  try {
+    $('aiScrim').hidden = false;
+    if (!aiMsgs.length) {
+      aiMsgs.push({ role: 'assistant', text: '我是你的节目管家，直接问我「今晚有什么好看的」或「帮我录 XX 台的 XX」。' });
+      aiChatRender(aiMsgs);
+    }
+  } catch (e) { toast('AI 管家打开失败：' + e.message); }
+}
+
 function setupRecording() {
   if (!REC_SUPPORT) return;
-  $('stageTop').hidden = false;   // 画面上方工具条：录制任务入口
+  try {
+    $('stageTop').hidden = false;   // 画面上方工具条：录制任务入口
 
   // 保存格式 seg：设置面板与录制抽屉两处，同一份持久化
   const bindSeg = (id) => {
@@ -3152,7 +3195,7 @@ function setupRecording() {
     if (r && r.__error) toast('打开失败：' + r.__error);
   });
 
-  $('recBtn').addEventListener('click', () => { $('recScrim').hidden = false; refreshRecDrawer(); });
+  $('recBtn').addEventListener('click', openRecDrawer);
   $('recClose').addEventListener('click', () => { $('recScrim').hidden = true; });
   $('recScrim').addEventListener('click', (e) => { if (e.target === $('recScrim')) $('recScrim').hidden = true; });
 
@@ -3166,6 +3209,11 @@ function setupRecording() {
   recBadgeTimer = setInterval(updateRecBadge, 20000);
   recRuleTimer = setInterval(recRuleTick, 60000);
   setTimeout(recRuleTick, 3000);
+  window.__recBound = true;   // 原生启动自检读这个标记
+  } catch (e) {
+    toast('录制功能初始化失败：' + e.message);
+    nativeBridge && nativeBridge.postMessage({ action: 'jslog', msg: 'setupRecording: ' + e.message });
+  }
 }
 
 /* ---------- EPG「每天」循环规则 ----------
@@ -3367,30 +3415,31 @@ async function aiSendFlow(text) {
 
 function setupAI() {
   if (!AI_SUPPORT) return;
-  $('setAiSection').hidden = false;   // 设置面板露出 AI 配置（此前漏了这行，配置区一直藏着）
-  const cfg = loadAiCfg();
-  const iu = $('aiUrl'), ik = $('aiKey'), im = $('aiModel');
-  iu.value = cfg.url || ''; ik.value = cfg.key || ''; im.value = cfg.model || '';
-  const persist = () => saveAiCfg({ url: iu.value.trim(), key: ik.value.trim(), model: im.value.trim() });
-  [iu, ik, im].forEach((el) => el.addEventListener('change', persist));
+  try {
+    $('aiBtn').hidden = false;          // 控制条 AI 管家入口（浏览器/无支持时保持隐藏）
+    $('setAiSection').hidden = false;   // 设置面板露出 AI 配置（此前漏了这行，配置区一直藏着）
+    const cfg = loadAiCfg();
+    const iu = $('aiUrl'), ik = $('aiKey'), im = $('aiModel');
+    iu.value = cfg.url || ''; ik.value = cfg.key || ''; im.value = cfg.model || '';
+    const persist = () => saveAiCfg({ url: iu.value.trim(), key: ik.value.trim(), model: im.value.trim() });
+    [iu, ik, im].forEach((el) => el.addEventListener('change', persist));
 
-  $('aiBtn').addEventListener('click', () => {
-    $('aiScrim').hidden = false;
-    if (!aiMsgs.length) {
-      aiMsgs.push({ role: 'assistant', text: '我是你的节目管家，直接问我「今晚有什么好看的」或「帮我录 XX 台的 XX」。' });
-      aiChatRender(aiMsgs);
-    }
-  });
-  $('aiClose').addEventListener('click', () => { $('aiScrim').hidden = true; });
-  $('aiScrim').addEventListener('click', (e) => { if (e.target === $('aiScrim')) $('aiScrim').hidden = true; });
+    $('aiBtn').addEventListener('click', openAiDrawer);
+    $('aiClose').addEventListener('click', () => { $('aiScrim').hidden = true; });
+    $('aiScrim').addEventListener('click', (e) => { if (e.target === $('aiScrim')) $('aiScrim').hidden = true; });
 
-  $('aiQuick').addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (b) aiSendFlow(b.dataset.q);
-  });
-  const send = () => aiSendFlow($('aiInput').value);
-  $('aiSend').addEventListener('click', send);
-  $('aiInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+    $('aiQuick').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (b) aiSendFlow(b.dataset.q);
+    });
+    const send = () => aiSendFlow($('aiInput').value);
+    $('aiSend').addEventListener('click', send);
+    $('aiInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+    window.__aiBound = true;   // 原生启动自检读这个标记
+  } catch (e) {
+    toast('AI 管家初始化失败：' + e.message);
+    nativeBridge && nativeBridge.postMessage({ action: 'jslog', msg: 'setupAI: ' + e.message });
+  }
 }
 
 boot();
