@@ -11,3 +11,7 @@ icon-proposals/
 spike/ysp-relay/ckey.js
 spike/ysp-relay/api.js
 spike/ysp-relay/channels.js
+dist/
+.backups/
+icon-proposals/
+*.bak-*
