@@ -1097,6 +1097,9 @@ body.ios .volwrap { display: none; }
   flex-direction: column;
   gap: 8px;
   padding-right: 2px;
+  /* 对话文字可选中复制（WKWebView 里不显式声明时拖拽选择偶发失效） */
+  user-select: text;
+  -webkit-user-select: text;
 }
 .ai-msg {
   max-width: 92%;
@@ -1105,6 +1108,7 @@ body.ios .volwrap { display: none; }
   font-size: 13px;
   line-height: 1.6;
   word-break: break-word;
+  cursor: text;
 }
 .ai-msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 3px; }
 .ai-msg.bot { align-self: flex-start; background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-bottom-left-radius: 3px; }
@@ -1138,9 +1142,18 @@ body.ios .volwrap { display: none; }
   transition: all .12s;
 }
 .ai-quick button:hover { border-color: var(--accent); color: var(--accent); }
-.ai-input-row { display: flex; gap: 8px; }
+.ai-input-row { display: flex; gap: 8px; align-items: flex-end; }
 .ai-input-row .src-input { flex: 1; }
-.ai-input-row .btn.ok { flex: none; height: 32px; padding: 0 16px; }
+/* AI 输入框改多行（2026-12-01 用户要求至少 3 行）：Enter 发送、Shift+Enter 换行 */
+.ai-input-row textarea.src-input {
+  flex: 1;
+  height: auto; min-height: 62px;
+  resize: none;
+  line-height: 1.5;
+  font-family: inherit;
+  padding: 8px 12px;
+}
+.ai-input-row .btn.ok { flex: none; height: 32px; padding: 0 16px; margin-bottom: 1px; }
 .ai-hint { min-height: 16px; font-size: 11px; color: var(--ink-3); }
 
 /* ---------- 顶栏右侧工具区（预约 / 录制入口，2026-12-01 从画面上方挪入顶栏） ---------- */

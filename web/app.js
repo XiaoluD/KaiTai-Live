@@ -4384,34 +4384,74 @@ async function buildAIContext() {
     const key = epgKey(c.tvgId, c.name);
     const list = epg ? (epg.map.get(key) || epg.map.get(normName(c.name)) || []) : [];
     const progs = list.filter((p) => p.stop > now && p.start < horizon);
-    const head = c.name + ' [url=' + resolvePlayUrl(c.url) + ']';
+    // 聚合条目没有 .url，必须走 chanPlayUrl 从 items[].ch 取（直接 c.url 曾全为 undefined，
+    // 导致 AI 以为所有频道都「录不了」）
+    const url = chanPlayUrl(c);
+    const head = c.name + ' [url=' + url + ']';
     if (!progs.length) { lines.push(head + ': 节目表暂无'); continue; }
     lines.push(head + ': ' + progs.map((p) => hm(p.start) + '-' + hm(p.stop) + ' ' + (p.title || '?')).join('、'));
   }
   return '当前时间：' + new Date().toLocaleString('zh-CN') +
     '。用户正在看：' + (cur ? cur.name : '无') +
-    '。可用频道及未来 12 小时节目表（url 为录制用地址）：\n' + lines.join('\n');
+    '。可用频道及未来 12 小时节目表（url 为录制用地址，为空 = 该频道当前线路不支持录制，但预约播放不受影响）：\n' + lines.join('\n');
 }
 
 function aiChatRender(msgs) {
   $('aiMsgs').innerHTML = msgs.map((m, mi) => {
     if (m.role === 'user') return '<div class="ai-msg user">' + esc(m.text) + '</div>';
-    // 助手消息：<<REC>>…<<END>> 块解析成「创建录制任务」按钮，其余按纯文本显示
+    // 助手消息：<<REC>>/<<BOOK>> 块解析成创建按钮，其余按纯文本显示
     const recs = m.recs || [];
-    const plain = (m.text || '').replace(/<<REC>>[\s\S]*?<<END>>/g, '');
+    const books = m.books || [];
+    const plain = (m.text || '').replace(/<<REC>>[\s\S]*?<<END>>/g, '').replace(/<<BOOK>>[\s\S]*?<<END>>/g, '');
     let html = '<div class="ai-msg bot">' + esc(plain.trim()).replace(/\n/g, '<br>') + '</div>';
     if (recs.length) {
       html += recs.map((r, ri) =>
         '<button class="ai-rec-btn" data-mi="' + mi + '" data-ri="' + ri + '">⏺ 创建录制：' + esc(r.title || r.channel) +
         (r.time ? '（' + esc(r.time) + '）' : '') + '</button>').join('');
     }
+    if (books.length) {
+      html += books.map((b, bi) =>
+        '<button class="ai-rec-btn book" data-mi="' + mi + '" data-bi="' + bi + '">⏰ 创建预约：' + esc(b.title || b.channel) +
+        (b.time ? '（' + esc(b.date || '') + ' ' + esc(b.time) + (b.days && b.days !== 'once' ? ' · ' + esc(b.days) : '') + '）' : '') + '</button>').join('');
+    }
     return html;
   }).join('');
   $('aiMsgs').querySelectorAll('.ai-rec-btn').forEach((el) => {
     el.addEventListener('click', async () => {
       const msg = aiMsgs[+el.dataset.mi] || {};
-      const rec = (msg.recs || [])[+el.dataset.ri] || {};
       el.disabled = true;
+      // 预约按钮：date+time+days 组装成 kaitai-book-list 条目（与手动添加同构）
+      if (el.dataset.bi !== undefined) {
+        const b = (msg.books || [])[+el.dataset.bi] || {};
+        const days = ['all', 'weekday', 'weekend'].includes(b.days) ? b.days : 'once';
+        const timeHM = /^\d{1,2}:\d{2}$/.test(b.time || '') ? b.time : '20:00';
+        let startTs = Date.now();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) {
+          const d = new Date(b.date + 'T' + timeHM.padStart(5, '0') + ':00');
+          if (!isNaN(d)) startTs = d.getTime();
+        } else {
+          const [hh, mm] = timeHM.split(':').map(Number);
+          const d = new Date(); d.setHours(hh || 0, mm || 0, 0, 0);
+          startTs = d.getTime();
+        }
+        const list = loadBook();
+        const entry = {
+          id: 'b' + Date.now() + Math.random().toString(36).slice(2, 6),
+          seq: ++BOOK_SEQ,
+          channel: b.channel || '', tvgId: '',
+          title: b.title || (b.channel || '预约') + ' ' + hm(startTs),
+          startTs, stopTs: startTs + Math.max(5, +b.durMin || 30) * 60000,
+          created: Date.now(), days, timeHM,
+        };
+        list.push(entry);
+        saveBook(list);
+        el.textContent = '✓ 已创建预约任务';
+        renderBookList();
+        updateRecBadge();
+        toast('已创建预约：' + entry.title + '（' + entry.channel + ' ' + (days === 'once' ? dayLabel(startTs) + ' ' : REC_DAYS_LABEL[days] + ' ') + timeHM + '）');
+        return;
+      }
+      const rec = (msg.recs || [])[+el.dataset.ri] || {};
       const [, err] = await recCreate(rec.url, rec.channel || '录制', rec.title || rec.channel,
         rec.startAt || Date.now(), rec.durMin ? rec.durMin * 60000 : 0);
       if (err) { el.disabled = false; toast('创建失败：' + err); return; }
@@ -4451,11 +4491,17 @@ async function aiSendFlow(text) {
     const sys = '你是 IPTV 应用的「AI 节目管家」。根据节目表回答用户问题、推荐节目。' +
       '介绍节目时：节目表里的信息（频道/时间/片名）必须与给出的节目表一致；' +
       '剧情、演员等背景知识可以用你自己的知识补充，但没把握就明说「我不确定」，绝不编造。' +
-      '节目表里没有的深度资料（剧情简介等），如实说明拿不到，再用自己的知识尽力介绍。' +
-      '用户确认要录（或明确说录/记一下/帮我录）时，输出录制指令，格式严格为：\n' +
+      '节目表里没有的深度资料（剧情简介等），如实说明拿不到，再用自己的知识尽力介绍。\n' +
+      '你有两种任务能力，按用户意图选用：\n' +
+      '① 录制（用户说录/录制/记下来，想存成视频文件）：输出录制指令，格式严格为：\n' +
       '<<REC>>{"channel":"频道名","title":"节目名","url":"上面给的url原样","startAt":毫秒时间戳,"durMin":分钟数,"time":"HH:MM"}<<END>>\n' +
-      '规则：startAt = 节目开播时间减 2 分钟；durMin = 节目时长加 4 分钟；' +
-      '只推荐节目表里真实存在的节目，不编造；录制指令只基于节目表给出的 url；' +
+      '录制规则：startAt = 节目开播时间减 2 分钟；durMin = 节目时长加 4 分钟；录制指令只基于节目表给出的 url；' +
+      'url 为空的频道不支持录制——此时若用户主要是想看该节目，改建议预约播放。\n' +
+      '② 预约播放（用户说预约/预约任务/到点自动切台/想看，不想存文件）：输出预约指令，格式严格为：\n' +
+      '<<BOOK>>{"channel":"频道名","title":"节目名","date":"YYYY-MM-DD","time":"HH:MM","durMin":分钟数,"days":"once或all或weekday或weekend"}<<END>>\n' +
+      '预约规则：date 用当前时间推算（今天=今天的日期）；days 缺省 once（每天/工作日/周末用 all/weekday/weekend）；' +
+      'durMin = 节目时长（拿不准就 30）；预约不需要 url，任何频道都能约；' +
+      '两种指令都只基于节目表里真实存在的节目，不编造；同一类任务可一次输出多条指令块。\n' +
       '回复用简体中文，简洁口语。';
     const payload = {
       model: cfg.model,
@@ -4490,7 +4536,15 @@ async function aiSendFlow(text) {
         if (rec && rec.url) recs.push(rec);
       } catch (e) { /* 单块坏了不拖垮整体 */ }
     }
-    aiMsgs.push({ role: 'assistant', text: content, recs });
+    const books = [];
+    const reB = /<<BOOK>>([\s\S]*?)<<END>>/g;
+    while ((m = reB.exec(content))) {
+      try {
+        const b = JSON.parse(m[1].trim());
+        if (b && b.channel) books.push(b);
+      } catch (e) { /* 同上 */ }
+    }
+    aiMsgs.push({ role: 'assistant', text: content, recs, books });
     saveAiChat();
     aiChatRender(aiMsgs);
   } catch (e) {
@@ -4612,7 +4666,10 @@ function setupAI() {
     });
     const send = () => aiSendFlow($('aiInput').value);
     $('aiSend').addEventListener('click', send);
-    $('aiInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+    // textarea：Enter 发送，Shift+Enter 换行
+    $('aiInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+    });
     window.__aiBound = true;   // 原生启动自检读这个标记
   } catch (e) {
     toast('AI 管家初始化失败：' + e.message);
