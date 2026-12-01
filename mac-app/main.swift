@@ -1436,17 +1436,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         playItem.submenu = playMenu
         mainMenu.addItem(playItem)
 
-        // 任务：录制与 AI 管家独立父项（2026-12-01 用户指定，从「播放」挪出）
-        let taskItem = NSMenuItem()
-        let taskMenu = NSMenu(title: "任务")
-        taskMenu.addItem(menuItem("录制任务…", action: "rec", key: "t", shift: true))
-        taskMenu.addItem(menuItem("AI 节目管家…", action: "ai", key: "a", shift: true))
-        taskMenu.addItem(.separator())
-        taskMenu.addItem(menuItem("打开录制文件夹", action: "", key: "",
-                                  selector: #selector(openRecFolderInFinder(_:))))
-        taskItem.submenu = taskMenu
-        mainMenu.addItem(taskItem)
-
         // 频道：切台 / 搜索 / 更新清单（原「源」菜单改名扩充）
         let chItem = NSMenuItem()
         let chMenu = NSMenu(title: "频道")
@@ -1502,6 +1491,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         viewMenu.addItem(fs)
         viewItem.submenu = viewMenu
         mainMenu.addItem(viewItem)
+
+        // 高级（原「任务」，2026-12-01 用户指定改名并挪到「显示」后面）：录制与 AI 管家
+        let taskItem = NSMenuItem()
+        let taskMenu = NSMenu(title: "高级")
+        taskMenu.addItem(menuItem("录制任务…", action: "rec", key: "t", shift: true))
+        taskMenu.addItem(menuItem("AI 节目管家…", action: "ai", key: "a", shift: true))
+        taskMenu.addItem(.separator())
+        taskMenu.addItem(menuItem("打开录制文件夹", action: "", key: "",
+                                  selector: #selector(openRecFolderInFinder(_:))))
+        taskItem.submenu = taskMenu
+        mainMenu.addItem(taskItem)
 
         // 关于（2026-12-02 用户指定：「显示」右边一档）：标准关于面板 + 检查更新
         let abtItem = NSMenuItem()
