@@ -3674,11 +3674,12 @@ function renderBookList() {
   const box = $('bookList'), empty = $('bookEmpty');
   if (!box) return;
   const now = Date.now();
-  // 清理旧条目：once 已终结超 30 天删掉；重复预约长期保留
+  // 清理旧条目（2026-12-01 用户指定）：once 已终结（已播放/已跳过/已错过）超 4 小时删掉；
+  // 重复预约长期保留（lastResult 按天记录）。原 30 天太长，列表全被历史条目堆满。
   let list = loadBook().filter((b) => {
     if (b.days && b.days !== 'once') return true;
     const terminal = b.played || b.skipped || now - (b.startTs || 0) > 90 * 1000;
-    return !terminal || now - (b.startTs || 0) < 30 * 24 * 3600 * 1000;
+    return !terminal || now - (b.startTs || 0) < 4 * 3600 * 1000;
   });
   if (list.length !== loadBook().length) saveBook(list);
   list.sort((a, b) => bookNextTs(a, now) - bookNextTs(b, now));
