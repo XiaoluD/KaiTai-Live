@@ -223,6 +223,29 @@ enum PlayerBridge {
 
 // MARK: - JS ↔ 原生 桥
 
+/// 剪贴板快捷键兜底（2026-12-02）：一级「编辑」菜单已按用户要求移除，
+/// 而 WKWebView 输入框的 ⌘X/⌘C/⌘V/⌘A 依赖标准编辑菜单项走响应链，
+/// 没了菜单这些键就全废。这里在 performKeyEquivalent 手动转发，
+/// 行为与原菜单项（NSText.copy/paste 等 target=nil）完全一致。
+/// 注意：⌘C/⌘V/⌘A/⌘X 不在 cmdShortcut 拦截表里，两条路不会打架。
+final class EditingWebView: WKWebView {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let m = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if m == .command, let c = event.charactersIgnoringModifiers {
+            let sel: Selector?
+            switch c.lowercased() {
+            case "x": sel = #selector(NSText.cut(_:))
+            case "c": sel = #selector(NSText.copy(_:))
+            case "v": sel = #selector(NSText.paste(_:))
+            case "a": sel = #selector(NSText.selectAll(_:))
+            default:  sel = nil
+            }
+            if let sel, NSApp.sendAction(sel, to: nil, from: self) { return true }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
     static let name = "iptv"
 
@@ -585,7 +608,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             config.userContentController.addUserScript(verScript)
         }
 
-        let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 840), configuration: config)
+        let wv = EditingWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 840), configuration: config)
         wv.autoresizingMask = [.width, .height]
         wv.allowsBackForwardNavigationGestures = false
 
@@ -1155,14 +1178,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        let aboutItem = NSMenuItem(
-            title: "关于开台直播",
-            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
-            keyEquivalent: "")
-        aboutItem.target = NSApp   // action 为 nil 时该项是灰的（点不动）
-        appMenu.addItem(aboutItem)
-        appMenu.addItem(.separator())
-        appMenu.addItem(menuItem("检查更新", action: "checkupd", key: "u"))
+        // 2026-12-02：「关于开台直播」「检查更新」挪进一级「关于」菜单（用户指定），
+        // 应用菜单只留 设置 / 隐藏 / 退出
         appMenu.addItem(menuItem("设置…", action: "settings", key: ","))
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "隐藏开台直播", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -1225,17 +1242,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         chMenu.addItem(menuItem("只看收藏", action: "favonly", key: ""))
         chMenu.addItem(.separator())
         chMenu.addItem(menuItem("更新播放清单", action: "update", key: "u", shift: true))
+        chMenu.addItem(.separator())
+        // 源管理（2026-12-02 从侧边栏按钮改为菜单入口，用户指定）
+        chMenu.addItem(menuItem("源管理…", action: "sources", key: ""))
         chItem.submenu = chMenu
         mainMenu.addItem(chItem)
-
-        let editItem = NSMenuItem()
-        let editMenu = NSMenu(title: "编辑")
-        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editMenu.delegate = self   // 清掉系统注入的 AutoFill / 听写 / 表情
-        editItem.submenu = editMenu
-        mainMenu.addItem(editItem)
 
         let viewItem = NSMenuItem()
         let viewMenu = NSMenu(title: "显示")
@@ -1276,14 +1287,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         viewItem.submenu = viewMenu
         mainMenu.addItem(viewItem)
 
+        // 关于（2026-12-02 用户指定：「显示」右边一档）：标准关于面板 + 检查更新
+        let abtItem = NSMenuItem()
+        let abtMenu = NSMenu(title: "关于")
+        let abtPanel = NSMenuItem(
+            title: "关于开台直播",
+            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+            keyEquivalent: "")
+        abtPanel.target = NSApp   // action 为 nil 时该项是灰的（点不动）
+        abtMenu.addItem(abtPanel)
+        abtMenu.addItem(.separator())
+        abtMenu.addItem(menuItem("检查更新", action: "checkupd", key: "u"))
+        abtItem.submenu = abtMenu
+        mainMenu.addItem(abtItem)
+
         // AppKit 会在窗口成为 key 之后往菜单里注入系统项（全屏、AutoFill、听写、表情）。
         // 注入时机晚于 buildMenu，所以先延迟清一次；menuWillOpen 里再兜一次底。
         let vm = viewMenu
-        let em = editMenu
         for delay in [1.0, 3.0, 6.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 AppDelegate.stripSystemItems(vm)
-                AppDelegate.stripSystemItems(em)
             }
         }
 
@@ -1293,9 +1316,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         // 关掉自动启用校验（2026-11-20 实锤）：这些菜单项都是 target=self + menuAction:，
         // 但 AppKit 的 autoenable 会把它们判成「不可用」——界面上整片灰、鼠标点不动、
-        // 快捷键也不响应（用户截图就是这个现象）。走响应链的「编辑」菜单不受影响，
-        // 所以只有我们自己的这几个菜单需要关。项的启用状态由我们自己掌握（恒 true）。
-        [appMenu, playMenu, chMenu, viewMenu].forEach { $0.autoenablesItems = false }
+        // 快捷键也不响应（用户截图就是这个现象）。项的启用状态由我们自己掌握（恒 true）。
+        // 2026-11-20 原本「编辑」菜单因走响应链不受影响而缺席；该菜单已于 2026-12-02 移除，
+        // 剪贴板快捷键由 EditingWebView.performKeyEquivalent 兜底。
+        [appMenu, playMenu, chMenu, viewMenu, abtMenu].forEach { $0.autoenablesItems = false }
         NSApp.mainMenu = mainMenu
     }
 

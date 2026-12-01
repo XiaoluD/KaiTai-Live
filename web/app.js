@@ -446,6 +446,8 @@ window.__kaitaiMenu = function (action) {
       if (state.current) navigator.clipboard.writeText(state.current.url);
       break;
     case 'settings': $('settingsBtn').click(); break;
+    // 源管理（2026-12-02 菜单「频道 → 源管理…」，原侧边栏按钮已移除）
+    case 'sources': openSourcePanel(); break;
     case 'checkupd': { const b = $('checkupd'); if (!b.hidden) b.click(); break; }
     case 'update': { const b = $('update'); if (!b.hidden) b.click(); break; }
     // 画质三档（菜单「播放 → 画质增强」）
@@ -742,7 +744,6 @@ async function initApp() {
   setupMobileUI();
   loadPrefs();          // 收藏 / 最近观看
   setupEpgPanel();      // 节目单面板开关（默认收合，状态记忆）
-  setupSourceEntry();   // 侧边栏「播放源」直达按钮（设置面板藏得深）
   await loadYspChannels();   // App 内置央视频中继支持的频道表（网页版是空操作）
   // 先探一次原生能力，后面的播放分支要靠 hasEmbeddedPlayer
   await setupExternalButton();
@@ -780,19 +781,17 @@ function renderView() {
   loadAllSources().then(() => { renderGroups(); renderList(); renderSourceList(); });
 }
 
-/* 侧边栏底部的「播放源」按钮：打开设置面板并直接滚到播放源区块。
- * 源管理藏在设置里第二层，用户反馈找不到入口（2026-12-01），这里给个直达通道 */
-function setupSourceEntry() {
-  const btn = $('sourcesBtn');
+/* 源管理入口：打开设置面板并滚到「播放源」区块高亮。
+ * 原侧边栏底部按钮已按用户要求移除（2026-12-02），
+ * 现在唯一的入口是菜单「频道 → 源管理…」 */
+function openSourcePanel() {
   const section = $('setSrcSection');
-  if (!btn || !section) return;
-  btn.addEventListener('click', () => {
-    setSettingsOpen(true);
-    requestAnimationFrame(() => {
-      section.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      section.classList.add('flash');
-      setTimeout(() => section.classList.remove('flash'), 1400);
-    });
+  if (!section) return;
+  setSettingsOpen(true);
+  requestAnimationFrame(() => {
+    section.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    section.classList.add('flash');
+    setTimeout(() => section.classList.remove('flash'), 1400);
   });
 }
 
