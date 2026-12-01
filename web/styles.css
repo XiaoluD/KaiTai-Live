@@ -1301,6 +1301,12 @@ body.fs-mode .stage-top { display: none; }
 #recRules .rec-acts { margin-bottom: 6px; }
 /* 待录条目（任务列表里的定时规则）：淡一点的边框 */
 .rec-item.sched { border-style: dashed; background: transparent; }
+/* 任务列表内联编辑规则表单 */
+.rec-edit { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rec-edit .src-input { height: 28px; font-size: 12px; }
+.rec-edit .re-days { width: 88px; flex: none; }
+.rec-edit .re-time { width: 92px; flex: none; }
+.rec-edit .re-dur { width: 62px; flex: none; }
 
 /* ---------- 设置页加宽 / 立即录制滑杆 / 定时节目预览 ---------- */
 /* 全部抽屉统一 760px（设置页 / 录制 / AI 管家一致） */

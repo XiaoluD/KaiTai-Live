@@ -3113,14 +3113,18 @@ function nextRuleFire(r) {
   return d.getTime();
 }
 function rulePseudoTasks(rules, tasks) {
-  // 与已排队任务去重：同频道同标题且开播时间接近（±10 分钟）就不再重复显示
-  return (rules || []).filter((r) => !r.done && !(tasks || []).some((t) =>
-    t.status === 'queued' && t.channel === r.channel && t.title === r.title &&
-    Math.abs((t.startAt || 0) - nextRuleFire(r)) < 10 * 60000
-  )).map((r) => ({
-    id: 'rule:' + r.id, status: 'scheduled',
+  // 与已排队任务去重：同频道同标题且开播时间接近（±10 分钟）就不再重复显示；
+  // 已消费（done）的规则只在 6 小时补录窗口内保留展示（错过的可回看补录）
+  const now = Date.now();
+  return (rules || []).filter((r) =>
+    (!r.done || (r.canCatchup && r.missedStart && now - r.missedStart < 6 * 3600 * 1000)) &&
+    !(tasks || []).some((t) => t.status === 'queued' && t.channel === r.channel && t.title === r.title &&
+      Math.abs((t.startAt || 0) - nextRuleFire(r)) < 10 * 60000)
+  ).map((r) => ({
+    id: 'rule:' + r.id, rid: r.id, status: 'scheduled',
     channel: r.channel, title: r.title, days: r.days, timeHM: r.timeHM,
     durMin: r.durMin, startAt: nextRuleFire(r),
+    canCatchup: !!r.canCatchup, missedStart: r.missedStart || 0,
   }));
 }
 
@@ -3152,16 +3156,67 @@ function recItemHtml(t) {
     '</div>';
 }
 
+let editingRuleId = '';   // 任务列表里正在展开编辑的规则 id（''=无）
+
 function recSchedHtml(t) {
   const days = REC_DAYS_LABEL[t.days] || '定时';
   const today = new Date(t.startAt).toDateString() === new Date().toDateString();
+  const editing = editingRuleId === t.rid;
+  const editForm = editing ? (
+    '<div class="rec-edit">' +
+    '<select class="src-input re-days">' +
+    ['once', 'all', 'weekday', 'weekend'].map((d) =>
+      '<option value="' + d + '"' + (t.days === d ? ' selected' : '') + '>' + REC_DAYS_LABEL[d] + '</option>').join('') +
+    '</select>' +
+    '<input type="time" class="src-input re-time" value="' + esc(t.timeHM || '') + '">' +
+    '<input type="number" class="src-input re-dur" min="5" max="600" value="' + Math.round(t.durMin || 30) + '" title="录制时长（分钟）">' +
+    '<span class="rec-rule-unit">分钟</span>' +
+    '<button class="rec-act stop" data-op="rsave" data-id="' + esc(t.rid) + '">保存</button>' +
+    '<button class="rec-act" data-op="rcancel" data-id="' + esc(t.rid) + '">取消</button>' +
+    '</div>'
+  ) : '';
+  const missed = t.canCatchup && t.missedStart;
   return '<div class="rec-item sched">' +
     '<div class="rec-top"><span class="rec-title">' + esc(t.title || t.channel) + '</span>' +
     '<span class="rec-state">' + days + ' ' + esc(t.timeHM || '') + '</span></div>' +
     '<div class="rec-meta">' + esc(t.channel) + ' · 下次 ' + (today ? '今天 ' : '明天 ') +
     hm(t.startAt) + ' 起录 · 录 ' + Math.round(t.durMin || 30) + ' 分钟</div>' +
-    '<div class="rec-meta">到点自动对齐节目单开播（±2 分钟），正式录制时首页录制按钮亮红标</div>' +
-    '</div>';
+    (missed ? '<div class="rec-meta rec-err">错过 ' + hm(t.missedStart + 120000) + ' 的录制</div>' : '') +
+    '<div class="rec-acts">' +
+    '<button class="rec-act" data-op="redit" data-id="' + esc(t.rid) + '">编辑</button>' +
+    '<button class="rec-act stop" data-op="rdel" data-id="' + esc(t.rid) + '">删除规则</button>' +
+    (missed ? '<button class="rec-act stop" data-op="rcatchup" data-id="' + esc(t.rid) + '">回看补录</button>' : '') +
+    '</div>' + editForm + '</div>';
+}
+
+async function saveRuleEdit(id, itemEl) {
+  const rules = loadRecRules();
+  const r = rules.find((x) => x.id === id);
+  if (!r || !itemEl) return;
+  const days = itemEl.querySelector('.re-days').value;
+  const timeHM = itemEl.querySelector('.re-time').value;
+  const durMin = Math.max(5, +itemEl.querySelector('.re-dur').value || 30);
+  if (!timeHM) { toast('开播时间不能为空'); return; }
+  // 标题里的旧时间同步替换（标题格式「节目名（HH:MM 频道）」）
+  if (r.title && r.timeHM && r.title.indexOf('（' + r.timeHM) !== -1) {
+    r.title = r.title.replace('（' + r.timeHM, '（' + timeHM);
+  }
+  r.days = days; r.timeHM = timeHM; r.durMin = durMin;
+  r.lastDay = ''; r.missedNotified = false;   // 重置防重标记，改完时间当天即可生效
+  saveRecRules(rules);
+  editingRuleId = '';
+  toast('规则已更新：' + (r.title || r.channel) + ' · ' + REC_DAYS_LABEL[days] + ' ' + timeHM);
+  refreshRecDrawer();
+}
+
+function deleteRuleById(id) {
+  const rules = loadRecRules();
+  const i = rules.findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const gone = rules.splice(i, 1)[0];
+  saveRecRules(rules);
+  toast('已删除定时规则：' + ((gone && (gone.title || gone.channel)) || ''));
+  refreshRecDrawer();
 }
 
 function renderRecList(taskList) {
@@ -3188,6 +3243,12 @@ function renderRecList(taskList) {
   box.querySelectorAll('.rec-act').forEach((el) => {
     el.addEventListener('click', async () => {
       const op = el.dataset.op, id = el.dataset.id;
+      // 定时规则的操作（编辑/删除/补录）：走 localStorage 规则，不走原生任务桥
+      if (op === 'rdel') { deleteRuleById(id); return; }
+      if (op === 'rcatchup') { el.disabled = true; await recCatchupMissed(id); return; }
+      if (op === 'redit') { editingRuleId = id; refreshRecDrawer(); return; }
+      if (op === 'rcancel') { editingRuleId = ''; refreshRecDrawer(); return; }
+      if (op === 'rsave') { el.disabled = true; await saveRuleEdit(id, el.closest('.rec-item')); return; }
       el.disabled = true;
       const r = await recCall('rec-' + op, { id, deleteFile: op === 'remove' });
       if (r && r.__error) toast('操作失败：' + r.__error);
@@ -3200,57 +3261,9 @@ function renderRecList(taskList) {
 async function refreshRecDrawer() {
   if ($('recScrim').hidden) return;
   renderRecList(await recListTasks());
-  renderRecRules();
   refreshRecDirLabel();
 }
 
-/* 定时录制规则列表：抽屉里可见可删（入口：节目单行「每天」按钮或下方手动添加） */
-function renderRecRules() {
-  const box = $('recRules'), empty = $('recRulesEmpty');
-  if (!box) return;
-  const rules = loadRecRules();
-  empty.hidden = rules.length > 0;
-  box.hidden = !rules.length;
-  if (!rules.length) return;
-  box.innerHTML = rules.map((r, i) => {
-    const days = REC_DAYS_LABEL[r.days] || REC_DAYS_LABEL.once;
-    const missed = r.canCatchup && r.missedStart;
-    return '<div class="rec-item">' +
-      '<div class="rec-top">' +
-      '<span class="rec-title">' + esc(r.title || r.channel) + '</span>' +
-      '<button class="rec-act days" data-op="days" data-ri="' + i + '" title="点击切换：仅一次 → 每天 → 仅工作日 → 仅周末">' +
-      days + '</button></div>' +
-      '<div class="rec-meta">' + esc(r.channel) + ' · ' + esc(r.timeHM || '--:--') +
-      ' · 录 ' + (r.durMin ? Math.round(r.durMin) + ' 分钟' : '至节目结束') +
-      (r.lastDay ? ' · 今日已排' : '') + '</div>' +
-      (missed ? '<div class="rec-meta rec-err">错过 ' + hm(r.missedStart + 120000) + ' 的录制</div>' +
-        '<div class="rec-acts"><button class="rec-act stop" data-op="catchup" data-ri="' + i + '">回看补录</button></div>' : '') +
-      '<div class="rec-acts"><button class="rec-act" data-op="del" data-ri="' + i + '">删除规则</button></div>' +
-      '</div>';
-  }).join('');
-  box.querySelectorAll('.rec-act').forEach((el) => {
-    el.addEventListener('click', async () => {
-      const op = el.dataset.op, ri = +el.dataset.ri;
-      if (op === 'catchup') { await recCatchupMissed(ri); return; }
-      if (op === 'days') {
-        const rules = loadRecRules();
-        const order = ['once', 'all', 'weekday', 'weekend'];
-        const cur = order.indexOf(rules[ri] && rules[ri].days || 'once');
-        rules[ri].days = order[(cur + 1) % order.length];
-        saveRecRules(rules);
-        toast('已切换为：' + REC_DAYS_LABEL[rules[ri].days] +
-          (rules[ri].days === 'once' ? '（录完自动清除）' : ''));
-        refreshRecDrawer();   // 规则徽标也影响任务列表里的「定时待录」展示
-        return;
-      }
-      const rules = loadRecRules();
-      const gone = rules.splice(ri, 1)[0];
-      saveRecRules(rules);
-      toast('已删除定时规则：' + ((gone && (gone.title || gone.channel)) || ''));
-      refreshRecDrawer();
-    });
-  });
-}
 
 /* 手动添加规则下拉：常用（当前台/收藏/最近观看）+ 按分类分组的全部频道（optgroup） */
 let ruleChansLoaded = false;
@@ -3607,24 +3620,23 @@ async function recRuleTick() {
   }
 }
 
-/* 错过的定时录制提示：抽屉规则行上会出现「补录」按钮（仅源支持回看时） */
+/* 错过的定时录制提示：任务列表的定时条目上会出现「回看补录」按钮（仅源支持回看时） */
 function notifyMissedRule(rule, targetTs) {
   // 补录可行性：同名频道支持回看（catchup）才能录过去的时间段
   const ch = state.aggregated.find((a) => normName(a.name) === normName(rule.channel));
   const canCatchup = ch ? channelSupportsCatchup(ch) : false;
   toast('错过的定时录制：' + (rule.title || rule.channel) + ' ' + (rule.timeHM || '') +
-    (canCatchup ? '，可到录制抽屉补录' : '（该源不支持回看，无法补录）'));
+    (canCatchup ? '，可到任务列表补录' : '（该源不支持回看，无法补录）'));
   if (canCatchup) {
     rule.canCatchup = true;
     rule.missedStart = targetTs - 120000;
-    renderRecRules();
   }
 }
 
-/* 补录：用该频道的回看地址录过去的时间段（时长按规则 durMin） */
-async function recCatchupMissed(ruleIdx) {
+/* 补录：用该频道的回看地址录过去的时间段（时长按规则 durMin）；入口在任务列表的定时条目上 */
+async function recCatchupMissed(ruleId) {
   const rules = loadRecRules();
-  const rule = rules[ruleIdx];
+  const rule = rules.find((x) => x.id === ruleId);
   if (!rule) return;
   const ch = state.aggregated.find((a) => normName(a.name) === normName(rule.channel));
   if (!ch || !channelSupportsCatchup(ch)) { toast('该源不支持回看，无法补录'); return; }
