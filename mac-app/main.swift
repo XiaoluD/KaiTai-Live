@@ -324,12 +324,13 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             }
             let title = body["title"] as? String ?? channel
             let format = body["format"] as? String ?? "mp4"
+            let compress = (body["compress"] as? NSNumber)?.boolValue ?? false
             let startAt = (body["startAt"] as? NSNumber)?.doubleValue
                 ?? Date().timeIntervalSince1970 * 1000
             let stopAfter = (body["stopAfter"] as? NSNumber)?.doubleValue ?? 0
             let (id, err) = RecordingManager.shared.create(
                 url: url, channel: channel, title: title, format: format,
-                startAt: startAt, stopAfter: stopAfter)
+                startAt: startAt, stopAfter: stopAfter, compress: compress)
             if let err { reply(nil, err) } else { reply(["id": id], nil) }
 
         case "rec-stop":

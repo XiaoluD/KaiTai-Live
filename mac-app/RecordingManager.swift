@@ -32,6 +32,7 @@ struct RecTask: Codable {
     var file: String               // 最终产物路径
     var size: Int64                // 当前文件字节数
     var error: String
+    var compress: Bool?            // true = 录完 HEVC 硬件压缩（可选，缺省 false）
 }
 
 // MARK: - 单路录制器（一个 headless mpv）
@@ -201,6 +202,42 @@ final class RecordingManager {
         }
         save()
         pruneNotificationAuth()
+        startDiskWatch()
+    }
+
+    // MARK: 磁盘余量自动保护（2026-12-01）
+    // 剩余 <10% 时自动停止最早开始的那一路录制（文件保留），通知用户；
+    // 每分钟复查一次，仍低则逐路继续停，直到不再触线。
+    private var diskTimer: Timer?
+
+    private func startDiskWatch() {
+        diskTimer?.invalidate()
+        let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            self?.checkDiskPressure()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        diskTimer = t
+    }
+
+    private func totalCapacity() -> Int64? {
+        let vals = try? rootDir.resourceValues(forKeys: [.volumeTotalCapacityKey])
+        return vals?.volumeTotalCapacity.map { Int64($0) }
+    }
+
+    private func checkDiskPressure() {
+        guard let free = freeSpace(), let total = totalCapacity(), total > 0 else { return }
+        guard Double(free) / Double(total) < 0.10 else { return }
+        guard let victim = tasks
+            .enumerated().filter({ $0.element.status == "recording" })
+            .min(by: { $0.element.startedAt < $1.element.startedAt }) else { return }
+        let i = victim.offset
+        tasks[i].error = "磁盘剩余不足 10%，自动停止（已录部分已保留）"
+        if let rec = procs[tasks[i].id] {
+            rec.stop()   // END_FILE 事件收口：有数据则正常转封装为 done
+        }
+        notify(title: "磁盘空间不足",
+               body: "剩余不足 10%，已自动停止最早的录制：\(tasks[i].title)")
+        save()
     }
 
     // MARK: 对前端接口
@@ -222,7 +259,7 @@ final class RecordingManager {
 
     @discardableResult
     func create(url: String, channel: String, title: String, format: String,
-                startAt: Double, stopAfter: Double) -> (String, String?) {
+                startAt: Double, stopAfter: Double, compress: Bool = false) -> (String, String?) {
         // 并发与磁盘两道闸
         let active = tasks.filter { $0.status == "queued" || $0.status == "recording" || $0.status == "remuxing" }
         if active.count >= Self.maxConcurrent {
@@ -239,7 +276,8 @@ final class RecordingManager {
             format: (format == "ts" ? "ts" : "mp4"),
             status: "queued",
             startAt: startAt, startedAt: 0, endedAt: 0,
-            stopAfter: stopAfter, file: "", size: 0, error: "")
+            stopAfter: stopAfter, file: "", size: 0, error: "",
+            compress: compress)
         tasks.append(task)
         save()
         if startAt > now {
@@ -415,14 +453,18 @@ final class RecordingManager {
         }
     }
 
-    /// AVFoundation passthrough：TS → MP4 无损转封装；失败保留 .ts
+    /// TS → MP4：默认 passthrough 无损转封装；task.compress=true 时走
+    /// HEVC 1080p 硬件重编码（VideoToolbox，体积约减半，耗时与画质代价换）。
+    /// 任一失败都保留 .ts 并明示。
     private func remuxToMP4(taskID: String) {
         guard let idx = tasks.firstIndex(where: { $0.id == taskID }) else { return }
         let tsPath = tasks[idx].file
         let mp4Path = (tsPath as NSString).deletingPathExtension + ".mp4"
+        let useHEVC = tasks[idx].compress == true
         let asset = AVAsset(url: URL(fileURLWithPath: tsPath))
         guard let export = AVAssetExportSession(
-            asset: asset, presetName: AVAssetExportPresetPassthrough) else {
+            asset: asset,
+            presetName: useHEVC ? AVAssetExportPresetHEVC1920x1080 : AVAssetExportPresetPassthrough) else {
             tasks[idx].status = "done"
             tasks[idx].error = "mp4 转封装不可用，保留 .ts"
             save()
@@ -442,7 +484,9 @@ final class RecordingManager {
                     if let attr = try? FileManager.default.attributesOfItem(atPath: mp4Path),
                        let s = attr[.size] as? Int64 { self.tasks[i].size = s }
                 } else {
-                    self.tasks[i].error = "mp4 转封装失败，保留 .ts"
+                    self.tasks[i].error = useHEVC
+                        ? "HEVC 压缩失败，保留未压缩 .ts"
+                        : "mp4 转封装失败，保留 .ts"
                 }
                 self.tasks[i].status = "done"
                 self.notify(title: "录制完成",

@@ -332,7 +332,9 @@
     <div class="settings-body">
       <div class="settings-section">
         <div class="section-label">任务列表</div>
-        <div class="rec-list" id="recList"></div>
+        <input id="recSearch" class="src-input" type="text" autocomplete="off"
+               placeholder="搜索历史录制（节目标题 / 频道名）" style="width:100%">
+        <div class="rec-list" id="recList" style="margin-top:8px"></div>
         <div class="rec-empty" id="recEmpty">还没有录制任务。<br>在节目单里点「录」即可创建，或点下方立即录制。</div>
       </div>
       <div class="settings-section">
@@ -363,6 +365,10 @@
             <button class="btn" id="recPickDirBtn">更改…</button>
             <button class="btn" id="recDirResetBtn" hidden>恢复默认</button>
           </div>
+        </div>
+        <div class="row">
+          <div class="row-label">录制后压缩<em>HEVC 1080p 硬件转码，体积约减半；需等转码完成，画质略有折损</em></div>
+          <button class="switch" id="recCompress" role="switch" aria-checked="false"><span></span></button>
         </div>
       </div>
       <div class="settings-section">

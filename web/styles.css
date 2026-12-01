@@ -1277,3 +1277,7 @@ body.fs-mode .stage-top { display: none; }
 #aiScrim .settings { width: 760px; max-height: 88vh; }
 #aiScrim .ai-msgs { min-height: 340px; }
 #aiScrim .ai-quick { margin-top: 2px; }
+
+/* ---------- 定时规则天数徽标 / 搜索框 ---------- */
+.rec-act.days { border-color: var(--accent); color: var(--accent); border-radius: 12px; height: 22px; }
+#recSearch { height: 30px; font-size: 12px; }
