@@ -3093,11 +3093,35 @@ function esc(s) { return escapeHtml(String(s == null ? '' : s)); }
 
 function recStatusText(t) {
   if (t.status === 'recording') return '<span class="rec-dot"></span>录制中';
+  if (t.status === 'scheduled') return '定时待录';
   if (t.status === 'queued') return '等待开始';
   if (t.status === 'remuxing') return '转封装中…';
   if (t.status === 'done') return '已完成';
   if (t.status === 'failed') return '<span class="rec-err">失败</span>';
   return esc(t.status || '—');
+}
+
+/* 定时规则 → 任务列表伪条目：下次触发时间（已过或星期模式不符则往后找，最多 7 天） */
+function nextRuleFire(r) {
+  const [h, m] = String(r.timeHM || '00:00').split(':').map(Number);
+  const d = new Date();
+  d.setHours(h || 0, m || 0, 0, 0);
+  for (let i = 0; i < 8 && (d.getTime() <= Date.now() || !ruleDayMatch(r.days, d)); i++) {
+    d.setDate(d.getDate() + 1);
+    d.setHours(h || 0, m || 0, 0, 0);
+  }
+  return d.getTime();
+}
+function rulePseudoTasks(rules, tasks) {
+  // 与已排队任务去重：同频道同标题且开播时间接近（±10 分钟）就不再重复显示
+  return (rules || []).filter((r) => !r.done && !(tasks || []).some((t) =>
+    t.status === 'queued' && t.channel === r.channel && t.title === r.title &&
+    Math.abs((t.startAt || 0) - nextRuleFire(r)) < 10 * 60000
+  )).map((r) => ({
+    id: 'rule:' + r.id, status: 'scheduled',
+    channel: r.channel, title: r.title, days: r.days, timeHM: r.timeHM,
+    durMin: r.durMin, startAt: nextRuleFire(r),
+  }));
 }
 
 const fmtSize = (n) => !n ? '' : (n >= 1 << 30 ? (n / (1 << 30)).toFixed(2) + ' GB' : (n / (1 << 20)).toFixed(1) + ' MB');
@@ -3128,10 +3152,23 @@ function recItemHtml(t) {
     '</div>';
 }
 
-function renderRecList(tasks) {
+function recSchedHtml(t) {
+  const days = REC_DAYS_LABEL[t.days] || '定时';
+  const today = new Date(t.startAt).toDateString() === new Date().toDateString();
+  return '<div class="rec-item sched">' +
+    '<div class="rec-top"><span class="rec-title">' + esc(t.title || t.channel) + '</span>' +
+    '<span class="rec-state">' + days + ' ' + esc(t.timeHM || '') + '</span></div>' +
+    '<div class="rec-meta">' + esc(t.channel) + ' · 下次 ' + (today ? '今天 ' : '明天 ') +
+    hm(t.startAt) + ' 起录 · 录 ' + Math.round(t.durMin || 30) + ' 分钟</div>' +
+    '<div class="rec-meta">到点自动对齐节目单开播（±2 分钟），正式录制时首页录制按钮亮红标</div>' +
+    '</div>';
+}
+
+function renderRecList(taskList) {
   const box = $('recList'), empty = $('recEmpty');
   if (!box) return;
-  tasks = tasks || [];
+  // 定时规则并入任务列表顶部展示（与已排队任务去重，到点由 60s tick 派发真实任务）
+  let tasks = rulePseudoTasks(loadRecRules(), taskList).concat(taskList || []);
   const q = (($('recSearch') && $('recSearch').value) || '').trim().toLowerCase();
   if (q) {
     tasks = tasks.filter((t) =>
@@ -3141,12 +3178,13 @@ function renderRecList(tasks) {
   box.hidden = !tasks.length;
   if (!tasks.length) {
     if (q) empty.textContent = '没有匹配「' + q + '」的录制记录';
-    else empty.innerHTML = '还没有录制任务。<br>在节目单里点「录」即可创建，或点下方立即录制。';
+    else empty.innerHTML = '还没有录制任务。<br>在节目单里点「录」即可创建，点下方立即录制，或添加定时规则（也会显示在这里）。';
     return;
   }
-  const order = { recording: 0, remuxing: 1, queued: 2, done: 3, failed: 4 };
-  tasks.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || (b.startAt || 0) - (a.startAt || 0));
-  box.innerHTML = tasks.map(recItemHtml).join('');
+  const order = { recording: 0, remuxing: 1, scheduled: 2, queued: 3, done: 4, failed: 5 };
+  tasks.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) ||
+    (a.status === 'scheduled' ? (a.startAt || 0) - (b.startAt || 0) : (b.startAt || 0) - (a.startAt || 0)));
+  box.innerHTML = tasks.map((t) => t.status === 'scheduled' ? recSchedHtml(t) : recItemHtml(t)).join('');
   box.querySelectorAll('.rec-act').forEach((el) => {
     el.addEventListener('click', async () => {
       const op = el.dataset.op, id = el.dataset.id;

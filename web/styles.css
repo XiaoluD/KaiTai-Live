@@ -1286,6 +1286,21 @@ body.fs-mode .stage-top { display: none; }
    [hidden]{display:none}，导致「删完规则卡片还在/空态同显」类 bug */
 [hidden] { display: none !important; }
 
+/* ---------- 录制抽屉对齐：内容与「任务列表」等标题文字左缘对齐 ----------
+   section-label 有 16px 内边距，但搜索框/列表/滑杆等内容无内边距、几乎顶到
+   卡片边缘 → 全部统一 margin 0 16px（行控件 .row 自带 16px 不受影响） */
+#recScrim .settings-section > *:not(.section-label):not(.row) { margin-left: 16px; margin-right: 16px; }
+#recScrim .section-label { padding-left: 16px; padding-right: 16px; }
+/* 规则卡扁平化：定时规则区用分隔线替代一个个独立小灰框（用户反馈「各种框」嵌套） */
+#recRules .rec-item {
+  border: none; border-bottom: 1px dashed var(--line);
+  border-radius: 0; background: transparent; padding: 10px 2px;
+}
+#recRules .rec-item:last-child { border-bottom: none; }
+#recRules .rec-acts { margin-bottom: 6px; }
+/* 待录条目（任务列表里的定时规则）：淡一点的边框 */
+.rec-item.sched { border-style: dashed; background: transparent; }
+
 /* ---------- 设置页加宽 / 立即录制滑杆 / 定时节目预览 ---------- */
 /* 全部抽屉统一 760px（设置页 / 录制 / AI 管家一致） */
 .settings { width: 760px; }
