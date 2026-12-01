@@ -3146,22 +3146,34 @@ async function recCurrentChannel(min) {
   if (!err) { updateRecBadge(); refreshRecDrawer(); }
 }
 
-/* 抽屉打开动作独立成函数：按钮点击与菜单（__kaitaiMenu 'rec'/'ai'）共用同一路径，
- * 就算按钮绑定环节出意外，菜单/快捷键也一定能打开 */
+/* 抽屉开/关独立成函数：按钮点击与菜单（__kaitaiMenu 'rec'/'ai'）共用同一路径。
+ * 打开时必须收起原生 mpv 画面层 —— mpv 视图在网页之上，不收会正好把居中的
+ * 抽屉面板整个盖住（实测现象：只见背景模糊、面板「弹不出来」，与设置面板
+ * 当年的坑同款，setSettingsOpen 里同款处理）。关闭时按暂停态恢复画面层。 */
 function openRecDrawer() {
   try {
     $('recScrim').hidden = false;
+    mpvCall('overlay', { hidden: true });
     refreshRecDrawer();
   } catch (e) { toast('录制面板打开失败：' + e.message); }
+}
+function closeRecDrawer() {
+  $('recScrim').hidden = true;
+  try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
 }
 function openAiDrawer() {
   try {
     $('aiScrim').hidden = false;
+    mpvCall('overlay', { hidden: true });
     if (!aiMsgs.length) {
       aiMsgs.push({ role: 'assistant', text: '我是你的节目管家，直接问我「今晚有什么好看的」或「帮我录 XX 台的 XX」。' });
       aiChatRender(aiMsgs);
     }
   } catch (e) { toast('AI 管家打开失败：' + e.message); }
+}
+function closeAiDrawer() {
+  $('aiScrim').hidden = true;
+  try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
 }
 
 function setupRecording() {
@@ -3196,8 +3208,8 @@ function setupRecording() {
   });
 
   $('recBtn').addEventListener('click', openRecDrawer);
-  $('recClose').addEventListener('click', () => { $('recScrim').hidden = true; });
-  $('recScrim').addEventListener('click', (e) => { if (e.target === $('recScrim')) $('recScrim').hidden = true; });
+  $('recClose').addEventListener('click', closeRecDrawer);
+  $('recScrim').addEventListener('click', (e) => { if (e.target === $('recScrim')) closeRecDrawer(); });
 
   // 「立即录制当前台」快捷时长
   document.querySelectorAll('.rec-quick button').forEach((b) => {
@@ -3425,8 +3437,8 @@ function setupAI() {
     [iu, ik, im].forEach((el) => el.addEventListener('change', persist));
 
     $('aiBtn').addEventListener('click', openAiDrawer);
-    $('aiClose').addEventListener('click', () => { $('aiScrim').hidden = true; });
-    $('aiScrim').addEventListener('click', (e) => { if (e.target === $('aiScrim')) $('aiScrim').hidden = true; });
+    $('aiClose').addEventListener('click', closeAiDrawer);
+    $('aiScrim').addEventListener('click', (e) => { if (e.target === $('aiScrim')) closeAiDrawer(); });
 
     $('aiQuick').addEventListener('click', (e) => {
       const b = e.target.closest('button');
