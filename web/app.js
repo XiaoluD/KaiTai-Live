@@ -1925,11 +1925,34 @@ function renderChannelList() {
     rows = [...rows].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
   }
 
+  // 节目搜索（2026-12-01）：频道名没命中的频道，再按节目单搜节目名。
+  // 口径：正在播 + 之后开播的节目（stop > now），取每个频道最近一条命中；
+  // 频道名命中的排前面，节目命中的追加在后，meta 行显示「HH:MM 节目名」。
+  let progHits = [];
+  if (q && state.epg) {
+    const nameHit = new Set(rows.map((a) => a.cat + '|' + a.name));
+    const pool = state.aggregated.filter((a) => {
+      if (cat === FAV_CAT ? !isFav(a.cat, a.name) : (cat && a.cat !== cat)) return false;
+      if (settings.favOnly && cat !== FAV_CAT && !isFav(a.cat, a.name)) return false;
+      return !nameHit.has(a.cat + '|' + a.name);
+    });
+    const nowTs = Date.now();
+    for (const a of pool) {
+      const pick = pickDefaultItem(a);
+      const key = normName(pick.ch.tvgId) || normName(pick.ch.name) || normName(a.name);
+      const plist = state.epg.map.get(key) || state.epg.map.get(normName(a.name)) || [];
+      const hit = plist.find((p) => p.stop > nowTs && p.title.toLowerCase().includes(q));
+      if (hit) progHits.push({ a, hit });
+      if (progHits.length >= 50) break;   // 上限：防止全网同名节目刷屏
+    }
+  }
+
   const box = $('list');
   const frag = document.createDocumentFragment();
   state.visibleRows = [];
 
-  rows.forEach((a) => {
+  // 行构建：频道名命中与节目命中共用（metaOverride = 节目搜索时显示命中的节目信息）
+  const buildRow = (a, metaOverride) => {
     const pick = pickDefaultItem(a);
     state.visibleRows.push({ ch: pick.ch, src: pick.src });
     const playing = state.current && a.items.some((it) => it.ch.url === state.current.url);
@@ -1961,7 +1984,7 @@ function renderChannelList() {
     nm.textContent = a.name;
     const meta = document.createElement('div');
     meta.className = 'meta';
-    meta.textContent = a.cat;   // 一比一聚合后每条线路单独成条，「N 个源」不再有意义
+    meta.textContent = metaOverride || a.cat;   // 默认显示分类；节目命中显示「HH:MM 节目名」
     col.append(nm, meta);
 
     // 收藏星标
@@ -1978,7 +2001,14 @@ function renderChannelList() {
     btn.append(img, col, star);
     btn.addEventListener('click', () => playChannel(pick.ch, pick.src));
     frag.appendChild(btn);
-  });
+  };
+
+  rows.forEach((a) => buildRow(a, ''));
+  // 节目命中的频道追加在频道名命中之后（同频道不重复：nameHit 已排除）
+  for (const { a, hit } of progHits) {
+    const on = hit.start <= Date.now();
+    buildRow(a, (on ? '正在播 ' : '即将播 ') + hm(hit.start) + ' ' + hit.title);
+  }
 
   box.innerHTML = '';
   box.appendChild(frag);
@@ -1987,8 +2017,10 @@ function renderChannelList() {
   // 光看「显示 0 / 667」完全猜不到为什么（2026-11-30 用户就是这么被卡住的）
   if (!rows.length && settings.favOnly && cat !== FAV_CAT) {
     $('count').textContent = '只看收藏已开，当前分类没有收藏的台 · 共 ' + state.aggregated.length + ' 个频道';
-  } else if (!rows.length && q) {
-    $('count').textContent = '没有匹配「' + $('q').value.trim() + '」的频道';
+  } else if (!rows.length && q && !progHits.length) {
+    $('count').textContent = '没有匹配「' + $('q').value.trim() + '」的频道或节目';
+  } else if (q && progHits.length) {
+    $('count').textContent = '频道 ' + rows.length + ' · 节目匹配 ' + progHits.length + '（正在播/即将播）';
   } else {
     $('count').textContent =
       '显示 ' + rows.length + ' / ' + state.aggregated.length + ' 个频道';
@@ -2744,7 +2776,14 @@ function escapeHtml(s) {
 
 /* ---------- 交互绑定 ---------- */
 
-$('q').addEventListener('input', renderList);
+$('q').addEventListener('input', () => {
+  renderList();
+  // 节目搜索依赖节目单（EPG，30 分钟内存缓存）：首次搜索时异步拉取，到位后重画一次。
+  // 拉取失败记 epgFail，避免每个按键都重试打爆源站。
+  if ($('q').value.trim() && !state.epg && !state.epgFail) {
+    loadEpg().then(() => { if ($('q').value.trim()) renderList(); }).catch(() => { state.epgFail = true; });
+  }
+});
 
 /* ---------- 键盘快捷键（播放器相关） ---------- */
 

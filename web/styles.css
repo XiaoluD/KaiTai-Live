@@ -1215,17 +1215,19 @@ body.ios .volwrap { display: none; }
 .ai-input-row .btn.ok { flex: none; height: 32px; padding: 0 16px; }
 .ai-hint { min-height: 16px; font-size: 11px; color: var(--ink-3); }
 
-/* ---------- 画面上方工具条（录制任务入口） ---------- */
+/* ---------- 顶栏右侧工具区（预约 / 录制入口，2026-12-01 从画面上方挪入顶栏） ---------- */
 .stage-top {
   flex: none;
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  padding: 0 2px 10px;
+  gap: 8px;
+  margin-left: auto;
+  padding: 0;
+  /* 顶栏整体是拖拽区（mac 标题栏），按钮必须声明 no-drag 否则点不动 */
+  -webkit-app-region: no-drag;
 }
 .stage-top .screen-btn { box-shadow: none; }
-/* fs-mode：全屏时顶条归零，画面回到独占 */
-body.fs-mode .stage-top { display: none; }
 .ctl-ico.ai { color: var(--accent); }
 
 /* ---------- AI 设置：服务商预设 / 测试状态 / 抽屉模型选择 ---------- */

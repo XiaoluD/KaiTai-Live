@@ -36,6 +36,18 @@
   <button id="railToggle" class="iconbtn rail-toggle" title="频道列表" aria-label="频道列表">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
   </button>
+  <!-- 顶栏右侧：预约 / 录制入口（2026-12-01 用户指定挪到窗口右上角红框位置，仅 App 显示） -->
+  <div class="stage-top" id="stageTop" hidden>
+    <button id="bookBtn" class="screen-btn" title="预约节目，到点自动切台播放" aria-label="预约节目">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+      <span class="screen-btn-label">预约</span>
+    </button>
+    <button id="recBtn" class="screen-btn" title="录制任务（观看与录制互不干扰）" aria-label="录制任务">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+      <span class="screen-btn-label">录制</span>
+      <span class="rec-badge" id="recBadge" hidden></span>
+    </button>
+  </div>
 </header>
 
 <div class="scrim" id="railScrim" hidden></div>
@@ -69,18 +81,6 @@
   </aside>
 
   <main class="stage">
-    <!-- 画面上方工具条（App 内）：预约节目入口（录制左侧，用户指定）+ 录制任务入口（观看/录制分离） -->
-    <div class="stage-top" id="stageTop" hidden>
-      <button id="bookBtn" class="screen-btn" title="预约节目，到点自动切台播放" aria-label="预约节目">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-        <span class="screen-btn-label">预约</span>
-      </button>
-      <button id="recBtn" class="screen-btn" title="录制任务（观看与录制互不干扰）" aria-label="录制任务">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
-        <span class="screen-btn-label">录制</span>
-        <span class="rec-badge" id="recBadge" hidden></span>
-      </button>
-    </div>
     <div class="screen" id="screen">
       <video id="video" playsinline></video>
       <img id="chanLogo" class="chan-logo" alt="" hidden>
