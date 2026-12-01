@@ -3539,8 +3539,8 @@ function renderBookGantt(list, now) {
     place(seg2, W2);
     days.push({ dayStart, seg1, seg2 });
   }
-  const H1 = Math.max(1, ...days.map((d) => d.seg1.length ? Math.max(...d.seg1.map((x) => x.row)) + 1 : 0)) * 24 + 8;
-  const H2 = Math.max(1, ...days.map((d) => d.seg2.length ? Math.max(...d.seg2.map((x) => x.row)) + 1 : 0)) * 24 + 8;
+  const H1 = Math.max(1, ...days.map((d) => d.seg1.length ? Math.max(...d.seg1.map((x) => x.row)) + 1 : 0)) * 36 + 8;
+  const H2 = Math.max(1, ...days.map((d) => d.seg2.length ? Math.max(...d.seg2.map((x) => x.row)) + 1 : 0)) * 36 + 8;
 
   const mkTicks = (vals, labels, originH) => vals.map((h, idx) =>
     '<span class="book-tick" style="left:' + ((h - originH) / 12 * 100).toFixed(2) + '%">' + labels[idx] + '</span>').join('');
@@ -3548,8 +3548,10 @@ function renderBookGantt(list, now) {
   const blockHtml = (s, dayStart) => '<div class="book-block" data-bid="' + esc(s.b.id) +
     '" title="' + esc((s.b.title || s.b.channel) + ' ' + hm(dayStart + (s.t0 % dayMs)) + '-' + hm(dayStart + (s.t1 % dayMs))) +
     '" style="left:' + s.left.toFixed(2) + '%;width:' + s.width.toFixed(2) +
-    '%;top:' + (6 + s.row * 24) + 'px">' +
-    esc(hm(dayStart + (s.t0 % dayMs)) + ' ' + (s.b.title || s.b.channel)) + '</div>';
+    '%;top:' + (4 + s.row * 36) + 'px">' +
+    // 两行版式：节目名一行 + 起止时间一行（截断时保住的是节目名）
+    '<div class="bb-t">' + esc(s.b.title || s.b.channel) + '</div>' +
+    '<div class="bb-h">' + esc(hm(dayStart + (s.t0 % dayMs)) + '–' + hm(dayStart + (s.t1 % dayMs))) + '</div></div>';
 
   // 分组布局（2026-12-01 用户反馈：两条刻度堆在顶部与泳道对不上号）：
   //   「白天 9–21」和「夜间 21–次日9」各成一组，组头刻度紧贴组内第一条轨道，
@@ -3564,7 +3566,7 @@ function renderBookGantt(list, now) {
   for (const gp of groups) {
     html += '<div class="book-group"><div class="book-group-head">' + gp.name + '</div>' +
       '<div class="book-lane book-ruler"><span class="book-lane-day"></span>' +
-      '<div class="book-track book-ruler-track" style="height:' + gp.H + 'px">' + gp.ticks + '</div></div>';
+      '<div class="book-track book-ruler-track">' + gp.ticks + '</div></div>';
     for (let i = 0; i < days.length; i++) {
       const d = days[i], seg = d[gp.seg];
       if (!seg.length && i > 0) continue;   // 空轨道且非今天：不渲染（今天始终渲染，给 now 线留锚点）

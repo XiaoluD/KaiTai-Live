@@ -1256,18 +1256,24 @@ body.ios .volwrap { display: none; }
   background-image: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px calc(100% / 4));
   overflow: hidden;
 }
+/* 预约块两行版式（2026-12-01 用户反馈：单行时节目名被时间挤掉看不见）：
+   第一行节目名、第二行起止时间，块高 32px，行距按 36px 步进 */
 .book-block {
-  position: absolute; top: 4px; height: 20px; min-width: 16px;
+  position: absolute; top: 4px; height: 32px; min-width: 72px;
   border-radius: 5px;
   background: var(--accent-soft); border: 1px solid var(--accent);
-  color: var(--ink); font-size: 9px; line-height: 18px;
-  padding: 0 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  color: var(--ink); font-size: 10px; line-height: 14px;
+  padding: 1px 4px; overflow: hidden;
   cursor: pointer;
 }
+.book-block .bb-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book-block .bb-h { white-space: nowrap; overflow: hidden; color: var(--ink-2); }
 .book-block:hover { background: var(--accent); color: #fff; }
+.book-block:hover .bb-h { color: rgba(255, 255, 255, .85); }
 .book-nowline { position: absolute; top: 2px; bottom: 2px; width: 2px; background: var(--accent); opacity: .65; border-radius: 1px; }
-/* 时间刻度行：两条轴各自与泳道同高（高度由 JS inline 指定，取 3 天同轴最大行数保证对齐） */
-.book-ruler-track { border: none; background: none; overflow: visible; }
+/* 时间刻度行：固定矮条（只标水平位置，横向百分比与轨道一致即天然对齐；
+   之前跟随轨道行数撑高，没块的组留出大片空白被用户当成谜之豁口） */
+.book-ruler-track { height: 14px !important; border: none; background: none; overflow: visible; }
 .book-tick {
   position: absolute; top: 1px;
   font-size: 9px; color: var(--ink-3);
@@ -1276,11 +1282,9 @@ body.ios .volwrap { display: none; }
 }
 .book-tick:first-child { transform: none; }
 .book-tick:last-child { transform: translateX(-100%); }
-/* 块文字加大一点（子行拆分后有空间显示时间+标题） */
-.book-block { height: 20px; min-width: 56px; font-size: 10px; line-height: 18px; }
 /* 甘特块详情气泡：点击块就地展开节目完整信息 */
 .book-pop {
-  position: absolute; z-index: 5; width: 248px;
+  position: absolute; z-index: 5; width: 280px;
   background: var(--surface); border: 1px solid var(--accent); border-radius: 10px;
   padding: 10px 12px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
@@ -1298,8 +1302,10 @@ body.ios .volwrap { display: none; }
 .rec-edit .re-dur { width: 62px; flex: none; }
 
 /* ---------- 设置页加宽 / 立即录制滑杆 / 定时节目预览 ---------- */
-/* 全部抽屉统一 760px（设置页 / 录制 / AI 管家一致） */
+/* 抽屉统一 760px（设置页 / 录制 / AI 管家一致）；预约节目另放宽到 920px
+   （2026-12-01 用户反馈：甘特时间线需要更宽看节目名；窄屏仍走 92vw 上限） */
 .settings { width: 760px; }
+#bookScrim .settings { width: min(920px, 92vw); }
 .rec-quick { display: flex; flex-direction: column; gap: 6px; }
 .rec-quick input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
 .rec-dur-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
