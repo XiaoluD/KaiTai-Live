@@ -1270,6 +1270,7 @@ body.fs-mode .stage-top { display: none; }
 .rec-rule-add { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .rec-rule-add select { flex: 1; min-width: 120px; max-width: 220px; }
 #ruleDays { flex: none !important; width: 88px; min-width: 88px !important; max-width: 88px !important; }
+#bookDays { flex: none !important; width: 88px; min-width: 88px !important; max-width: 88px !important; }
 .rec-rule-add input[type="time"] { width: 92px; flex: none; }
 .rec-rule-add input[type="number"] { width: 62px; flex: none; }
 .rec-rule-unit { flex: none; font-size: 12px; color: var(--ink-3); }
@@ -1287,11 +1288,12 @@ body.fs-mode .stage-top { display: none; }
    [hidden]{display:none}，导致「删完规则卡片还在/空态同显」类 bug */
 [hidden] { display: none !important; }
 
-/* ---------- 录制抽屉对齐：内容与「任务列表」等标题文字左缘对齐 ----------
+/* ---------- 录制/预约抽屉对齐：内容与「任务列表」等标题文字左缘对齐 ----------
    section-label 有 16px 内边距，但搜索框/列表/滑杆等内容无内边距、几乎顶到
    卡片边缘 → 全部统一 margin 0 16px（行控件 .row 自带 16px 不受影响） */
-#recScrim .settings-section > *:not(.section-label):not(.row) { margin-left: 16px; margin-right: 16px; }
-#recScrim .section-label { padding-left: 16px; padding-right: 16px; }
+#recScrim .settings-section > *:not(.section-label):not(.row),
+#bookScrim .settings-section > *:not(.section-label):not(.row) { margin-left: 16px; margin-right: 16px; }
+#recScrim .section-label, #bookScrim .section-label { padding-left: 16px; padding-right: 16px; }
 /* 规则卡扁平化：定时规则区用分隔线替代一个个独立小灰框（用户反馈「各种框」嵌套） */
 #recRules .rec-item {
   border: none; border-bottom: 1px dashed var(--line);
@@ -1309,6 +1311,28 @@ body.fs-mode .stage-top { display: none; }
 .book-st { flex: none; }
 .book-st-done { color: var(--ink-3); }
 .book-st-warn { color: var(--accent); font-weight: 600; }
+/* 时间线（甘特图）：每天一条泳道，0-24h 刻度，预约块按起止定位 */
+.book-gantt { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.book-lane { display: flex; align-items: center; gap: 6px; }
+.book-lane-day { flex: none; width: 56px; font-size: 11px; font-weight: 700; color: var(--ink-2); }
+.book-track {
+  position: relative; flex: 1; height: 30px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background-color: var(--surface-2);
+  background-image: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px calc(100% / 12));
+  overflow: hidden;
+}
+.book-block {
+  position: absolute; top: 4px; height: 20px; min-width: 16px;
+  border-radius: 5px;
+  background: var(--accent-soft); border: 1px solid var(--accent);
+  color: var(--ink); font-size: 9px; line-height: 18px;
+  padding: 0 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  cursor: pointer;
+}
+.book-block:hover { background: var(--accent); color: #fff; }
+.book-nowline { position: absolute; top: 2px; bottom: 2px; width: 2px; background: var(--accent); opacity: .65; border-radius: 1px; }
+.rec-item.flash { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 /* 任务列表内联编辑规则表单 */
 .rec-edit { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rec-edit .src-input { height: 28px; font-size: 12px; }

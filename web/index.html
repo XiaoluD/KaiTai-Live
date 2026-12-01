@@ -411,6 +411,7 @@
     <div class="settings-body">
       <div class="settings-section">
         <div class="section-label">预约列表（按时间线，到点自动切台）</div>
+        <div class="book-gantt" id="bookGantt" hidden></div>
         <div class="rec-list" id="bookList" hidden></div>
         <div class="rec-empty" id="bookEmpty">还没有预约。<br>下面选频道 → 点节目行 → 添加，到点自动切台播放。</div>
       </div>
@@ -418,11 +419,17 @@
         <div class="section-label">添加预约</div>
         <div class="rec-rule-add">
           <select id="bookChannel" class="src-input" title="选频道"></select>
+          <select id="bookDays" class="src-input" title="重复方式">
+            <option value="once" selected>仅一次</option>
+            <option value="all">每天</option>
+            <option value="weekday">仅工作日</option>
+            <option value="weekend">仅周末</option>
+          </select>
           <input id="bookTime" type="time" class="src-input" value="20:00">
           <button class="btn" id="bookAddBtn">添加</button>
         </div>
         <div class="rule-epg" id="bookEpg" hidden></div>
-        <div class="ai-test-status">点节目行自动填开播时间（含节目名与时长）。同一时段可并存多条预约，到点播「最新添加」的那条，其余标记已跳过，可一键切过去。</div>
+        <div class="ai-test-status">点节目行自动填开播时间（含节目名与时长）。同时段可并存多条预约，到点播「最新添加」的那条，其余标记已跳过，可一键切过去。</div>
       </div>
     </div>
   </div>

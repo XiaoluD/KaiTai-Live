@@ -3326,18 +3326,64 @@ function saveBook(list) {
   try { localStorage.setItem(BOOK_KEY, JSON.stringify(list)); } catch (e) {}
 }
 
-/* 重叠检测：[start, stop) 区间相交（无 stop 的按 30 分钟兜底） */
-function bookConflicts(startTs, stopTs, exceptId) {
-  const end = stopTs || startTs + 30 * 60000;
-  return loadBook().filter((b) => b.id !== exceptId && !b.played && !b.skipped &&
-    (b.startTs || 0) < end && startTs < (b.stopTs || (b.startTs || 0) + 30 * 60000));
+/* 时段窗口：once 用绝对起止；重复预约（2026-12-01）用「下一次触发日」的 timeHM 窗口 */
+function bookTargetTs(b, now) {
+  now = now || Date.now();
+  if (b.days === 'once' || !b.timeHM) return b.startTs;
+  const [h, m] = String(b.timeHM || '00:00').split(':').map(Number);
+  const d = new Date(now);
+  d.setHours(h || 0, m || 0, 0, 0);
+  return d.getTime();
+}
+function bookNextTs(b, now) {
+  now = now || Date.now();
+  if (b.days === 'once' || !b.timeHM) return b.startTs;
+  const [h, m] = String(b.timeHM || '00:00').split(':').map(Number);
+  const today = new Date(now).toDateString();
+  for (let i = 0; i < 8; i++) {
+    const d = new Date(now);
+    d.setDate(d.getDate() + i);
+    d.setHours(h || 0, m || 0, 0, 0);
+    if (!ruleDayMatch(b.days, d)) continue;
+    if (d.getTime() > now) return d.getTime();
+    if (i === 0 && b.lastDay === today) continue;   // 今天的已处理过，看下一个匹配日
+    return d.getTime();
+  }
+  return now;
+}
+function bookWindow(b, now) {
+  if (b.days === 'once') return { s: b.startTs, e: b.stopTs || b.startTs + 30 * 60000 };
+  const t0 = bookTargetTs(b, now);
+  const dur = (b.stopTs && b.startTs) ? (b.stopTs - b.startTs) : 30 * 60000;
+  return { s: t0, e: t0 + Math.max(5 * 60000, dur) };
+}
+/* 重叠检测：与「其他活跃预约」的下一次时段窗口相交 */
+function bookConflicts(b, now) {
+  const w = bookWindow(b, now);
+  return loadBook().filter((x) => {
+    if (x.id === b.id) return false;
+    if (x.days === 'once' && (x.played || x.skipped || x.missed)) return false;
+    const w2 = bookWindow(x, now);
+    return w2.s < w.e && w.s < w2.e;
+  });
 }
 
 function bookStatus(b, now) {
-  if (b.played) return '已播放';
-  if (b.skipped) return '已跳过';
-  if (now - b.startTs > 90 * 1000) return '已错过';
-  if (b.startTs - now <= 120 * 1000) return '即将开始';
+  now = now || Date.now();
+  const today = new Date(now).toDateString();
+  if (b.days === 'once') {
+    if (b.played) return '已播放';
+    if (b.skipped) return '已跳过';
+    if (now - b.startTs > 90 * 1000) return '已错过';
+    if (b.startTs - now <= 120 * 1000) return '即将开始';
+    return '待播放';
+  }
+  if (b.lastDay === today) {
+    if (b.lastResult === 'played') return '今天已播';
+    if (b.lastResult === 'skipped') return '今天被跳过';
+    if (b.lastResult === 'missed') return '今天已错过';
+  }
+  if (ruleDayMatch(b.days, new Date(now)) && bookTargetTs(b, now) - now <= 120 * 1000) return '即将开始';
   return '待播放';
 }
 
@@ -3353,37 +3399,98 @@ function dayLabel(ts) {
   return (d.getMonth() + 1) + '月' + d.getDate() + '日';
 }
 
+/* 时间线甘特图（用户 2026-12-01 提议「类似微软 Project」）：今天起 3 条泳道，
+   0-24h 刻度，预约块按起止时间定位；点块高亮下方列表对应条目 */
+function renderBookGantt(list, now) {
+  const g = $('bookGantt');
+  if (!g) return;
+  now = now || Date.now();
+  const dayMs = 24 * 3600 * 1000;
+  const n = new Date(now);
+  const base = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+  let html = '';
+  for (let i = 0; i < 3; i++) {
+    const dayStart = base + i * dayMs;
+    const blocks = [];
+    for (const b of list) {
+      let s = -1, e = -1;
+      if (b.days === 'once') {
+        s = b.startTs; e = b.stopTs || s + 30 * 60000;
+      } else if (ruleDayMatch(b.days, new Date(dayStart))) {
+        const [h, m] = String(b.timeHM || '00:00').split(':').map(Number);
+        const d = new Date(dayStart); d.setHours(h || 0, m || 0, 0, 0);
+        s = d.getTime();
+        e = s + Math.max(5 * 60000, (b.stopTs && b.startTs) ? (b.stopTs - b.startTs) : 30 * 60000);
+      }
+      if (s < 0) continue;
+      const cs = Math.max(s, dayStart), ce = Math.min(e, dayStart + dayMs);
+      if (ce <= cs) continue;
+      blocks.push({ b, left: ((cs - dayStart) / dayMs) * 100, width: Math.max(1.2, ((ce - cs) / dayMs) * 100) });
+    }
+    if (!blocks.length && i > 0) continue;
+    const nowline = i === 0 ? '<div class="book-nowline" style="left:' + (((now - base) / dayMs) * 100).toFixed(2) + '%"></div>' : '';
+    html += '<div class="book-lane"><span class="book-lane-day">' + dayLabel(dayStart) + '</span>' +
+      '<div class="book-track">' + nowline +
+      blocks.map((x) => '<div class="book-block" data-bid="' + esc(x.b.id) + '" style="left:' +
+        x.left.toFixed(2) + '%;width:' + x.width.toFixed(2) + '%">' +
+        esc(x.b.title || x.b.channel) + '</div>').join('') +
+      '</div></div>';
+  }
+  g.innerHTML = html;
+  g.hidden = !html;
+  g.querySelectorAll('.book-block').forEach((el) => {
+    el.addEventListener('click', () => {
+      const card = $('bookList').querySelector('.rec-item[data-bid="' + el.dataset.bid + '"]');
+      if (card) {
+        card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        card.classList.add('flash');
+        setTimeout(() => card.classList.remove('flash'), 1400);
+      }
+    });
+  });
+}
+
 function renderBookList() {
   const box = $('bookList'), empty = $('bookEmpty');
   if (!box) return;
   const now = Date.now();
-  // 清理 30 天前的旧条目，防列表无限膨胀
-  let list = loadBook().filter((b) => now - (b.startTs || 0) < 30 * 24 * 3600 * 1000 || !(b.played || b.skipped || now - b.startTs > 90 * 1000));
+  // 清理旧条目：once 已终结超 30 天删掉；重复预约长期保留
+  let list = loadBook().filter((b) => {
+    if (b.days && b.days !== 'once') return true;
+    const terminal = b.played || b.skipped || now - (b.startTs || 0) > 90 * 1000;
+    return !terminal || now - (b.startTs || 0) < 30 * 24 * 3600 * 1000;
+  });
   if (list.length !== loadBook().length) saveBook(list);
-  list.sort((a, b) => (a.startTs || 0) - (b.startTs || 0));
+  list.sort((a, b) => bookNextTs(a, now) - bookNextTs(b, now));
   empty.hidden = list.length > 0;
   box.hidden = !list.length;
+  renderBookGantt(list, now);
   if (!list.length) return;
   let html = '', lastDay = '';
   for (const b of list) {
-    const day = dayLabel(b.startTs);
+    const st = bookStatus(b, now);
+    const nextTs = bookNextTs(b, now);
+    const day = dayLabel(nextTs);
     if (day !== lastDay) {
-      html += '<div class="book-day">' + day + ' · ' + new Date(b.startTs).toDateString().slice(0, 3) + '</div>';
+      html += '<div class="book-day">' + day + ' · ' + new Date(nextTs).toDateString().slice(0, 3) + '</div>';
       lastDay = day;
     }
-    const st = bookStatus(b, now);
-    const stCls = st === '已播放' ? 'book-st-done' : st === '待播放' ? '' : 'book-st-warn';
-    const conflicts = bookConflicts(b.startTs, b.stopTs, b.id);
-    const canSwitch = st !== '待播放' && st !== '即将开始';
-    html += '<div class="rec-item sched">' +
+    const stCls = st === '已播放' || st === '今天已播' ? 'book-st-done'
+      : st === '待播放' ? '' : 'book-st-warn';
+    const conflicts = bookConflicts(b, now);
+    const recurring = b.days && b.days !== 'once';
+    const win = bookWindow(b, now);
+    const rangeTxt = recurring
+      ? (REC_DAYS_LABEL[b.days] || '重复') + ' ' + hm(win.s) + '–' + hm(win.e) + ' · 下次 ' + day + ' ' + hm(win.s) + ' 自动切台'
+      : hm(win.s) + '–' + hm(win.e) + ' · ' + day + ' ' + hm(win.s) + ' 自动切台';
+    html += '<div class="rec-item sched" data-bid="' + esc(b.id) + '">' +
       '<div class="rec-top"><span class="rec-title">' + esc(b.title || b.channel) + '</span>' +
       '<span class="rec-state book-st ' + stCls + '">' + st + '</span></div>' +
-      '<div class="rec-meta">' + esc(b.channel) + ' · ' + hm(b.startTs) + '–' + hm(b.stopTs || b.startTs + 30 * 60000) +
-      ' · ' + day + ' ' + hm(b.startTs) + ' 自动切台</div>' +
-      (st === '已跳过' && b.skippedBy ? '<div class="rec-meta rec-err">被「' + esc(b.skippedBy) + '」覆盖</div>' : '') +
-      (conflicts.length && st === '待播放' ? '<div class="rec-meta rec-err">⚠ 与「' + esc(conflicts[0].title || conflicts[0].channel) + '」时段重叠，到点将播后添加的这条' + (conflicts.length > 1 ? ' 等' + conflicts.length + '条' : '') + '</div>' : '') +
+      '<div class="rec-meta">' + esc(b.channel) + ' · ' + rangeTxt + '</div>' +
+      ((st === '已跳过' || st === '今天被跳过') && b.skippedBy ? '<div class="rec-meta rec-err">被「' + esc(b.skippedBy) + '」覆盖</div>' : '') +
+      (conflicts.length && (st === '待播放' || st === '即将开始') ? '<div class="rec-meta rec-err">⚠ 与「' + esc(conflicts[0].title || conflicts[0].channel) + '」时段重叠，到点将播后添加的这条' + (conflicts.length > 1 ? ' 等' + conflicts.length + '条' : '') + '</div>' : '') +
       '<div class="rec-acts">' +
-      (canSwitch ? '<button class="rec-act" data-bop="play" data-bid="' + esc(b.id) + '">切到该节目</button>' : '') +
+      '<button class="rec-act" data-bop="play" data-bid="' + esc(b.id) + '">切到该节目</button>' +
       '<button class="rec-act stop" data-bop="del" data-bid="' + esc(b.id) + '">删除</button>' +
       '</div></div>';
   }
@@ -3417,30 +3524,55 @@ function bookPlay(b) {
   return true;
 }
 
-/* 30s tick：到点切台（90 秒窗口）、冲突裁决（最新创建的赢）、2 分钟前提醒、错过标记 */
+/* 30s tick：到点切台（90 秒窗口）、冲突裁决（最新创建的赢）、2 分钟前提醒、错过标记。
+   once 用绝对时间一次性；重复预约每天按 timeHM 触发，lastDay+lastResult 记录当天结果 */
 function bookTick() {
   const list = loadBook();
   if (!list.length) return;
   const now = Date.now();
+  const today = new Date(now).toDateString();
   let dirty = false;
-  const due = list.filter((b) => !b.played && !b.skipped && !b.missed && b.startTs <= now);
+  const due = list.filter((b) => {
+    if (b.days && b.days !== 'once') {
+      return b.lastDay !== today && ruleDayMatch(b.days, new Date(now)) && bookTargetTs(b, now) <= now;
+    }
+    return !b.played && !b.skipped && !b.missed && b.startTs <= now;
+  });
   if (due.length) {
     // 最后创建的赢（seq 递增）；其余标记跳过。超 90 秒窗口的视为错过（App 没开着）
     let winner = due[0];
     for (const b of due) if ((b.seq || 0) > (winner.seq || 0)) winner = b;
+    const wStart = (winner.days && winner.days !== 'once') ? bookTargetTs(winner, now) : winner.startTs;
+    const fresh = now - wStart <= 90 * 1000;
     for (const b of due) {
       if (b === winner) continue;
-      b.skipped = true; b.skippedBy = winner.title || winner.channel; dirty = true;
+      if (b.days && b.days !== 'once') { b.lastDay = today; b.lastResult = 'skipped'; }
+      else { b.skipped = true; }
+      b.skippedBy = winner.title || winner.channel;
+      dirty = true;
     }
-    if (now - winner.startTs <= 90 * 1000 && bookPlay(winner)) {
-      winner.played = true; winner.playedAt = now;
+    if (fresh && bookPlay(winner)) {
+      if (winner.days && winner.days !== 'once') { winner.lastDay = today; winner.lastResult = 'played'; }
+      else { winner.played = true; winner.playedAt = now; }
     } else {
-      winner.missed = true;
-      toast('预约已错过：' + (winner.title || winner.channel) + ' ' + hm(winner.startTs));
+      if (winner.days && winner.days !== 'once') { winner.lastDay = today; winner.lastResult = 'missed'; }
+      else { winner.missed = true; }
+      toast('预约已错过：' + (winner.title || winner.channel) + ' ' + hm(wStart));
     }
     dirty = true;
   }
   for (const b of list) {
+    // 开播前 2 分钟提醒：once 一次；重复预约每天提醒一次（remindDay 防重）
+    if (b.days && b.days !== 'once') {
+      if (b.lastDay === today || b.remindDay === today) continue;
+      if (!ruleDayMatch(b.days, new Date(now))) continue;
+      const t0 = bookTargetTs(b, now);
+      if (t0 - now <= 120 * 1000 && t0 > now) {
+        b.remindDay = today; dirty = true;
+        toast('预约提醒：' + (b.title || b.channel) + '（' + b.channel + '）即将在 ' + hm(t0) + ' 开播');
+      }
+      continue;
+    }
     if (b.played || b.skipped || b.missed) continue;
     if (!b.reminded && b.startTs - now <= 120 * 1000 && b.startTs > now) {
       b.reminded = true; dirty = true;
@@ -3501,18 +3633,30 @@ function setupBooking() {
       if (!ch) { toast('请先选一个频道'); return; }
       const t = $('bookTime').value;
       if (!t) { toast('请设置开播时间'); return; }
+      const days = $('bookDays') ? $('bookDays').value : 'once';
+      const recurring = days !== 'once';
       let startTs, stopTs, title;
       if (bookSel._epg) {
-        startTs = bookSel._epg.start; stopTs = bookSel._epg.stop; title = bookSel._epg.title;
+        title = bookSel._epg.title;
+        stopTs = bookSel._epg.stop;
+        startTs = bookSel._epg.start;
       } else {
         const [hh, mm] = t.split(':').map(Number);
         const d = new Date(); d.setHours(hh || 0, mm || 0, 0, 0);
         startTs = d.getTime();
       }
-      const list = loadBook();
-      if (list.some((b) => b.channel === ch.name && Math.abs((b.startTs || 0) - startTs) < 60000)) {
-        toast('该频道同一时间已有预约'); return;
+      // 重复预约：startTs 只作首日参考，真正触发按 timeHM+days 每天对齐
+      const timeHM = t;
+      if (recurring) {
+        const [hh, mm] = t.split(':').map(Number);
+        const d = new Date(); d.setHours(hh || 0, mm || 0, 0, 0);
+        startTs = d.getTime();
       }
+      const list = loadBook();
+      const dup = recurring
+        ? list.some((b) => b.channel === ch.name && b.timeHM === timeHM && b.days === days)
+        : list.some((b) => b.channel === ch.name && Math.abs((b.startTs || 0) - startTs) < 60000);
+      if (dup) { toast('该频道同一时间已有预约'); return; }
       const list2 = loadBook();
       const entry = {
         id: 'b' + Date.now() + Math.random().toString(36).slice(2, 6),
@@ -3520,6 +3664,7 @@ function setupBooking() {
         channel: ch.name, tvgId: ch.tvgId || '',
         title: title || (ch.name + ' ' + hm(startTs)),
         startTs, stopTs, created: Date.now(),
+        days, timeHM,
       };
       list2.push(entry);
       saveBook(list2);
@@ -3528,7 +3673,7 @@ function setupBooking() {
         loadEpg().then((epg) => {
           const key = normName(ch.tvgId) || normName(ch.name);
           const hit = (epg.map.get(key) || epg.map.get(normName(ch.name)) || [])
-            .find((p) => Math.abs(p.start - startTs) < 25 * 60000);
+            .find((p) => Math.abs(p.start - bookTargetTs(entry)) < 25 * 60000);
           if (hit) {
             const cur = loadBook().find((x) => x.id === entry.id);
             if (cur && !cur.played) {
@@ -3540,8 +3685,9 @@ function setupBooking() {
           }
         }).catch(() => {});
       }
-      const cfs = bookConflicts(startTs, stopTs, entry.id);
-      toast('已预约：' + entry.title + ' ' + dayLabel(startTs) + ' ' + hm(startTs) +
+      const cfs = bookConflicts(entry);
+      toast('已预约：' + entry.title + '（' + (REC_DAYS_LABEL[days] || '仅一次') + '）' +
+        ' ' + dayLabel(bookNextTs(entry)) + ' ' + hm(bookNextTs(entry)) +
         (cfs.length ? ' ⚠ 与「' + (cfs[0].title || cfs[0].channel) + '」重叠，到点播这条' : '，到点自动切台'));
       renderBookList();
     });
