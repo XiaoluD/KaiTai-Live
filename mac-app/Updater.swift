@@ -4,11 +4,13 @@ import Foundation
 //
 // 只做两件原生才能做的事：下载远程列表、写入可写目录。
 // 「哪些频道真能播」的判断放在前端用 <video> 实测——原因有两个：
-//   1. ATS 会拦掉 app 自己发出的 http:// 请求（NSURLErrorAppTransportSecurity -1022），
-//      但 WKWebView 里加载 http 媒体流是放行的，探活只能走 WebKit。
-//   2. video 元素反映的是真实解码能力，比 HTTP 探活准（FLV 能 200 但播不了）。
+//   1. video 元素反映的是真实解码能力，比 HTTP 探活准（FLV 能 200 但播不了）。
+//   2. 探活必须走 WebKit（<video>），下载走 URLSession。
 //
-// 注意：下载列表要求 https。纯 http 的列表地址在 app 内拿不到。
+// 下载地址支持 http 与 https（2026-12-01 放开：IPTV 列表大量是 http 明文地址，
+// 且 Info.plist 已配置 NSAppTransportSecurity / NSAllowsArbitraryLoads=true，
+// URLSession 请求 http 不会被 ATS 拦截。此前硬编码 https-only 是历史遗留，
+// 与 ATS 配置自相矛盾——用户添加 http 自定义源直接被拒）。
 
 enum Updater {
 
@@ -17,13 +19,13 @@ enum Updater {
         + "(KHTML, like Gecko) Version/17.0 Safari/605.1.15"
 
     enum UpdateError: LocalizedError {
-        case notHTTPS
+        case badScheme
         case badStatus(Int)
         case empty
 
         var errorDescription: String? {
             switch self {
-            case .notHTTPS: return "列表地址不是 https，App 内无法下载"
+            case .badScheme: return "列表地址只支持 http:// 或 https://"
             case .badStatus(let c): return "HTTP \(c)"
             case .empty: return "拉到的内容是空的"
             }
@@ -33,8 +35,10 @@ enum Updater {
     /// 下载一段文本（m3u 列表），上限 4 MB
     static func download(_ raw: String, limit: Int = 4 * 1024 * 1024,
                          timeout: TimeInterval = 30) async throws -> String {
-        guard let url = URL(string: raw) else { throw Updater.UpdateError.notHTTPS }
-        guard url.scheme?.lowercased() == "https" else { throw Updater.UpdateError.notHTTPS }
+        guard let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            throw Updater.UpdateError.badScheme
+        }
 
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
