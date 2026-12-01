@@ -167,18 +167,26 @@ async function loadAllSources() {
   }
 
   // 一比一聚合：清单里每条线路独立成条（与源 m3u 逐行对应，不做同名合并）；
-  // 同频道的多线路仍可通过播放页的「换线路」找到（按 normName 动态关联）
+  // 同频道的多线路仍可通过播放页的「换线路」找到（按 normName 动态关联）。
+  // 唯一例外：**完全重复**的行（归一名+URL 全等，源里复制粘贴产生的）只保留
+  // 第一条 —— 它们不是可用线路，只是同一份流的重复登记，列表上看着是垃圾行。
   state.aggregated = [];
+  const seenExact = new Set();
+  let dupDropped = 0;
   for (const { src, channels } of results) {
     src.channelCount = channels.length;   // 源管理面板直接显示这个数，省得为计数再解析一遍
     for (const ch of channels) {
       if (!normName(ch.name)) continue;
+      const key = normName(ch.name) + '|' + String(ch.url || '').replace(/\/+$/, '');
+      if (seenExact.has(key)) { dupDropped++; continue; }
+      seenExact.add(key);
       state.aggregated.push({
         name: ch.name, logo: ch.logo || '', fallbackLogo: '',
         cat: (ch.group || '').trim() || classifyChannel(ch.name, ch.group), items: [{ src, ch }]
       });
     }
   }
+  if (dupDropped > 0) console.info('[聚合] 已折叠完全重复线路 ' + dupDropped + ' 条（同频道同地址）');
 
   // CCTV 系列统一换成高清台标（fanmingming/live 图床，640×360 透明底）；失败回退源 logo
   for (const a of state.aggregated) {
@@ -456,6 +464,9 @@ window.__kaitaiMenu = function (action) {
     case 'settings': $('settingsBtn').click(); break;
     // 源管理（2026-12-02 菜单「频道 → 源管理…」，原侧边栏按钮已移除）
     case 'sources': openSourcePanel(); break;
+    // 录制任务 / AI 节目管家（菜单「播放」，⇧⌘T / ⇧⌘A；仅 App 内可用）
+    case 'rec': if (REC_SUPPORT) $('recBtn').click(); break;
+    case 'ai': if (AI_SUPPORT) $('aiBtn').click(); break;
     case 'checkupd': { const b = $('checkupd'); if (!b.hidden) b.click(); break; }
     case 'update': { const b = $('update'); if (!b.hidden) b.click(); break; }
     // 画质三档（菜单「播放 → 画质增强」）
@@ -3113,19 +3124,33 @@ async function recCurrentChannel(min) {
 
 function setupRecording() {
   if (!REC_SUPPORT) return;
-  $('screenBtns').hidden = false;
+  $('stageTop').hidden = false;   // 画面上方工具条：录制任务入口
 
-  // 保存格式 seg：持久化，创建任务时带上
-  const seg = $('recFormat');
-  const syncSeg = () => seg.querySelectorAll('button').forEach((b) =>
-    b.classList.toggle('on', b.dataset.v === recFormat()));
-  seg.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    try { localStorage.setItem(REC_FORMAT_KEY, b.dataset.v); } catch (err) {}
-    syncSeg();
+  // 保存格式 seg：设置面板与录制抽屉两处，同一份持久化
+  const bindSeg = (id) => {
+    const seg = $(id);
+    if (!seg) return;
+    const sync = () => seg.querySelectorAll('button').forEach((b) =>
+      b.classList.toggle('on', b.dataset.v === recFormat()));
+    seg.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      try { localStorage.setItem(REC_FORMAT_KEY, b.dataset.v); } catch (err) {}
+      ['recFormat', 'setRecFormat'].forEach(syncOther);
+      function syncOther(x) { const el = $(x); if (el) el.querySelectorAll('button').forEach((n) =>
+        n.classList.toggle('on', n.dataset.v === recFormat())); }
+    });
+    sync();
+  };
+  bindSeg('recFormat');
+  bindSeg('setRecFormat');
+
+  // 设置面板「打开录制文件夹」
+  const fb = $('recFolderBtn');
+  if (fb) fb.addEventListener('click', async () => {
+    const r = await recCall('rec-folder');
+    if (r && r.__error) toast('打开失败：' + r.__error);
   });
-  syncSeg();
 
   $('recBtn').addEventListener('click', () => { $('recScrim').hidden = false; refreshRecDrawer(); });
   $('recClose').addEventListener('click', () => { $('recScrim').hidden = true; });
@@ -3342,6 +3367,7 @@ async function aiSendFlow(text) {
 
 function setupAI() {
   if (!AI_SUPPORT) return;
+  $('setAiSection').hidden = false;   // 设置面板露出 AI 配置（此前漏了这行，配置区一直藏着）
   const cfg = loadAiCfg();
   const iu = $('aiUrl'), ik = $('aiKey'), im = $('aiModel');
   iu.value = cfg.url || ''; ik.value = cfg.key || ''; im.value = cfg.model || '';

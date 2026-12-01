@@ -69,6 +69,14 @@
   </aside>
 
   <main class="stage">
+    <!-- 画面上方工具条（App 内）：录制任务入口（观看/录制分离） -->
+    <div class="stage-top" id="stageTop" hidden>
+      <button id="recBtn" class="screen-btn" title="录制任务（观看与录制互不干扰）" aria-label="录制任务">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+        <span class="screen-btn-label">录制</span>
+        <span class="rec-badge" id="recBadge" hidden></span>
+      </button>
+    </div>
     <div class="screen" id="screen">
       <video id="video" playsinline></video>
       <img id="chanLogo" class="chan-logo" alt="" hidden>
@@ -76,18 +84,6 @@
       <div class="overlay" id="overlay">
         <div class="ov-title">选一个频道开始</div>
         <div class="ov-sub">视频流由本机直连源站，不经任何中转</div>
-      </div>
-      <!-- 观看/录制分离：右上角浮动按钮组（录制任务 + AI 节目管家，App 内才显示） -->
-      <div class="screen-btns" id="screenBtns" hidden>
-        <button id="aiBtn" class="screen-btn" title="AI 节目管家" aria-label="AI 节目管家">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 14l.9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9z"/></svg>
-          <span class="screen-btn-label">AI 管家</span>
-        </button>
-        <button id="recBtn" class="screen-btn" title="录制任务（观看与录制互不干扰）" aria-label="录制任务">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
-          <span class="screen-btn-label">录制</span>
-          <span class="rec-badge" id="recBadge" hidden></span>
-        </button>
       </div>
     </div>
 
@@ -99,6 +95,9 @@
       <div class="src-switch" id="srcSwitch"></div>
 
       <div class="controls">
+        <button id="aiBtn" class="ctl" title="AI 节目管家（对话推荐 + 一键录）">
+          <span class="ctl-ico ai">✦</span><span class="ctl-label">AI 管家</span>
+        </button>
         <button id="epgBtn" class="ctl" title="节目单 / 回看（E）">
           <span class="ctl-ico">☰</span><span class="ctl-label">节目单</span>
         </button>
@@ -200,6 +199,8 @@
             <span><span class="kbd">⌘F</span>搜索</span>
             <span><span class="kbd">⌘P</span>暂停 / 继续</span>
             <span><span class="kbd">⇧⌘D</span>收藏当前</span>
+            <span><span class="kbd">⇧⌘T</span>录制任务</span>
+            <span><span class="kbd">⇧⌘A</span>AI 管家</span>
             <span><span class="kbd">⌘=</span><span class="kbd">⌘-</span>音量 ±5</span>
           </div>
         </div>
@@ -256,6 +257,21 @@
         <div class="row">
           <div class="row-label">自动下载并安装更新<em>下载完成后自动换包重启，无需手动确认</em></div>
           <button class="switch" id="setAutoInstall" role="switch" aria-checked="true"><span></span></button>
+        </div>
+      </div>
+
+      <div class="settings-section" id="setRecSection" hidden>
+        <div class="section-label">录制</div>
+        <div class="row">
+          <div class="row-label">保存格式<em>mp4 无损转封装；ts 原样流拷贝零 CPU</em></div>
+          <div class="seg" id="setRecFormat">
+            <button data-v="mp4">mp4</button>
+            <button data-v="ts">ts</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="row-label">保存位置<em>~/Downloads/Movies/开台录制/按频道分目录</em></div>
+          <button class="btn" id="recFolderBtn">打开文件夹</button>
         </div>
       </div>
 

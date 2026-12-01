@@ -346,6 +346,11 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             if let err = RecordingManager.shared.open(id: id) { reply(nil, err) }
             else { reply(["ok": true], nil) }
 
+        case "rec-folder":
+            // 设置面板「打开录制文件夹」：Finder 定位到录制根目录
+            if let err = RecordingManager.shared.openRoot() { reply(nil, err) }
+            else { reply(["ok": true], nil) }
+
         // ---- AI 节目管家：原生代理 LLM 请求（绕开 CORS，OpenAI 兼容 /chat/completions）----
         case "ai":
             guard let urlStr = body["url"] as? String,
@@ -1208,6 +1213,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case (32, true): return "update"        // ⇧⌘U
         case (43, false): return "settings"     // ⌘,
         case (31, true): return "openbrowser"   // ⇧⌘O
+        case (17, true): return "rec"           // ⇧⌘T 录制任务
+        case (0, true): return "ai"             // ⇧⌘A AI 节目管家
         default: return nil
         }
     }
@@ -1314,6 +1321,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         playMenu.addItem(.separator())
         // 播放相关的开关：原来只在设置面板里，看完就忘；菜单里能直接看到勾选状态
         playMenu.addItem(menuItem("硬件解码（VideoToolbox）", action: "hwdec", key: ""))
+        playMenu.addItem(.separator())
+        // 录制与 AI 管家（2026-12-01 补齐菜单入口，⇧⌘T / ⇧⌘A）
+        playMenu.addItem(menuItem("录制任务…", action: "rec", key: "t", shift: true))
+        playMenu.addItem(menuItem("AI 节目管家…", action: "ai", key: "a", shift: true))
         playItem.submenu = playMenu
         mainMenu.addItem(playItem)
 

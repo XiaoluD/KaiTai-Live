@@ -293,6 +293,12 @@ final class RecordingManager {
         return nil
     }
 
+    /// 打开录制根目录（Finder）
+    func openRoot() -> String? {
+        NSWorkspace.shared.open(rootDir)
+        return nil
+    }
+
     // MARK: 内部流程
 
     private func scheduleStart(taskID: String) {

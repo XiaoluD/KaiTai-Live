@@ -1214,3 +1214,16 @@ body.ios .volwrap { display: none; }
 .ai-input-row .src-input { flex: 1; }
 .ai-input-row .btn.ok { flex: none; height: 32px; padding: 0 16px; }
 .ai-hint { min-height: 16px; font-size: 11px; color: var(--ink-3); }
+
+/* ---------- 画面上方工具条（录制任务入口） ---------- */
+.stage-top {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 0 2px 10px;
+}
+.stage-top .screen-btn { box-shadow: none; }
+/* fs-mode：全屏时顶条归零，画面回到独占 */
+body.fs-mode .stage-top { display: none; }
+.ctl-ico.ai { color: var(--accent); }
