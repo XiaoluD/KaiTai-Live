@@ -691,7 +691,6 @@ const AUTH_KEY = 'kaitai-auth-ok';
 // 双存储：localStorage 会被 Safari 无痕/隐私设置拒写（静默失败导致「输了密码进不去」），
 // cookie 作会话级备份；两处任一通过即放行
 function authPassed() {
-  if (location.hash === '#_verify') return true;   // 临时验证钩子（构建前删除）
   if (nativeBridge) return true;   // macOS App 本机使用，免密
   if (document.cookie.indexOf(AUTH_KEY + '=ok') !== -1) return true;
   try { return localStorage.getItem(AUTH_KEY) === 'ok'; }
@@ -3427,15 +3426,22 @@ function dayLabel(ts) {
 }
 
 /* 时间线甘特图（用户 2026-12-01 提议「类似微软 Project」）：今天起 3 条泳道，
-   0-24h 刻度，预约块按起止时间定位；点块高亮下方列表对应条目 */
+   0-24h 刻度带时间点标注；同一天重叠/过近的块自动拆到最多 4 条子行（用户指定
+   「拆成 4 根线」）；点块高亮下方列表对应条目 */
 function renderBookGantt(list, now) {
   const g = $('bookGantt');
   if (!g) return;
+  if (!list || !list.length) { g.hidden = true; g.innerHTML = ''; return; }
   now = now || Date.now();
   const dayMs = 24 * 3600 * 1000;
   const n = new Date(now);
   const base = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
-  let html = '';
+  // 时间刻度行：所有泳道共享同一 0-24h 横轴
+  let html = '<div class="book-lane book-ruler"><span class="book-lane-day"></span>' +
+    '<div class="book-track book-ruler-track">' +
+    [0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) =>
+      '<span class="book-tick" style="left:' + (h / 24 * 100).toFixed(2) + '%">' + h + '时</span>').join('') +
+    '</div></div>';
   for (let i = 0; i < 3; i++) {
     const dayStart = base + i * dayMs;
     const blocks = [];
@@ -3452,19 +3458,32 @@ function renderBookGantt(list, now) {
       if (s < 0) continue;
       const cs = Math.max(s, dayStart), ce = Math.min(e, dayStart + dayMs);
       if (ce <= cs) continue;
-      blocks.push({ b, left: ((cs - dayStart) / dayMs) * 100, width: Math.max(1.2, ((ce - cs) / dayMs) * 100) });
+      blocks.push({ b, cs, ce, left: ((cs - dayStart) / dayMs) * 100, width: Math.max(1.2, ((ce - cs) / dayMs) * 100) });
     }
     if (!blocks.length && i > 0) continue;
+    // 贪心分行：与前序块重叠或间隔不足 2 分钟的换子行，最多 4 行
+    // （命中已有行时必须把块 push 进该行，否则行内只有一个首块、重叠检测失效）
+    const rows = [];
+    for (const blk of blocks) {
+      let ri = rows.findIndex((row) => row.every((x) => x.ce + 2 * 60000 <= blk.cs));
+      if (ri < 0 && rows.length < 4) { rows.push([blk]); ri = rows.length - 1; }
+      else if (ri < 0) ri = 0;   // 超过 4 行的极端情况放回第一行
+      rows[ri].push(blk);
+      blk.row = ri;
+    }
+    const trackH = Math.max(1, rows.length) * 24 + 8;
     const nowline = i === 0 ? '<div class="book-nowline" style="left:' + (((now - base) / dayMs) * 100).toFixed(2) + '%"></div>' : '';
     html += '<div class="book-lane"><span class="book-lane-day">' + dayLabel(dayStart) + '</span>' +
-      '<div class="book-track">' + nowline +
-      blocks.map((x) => '<div class="book-block" data-bid="' + esc(x.b.id) + '" style="left:' +
-        x.left.toFixed(2) + '%;width:' + x.width.toFixed(2) + '%">' +
-        esc(x.b.title || x.b.channel) + '</div>').join('') +
+      '<div class="book-track" style="height:' + trackH + 'px">' + nowline +
+      blocks.map((x) => '<div class="book-block" data-bid="' + esc(x.b.id) +
+        '" title="' + esc((x.b.title || x.b.channel) + ' ' + hm(x.cs) + '-' + hm(x.ce)) +
+        '" style="left:' + x.left.toFixed(2) + '%;width:' + x.width.toFixed(2) +
+        '%;top:' + (6 + x.row * 24) + 'px">' +
+        esc(hm(x.cs) + ' ' + (x.b.title || x.b.channel)) + '</div>').join('') +
       '</div></div>';
   }
   g.innerHTML = html;
-  g.hidden = !html;
+  g.hidden = false;
   g.querySelectorAll('.book-block').forEach((el) => {
     el.addEventListener('click', () => {
       const card = $('bookList').querySelector('.rec-item[data-bid="' + el.dataset.bid + '"]');
@@ -4441,28 +4460,3 @@ function setupAI() {
 }
 
 boot();
-
-/* ===== 临时 tick 测试钩子（构建前删除）===== */
-if (location.hash === '#_verify') {
-  (async () => {
-    const now = Date.now();
-    const target = now - 7 * 60000;   // 模拟：规则 22:23，现已过 7 分钟
-    try { localStorage.setItem('kaitai-rec-rules', JSON.stringify([
-      { id: 't1', channel: 'CCTV6电影', url: 'http://x/y.m3u8', tvgId: '', title: '魔殿屠龙(上)（22:23 CCTV6电影）', timeHM: '22:23', durMin: 30, days: 'once' },
-    ])); } catch (e) {}
-    loadEpg = async () => ({ map: new Map([['cctv6电影', [
-      { title: '魔殿屠龙(上)', start: target, stop: target + 37 * 60000 },
-      { title: '魔殿屠龙(下)', start: target + 38 * 60000, stop: target + 96 * 60000 },
-    ]]]) });
-    window._recLog = [];
-    recCreate = async (url, channel, title, startAt, stopAfter) => {
-      window._recLog.push({ url, channel, title, startAt, stopAfter });
-      return ['id1', null];
-    };
-    await recRuleTick();
-    const div = document.createElement('div');
-    div.id = 'ticktest';
-    div.textContent = 'TICKTEST_RESULT=' + JSON.stringify(window._recLog);
-    document.body.appendChild(div);
-  })();
-}

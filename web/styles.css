@@ -1332,6 +1332,18 @@ body.fs-mode .stage-top { display: none; }
 }
 .book-block:hover { background: var(--accent); color: #fff; }
 .book-nowline { position: absolute; top: 2px; bottom: 2px; width: 2px; background: var(--accent); opacity: .65; border-radius: 1px; }
+/* 0-24h 时间刻度行 */
+.book-ruler-track { height: 14px !important; border: none; background: none; overflow: visible; }
+.book-tick {
+  position: absolute; top: 1px;
+  font-size: 9px; color: var(--ink-3);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.book-tick:first-child { transform: none; }
+.book-tick:last-child { transform: translateX(-100%); }
+/* 块文字加大一点（子行拆分后有空间显示时间+标题） */
+.book-block { height: 20px; min-width: 56px; font-size: 10px; line-height: 18px; }
 .rec-item.flash { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 /* 任务列表内联编辑规则表单 */
 .rec-edit { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
