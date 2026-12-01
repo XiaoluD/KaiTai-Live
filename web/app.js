@@ -400,6 +400,7 @@ async function openInExternal(url) {
 let mpvOn = false;
 let mpvRectTimer = null;
 let mpvObserver = null;
+let mpvLastRect = '';   // 上次同步的 rect 缓存（变化才跨桥，见 syncMpvRect）
 
 function mpvCall(op, extra) {
   if (!nativeBridge) return Promise.resolve(null);
@@ -414,6 +415,11 @@ function syncMpvRect() {
   if (!el) return;
   const r = el.getBoundingClientRect();
   if (r.width < 8 || r.height < 8) return;
+  // rect 没变就不跨桥：500ms 轮询兜底场景 99% 是静止的，原实现每 500ms 白发一次
+  // postMessage + JSON 序列化（实测优化点，2026-12-02）
+  const key = Math.round(r.x) + ',' + Math.round(r.y) + ',' + Math.round(r.width) + ',' + Math.round(r.height);
+  if (key === mpvLastRect) return;
+  mpvLastRect = key;
   mpvCall('rect', { x: r.x, y: r.y, w: r.width, h: r.height });
 }
 
@@ -2468,6 +2474,25 @@ function playChannel(ch, src, auto) {
   }
 }
 
+/* hls.js（541KB）按需加载：只有「浏览器播放 + 非 HLS 原生（Chrome 系）+ m3u8 源」
+ * 才真正需要。App 内嵌走 mpv、Safari/iOS 走原生 HLS、网页版非 m3u8 走 video——
+ * 这三类场景占绝大多数，此前无条件 <script> 让 App 每次启动都白解析 541KB JS。
+ * 首次需要时动态注入，成功后走原 MSE 逻辑（2026-12-02）。 */
+let hlsScriptPromise = null;
+function ensureHlsLib() {
+  if (window.Hls) return Promise.resolve();
+  if (!hlsScriptPromise) {
+    hlsScriptPromise = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = './hls.min.js';
+      s.onload = res;
+      s.onerror = () => { hlsScriptPromise = null; rej(new Error('hls.js 加载失败')); };
+      document.head.appendChild(s);
+    });
+  }
+  return hlsScriptPromise;
+}
+
 function startBrowserPlay(url) {
   const video = $('video');
   const isHls = /m3u8/i.test(url);
@@ -2476,37 +2501,42 @@ function startBrowserPlay(url) {
   const nativeHls =
     document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== '';
 
-  if (isHls && !nativeHls && window.Hls && window.Hls.isSupported()) {
-    const hls = new window.Hls({
-      manifestLoadingMaxRetry: 1,
-      levelLoadingMaxRetry: 1,
-      fragLoadingMaxRetry: 1,
-      manifestLoadingTimeOut: 8000
-    });
-    state.hls = hls;
-    let done = false;
+  if (isHls && !nativeHls) {
+    ensureHlsLib().then(() => {
+      const hls = new window.Hls({
+        manifestLoadingMaxRetry: 1,
+        levelLoadingMaxRetry: 1,
+        fragLoadingMaxRetry: 1,
+        manifestLoadingTimeOut: 8000
+      });
+      state.hls = hls;
+      let done = false;
 
-    hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-      if (done) return;
-      setOverlay(null);
-      video.play().catch(() => {});
-    });
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        if (done) return;
+        setOverlay(null);
+        video.play().catch(() => {});
+      });
 
-    hls.on(window.Hls.Events.ERROR, (_evt, data) => {
-      if (!data.fatal || done) return;
-      done = true;
-      destroyHls();
-      nativeFallback(url, data.details || data.type);
-    });
+      hls.on(window.Hls.Events.ERROR, (_evt, data) => {
+        if (!data.fatal || done) return;
+        done = true;
+        destroyHls();
+        nativeFallback(url, data.details || data.type);
+      });
 
-    hls.on(window.Hls.Events.FRAG_LOADED, () => {
-      if (done) return;
-      setOverlay(null);
-    });
+      hls.on(window.Hls.Events.FRAG_LOADED, () => {
+        if (done) return;
+        setOverlay(null);
+      });
 
-    hls.loadSource(url);
-    hls.attachMedia(video);
-    armTimeout();
+      hls.loadSource(url);
+      hls.attachMedia(video);
+      armTimeout();
+    }).catch((e) => {
+      // hls.js 拉不下来（断网/文件缺失）：直接走原生兜底路径
+      nativeFallback(url, e.message);
+    });
     return;
   }
 
@@ -2788,13 +2818,19 @@ function escapeHtml(s) {
 
 /* ---------- 交互绑定 ---------- */
 
+/* 搜索输入节流：频道列表 600+ 行 innerHTML 全量重建（含节目搜索扫 EPG），
+ * 连续按键时每键都重画既卡手又浪费；120ms 合并足够跟手（2026-12-02） */
+let qDebounce = null;
 $('q').addEventListener('input', () => {
-  renderList();
-  // 节目搜索依赖节目单（EPG，30 分钟内存缓存）：首次搜索时异步拉取，到位后重画一次。
-  // 拉取失败记 epgFail，避免每个按键都重试打爆源站。
-  if ($('q').value.trim() && !state.epg && !state.epgFail) {
-    loadEpg().then(() => { if ($('q').value.trim()) renderList(); }).catch(() => { state.epgFail = true; });
-  }
+  clearTimeout(qDebounce);
+  qDebounce = setTimeout(() => {
+    renderList();
+    // 节目搜索依赖节目单（EPG，30 分钟内存缓存）：首次搜索时异步拉取，到位后重画一次。
+    // 拉取失败记 epgFail，避免每个按键都重试打爆源站。
+    if ($('q').value.trim() && !state.epg && !state.epgFail) {
+      loadEpg().then(() => { if ($('q').value.trim()) renderList(); }).catch(() => { state.epgFail = true; });
+    }
+  }, 120);
 });
 
 /* ---------- 键盘快捷键（播放器相关） ---------- */
