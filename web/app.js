@@ -3522,7 +3522,6 @@ async function aiSendFlow(text) {
         if (rec && rec.url) recs.push(rec);
       } catch (e) { /* 单块坏了不拖垮整体 */ }
     }
-    aiMsgsRecs = recs;
     aiMsgs.push({ role: 'assistant', text: content, recs });
     aiChatRender(aiMsgs);
   } catch (e) {

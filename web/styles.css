@@ -1272,3 +1272,8 @@ body.fs-mode .stage-top { display: none; }
 .rec-rule-add input[type="time"] { width: 92px; flex: none; }
 .rec-rule-add input[type="number"] { width: 62px; flex: none; }
 .rec-rule-unit { flex: none; font-size: 12px; color: var(--ink-3); }
+
+/* ---------- AI 对话抽屉加大（2026-12-01 用户反馈窗口太小） ---------- */
+#aiScrim .settings { width: 760px; max-height: 88vh; }
+#aiScrim .ai-msgs { min-height: 340px; }
+#aiScrim .ai-quick { margin-top: 2px; }
