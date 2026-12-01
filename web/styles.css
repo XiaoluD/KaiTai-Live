@@ -1301,6 +1301,14 @@ body.fs-mode .stage-top { display: none; }
 #recRules .rec-acts { margin-bottom: 6px; }
 /* 待录条目（任务列表里的定时规则）：淡一点的边框 */
 .rec-item.sched { border-style: dashed; background: transparent; }
+/* ---------- 预约节目抽屉 ---------- */
+.book-day {
+  margin: 6px 0 2px; padding-left: 2px;
+  font-size: 11px; font-weight: 700; color: var(--ink-2);
+}
+.book-st { flex: none; }
+.book-st-done { color: var(--ink-3); }
+.book-st-warn { color: var(--accent); font-weight: 600; }
 /* 任务列表内联编辑规则表单 */
 .rec-edit { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rec-edit .src-input { height: 28px; font-size: 12px; }

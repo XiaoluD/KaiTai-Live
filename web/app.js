@@ -469,9 +469,10 @@ window.__kaitaiMenu = function (action) {
     case 'settings': $('settingsBtn').click(); break;
     // 源管理（2026-12-02 菜单「频道 → 源管理…」，原侧边栏按钮已移除）
     case 'sources': openSourcePanel(); break;
-    // 录制任务 / AI 节目管家（菜单「播放」，⇧⌘T / ⇧⌘A；仅 App 内可用）
+    // 录制任务 / AI 节目管家 / 预约节目（菜单「高级」，⇧⌘T / ⇧⌘A / ⇧⌘B；仅 App 内可用）
     case 'rec': if (typeof openRecDrawer === 'function') openRecDrawer(); break;
     case 'ai': if (typeof openAiDrawer === 'function') openAiDrawer(); break;
+    case 'book': if (typeof openBookDrawer === 'function') openBookDrawer(); break;
     case 'checkupd': { const b = $('checkupd'); if (!b.hidden) b.click(); break; }
     case 'update': { const b = $('update'); if (!b.hidden) b.click(); break; }
     // 画质三档（菜单「播放 → 画质增强」）
@@ -768,6 +769,7 @@ async function initApp() {
   setupAppUpdate();
   setupRecording();   // 录制任务入口/徽标/「每天」规则（仅内嵌版生效）
   setupAI();          // AI 节目管家抽屉（仅内嵌版生效）
+  setupBooking();     // 预约节目：到点自动切台播放（2026-12-01）
 
   // 「检查更新」只在 App 内出现（网页版没有原生桥）
   // 设置面板绑定与原生桥解耦：桥没识别到（或网页/PWA）时设置也必须能打开
@@ -3266,41 +3268,300 @@ async function refreshRecDrawer() {
 
 
 /* 手动添加规则下拉：常用（当前台/收藏/最近观看）+ 按分类分组的全部频道（optgroup） */
-let ruleChansLoaded = false;
-function fillRuleChannels() {
-  if (ruleChansLoaded) return;
-  const sel = $('ruleChannel');
+let ruleChansData = null;   // 频道下拉数据缓存 {html, chans}：录制与预约两个下拉共用
+function fillChannelSelect(selId) {
+  const sel = $(selId);
   if (!sel) return;
-  const favNames = state.favs.map((k) => k.split('::').pop());
-  const common = [];
-  const seen = new Set();
-  const push = (c, arr) => {
-    if (!c || !c.name || seen.has(normName(c.name))) return;
-    seen.add(normName(c.name));
-    arr.push(c);
-  };
-  push(state.current, common);
-  state.aggregated.filter((c) => favNames.includes(c.name)).forEach((c) => push(c, common));
-  state.history.slice(0, 15).forEach((h) => {
-    push(state.aggregated.find((a) => a.name === h.name), common);
-  });
-  if (!state.aggregated.length) return;   // 频道还没聚合完，下次抽屉打开再填
-
-  // 按分类分组（与侧栏分类同口径），组内按名称排序
-  const cats = categoryOrder().filter((c) => state.aggregated.some((a) => a.cat === c));
-  let html = '<optgroup label="★ 常用">' +
-    common.map((c) => '<option value="' + esc(normName(c.name)) + '">' + esc(c.name) + '</option>').join('') +
-    '</optgroup>';
-  cats.forEach((cat) => {
-    const list = state.aggregated.filter((a) => a.cat === cat)
-      .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
-    html += '<optgroup label="' + esc(cat) + '">' +
-      list.map((c) => '<option value="' + esc(normName(c.name)) + '">' + esc(c.name) + '</option>').join('') +
+  if (!ruleChansData) {
+    if (!state.aggregated.length) return;   // 频道还没聚合完，下次抽屉打开再填
+    const favNames = state.favs.map((k) => k.split('::').pop());
+    const common = [];
+    const seen = new Set();
+    const push = (c, arr) => {
+      if (!c || !c.name || seen.has(normName(c.name))) return;
+      seen.add(normName(c.name));
+      arr.push(c);
+    };
+    push(state.current, common);
+    state.aggregated.filter((c) => favNames.includes(c.name)).forEach((c) => push(c, common));
+    state.history.slice(0, 15).forEach((h) => {
+      push(state.aggregated.find((a) => a.name === h.name), common);
+    });
+    // 按分类分组（与侧栏分类同口径），组内按名称排序
+    const cats = categoryOrder().filter((c) => state.aggregated.some((a) => a.cat === c));
+    let html = '<optgroup label="★ 常用">' +
+      common.map((c) => '<option value="' + esc(normName(c.name)) + '">' + esc(c.name) + '</option>').join('') +
       '</optgroup>';
+    cats.forEach((cat) => {
+      const list = state.aggregated.filter((a) => a.cat === cat)
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+      html += '<optgroup label="' + esc(cat) + '">' +
+        list.map((c) => '<option value="' + esc(normName(c.name)) + '">' + esc(c.name) + '</option>').join('') +
+        '</optgroup>';
+    });
+    ruleChansData = { html, chans: [...common, ...state.aggregated] };
+  }
+  sel.innerHTML = ruleChansData.html;
+  sel._chans = ruleChansData.chans;
+}
+function fillRuleChannels(selId) { fillChannelSelect(selId || 'ruleChannel'); }
+
+/* ---------- 预约节目：按时间线预约，到点自动切台播放（2026-12-01） ----------
+ * 与定时录制同构但语义不同：预约是「某天某时刻看某节目」（一次性、绝对时间），
+ * 规则是「每天 HH:MM 录某档」（重复、按 EPG 对齐）。
+ * 冲突策略：同一时段允许多条并存；到点播「最新添加」的那条（刚设的通常是当下
+ * 想看的），被覆盖的标记「已跳过」并保留一键切换入口。添加时即时警示重叠。 */
+
+const BOOK_KEY = 'kaitai-book-list';
+function loadBook() {
+  try { return JSON.parse(localStorage.getItem(BOOK_KEY) || '[]') || []; }
+  catch (e) { return []; }
+}
+function saveBook(list) {
+  try { localStorage.setItem(BOOK_KEY, JSON.stringify(list)); } catch (e) {}
+}
+
+/* 重叠检测：[start, stop) 区间相交（无 stop 的按 30 分钟兜底） */
+function bookConflicts(startTs, stopTs, exceptId) {
+  const end = stopTs || startTs + 30 * 60000;
+  return loadBook().filter((b) => b.id !== exceptId && !b.played && !b.skipped &&
+    (b.startTs || 0) < end && startTs < (b.stopTs || (b.startTs || 0) + 30 * 60000));
+}
+
+function bookStatus(b, now) {
+  if (b.played) return '已播放';
+  if (b.skipped) return '已跳过';
+  if (now - b.startTs > 90 * 1000) return '已错过';
+  if (b.startTs - now <= 120 * 1000) return '即将开始';
+  return '待播放';
+}
+
+function dayLabel(ts) {
+  const d = new Date(ts), t = new Date();
+  const day = 24 * 3600 * 1000;
+  const base = new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
+  const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - base) / day);
+  if (diff === 0) return '今天';
+  if (diff === 1) return '明天';
+  if (diff === 2) return '后天';
+  if (diff < 0) return '之前';
+  return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+}
+
+function renderBookList() {
+  const box = $('bookList'), empty = $('bookEmpty');
+  if (!box) return;
+  const now = Date.now();
+  // 清理 30 天前的旧条目，防列表无限膨胀
+  let list = loadBook().filter((b) => now - (b.startTs || 0) < 30 * 24 * 3600 * 1000 || !(b.played || b.skipped || now - b.startTs > 90 * 1000));
+  if (list.length !== loadBook().length) saveBook(list);
+  list.sort((a, b) => (a.startTs || 0) - (b.startTs || 0));
+  empty.hidden = list.length > 0;
+  box.hidden = !list.length;
+  if (!list.length) return;
+  let html = '', lastDay = '';
+  for (const b of list) {
+    const day = dayLabel(b.startTs);
+    if (day !== lastDay) {
+      html += '<div class="book-day">' + day + ' · ' + new Date(b.startTs).toDateString().slice(0, 3) + '</div>';
+      lastDay = day;
+    }
+    const st = bookStatus(b, now);
+    const stCls = st === '已播放' ? 'book-st-done' : st === '待播放' ? '' : 'book-st-warn';
+    const conflicts = bookConflicts(b.startTs, b.stopTs, b.id);
+    const canSwitch = st !== '待播放' && st !== '即将开始';
+    html += '<div class="rec-item sched">' +
+      '<div class="rec-top"><span class="rec-title">' + esc(b.title || b.channel) + '</span>' +
+      '<span class="rec-state book-st ' + stCls + '">' + st + '</span></div>' +
+      '<div class="rec-meta">' + esc(b.channel) + ' · ' + hm(b.startTs) + '–' + hm(b.stopTs || b.startTs + 30 * 60000) +
+      ' · ' + day + ' ' + hm(b.startTs) + ' 自动切台</div>' +
+      (st === '已跳过' && b.skippedBy ? '<div class="rec-meta rec-err">被「' + esc(b.skippedBy) + '」覆盖</div>' : '') +
+      (conflicts.length && st === '待播放' ? '<div class="rec-meta rec-err">⚠ 与「' + esc(conflicts[0].title || conflicts[0].channel) + '」时段重叠，到点将播后添加的这条' + (conflicts.length > 1 ? ' 等' + conflicts.length + '条' : '') + '</div>' : '') +
+      '<div class="rec-acts">' +
+      (canSwitch ? '<button class="rec-act" data-bop="play" data-bid="' + esc(b.id) + '">切到该节目</button>' : '') +
+      '<button class="rec-act stop" data-bop="del" data-bid="' + esc(b.id) + '">删除</button>' +
+      '</div></div>';
+  }
+  box.innerHTML = html;
+  box.querySelectorAll('.rec-act').forEach((el) => {
+    el.addEventListener('click', () => {
+      const id = el.dataset.bid, op = el.dataset.bop;
+      const list2 = loadBook();
+      const b = list2.find((x) => x.id === id);
+      if (!b) return;
+      if (op === 'del') {
+        list2.splice(list2.indexOf(b), 1);
+        saveBook(list2);
+        toast('已删除预约：' + (b.title || b.channel));
+        renderBookList();
+        return;
+      }
+      if (op === 'play') { bookPlay(b); return; }
+    });
   });
-  sel.innerHTML = html;
-  sel._chans = [...common, ...state.aggregated];
-  ruleChansLoaded = true;
+}
+
+/* 到点执行：切台播放。先收所有抽屉并恢复画面层（mpv 层在网页之上） */
+function bookPlay(b) {
+  const a = state.aggregated.find((x) => normName(x.name) === normName(b.channel));
+  if (!a || !a.items.length) { toast('频道不在当前清单里：' + b.channel); return false; }
+  ['recScrim', 'aiScrim', 'bookScrim'].forEach((id) => { const el = $(id); if (el && !el.hidden) el.hidden = true; });
+  try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
+  playChannel(a.items[0].ch, null, false);
+  toast('预约播放：' + (b.title || b.channel) + '（' + b.channel + '）');
+  return true;
+}
+
+/* 30s tick：到点切台（90 秒窗口）、冲突裁决（最新创建的赢）、2 分钟前提醒、错过标记 */
+function bookTick() {
+  const list = loadBook();
+  if (!list.length) return;
+  const now = Date.now();
+  let dirty = false;
+  const due = list.filter((b) => !b.played && !b.skipped && !b.missed && b.startTs <= now);
+  if (due.length) {
+    // 最后创建的赢（seq 递增）；其余标记跳过。超 90 秒窗口的视为错过（App 没开着）
+    let winner = due[0];
+    for (const b of due) if ((b.seq || 0) > (winner.seq || 0)) winner = b;
+    for (const b of due) {
+      if (b === winner) continue;
+      b.skipped = true; b.skippedBy = winner.title || winner.channel; dirty = true;
+    }
+    if (now - winner.startTs <= 90 * 1000 && bookPlay(winner)) {
+      winner.played = true; winner.playedAt = now;
+    } else {
+      winner.missed = true;
+      toast('预约已错过：' + (winner.title || winner.channel) + ' ' + hm(winner.startTs));
+    }
+    dirty = true;
+  }
+  for (const b of list) {
+    if (b.played || b.skipped || b.missed) continue;
+    if (!b.reminded && b.startTs - now <= 120 * 1000 && b.startTs > now) {
+      b.reminded = true; dirty = true;
+      toast('预约提醒：' + (b.title || b.channel) + '（' + b.channel + '）即将在 ' + hm(b.startTs) + ' 开播');
+    }
+  }
+  if (dirty) {
+    saveBook(list);
+    if (!$('bookScrim').hidden) renderBookList();
+  }
+}
+
+function setupBooking() {
+  try {
+    if (window.__bookBound) return;
+    window.__bookBound = true;
+    $('bookBtn').addEventListener('click', openBookDrawer);
+    $('bookClose').addEventListener('click', closeBookDrawer);
+    $('bookScrim').addEventListener('click', (e) => { if (e.target === $('bookScrim')) closeBookDrawer(); });
+
+    // 频道下拉 + 节目预览（点节目行填开播时间，与定时录制同款交互）
+    const bookSel = $('bookChannel');
+    const renderBookEpg = async () => {
+      const box = $('bookEpg');
+      const ch = (bookSel._chans || []).find((c) => normName(c.name) === bookSel.value);
+      if (!ch) { box.hidden = true; return; }
+      box.hidden = false;
+      box.innerHTML = '<div class="rec-empty">节目表加载中…</div>';
+      let list = [];
+      try {
+        const epg = await loadEpg();
+        const key = normName(ch.tvgId) || normName(ch.name);
+        list = epg.map.get(key) || epg.map.get(normName(ch.name)) || [];
+      } catch (e) { /* 无节目表静默 */ }
+      const now = Date.now();
+      const rows = list.filter((p) => p.stop > now).slice(0, 12);
+      if (!rows.length) {
+        box.innerHTML = '<div class="rec-empty">该频道暂无节目表数据，直接填时间添加即可。</div>';
+        return;
+      }
+      box.innerHTML = rows.map((p) =>
+        '<div class="rule-epg-row" data-t="' + esc(p.title || '') + '" data-s="' + p.start + '" data-e="' + p.stop + '">' +
+        '<span class="rule-epg-time">' + hm(p.start) + '–' + hm(p.stop) + '</span>' +
+        '<span class="rule-epg-name">' + esc(p.title || '—') + '</span></div>').join('');
+      box.querySelectorAll('.rule-epg-row').forEach((el) => {
+        el.addEventListener('click', () => {
+          bookSel._epg = { title: el.dataset.t, start: +el.dataset.s, stop: +el.dataset.e };
+          const d = new Date(+el.dataset.s);
+          $('bookTime').value = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+          box.querySelectorAll('.rule-epg-row').forEach((x) => x.classList.toggle('on', x === el));
+        });
+      });
+    };
+    bookSel.addEventListener('change', () => { bookSel._epg = null; renderBookEpg(); });
+    $('bookAddBtn').addEventListener('click', () => {
+      const chans = bookSel._chans || [];
+      const ch = chans.find((c) => normName(c.name) === bookSel.value);
+      if (!ch) { toast('请先选一个频道'); return; }
+      const t = $('bookTime').value;
+      if (!t) { toast('请设置开播时间'); return; }
+      let startTs, stopTs, title;
+      if (bookSel._epg) {
+        startTs = bookSel._epg.start; stopTs = bookSel._epg.stop; title = bookSel._epg.title;
+      } else {
+        const [hh, mm] = t.split(':').map(Number);
+        const d = new Date(); d.setHours(hh || 0, mm || 0, 0, 0);
+        startTs = d.getTime();
+      }
+      const list = loadBook();
+      if (list.some((b) => b.channel === ch.name && Math.abs((b.startTs || 0) - startTs) < 60000)) {
+        toast('该频道同一时间已有预约'); return;
+      }
+      const list2 = loadBook();
+      const entry = {
+        id: 'b' + Date.now() + Math.random().toString(36).slice(2, 6),
+        seq: ++BOOK_SEQ,
+        channel: ch.name, tvgId: ch.tvgId || '',
+        title: title || (ch.name + ' ' + hm(startTs)),
+        startTs, stopTs, created: Date.now(),
+      };
+      list2.push(entry);
+      saveBook(list2);
+      // 手动填时间（没点节目行）时异步按时间查 EPG 补节目名与时长
+      if (!title) {
+        loadEpg().then((epg) => {
+          const key = normName(ch.tvgId) || normName(ch.name);
+          const hit = (epg.map.get(key) || epg.map.get(normName(ch.name)) || [])
+            .find((p) => Math.abs(p.start - startTs) < 25 * 60000);
+          if (hit) {
+            const cur = loadBook().find((x) => x.id === entry.id);
+            if (cur && !cur.played) {
+              cur.title = hit.title || cur.title;
+              cur.stopTs = hit.stop;
+              saveBook(loadBook().map((x) => x.id === entry.id ? cur : x));
+              if (!$('bookScrim').hidden) renderBookList();
+            }
+          }
+        }).catch(() => {});
+      }
+      const cfs = bookConflicts(startTs, stopTs, entry.id);
+      toast('已预约：' + entry.title + ' ' + dayLabel(startTs) + ' ' + hm(startTs) +
+        (cfs.length ? ' ⚠ 与「' + (cfs[0].title || cfs[0].channel) + '」重叠，到点播这条' : '，到点自动切台'));
+      renderBookList();
+    });
+    setInterval(bookTick, 30000);
+    setTimeout(bookTick, 3000);
+    renderBookList();
+    bookEpgRenderer = renderBookEpg;
+  } catch (e) { toast('预约面板初始化失败：' + e.message); }
+}
+let BOOK_SEQ = Date.now() % 100000;
+let bookEpgRenderer = null;
+
+/* 抽屉开/关（与录制抽屉同款：mpv 画面层收起/恢复） */
+function openBookDrawer() {
+  try {
+    $('bookScrim').hidden = false;
+    mpvCall('overlay', { hidden: true });
+    fillChannelSelect('bookChannel');
+    if (typeof bookEpgRenderer === 'function') bookEpgRenderer();
+    renderBookList();
+  } catch (e) { toast('预约面板打开失败：' + e.message); }
+}
+function closeBookDrawer() {
+  $('bookScrim').hidden = true;
+  try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
 }
 
 function refreshRecDirLabel() {

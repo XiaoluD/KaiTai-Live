@@ -1327,6 +1327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case (31, true): return "openbrowser"   // ⇧⌘O
         case (17, true): return "rec"           // ⇧⌘T 录制任务
         case (0, true): return "ai"             // ⇧⌘A AI 节目管家
+        case (11, true): return "book"          // ⇧⌘B 预约节目
         default: return nil
         }
     }
@@ -1492,9 +1493,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         viewItem.submenu = viewMenu
         mainMenu.addItem(viewItem)
 
-        // 高级（原「任务」，2026-12-01 用户指定改名并挪到「显示」后面）：录制与 AI 管家
+        // 高级（原「任务」，2026-12-01 用户指定改名并挪到「显示」后面）：预约/录制与 AI 管家
         let taskItem = NSMenuItem()
         let taskMenu = NSMenu(title: "高级")
+        taskMenu.addItem(menuItem("预约节目…", action: "book", key: "b", shift: true))
         taskMenu.addItem(menuItem("录制任务…", action: "rec", key: "t", shift: true))
         taskMenu.addItem(menuItem("AI 节目管家…", action: "ai", key: "a", shift: true))
         taskMenu.addItem(.separator())

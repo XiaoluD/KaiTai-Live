@@ -69,8 +69,12 @@
   </aside>
 
   <main class="stage">
-    <!-- 画面上方工具条（App 内）：录制任务入口（观看/录制分离） -->
+    <!-- 画面上方工具条（App 内）：预约节目入口（录制左侧，用户指定）+ 录制任务入口（观看/录制分离） -->
     <div class="stage-top" id="stageTop" hidden>
+      <button id="bookBtn" class="screen-btn" title="预约节目，到点自动切台播放" aria-label="预约节目">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        <span class="screen-btn-label">预约</span>
+      </button>
       <button id="recBtn" class="screen-btn" title="录制任务（观看与录制互不干扰）" aria-label="录制任务">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
         <span class="screen-btn-label">录制</span>
@@ -390,6 +394,35 @@
           <div class="row-label">录制后压缩<em>HEVC 1080p 硬件转码，体积约减半；需等转码完成，画质略有折损</em></div>
           <button class="switch" id="recCompress" role="switch" aria-checked="false"><span></span></button>
         </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 预约节目抽屉（App 内）：按时间线预约，到点自动切台播放 -->
+<div class="settings-scrim" id="bookScrim" hidden>
+  <div class="settings" role="dialog" aria-label="预约节目">
+    <div class="settings-head">
+      <span class="settings-title">预约节目</span>
+      <button class="iconbtn" id="bookClose" aria-label="关闭">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="settings-body">
+      <div class="settings-section">
+        <div class="section-label">预约列表（按时间线，到点自动切台）</div>
+        <div class="rec-list" id="bookList" hidden></div>
+        <div class="rec-empty" id="bookEmpty">还没有预约。<br>下面选频道 → 点节目行 → 添加，到点自动切台播放。</div>
+      </div>
+      <div class="settings-section">
+        <div class="section-label">添加预约</div>
+        <div class="rec-rule-add">
+          <select id="bookChannel" class="src-input" title="选频道"></select>
+          <input id="bookTime" type="time" class="src-input" value="20:00">
+          <button class="btn" id="bookAddBtn">添加</button>
+        </div>
+        <div class="rule-epg" id="bookEpg" hidden></div>
+        <div class="ai-test-status">点节目行自动填开播时间（含节目名与时长）。同一时段可并存多条预约，到点播「最新添加」的那条，其余标记已跳过，可一键切过去。</div>
       </div>
     </div>
   </div>
