@@ -615,6 +615,12 @@ html[data-theme='dark'] .settings { background: var(--surface); border: 1px soli
   border: 1px solid var(--line);
   border-radius: 12px;
   overflow: hidden;
+  transition: border-color .3s, box-shadow .3s;
+}
+/* 从侧边栏「播放源」按钮跳进来时的高亮提示，1.4 秒后自己退掉 */
+.settings-section.flash {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .section-label {
   font-size: 11px; font-weight: 600;
@@ -695,6 +701,16 @@ html[data-theme='dark'] .settings { background: var(--surface); border: 1px soli
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .src-ops { display: flex; align-items: center; gap: 8px; flex: none; }
+/* 编辑键：和删除键并排，走同一个表单回填当前值 */
+.src-edit {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong); border-radius: 6px;
+  background: transparent; color: var(--ink-2);
+  font-size: 11px; line-height: 1; cursor: pointer;
+  transition: all .12s;
+}
+.src-edit:hover { border-color: var(--accent); color: var(--accent); }
 /* 删除键：没有原生 confirm 可用（见 app.js 注释），第一次点是「待确认」，按钮自己变红 */
 .src-del {
   min-width: 26px; height: 24px;

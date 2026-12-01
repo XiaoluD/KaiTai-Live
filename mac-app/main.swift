@@ -93,6 +93,15 @@ final class StaticServer {
             path = path.removingPercentEncoding ?? path
             if path.contains("..") { path = "/index.html" }
 
+            // 央视频中继：/ysp/<频道>.m3u8 与 /seg/<频道>/<sid>.ts 由进程内中继直接答，
+            // 不落文件。它要发上游请求，所以响应在回调里回写；返回 true 表示这条路已经
+            // 被接管，不能再往下走静态文件分支（否则会去磁盘找一个不存在的文件）。
+            if YspRelay.shared.handle(path: path, completion: { response in
+                Self.respond(conn, response: response)
+            }) {
+                return
+            }
+
             let rel = String(path.dropFirst())
             var fileURL = self.root.appendingPathComponent(rel)
             // 更新下来的列表放用户目录，优先命中
@@ -122,6 +131,26 @@ final class StaticServer {
 
             conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
         }
+    }
+
+    /// 统一回写：静态文件与中继共用同一套响应头
+    private static func respond(_ conn: NWConnection, response: YspRelay.Response) {
+        var lines = [
+            "HTTP/1.1 \(response.status) \(response.status == 200 ? "OK" : "Error")",
+            "Content-Length: \(response.body.count)",
+            "Cache-Control: no-store",
+            "Access-Control-Allow-Origin: *",
+            "Connection: close",
+        ]
+        for (key, value) in response.headers {
+            lines.append("\(key): \(value)")
+        }
+        lines.append("")
+        lines.append("")
+
+        var out = Data(lines.joined(separator: "\r\n").utf8)
+        out.append(response.body)
+        conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
     }
 
     private static func mimeType(_ ext: String) -> String {
@@ -546,11 +575,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             config.userContentController.addScriptMessageHandler(
                 bridge, contentWorld: .page, name: JSBridge.name)
         }
-        // 注入当前版本号：设置-关于的「版本详情」启动即显示，不用等检查更新
+        // 注入当前版本号：设置-关于的「版本详情」启动即显示，不用等检查更新。
+        // __yspRelay 告诉前端「本进程内置了央视频中继」，清单里的央视频地址才敢改走本地
         let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         if ProcessInfo.processInfo.environment["KAITAI_NO_USERSCRIPT"] == nil {
             let verScript = WKUserScript(
-                source: "window.__appVersion = '\(ver)';",
+                source: "window.__appVersion = '\(ver)'; window.__yspRelay = true;",
                 injectionTime: .atDocumentStart, forMainFrameOnly: true)
             config.userContentController.addUserScript(verScript)
         }

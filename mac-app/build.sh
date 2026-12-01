@@ -50,7 +50,8 @@ rm -rf "$APP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
 echo "== 编译 Swift"
-SRC=("$HERE/main.swift" "$HERE/Updater.swift")
+SRC=("$HERE/main.swift" "$HERE/Updater.swift"
+     "$HERE/YspTicket.swift" "$HERE/YspRelay.swift" "$HERE/YspChannels.swift")
 FLAGS=(-O -swift-version 5 -target "${ARCH}-apple-macosx13.0")
 FLAGS+=(-framework AppKit -framework WebKit -framework Network)
 

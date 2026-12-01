@@ -243,6 +243,37 @@ function pickDefaultItem(agg) {
   return pool[0];
 }
 
+/* ---------- 央视频本地中继（仅 App 内生效） ----------
+ *
+ * 官方清单的分片地址绑着票，票一换目录就变，播放器拿旧地址去拉直接 403——
+ * 表现是每隔十几秒掉一次画。App 内置了一个本地中继（mac-app/YspRelay.swift），
+ * 把分片改写成 /seg/<台>/<sid>.ts 这类跨换票稳定的地址，并负责换票、换 CDN 边、
+ * 预取与剔除未就绪片。
+ *
+ * 这里只做一件事：把清单里指向 akira 中继的央视频地址，在本机改走内置中继。
+ * 网页/PWA 没有 window.__yspRelay（由 WKUserScript 注入），原样不动。
+ * 中继支持哪些台不在这里抄名单——启动时问一次 /ysp/index.json，两边永远对得上。
+ */
+let yspIds = null;
+
+async function loadYspChannels() {
+  if (!window.__yspRelay) return;
+  try {
+    const res = await fetch('/ysp/index.json', { cache: 'no-store' });
+    if (res.ok) yspIds = new Set(await res.json());
+  } catch (e) { /* 中继没起来就当作不支持，播放仍走原地址 */ }
+}
+
+/* /akira/relay/ysp-cctv1.m3u8 → http://127.0.0.1:<端口>/ysp/cctv1.m3u8
+ * 只接管 yspIds 里的台：会员台（ysp-vip-*）中继不做，改了反而播不了 */
+function resolvePlayUrl(url) {
+  if (!window.__yspRelay || !yspIds) return url;
+  const path = String(url || '').split('?')[0];
+  const m = /\/akira\/relay\/ysp-([a-z0-9]+)\.m3u8$/.exec(path);
+  if (!m || !yspIds.has(m[1])) return url;
+  return location.origin + '/ysp/' + m[1] + '.m3u8';
+}
+
 /* ---------- 外部播放器（macOS app 有原生桥；Windows app 走 WebView2 桥） ---------- */
 
 // Windows 版（WebView2）桥：postMessage 无返回值，用 __winId + message 事件实现 promise
@@ -711,6 +742,8 @@ async function initApp() {
   setupMobileUI();
   loadPrefs();          // 收藏 / 最近观看
   setupEpgPanel();      // 节目单面板开关（默认收合，状态记忆）
+  setupSourceEntry();   // 侧边栏「播放源」直达按钮（设置面板藏得深）
+  await loadYspChannels();   // App 内置央视频中继支持的频道表（网页版是空操作）
   // 先探一次原生能力，后面的播放分支要靠 hasEmbeddedPlayer
   await setupExternalButton();
   setupUpdateButton();
@@ -745,6 +778,22 @@ function renderView() {
   // 聚合完成后顺便把源列表也刷一遍：设置面板在 initApp 里就先绑定了，
   // 那时 channelCount 还没算出来，面板上会显示「待加载」
   loadAllSources().then(() => { renderGroups(); renderList(); renderSourceList(); });
+}
+
+/* 侧边栏底部的「播放源」按钮：打开设置面板并直接滚到播放源区块。
+ * 源管理藏在设置里第二层，用户反馈找不到入口（2026-12-01），这里给个直达通道 */
+function setupSourceEntry() {
+  const btn = $('sourcesBtn');
+  const section = $('setSrcSection');
+  if (!btn || !section) return;
+  btn.addEventListener('click', () => {
+    setSettingsOpen(true);
+    requestAnimationFrame(() => {
+      section.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      section.classList.add('flash');
+      setTimeout(() => section.classList.remove('flash'), 1400);
+    });
+  });
 }
 
 /* 应用自更新：检查 GitHub Releases → 可升级时按钮变成「升级到 vX.Y.Z」 */
@@ -1116,30 +1165,52 @@ async function toggleSource(s) {
   await refreshAfterSourceChange();
 }
 
-async function addCustomSource(name, url) {
-  const id = makeSourceId();
-  const file = 'playlists/custom-' + id + '.m3u';
+/* 下载并落盘一个源的清单，返回频道数。添加和编辑共用这一条路径 */
+async function writePlaylist(source, url) {
   const raw = await fetchPlaylistText(url);
   const channels = parseM3U(raw);
   if (!channels.length) throw new Error('这个链接解析不出频道，确认给的是 m3u / m3u8 清单');
 
-  // 添加时不逐个实测：一个源几十上百条，<video> 试播要几分钟。
+  // 添加/编辑时不逐个实测：一个源几十上百条，<video> 试播要几分钟。
   // 原文先落盘，用户想筛掉死链可以点「设置 → 更新播放源」，那条链路会做实测。
   if (nativeBridge) {
-    await nativeBridge.postMessage({ action: 'save', file, content: raw });
+    await nativeBridge.postMessage({ action: 'save', file: source.file, content: raw });
   } else {
     const ov = readPlaylistOverrides();
-    ov[id] = raw;
+    ov[source.id] = raw;
     try { localStorage.setItem(PLAYLIST_OVERRIDES_KEY, JSON.stringify(ov)); } catch (e) {}
   }
+  return channels.length;
+}
 
-  state.sources.push({
+async function addCustomSource(name, url) {
+  const id = makeSourceId();
+  const source = {
     id, name, type: 'custom', builtin: false, enabled: true,
-    file, url, addedAt: Date.now(), channelCount: channels.length
-  });
+    file: 'playlists/custom-' + id + '.m3u', url, addedAt: Date.now()
+  };
+  const count = await writePlaylist(source, url);
+  source.channelCount = count;
+  state.sources.push(source);
   await saveLocalSources(state.sources.filter((x) => !x.builtin));
   await refreshAfterSourceChange();
-  return channels.length;
+  return count;
+}
+
+/* 编辑自定义源：改名、换链接。链接变了就重新下载清单，没变只改元数据 */
+async function updateCustomSource(source, name, url) {
+  const urlChanged = url !== source.url;
+  let count = source.channelCount;
+  if (urlChanged) {
+    count = await writePlaylist(source, url);
+    // 网页版的旧覆盖快照按 id 存，直接覆盖即可；App 侧是同一个文件名，覆盖写
+  }
+  source.name = name;
+  source.url = url;
+  source.channelCount = count;
+  await saveLocalSources(state.sources.filter((x) => !x.builtin));
+  await refreshAfterSourceChange();
+  return { count, urlChanged };
 }
 
 async function removeCustomSource(s) {
@@ -1214,6 +1285,20 @@ function renderSourceList() {
     ops.appendChild(sw);
 
     if (!s.builtin) {
+      const ops2 = document.createElement('div');
+      ops2.className = 'src-ops';
+
+      // 编辑：改名 / 换链接。走同一个表单，回填当前值
+      const edit = document.createElement('button');
+      edit.className = 'src-edit';
+      edit.type = 'button';
+      edit.textContent = '编辑';
+      edit.title = '编辑「' + s.name + '」的名称或链接';
+      edit.addEventListener('click', () => {
+        if (typeof window.__editSource === 'function') window.__editSource(s);
+      });
+      ops2.appendChild(edit);
+
       const del = document.createElement('button');
       del.className = 'src-del';
       del.type = 'button';
@@ -1233,7 +1318,8 @@ function renderSourceList() {
         del.disabled = true;
         removeCustomSource(s).catch(() => { del.disabled = false; label(); });
       });
-      ops.appendChild(del);
+      ops2.appendChild(del);
+      ops.appendChild(ops2);
     }
 
     row.append(main, ops);
@@ -1250,34 +1336,60 @@ function bindSourceManager(syncers) {
   const toggle = $('srcAddToggle');
   if (!form || !toggle || !submit) return;
 
-  const setFormOpen = (open) => {
+  // 编辑态：正在改哪个源。null = 新增模式
+  let editing = null;
+
+  const setFormOpen = (open, source) => {
     form.hidden = !open;
+    editing = open ? (source || null) : null;
     toggle.textContent = open ? '收起' : '＋ 添加自定义源';
-    if (open) { msg.textContent = ''; nameEl.focus(); }
+    if (open) {
+      msg.textContent = '';
+      nameEl.value = source ? source.name : '';
+      urlEl.value = source ? source.url : '';
+      submit.textContent = source ? '保存' : '添加';
+      nameEl.focus();
+    } else {
+      nameEl.value = '';
+      urlEl.value = '';
+      submit.textContent = '添加';
+    }
   };
   toggle.addEventListener('click', () => setFormOpen(form.hidden));
   $('srcCancel').addEventListener('click', () => setFormOpen(false));
+  // 行内的 ✎ 也走这个表单；渲染层通过 window.__editSource 触发
+  window.__editSource = (source) => setFormOpen(true, source);
 
   submit.addEventListener('click', async () => {
     const name = nameEl.value.trim();
     const url = urlEl.value.trim();
     if (!name) { msg.textContent = '先给这个源起个名字'; nameEl.focus(); return; }
     if (!/^https?:\/\//i.test(url)) { msg.textContent = '链接要以 http:// 或 https:// 开头'; urlEl.focus(); return; }
-    if (state.sources.some((s) => s.url === url)) { msg.textContent = '这个链接已经加过了'; return; }
+    // 查重时排除自己：编辑不改链接是合法操作
+    if (state.sources.some((s) => s !== editing && s.url === url)) {
+      msg.textContent = '这个链接已经加过了';
+      return;
+    }
 
     submit.disabled = true;
-    msg.textContent = '下载清单…';
+    msg.textContent = editing && url !== editing.url ? '重新下载清单…' : '下载清单…';
     try {
-      const n = await addCustomSource(name, url);
-      nameEl.value = '';
-      urlEl.value = '';
-      setFormOpen(false);
-      toast('已添加源「' + name + '」：' + n + ' 个频道');
+      if (editing) {
+        const { count, urlChanged } = await updateCustomSource(editing, name, url);
+        setFormOpen(false);
+        toast(urlChanged
+          ? '已更新源「' + name + '」：' + count + ' 个频道'
+          : '已改名「' + name + '」');
+      } else {
+        const n = await addCustomSource(name, url);
+        setFormOpen(false);
+        toast('已添加源「' + name + '」：' + n + ' 个频道');
+      }
     } catch (e) {
       // 网页/PWA 最常见的失败是跨域（源站不给 Access-Control-Allow-Origin），
       // 这里把话说清楚，免得以为是链接写错了
       const text = String((e && e.message) || e);
-      msg.textContent = '添加失败：' + text +
+      msg.textContent = (editing ? '保存失败：' : '添加失败：') + text +
         (/Failed to fetch|NetworkError|跨域/i.test(text) ? '（源站不允许跨域，App 内添加不受此限制）' : '');
     }
     submit.disabled = false;
@@ -2208,10 +2320,13 @@ function playChannel(ch, src, auto) {
   applyVolume(curVol(), false);
 
   // 内嵌版优先：libmpv 能吃 FLV / 组播转单播 / HEVC，可播率比 <video> 高一截
+  // 播放地址走 resolvePlayUrl：App 内把央视频地址改到本地中继，网页版原样返回。
+  // state.current 仍记原始地址，收藏/历史/换线路都按原地址对得上。
+  const playUrl = resolvePlayUrl(ch.url);
   if (hasEmbeddedPlayer) {
-    mpvPlay(ch.url);
+    mpvPlay(playUrl);
   } else {
-    startBrowserPlay(ch.url);
+    startBrowserPlay(playUrl);
   }
 }
 
@@ -2755,8 +2870,8 @@ $('retry').addEventListener('click', () => {
   setOverlay('正在重试…', state.current.url, false);
   resetPlayer();
   enablePause(true);
-  if (hasEmbeddedPlayer) mpvPlay(state.current.url);
-  else startBrowserPlay(state.current.url);
+  if (hasEmbeddedPlayer) mpvPlay(resolvePlayUrl(state.current.url));
+  else startBrowserPlay(resolvePlayUrl(state.current.url));
 });
 
 /* 暂停：内嵌走 mpv，网页版走 <video>，同一个按钮 */
