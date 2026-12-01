@@ -216,14 +216,16 @@ async function loadAllSources() {
   aggLoaded = true;
 }
 
-/* 高清台标映射：CCTV-1..17 / CCTV5+ / CGTN 系列 */
+/* 高清台标映射：CCTV-1..17 / CCTV5+ / CGTN 系列（fanmingming/live 仓库，
+ * 经 fastly.jsdelivr 镜像出图；live.fanmingming.com 主站当前网络不可达） */
+const PREMIUM_LOGO_BASE = 'https://fastly.jsdelivr.net/gh/fanmingming/live@master/tv/';
 function premiumLogo(name) {
   const n = String(name || '').toUpperCase().replace(/[\s-]/g, '');
   const m = /^CCTV(\d{1,2})(\+?)(?![A-Za-z0-9])/.exec(n);   // 负向断言：CCTV4K超高清 不误配 CCTV4 台标
-  if (m) return 'https://live.fanmingming.com/tv/CCTV' + m[1] + m[2] + '.png';
+  if (m) return PREMIUM_LOGO_BASE + 'CCTV' + m[1] + encodeURIComponent(m[2]) + '.png';
   if (/^CGTN/.test(n)) {
-    if (/^CGTNDOC/.test(n)) return 'https://live.fanmingming.com/tv/CGTNDOC.png';
-    return 'https://live.fanmingming.com/tv/CGTN.png';
+    if (/^CGTNDOC/.test(n)) return PREMIUM_LOGO_BASE + 'CGTNDOC.png';
+    return PREMIUM_LOGO_BASE + 'CGTN.png';
   }
   return '';
 }
@@ -266,13 +268,16 @@ async function loadYspChannels() {
 }
 
 /* …/ysp-cctv1.m3u8 → http://127.0.0.1:<端口>/ysp/cctv1.m3u8
- * 按「ysp-<台号>.m3u8」结尾的形状匹配，不挑主机（2026-12-01 起 akira 源已删，
- * 清单里央视频线路仍沿用这个 URL 形状）；只接管 yspIds 里的台，
+ * 按「ysp-<台号>.m3u8」结尾的形状匹配，不挑主机（历史自定义源里可能有旧写法）；
+ * 内置清单用的是相对地址 /ysp/<台号>.m3u8，静态服务原生路由，这里只负责补全成
+ * 绝对地址（mpv loadfile 不认相对路径）。两种形态都只接管 yspIds 里的台，
  * 会员台（ysp-vip-*）中继不做，改了反而播不了 */
 function resolvePlayUrl(url) {
   if (!window.__yspRelay || !yspIds) return url;
   const path = String(url || '').split('?')[0];
-  const m = /ysp-([a-z0-9]+)\.m3u8$/.exec(path);
+  let m = /^\/ysp\/([a-z0-9]+)\.m3u8$/.exec(path);
+  if (m && yspIds.has(m[1])) return location.origin + path;
+  m = /ysp-([a-z0-9]+)\.m3u8$/.exec(path);
   if (!m || !yspIds.has(m[1])) return url;
   return location.origin + '/ysp/' + m[1] + '.m3u8';
 }
@@ -694,22 +699,8 @@ function showAuthGate() {
 
 /* ---------- 启动 ---------- */
 
-/* https 自动跳回 http 版：https 页面会被浏览器「自动升级失败即拦截」 http 媒体
-   （Safari 最严格），http 入口才能播全量源。仅本站域名触发；sessionStorage 防循环
-   （Chrome 会把 http 导航强升回 https，跳过一次后落在 https 就不再跳、走 https 提示）。 */
-function redirectIfHttps() {
-  if (location.protocol !== 'https:') return false;
-  if (location.hostname !== '***REDACTED***') return false;
-  try {
-    if (sessionStorage.getItem('kaitai-http-jump') === '1') return false;
-    sessionStorage.setItem('kaitai-http-jump', '1');
-    location.replace('http://***REDACTED***' + location.pathname + location.search);
-    return true;
-  } catch (e) { return false; }
-}
-
 function boot() {
-  if (redirectIfHttps()) return;
+  initApp();
   if (!authPassed()) {
     // 密码门挡在最前：页面其余逻辑不初始化（列表/播放都不加载）
     $('count').textContent = '未解锁';
@@ -2088,7 +2079,7 @@ const EPG_TTL = 30 * 60 * 1000;
 
 function epgAddress() {
   return (state.playlistMeta && state.playlistMeta.tvgUrl) ||
-    'https://***REDACTED***/akira/playback.xml';
+    'https://fastly.jsdelivr.net/gh/fanmingming/live@master/e.xml';
 }
 
 /* XMLTV 时间：20261124001500 +0800 → 本地时间戳 */
@@ -2213,7 +2204,10 @@ async function renderEpg() {
     return;
   }
   if (seq !== epgSeq) return;
-  const list = epg.map.get(normName(cur.name)) || [];
+  // 匹配键两级：先 tvg-id（清单里已对齐 fanmingming e.xml 的 id，如 CCTV1综合→CCTV1），
+  // 再退频道显示名（卫视类两者本就一致；4K 后缀会被 normName 归一化掉）
+  const list = epg.map.get(normName(cur.tvgId)) ||
+    epg.map.get(normName(cur.name)) || [];
   if (!list.length) {
     box.innerHTML = '<div class="epg-head"><span>节目单 · ' + escapeHtml(cur.name) +
       '</span><span class="epg-sub">暂无数据</span></div>';
@@ -2529,7 +2523,7 @@ function failPlayback(detail) {
       '这个频道是 http:// 开头的流，浏览器会拦截 https 页面里的明文媒体（mixed content）。' +
       '点下面按钮切到 http 版即可播放全部频道，建议重新「添加到主屏幕」收藏 http 地址。',
       true,
-      { href: 'http://***REDACTED***', text: '→ 切换到 http 版（可播全部频道）' }
+      { href: 'http://' + location.host + location.pathname, text: '→ 切换到 http 版（可播全部频道）' }
     );
     return;
   }

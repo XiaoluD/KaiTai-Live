@@ -1,6 +1,6 @@
 {
   "updated": "2026-12-01",
-  "note": "这里只放「内置源」（随包发布、只读）。用户自己加的源另存一份：App 落盘到 playlists/sources-local.json，网页/PWA 存 localStorage，启动时合并进 state.sources。字段含义——builtin:内置源，不可删除；enabled:是否参与聚合，false 的源不加载但保留配置；default:聚合频道默认走这个源的线路；file:相对 web/ 的清单路径（App 写盘只允许 playlists/ 下的扁平文件名）；url:远程地址，有它才支持「更新源」一键重拉（远程未上线时自动回落随包清单）；sync:启动时静默比对远程清单；trusted:服务端已验过，更新时跳过客户端实测。历史源「全网聚合」（akira，667 台自托管聚合清单）已于 2026-12-01 从代码层移除。",
+  "note": "这里只放「内置源」（随包发布、只读、无远程地址——不参与「更新源」，数据全部离线随包）。用户自己加的源另存一份：App 落盘到 playlists/sources-local.json，网页/PWA 存 localStorage，启动时合并进 state.sources。字段含义——builtin:内置源，不可删除；enabled:是否参与聚合，false 的源不加载但保留配置；default:聚合频道默认走这个源的线路；file:相对 web/ 的清单路径（App 写盘只允许 playlists/ 下的扁平文件名）；url:远程地址（仅自定义源可配），有它才支持「更新源」一键重拉；sync:启动时静默比对远程清单；trusted:服务端已验过，更新时跳过客户端实测。台标与 EPG 用 fanmingming/live 公开仓库（fastly.jsdelivr 镜像）。历史源「全网聚合」（akira，667 台自托管聚合清单）已于 2026-12-01 从代码层移除。",
   "sources": [
     {
       "id": "cctv",
@@ -10,9 +10,7 @@
       "default": true,
       "enabled": true,
       "file": "playlists/cctv.m3u",
-      "url": "https://***REDACTED***/playlists/cctv.m3u",
-      "trusted": false,
-      "note": "默认源 | 63 台：央视频公开频道 30（CCTV1-17 / 5+ / 4K / CGTN 六套 / CETV1 / 国学）+ 全国卫视 33 | 10 个会员剧场台匿名接口不可播，未收录 | App 内央视频线路走本地中继（YspRelay）"
+      "note": "默认源 | 63 台：央视频公开频道 30（CCTV1-17 / 5+ / 4K / CGTN 六套 / CETV1 / 国学）+ 全国卫视 33 | 央视频线路是 App 内置中继（YspRelay）的相对地址 /ysp/<台>.m3u8，网页版需路由 /ysp/* 才可播 | 10 个会员剧场台匿名接口不可播，未收录"
     }
   ]
 }
