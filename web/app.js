@@ -3274,7 +3274,8 @@ function fillChannelSelect(selId) {
   if (!sel) return;
   if (!ruleChansData) {
     if (!state.aggregated.length) return;   // 频道还没聚合完，下次抽屉打开再填
-    const favNames = state.favs.map((k) => k.split('::').pop());
+    // 分组规则（2026-12-01 用户指定）：★收藏 置顶；央视频按 CCTV1→N 编号序；
+    // 其他分类按「频道热度」（最近观看次数，无观看记录的按名称自然序兜底）
     const common = [];
     const seen = new Set();
     const push = (c, arr) => {
@@ -3282,19 +3283,23 @@ function fillChannelSelect(selId) {
       seen.add(normName(c.name));
       arr.push(c);
     };
-    push(state.current, common);
-    state.aggregated.filter((c) => favNames.includes(c.name)).forEach((c) => push(c, common));
-    state.history.slice(0, 15).forEach((h) => {
-      push(state.aggregated.find((a) => a.name === h.name), common);
+    state.favs.map((k) => k.split('::').pop()).forEach((n) => {
+      push(state.aggregated.find((a) => a.name === n), common);
     });
-    // 按分类分组（与侧栏分类同口径），组内按名称排序
+    const nat = (a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN', { numeric: true });   // 数字自然序：CCTV1 < CCTV2 < CCTV13
+    // 频道热度：history 是去重的最近观看序列，位置越靠前越热（index 0 → 30 分，无记录 → 0 分）
+    const heatOf = (name) => {
+      const i = state.history.findIndex((h) => h.name === name);
+      return i < 0 ? 0 : 30 - i;
+    };
     const cats = categoryOrder().filter((c) => state.aggregated.some((a) => a.cat === c));
-    let html = '<optgroup label="★ 常用">' +
+    let html = common.length ? '<optgroup label="★ 收藏">' +
       common.map((c) => '<option value="' + esc(normName(c.name)) + '">' + esc(c.name) + '</option>').join('') +
-      '</optgroup>';
+      '</optgroup>' : '';
     cats.forEach((cat) => {
-      const list = state.aggregated.filter((a) => a.cat === cat)
-        .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+      const list = state.aggregated.filter((a) => a.cat === cat);
+      if (cat === CNY_CAT) list.sort(nat);
+      else list.sort((a, b) => heatOf(b.name) - heatOf(a.name) || nat(a, b));
       html += '<optgroup label="' + esc(cat) + '">' +
         list.map((c) => '<option value="' + esc(normName(c.name)) + '">' + esc(c.name) + '</option>').join('') +
         '</optgroup>';
@@ -3688,29 +3693,41 @@ function setupRecording() {
     const ch = chans.find((c) => normName(c.name) === sel2.value);
     const t = $('ruleTime').value;
     const dur = Math.max(5, +$('ruleDur').value || 30);
+    const days = $('ruleDays') ? $('ruleDays').value : 'once';
     if (!ch) { toast('请先选一个频道'); return; }
-    if (!t) { toast('请设置每天的开播时间'); return; }
-    // 按节目单生成标题：优先点选的节目行，其次按时间查节目表，最后回退频道名
-    let title = ch.name + ' 定时录制';
-    if (sel2._epgTitle) {
-      title = sel2._epgTitle + '（' + t + ' ' + ch.name + '）';
-    } else {
-      try {
-        const epg = await loadEpg();
-        const key = normName(ch.tvgId) || normName(ch.name);
-        const list = epg.map.get(key) || epg.map.get(normName(ch.name)) || [];
-        const [hh, mm] = t.split(':').map(Number);
-        const noon = new Date(); noon.setHours(hh, mm, 0, 0);
-        const hit = list.find((p) => Math.abs(p.start - noon.getTime()) < 25 * 60000);
-        if (hit && hit.title) title = hit.title + '（' + t + ' ' + ch.name + '）';
-      } catch (e) { /* 无节目表照常建规则 */ }
+    if (!t) { toast('请设置开播时间'); return; }
+    // 按时间查节目表：拿节目名 + 实际起止（判断「已开播且未播完」要用 stop）
+    const [hh, mm] = t.split(':').map(Number);
+    const target = (() => { const d = new Date(); d.setHours(hh || 0, mm || 0, 0, 0); return d.getTime(); })();
+    let epgHit = null;
+    try {
+      const epg = await loadEpg();
+      const key = normName(ch.tvgId) || normName(ch.name);
+      const list = epg.map.get(key) || epg.map.get(normName(ch.name)) || [];
+      epgHit = list.find((p) => Math.abs(p.start - target) < 25 * 60000) || null;
+    } catch (e) { /* 无节目表照常建规则 */ }
+    // 标题：优先点选的节目行，其次节目表命中，最后回退频道名
+    const title = sel2._epgTitle
+      ? sel2._epgTitle + '（' + t + ' ' + ch.name + '）'
+      : (epgHit && epgHit.title ? epgHit.title + '（' + t + ' ' + ch.name + '）' : ch.name + ' 定时录制');
+    const url = resolvePlayUrl(ch.url);
+
+    // 开始时间已过但节目还在播：直接立即录制剩余部分到节目结束（用户 2026-12-01 指定）。
+    // 仅一次不落规则（任务已在列表里）；每天/工作日/周末仍建规则供后续日期使用
+    if (epgHit && epgHit.start <= Date.now() && epgHit.stop > Date.now()) {
+      const remainSec = Math.round((epgHit.stop - Date.now()) / 1000) + 240;
+      const [, err] = await recCreate(url, ch.name, title, Date.now(), remainSec);
+      if (days !== 'once') {
+        recAddRule({ channel: ch.name, url, tvgId: ch.tvgId || '', title, timeHM: t, durMin: dur, days });
+      }
+      toast(err ? '创建失败：' + err
+        : '节目已开播，直接开始录制剩余 ' + Math.max(1, Math.round((epgHit.stop - Date.now()) / 60000)) + ' 分钟：' + title);
+      if (!err) { updateRecBadge(); refreshRecDrawer(); } else { refreshRecDrawer(); }
+      return;
     }
-    recAddRule({
-      channel: ch.name, url: resolvePlayUrl(ch.url), tvgId: ch.tvgId || '',
-      title, timeHM: t, durMin: dur,
-      days: $('ruleDays') ? $('ruleDays').value : 'once',
-    });
-    const daysTxt = REC_DAYS_LABEL[($('ruleDays') && $('ruleDays').value) || 'once'] || '仅一次';
+
+    recAddRule({ channel: ch.name, url, tvgId: ch.tvgId || '', title, timeHM: t, durMin: dur, days });
+    const daysTxt = REC_DAYS_LABEL[days] || '仅一次';
     toast('已添加定时规则：' + title + '（' + daysTxt + '，到点自动录）');
     refreshRecDrawer();   // 任务列表 + 规则区一起刷新（v1.3.2 只刷规则区，列表停留旧状态）
   });
