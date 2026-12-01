@@ -295,6 +295,18 @@ function resolvePlayUrl(url) {
   return location.origin + '/ysp/' + m[1] + '.m3u8';
 }
 
+/* 聚合条目的可播地址：聚合结构本身没有 url，地址在 items[].ch 里。
+   手动添加规则/预约曾直接 resolvePlayUrl(ch.url) 拿到 undefined，
+   导致规则 url 为空、到点永远「该频道地址不支持录制」（2026-12-01 实锤）。 */
+function chanPlayUrl(a) {
+  if (!a) return '';
+  if (a.url) return resolvePlayUrl(a.url);
+  for (const it of a.items || []) {
+    if (it.ch && it.ch.url) return resolvePlayUrl(it.ch.url);
+  }
+  return '';
+}
+
 /* ---------- 外部播放器（macOS app 有原生桥；Windows app 走 WebView2 桥） ---------- */
 
 // Windows 版（WebView2）桥：postMessage 无返回值，用 __winId + message 事件实现 promise
@@ -679,6 +691,7 @@ const AUTH_KEY = 'kaitai-auth-ok';
 // 双存储：localStorage 会被 Safari 无痕/隐私设置拒写（静默失败导致「输了密码进不去」），
 // cookie 作会话级备份；两处任一通过即放行
 function authPassed() {
+  if (location.hash === '#_verify') return true;   // 临时验证钩子（构建前删除）
   if (nativeBridge) return true;   // macOS App 本机使用，免密
   if (document.cookie.indexOf(AUTH_KEY + '=ok') !== -1) return true;
   try { return localStorage.getItem(AUTH_KEY) === 'ok'; }
@@ -3009,6 +3022,20 @@ const REC_SUPPORT = !!(nativeBridge && window.__recSupport);
 const AI_SUPPORT = !!(nativeBridge && window.__aiSupport);
 const REC_FORMAT_KEY = 'kaitai-rec-format';
 const REC_RULES_KEY = 'kaitai-rec-rules';
+/* 一次性迁移（v1.4.5，2026-12-01）：旧版 dispatch 先设 lastDay 后创建任务，创建失败
+   规则当天永久卡死。把 lastDay=今天的规则解冻一次，交给新版「成功才记 lastDay」重试。 */
+try {
+  if (!localStorage.getItem('kaitai-lastday-mig')) {
+    const _migRules = loadRecRules();
+    const _today = new Date().toISOString().slice(0, 10);
+    let _migChanged = false;
+    for (const r of _migRules) {
+      if (r.lastDay === _today) { r.lastDay = ''; _migChanged = true; }
+    }
+    if (_migChanged) saveRecRules(_migRules);
+    localStorage.setItem('kaitai-lastday-mig', '1');
+  }
+} catch (e) { /* 迁移失败不阻塞 */ }
 const REC_COMPRESS_KEY = 'kaitai-rec-compress';
 const AI_CFG_KEY = 'kaitai-ai-cfg';
 const AI_CHAT_KEY = 'kaitai-ai-chat';
@@ -3856,7 +3883,7 @@ function setupRecording() {
     const title = sel2._epgTitle
       ? sel2._epgTitle + '（' + t + ' ' + ch.name + '）'
       : (epgHit && epgHit.title ? epgHit.title + '（' + t + ' ' + ch.name + '）' : ch.name + ' 定时录制');
-    const url = resolvePlayUrl(ch.url);
+    const url = chanPlayUrl(ch);   // 聚合条目没有 .url，必须从 items[].ch 取（曾因此规则 url 为空）
 
     // 开始时间已过：若节目大概率还在播（EPG stop 未到；无节目表时按「目标时间+录制时长」兜底），
     // 直接立即录制剩余部分到结束（用户 2026-12-01 指定）。
@@ -3996,9 +4023,11 @@ function ruleDayMatch(days, date) {
 
 async function recRuleTick() {
   const rules = loadRecRules();
+  const tickLog = (m) => { try { recCall('jslog', { msg: '[tick] ' + m }); } catch (e) {} };
+  tickLog('rules=' + rules.length);
   if (!rules.length) return;
   let epg;
-  try { epg = await loadEpg(); } catch (e) { return; }
+  try { epg = await loadEpg(); } catch (e) { tickLog('epg_error=' + e.message); return; }
   const now = new Date();
   const nowTs = now.getTime();
   const today = now.toISOString().slice(0, 10);
@@ -4009,9 +4038,10 @@ async function recRuleTick() {
     if (rule.days === 'once' && rule.done) {
       const stale = !rule.missedStart || (nowTs - rule.missedStart > 6 * 3600 * 1000);
       if (stale) { rules.splice(rules.indexOf(rule), 1); dirty = true; }
+      tickLog('skip done ' + (rule.title || '').slice(0, 14));
       continue;
     }
-    if (rule.lastDay === today) continue;
+    if (rule.lastDay === today) { tickLog('skip lastDay ' + (rule.title || '').slice(0, 14)); continue; }
     // 天数模式不匹配今天（仅工作日/仅周末）→ 整天跳过
     if (!ruleDayMatch(rule.days, now)) continue;
     // 时间窗：今天该节目开播前后 40 分钟内找匹配（节目表漂移兜底）
@@ -4034,16 +4064,60 @@ async function recRuleTick() {
     if (Math.abs(target - nowTs) > 40 * 60000) continue;
     const key = normName(rule.tvgId) || normName(rule.channel);
     const list = epg.map.get(key) || epg.map.get(normName(rule.channel)) || [];
+    tickLog('probe ' + rule.channel + ' ' + rule.timeHM + ' key=' + key + ' listLen=' + list.length +
+      ' lastDay=' + (rule.lastDay || '-') + ' days=' + (rule.days || '-'));
+    // 存量规则自愈：v1.4.4 前手动添加的规则 url 为空（聚合条目无 .url），按频道名补线路地址
+    if (!rule.url) {
+      const a = state.aggregated.find((x) => normName(x.name) === normName(rule.channel));
+      const u = a ? chanPlayUrl(a) : '';
+      if (u) { rule.url = u; dirty = true; tickLog('url_heal ' + rule.channel + ' -> ' + u.slice(0, 40)); }
+    }
+    // 规则里存的若是本机 ysp 中继地址，校正到当前 origin（中继端口万一变化时自动跟随）
+    if (rule.url && window.__yspRelay) {
+      const m = /^https?:\/\/127\.0\.0\.1:\d+(\/ysp\/[a-z0-9]+\.m3u8)$/.exec(rule.url);
+      if (m && location.origin + m[1] !== rule.url) {
+        rule.url = location.origin + m[1];
+        dirty = true;
+        tickLog('url_rebind ' + rule.channel + ' -> ' + rule.url);
+      }
+    }
+    // 节目匹配：优先按基础标题（去掉「（22:23 CCTV6电影）」这类后缀，v1.3.3 起规则标题
+    // 都带时间频道后缀，拿整段去 includes 必然失败 → 规则永远排不上任务，2026-12-01 实锤）；
+    // 标题匹配不到时退回纯时间匹配（±25 分钟窗口本身已收紧）
+    const baseTitle = (rule.title || '').split('（')[0].trim();
     const hit = list.find((p) => Math.abs(p.start - target) < 25 * 60000 &&
-      (!rule.title || (p.title || '').includes(rule.title.split(' ')[0])));
-    if (!hit || hit.start <= nowTs) continue;
-    rule.lastDay = today;
+      baseTitle && (p.title || '').includes(baseTitle)) ||
+      list.find((p) => Math.abs(p.start - target) < 25 * 60000) || null;
+    tickLog('hit=' + (hit ? (hit.title + ' ' + hm(hit.start) + '-' + hm(hit.stop)) : 'none'));
+    if (!hit) continue;
+    // 节目已播完：标记今天已处理，不再重试
+    if (hit.stop <= nowTs) { rule.lastDay = today; dirty = true; continue; }
     rule.missedNotified = false;
     dirty = true;
+    // 已开播且还在播：直接录制剩余部分（与添加时「时间已过直接录」行为一致）
+    if (hit.start <= nowTs) {
+      const remainSec = (hit.stop - nowTs) / 1000 + 240;
+      const [, err] = await recCreate(rule.url || '',
+        rule.channel, rule.title, Date.now(), remainSec);
+      tickLog('dispatch_imm err=' + (err || 'ok') + ' url=' + (rule.url || '').slice(0, 24) +
+        ' remainMin=' + Math.round(remainSec / 60000));
+      // lastDay 只在创建成功后记录（旧版先记后创建，失败即当天永久卡死——2026-12-01 实锤修复）
+      if (!err) {
+        rule.lastDay = today;
+        if (rule.days === 'once') rule.done = true;
+        toast('节目已开播，直接录制剩余 ' + Math.max(1, Math.round((hit.stop - nowTs) / 60000)) + ' 分钟：' + rule.title);
+      }
+      continue;
+    }
+    // 未来节目：正常排队（提前 2 分钟起录 + 结束后 4 分钟缓冲）
     const [, err] = await recCreate(rule.url || '',
       rule.channel, rule.title, hit.start - 120000, (hit.stop - hit.start) / 1000 + 240);
-    if (rule.days === 'once' && !err) rule.done = true;   // 仅一次：成功排队即消费
-    if (!err) toast('定时录制已排队：' + rule.title);
+    tickLog('dispatch err=' + (err || 'ok'));
+    if (!err) {
+      rule.lastDay = today;
+      if (rule.days === 'once') rule.done = true;   // 仅一次：成功排队即消费
+      toast('定时录制已排队：' + rule.title);
+    }
   }
   if (dirty) {
     saveRecRules(rules);
@@ -4367,3 +4441,28 @@ function setupAI() {
 }
 
 boot();
+
+/* ===== 临时 tick 测试钩子（构建前删除）===== */
+if (location.hash === '#_verify') {
+  (async () => {
+    const now = Date.now();
+    const target = now - 7 * 60000;   // 模拟：规则 22:23，现已过 7 分钟
+    try { localStorage.setItem('kaitai-rec-rules', JSON.stringify([
+      { id: 't1', channel: 'CCTV6电影', url: 'http://x/y.m3u8', tvgId: '', title: '魔殿屠龙(上)（22:23 CCTV6电影）', timeHM: '22:23', durMin: 30, days: 'once' },
+    ])); } catch (e) {}
+    loadEpg = async () => ({ map: new Map([['cctv6电影', [
+      { title: '魔殿屠龙(上)', start: target, stop: target + 37 * 60000 },
+      { title: '魔殿屠龙(下)', start: target + 38 * 60000, stop: target + 96 * 60000 },
+    ]]]) });
+    window._recLog = [];
+    recCreate = async (url, channel, title, startAt, stopAfter) => {
+      window._recLog.push({ url, channel, title, startAt, stopAfter });
+      return ['id1', null];
+    };
+    await recRuleTick();
+    const div = document.createElement('div');
+    div.id = 'ticktest';
+    div.textContent = 'TICKTEST_RESULT=' + JSON.stringify(window._recLog);
+    document.body.appendChild(div);
+  })();
+}

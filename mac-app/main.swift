@@ -307,9 +307,17 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "jslog":
             // 网页 JS 错误回传（window.onerror / unhandledrejection / setup 失败）：
-            // WKWebView 里 JS 静默挂掉排查全靠统一日志
+            // WKWebView 里 JS 静默挂掉排查全靠统一日志；同时落盘 tick.log 便于 CLI 读取
             let msg = body["msg"] as? String ?? "?"
             NSLog("[IPTV][JS] %@", msg)
+            let tickLog = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("KaiTai/tick.log", isDirectory: false)
+            let line = "[\(Date())] \(msg)\n"
+            if let data = line.data(using: .utf8) {
+                if FileManager.default.fileExists(atPath: tickLog.path) {
+                    if let fh = FileHandle(forWritingAtPath: tickLog.path) { fh.seekToEndOfFile(); fh.write(data); fh.closeFile() }
+                } else { try? data.write(to: tickLog) }
+            }
             reply(["ok": true], nil)
 
         // ---- 录制任务（仅内嵌版；RecordingManager 单例内部自带并发/磁盘闸）----
