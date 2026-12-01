@@ -451,7 +451,7 @@ window.__kaitaiMenu = function (action) {
     case 'pause': $('pause').click(); break;
     case 'retry': $('retry').click(); break;
     case 'copy':
-      if (state.current) navigator.clipboard.writeText(state.current.url);
+      if (state.current) navigator.clipboard.writeText(absChannelUrl(state.current.url));
       break;
     case 'settings': $('settingsBtn').click(); break;
     // 源管理（2026-12-02 菜单「频道 → 源管理…」，原侧边栏按钮已移除）
@@ -490,8 +490,15 @@ window.__kaitaiMenu = function (action) {
 
 // 原生「在浏览器打开」先取当前直链，再交给 NSWorkspace
 window.__kaitaiCurrentURL = function () {
-  return state.current ? state.current.url : '';
+  return state.current ? absChannelUrl(state.current.url) : '';
 };
+
+/* 相对地址（内置清单的 /ysp/…）补全为绝对地址：复制直链 / 浏览器打开都用它，
+ * 否则剪贴板里是一条没有主机的半截链接 */
+function absChannelUrl(url) {
+  const u = String(url || '');
+  return /^\/[^/]/.test(u) ? location.origin + u : u;
+}
 
 // 原生 → 网页 的回调入口（main.swift 用 evaluateJavaScript 调它）
 window.__mpv = function (kind, text) {
@@ -2620,7 +2627,9 @@ function parseM3U(text, meta) {
     }
     if (line.startsWith('#')) continue;
 
-    if (pending && /^[a-z][a-z0-9+.-]*:\/\//i.test(line)) {
+    // 接受两种地址：绝对 URL（scheme://…）与站内相对路径（/ysp/…，App 内置中继的
+    // 内置清单写法；web 版同样能解析，只是播放需要 /ysp/* 网关）。其余行视为坏行丢弃
+    if (pending && (/^[a-z][a-z0-9+.-]*:\/\//i.test(line) || /^\/[^/]/.test(line))) {
       pending.url = line;
       out.push(pending);
       pending = null;
@@ -2807,14 +2816,16 @@ document.addEventListener('keydown', (e) => {
   focusSearch();
 });
 
-/* 告诉原生层「现在是不是在搜索框里打字」：输入法候选阶段按的字母键
- * 必须放行给输入法，不能被快捷键兜底吞掉。 */
+/* 告诉原生层「现在是不是在打字」：输入法候选阶段按的字母键
+ * 必须放行给输入法，不能被快捷键兜底吞掉。
+ * 2026-12-02 从只盯搜索框改为盯所有可编辑元素——源管理表单/设置项里
+ * 打「tst」被当成快捷键、URL 里的数字触发切台，都是只豁免搜索框的漏网。 */
 (function bindEditingState() {
-  const q = $('q');
-  if (!q || !nativeBridge) return;
+  if (!nativeBridge) return;
   const send = (on) => nativeBridge.postMessage({ action: 'editing', on: on }).catch(() => {});
-  q.addEventListener('focus', () => send(true));
-  q.addEventListener('blur', () => send(false));
+  const isEditable = (el) => !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
+  document.addEventListener('focusin', (e) => { if (isEditable(e.target)) send(true); });
+  document.addEventListener('focusout', (e) => { if (isEditable(e.target)) send(false); });
 })();
 
 /* 键盘归一化（2026-11-30 修「所有快捷键都不生效」）：
