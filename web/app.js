@@ -4942,6 +4942,11 @@ async function watchConnect(info) {
     if (m.t === 'chat') watchChatLine(who, m.text, false);
     else if (m.t === 'switch' && !WATCH.isHost) watchFollowSwitch(m.channel);
     else if (m.t === 'now' && !WATCH.isHost) toast('房主正在看：' + m.channel);
+    else if (m.t === 'bye' && !WATCH.isHost) {
+      // 房主离开=房间失去意义（没人切台同步了），成员自动退出。
+      // LiveKit 的 disconnected 只在自己连接断时触发，远端离开不会——必须自己广播
+      watchReset('房主已离开，已自动退出房间');
+    }
   });
   room.on('participantConnected', () => {
     watchRenderMembers();
@@ -5020,7 +5025,10 @@ function setupWatch() {
     $('watchJoin').addEventListener('click', () => watchCreateOrJoin('/join'));
     $('watchCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') watchCreateOrJoin('/join'); });
     $('watchMic').addEventListener('click', watchToggleMic);
-    $('watchLeave').addEventListener('click', () => watchReset('已离开房间'));
+    $('watchLeave').addEventListener('click', () => {
+      if (WATCH.isHost) watchSendRaw({ t: 'bye' });   // 房主离开 → 通知全员自动退出
+      watchReset('已离开房间');
+    });
     $('watchCopy').addEventListener('click', () => {
       if (!WATCH.code) return;
       navigator.clipboard.writeText('【开台直播·一起看】房间码：' + WATCH.code
