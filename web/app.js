@@ -375,6 +375,8 @@ async function probeNative() {
 async function probePlayers() {
   const r = await probeNative();
   hasEmbeddedPlayer = r.embedded;
+  const pb = $('pipBtn');
+  if (pb) pb.hidden = !hasEmbeddedPlayer;   // 画中画是原生悬浮窗，网页/PWA 没有这个能力
   if (r.version) window.__appVersion = r.version;
   return r.players;
 }
@@ -410,6 +412,8 @@ async function togglePip() {
   if (!hasEmbeddedPlayer) { toast('画中画仅内嵌版（App）支持'); return; }
   if (!mpvOn && !pipOn) { toast('还没有在播的频道'); return; }
   pipOn = !pipOn;
+  const pb = $('pipBtn');
+  if (pb) pb.classList.toggle('on', pipOn);
   await mpvCall('pip', { on: pipOn });
   if (!pipOn) {
     mpvLastRect = '';      // 强制重发主窗口 rect，播放视图回到 #screen
@@ -2760,6 +2764,14 @@ function parseM3U(text, meta) {
   const lines = text.split(/\r?\n/);
   let pending = null;
 
+  // 同频道同地址的重复行只留第一条（2026-12-02）：
+  // 上游清单常把同一条线路写进两个分组（如 广东体育 体育组 + 广东组，URL 完全一致），
+  // 按频道名聚合后会变成两个「换线路」按钮，点哪个都是同一条流。
+  // 去重键 = normName(name) + url —— 只用 url 会误删「不同频道共用一路流」的条目，
+  // 只用频道名会误删真实的多上游线路（浙江/江苏/深圳卫视各 3 条），两者都不能单用。
+  // 只做读取时过滤，落盘原文不动：上游清单可回溯，更新源后同样生效。
+  const seen = new Set();
+
   // 清单头元数据：#EXTM3U x-tvg-url="…" catchup="append" catchup-source="…"
   if (meta) {
     const head = lines.find((l) => l.trim().startsWith('#EXTM3U'));
@@ -2793,6 +2805,9 @@ function parseM3U(text, meta) {
     // 接受两种地址：绝对 URL（scheme://…）与站内相对路径（/ysp/…，App 内置中继的
     // 内置清单写法；web 版同样能解析，只是播放需要 /ysp/* 网关）。其余行视为坏行丢弃
     if (pending && (/^[a-z][a-z0-9+.-]*:\/\//i.test(line) || /^\/[^/]/.test(line))) {
+      const dupKey = normName(pending.name) + '|' + line;
+      if (seen.has(dupKey)) { pending = null; continue; }   // 同频道同地址的重复行，丢弃
+      seen.add(dupKey);
       pending.url = line;
       out.push(pending);
       pending = null;
@@ -3035,6 +3050,7 @@ function toggleFullscreen() {
 
 // 全屏按钮：toggle（内嵌版走 mpv 原生全屏 + UI 隐藏，网页版走 Fullscreen API）
 $('fullscreen').addEventListener('click', toggleFullscreen);
+$('pipBtn').addEventListener('click', togglePip);
 
 // 网页版：浏览器 Esc 退出全屏时同步移除 UI 隐藏态
 document.addEventListener('fullscreenchange', () => {
