@@ -102,13 +102,15 @@ function renderEpgGrid() {
       const w = right - left;
       if (w < 3) continue;
       const cls = p.stop <= now ? 'past' : (p.start <= now ? 'now' : 'next');
-      blocks += '<div class="eg-block ' + cls + '" style="left:' + left.toFixed(1) + 'px;width:' + Math.max(2, w - 3).toFixed(1) + 'px"' +
+      // 学参考排版：正在播的块带「● 正在播放」红徽标（块宽够才显示）
+      const live = cls === 'now' && w > 96 ? '<span class="eg-live">● 正在播放</span>' : '';
+      blocks += '<div class="eg-block ' + cls + '" style="left:' + left.toFixed(1) + 'px;width:' + Math.max(3, w - 3).toFixed(1) + 'px"' +
         ' data-s="' + p.start + '" data-e="' + p.stop + '" data-t="' + escapeHtml(p.title || '') + '"' +
         ' data-row="' + idx + '" title="' + escapeHtml(a.name + ' ' + hm(p.start) + '–' + hm(p.stop) + ' ' + (p.title || '')) + '">' +
-        (p.title || '') + '</div>';
+        live + (p.title || '') + '</div>';
     }
     rowsHtml += '<div class="eg-row" data-idx="' + idx + '">' +
-      '<div class="eg-chan">' + escapeHtml(a.name) + '</div>' +
+      '<div class="eg-chan"><span class="eg-no">' + (idx + 1) + '</span>' + escapeHtml(a.name) + '</div>' +
       '<div class="eg-track" style="width:' + width + 'px">' + blocks + '</div></div>';
   });
 
@@ -136,7 +138,11 @@ function renderEpgGrid() {
 
   if (!EG.rows.length) {
     grid.innerHTML = '<div class="eg-empty">当前分类的频道没有节目单数据（EPG 覆盖约 112 个主流频道，换到央视/卫视分类试试）</div>';
+    return;
   }
+  // 打开即选中第一个「正在播」的节目，详情条常显（预约/录制快捷入口不用先点块）
+  const firstNow = grid.querySelector('.eg-block.now');
+  if (firstNow) egShowDetail(+firstNow.dataset.s, +firstNow.dataset.e, firstNow.dataset.t, +firstNow.dataset.row);
 }
 
 /* 点节目块 → 底部详情条（频道/时段/简介 + 预约/录制） */

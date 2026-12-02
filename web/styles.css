@@ -1057,15 +1057,24 @@ html[data-theme='dark'] .ec-btn { background: var(--surface-2, rgba(127,127,127,
 .epg-tag.live { background: #e5484d; color: #fff; }
 .epg-tag.re { background: var(--accent-soft); color: var(--accent); }
 
-/* ===== 节目报（多频道时间轴，三件套3） ===== */
-.epg-grid-panel { width: min(92vw, 1080px); max-height: 86vh; display: flex; flex-direction: column; }
-.eg-tools { display: flex; align-items: center; gap: 6px; margin-right: 8px; }
+/* ===== 节目指南（多频道时间轴，三件套3） =====
+   用 #epgGridScrim id 选择器提权：全局 .settings 的 width:760px（预约/录制抽屉用）
+   同 specificity 下后定义会覆盖 .epg-grid-panel，必须压过它 */
+#epgGridScrim .settings.epg-grid-panel {
+  width: min(96vw, 1440px);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;   /* 滚动交给 .eg-scroll，面板自身不滚 */
+}
+.epg-grid-panel .eg-tools { display: flex; align-items: center; gap: 6px; margin-right: 8px; }
 .eg-scroll {
   overflow: auto;                 /* 唯一滚动区：横向（时间）+ 纵向（频道） */
   overscroll-behavior: contain;
   border-top: 1px solid var(--line);
   flex: 1;
-  min-height: 300px;
+  min-height: 360px;
+  max-height: 62vh;
 }
 .eg-grid { position: relative; min-width: 100%; }
 .eg-empty { padding: 30px 20px; font-size: 13px; color: var(--ink-3); text-align: center; }
@@ -1076,7 +1085,7 @@ html[data-theme='dark'] .ec-btn { background: var(--surface-2, rgba(127,127,127,
   border-bottom: 1px solid var(--line);
 }
 .eg-chan {
-  flex: 0 0 180px; width: 180px;
+  flex: 0 0 200px; width: 200px;
   padding: 6px 10px;
   font-size: 12px; font-weight: 600; color: var(--ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1085,6 +1094,11 @@ html[data-theme='dark'] .ec-btn { background: var(--surface-2, rgba(127,127,127,
   text-align: left;
 }
 .eg-chan-head { font-size: 11px; font-weight: 400; color: var(--ink-3); }
+.eg-no {
+  display: inline-block; min-width: 20px; margin-right: 6px;
+  font-size: 10px; font-weight: 400; color: var(--ink-3);
+  text-align: right; font-variant-numeric: tabular-nums;
+}
 .eg-row {
   display: flex; align-items: stretch;
   border-bottom: 1px dashed var(--line);
@@ -1106,7 +1120,7 @@ html[data-theme='dark'] .ec-btn { background: var(--surface-2, rgba(127,127,127,
 .eg-tick span { font-size: 10px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .eg-headrow .eg-tick span { font-size: 11px; color: var(--ink-2); font-weight: 600; }
 .eg-block {
-  position: absolute; top: 4px; bottom: 4px;
+  position: absolute; top: 3px; bottom: 3px;
   border-radius: 6px;
   padding: 3px 8px;
   font-size: 11.5px; line-height: 1.5;
@@ -1114,14 +1128,24 @@ html[data-theme='dark'] .ec-btn { background: var(--surface-2, rgba(127,127,127,
   cursor: pointer;
   background: var(--surface-2, rgba(127,127,127,.12));
   color: var(--ink-2);
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   transition: filter .12s;
 }
 html[data-theme='dark'] .eg-block { background: var(--surface-2, rgba(127,127,127,.2)); }
 .eg-block:hover { filter: brightness(.96); border-color: var(--accent); }
-.eg-block.now { background: var(--accent-soft); color: var(--accent); font-weight: 600; border-color: var(--accent); }
+.eg-block.now {
+  background: var(--accent-soft); color: var(--accent);
+  font-weight: 600; border-color: var(--accent);
+  padding-right: 76px;
+}
 .eg-block.past { opacity: .5; }
 .eg-block.next { background: var(--accent-weak, rgba(64,132,255,.08)); color: var(--ink-2); }
+.eg-live {
+  position: absolute; top: 0; right: 2px;
+  font-size: 9px; font-weight: 600; color: #e5484d;
+  background: var(--surface);
+  border-radius: 4px; padding: 0 3px;
+}
 .eg-nowline {
   position: absolute; top: 30px; bottom: 0; width: 2px;
   background: #e5484d; z-index: 2;
@@ -1135,6 +1159,21 @@ html[data-theme='dark'] .eg-block { background: var(--surface-2, rgba(127,127,12
 .egd-title { font-size: 13px; font-weight: 600; color: var(--ink); }
 .egd-sub { font-size: 11px; font-weight: 400; color: var(--ink-3); margin-left: 8px; }
 .egd-ops { display: flex; gap: 6px; margin-top: 8px; }
+
+/* 节目单面板顶部的单频道横向时间轴（横轴滑动） */
+.epg-mini {
+  position: relative;
+  overflow-x: auto; overflow-y: hidden;
+  padding: 6px 0 8px;
+  margin: 4px 0 6px;
+  border-bottom: 1px dashed var(--line);
+  cursor: default;
+  -webkit-overflow-scrolling: touch;
+}
+.epg-mini-track { position: relative; height: 46px; min-width: 100%; }
+.epg-mini .eg-block { top: 18px; bottom: 6px; height: auto; }
+.epg-mini .eg-tick { top: 0; bottom: 0; }
+.epg-mini .eg-nowline { top: 14px; bottom: 0; }
 
 /* ---------- 频道行：收藏星标 ---------- */
 .fav {

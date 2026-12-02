@@ -1211,6 +1211,59 @@ function epgRowHtml(p, cls, canReplay, now) {
     desc + bar + '</div>' + ops + '</div>';
 }
 
+/* 单频道横向时间轴（节目单面板顶部，横轴滑动）：
+   视野 [now-30min, now+4.5h]，3px/分钟；块点击 past=回看、next=预约、now=滚动列表定位 */
+function epgMiniHtml(list, canReplay, now) {
+  const px = 3;
+  const winStart = now - 30 * 60000;
+  const winEnd = now + 270 * 60000;
+  let ticks = '';
+  for (let t = Math.ceil(winStart / 1800000) * 1800000; t <= winEnd; t += 1800000) {
+    ticks += '<div class="eg-tick" style="left:' + ((t - winStart) / 60000 * px).toFixed(0) + 'px"><span>' + hm(t) + '</span></div>';
+  }
+  let blocks = '';
+  for (const p of list) {
+    if (p.stop <= winStart || p.start >= winEnd) continue;
+    const left = Math.max(0, (p.start - winStart) / 60000 * px);
+    const right = Math.min((winEnd - winStart) / 60000 * px, (p.stop - winStart) / 60000 * px);
+    const w = right - left;
+    if (w < 4) continue;
+    const cls = p.stop <= now ? 'past' : (p.start <= now ? 'now' : 'next');
+    blocks += '<div class="eg-block ' + cls + '" style="left:' + left.toFixed(0) + 'px;width:' + Math.max(3, w - 2).toFixed(0) + 'px"' +
+      ' data-s="' + p.start + '" data-e="' + p.stop + '" data-t="' + escapeHtml(p.title || '') + '"' +
+      ' title="' + escapeHtml(hm(p.start) + '–' + hm(p.stop) + ' ' + (p.title || '')) + '">' +
+      (p.title || '') + '</div>';
+  }
+  const nowLeft = ((now - winStart) / 60000 * px).toFixed(0);
+  return '<div class="epg-mini" id="epgMini">' +
+    '<div class="epg-mini-track" style="width:' + ((winEnd - winStart) / 60000 * px).toFixed(0) + 'px">' +
+    ticks + blocks +
+    '<div class="eg-nowline" style="left:' + nowLeft + 'px"></div>' +
+    '</div></div>';
+}
+
+function epgMiniBind(box, ch, canReplay) {
+  const mini = box.querySelector('#epgMini');
+  if (!mini) return;
+  mini.addEventListener('click', (e) => {
+    const block = e.target.closest('.eg-block');
+    if (!block) return;
+    const start = +block.dataset.s, stop = +block.dataset.e;
+    const title = block.dataset.t || '';
+    if (stop <= Date.now()) {
+      if (canReplay) {
+        playChannel(Object.assign({}, ch, { url: catchupUrl(ch, start, stop) }), state.activeSource, true);
+        setOverlay('回看中', hm(start) + '–' + hm(stop) + ' · ' + ch.name, false);
+      } else toast('该频道不支持回看');
+      return;
+    }
+    if (start > Date.now()) { bookQuick(ch, { start, stop, title }); return; }
+    // 正在播：滚动列表定位到该卡片
+    const card = box.querySelector('.epg-card.now');
+    if (card) box.scrollTop = Math.max(0, card.offsetTop - box.clientHeight / 4);
+  });
+}
+
 let epgSeq = 0;
 let epgDay = 0;   // 节目单日期偏移：0=今天，1..6=未来几天（XMLTV 预载窗口 6 天）
 
@@ -1278,6 +1331,7 @@ async function renderEpg() {
     '<button class="ec-btn day-nav" id="epgDayNext" title="后一天"' + (epgDay >= 6 ? ' disabled' : '') + '>›</button>' +
     (epgDay > 0 ? '<button class="ec-btn day-nav" id="epgDayToday">回到今天</button>' : '') +
     '</div>' +
+    epgMiniHtml(dayListFull, canReplay, now) +
     '<div class="epg-list">' + rows.join('') + '</div>';
 
   // 日期导航：0..6（XMLTV 预载窗口 [now-12h, now+6d]，未来最多 6 天）
@@ -1334,6 +1388,7 @@ async function renderEpg() {
   // 又留出后面几小时可翻）；没有当前节目就停在第一条
   const nowRow = box.querySelector('.epg-card.now');
   box.scrollTop = Math.max(0, (nowRow ? nowRow.offsetTop : 0) - box.clientHeight / 4);
+  epgMiniBind(box, ch, canReplay);
 
   // 「直播中」卡片进度条 30s 刷新（面板关了自动停）
   clearInterval(window.__epgPanelTimer);
