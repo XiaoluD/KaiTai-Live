@@ -686,10 +686,20 @@ extension WKWebView {
 final class DragStripView: NSView {
     private var lastClick = Date.distantPast
 
+    /// 窗口是否处于「最大化铺满」状态（zoom 后 frame ≈ 屏幕可视区）。
+    /// 铺满时 performDrag 没有可移动空间，表现就是「拖不动」；此时拖一下 = 先还原。
+    private var isMaximized: Bool {
+        guard let win = window, let screen = win.screen ?? NSScreen.main else { return false }
+        let vf = screen.visibleFrame
+        return win.frame.width >= vf.width - 1 && win.frame.height >= vf.height - 1
+    }
+
     override func mouseDown(with event: NSEvent) {
         let now = Date()
         if now.timeIntervalSince(lastClick) < 0.35 {
             window?.performZoom(nil)   // 双击：最大化 / 窗口化切换
+        } else if isMaximized {
+            window?.performZoom(nil)   // 铺满状态直接拖：先还原窗口，下一次拖动即正常移动
         } else {
             window?.performDrag(with: event)
         }
