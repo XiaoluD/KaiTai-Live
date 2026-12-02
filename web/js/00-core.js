@@ -306,6 +306,15 @@ function resolvePlayUrl(url) {
   return location.origin + '/ysp/' + m[1] + '.m3u8';
 }
 
+/* 播放地址是否已经指向央视频本地中继（resolvePlayUrl 改写后的形态）。
+ * 只认地址路径里的 /ysp/<台>.m3u8——会员台（ysp-vip-*）不经中继，
+ * 原样返回的官方地址是 …/ysp-<台>.m3u8 形状，不会被误认。
+ * 用途：中继线路失败时的自动重连与原因透传（10-mpv-pip.js __mpv fail）。 */
+function isYspRelayUrl(url) {
+  const path = String(url || '').split('?')[0];
+  return /\/ysp\/[a-z0-9]+\.m3u8$/.test(path);
+}
+
 /* 聚合条目的可播地址：聚合结构本身没有 url，地址在 items[].ch 里。
    手动添加规则/预约曾直接 resolvePlayUrl(ch.url) 拿到 undefined，
    导致规则 url 为空、到点永远「该频道地址不支持录制」（2026-12-01 实锤）。 */

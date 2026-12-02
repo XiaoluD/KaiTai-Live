@@ -206,6 +206,8 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>「一起看」语音连麦需要使用麦克风。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>「一起看」视频通话需要使用摄像头。</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

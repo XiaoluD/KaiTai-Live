@@ -1608,8 +1608,13 @@ html[data-theme='dark'] .eg-block.now {
 #chanOsd.show { opacity: 1; transform: none; }
 
 /* ===== 一起看抽屉 ===== */
+/* 一起看抽屉比通用抽屉更宽更高：视频小窗 + 聊天需要排面 */
+#watchScrim .settings { width: min(920px, 94vw); max-height: 90vh; }
+#watchScrim .settings-body { overflow-y: auto; }
 .watch-sec { font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
 .watch-row { display: flex; gap: 8px; align-items: center; }
+.watch-share-row { flex-wrap: wrap; }
+.watch-share-row .btn { height: 28px; padding: 0 12px; }
 .watch-row .src-input { flex: 1; }
 .watch-row .btn { flex: none; height: 30px; padding: 0 14px; }
 .watch-room-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
@@ -1654,3 +1659,34 @@ html[data-theme='dark'] .eg-block.now {
 }
 .watch-route:hover { border-color: var(--accent); color: var(--accent); }
 .watch-route.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+/* 视频画面区：摄像头/屏幕共享的小窗平铺，抽屉宽度内自动换行 */
+.watch-stage { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.watch-tile {
+  position: relative; width: calc(50% - 4px); min-width: 140px;
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  background: var(--bg);
+}
+.watch-tile video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
+.watch-tile-label {
+  position: absolute; left: 6px; bottom: 6px; padding: 1px 7px;
+  font-size: 11px; line-height: 1.5; border-radius: 6px;
+  background: rgba(0,0,0,.55); color: #fff; max-width: calc(100% - 12px);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.watch-tile.screen video { object-fit: contain; }
+
+/* 设备测试：麦克风音量条 + 摄像头预览 */
+.watch-test-row { display: flex; align-items: center; gap: 8px; }
+.watch-test-row .btn { flex: none; height: 28px; padding: 0 12px; }
+.watch-test-row .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.watch-meter {
+  flex: 1; height: 8px; border-radius: 4px; overflow: hidden;
+  background: var(--line);
+}
+.watch-meter-fill {
+  height: 100%; width: 0;
+  background: linear-gradient(90deg, var(--ok), var(--accent));
+  transition: width 80ms linear;
+}
+.watch-test-preview { display: block; width: 100%; max-height: 180px; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); background: #000; margin-top: 8px; }

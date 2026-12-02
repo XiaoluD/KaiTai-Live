@@ -529,6 +529,15 @@
           <button class="btn ok" id="watchMic">开麦克风</button>
           <button class="btn danger" id="watchLeave">离开</button>
         </div>
+        <!-- 视频开关行：摄像头 + 屏幕共享（本应用/窗口/桌面三种，房主可自由切换，成员共享同样支持） -->
+        <div class="watch-row watch-share-row" style="margin-bottom:10px">
+          <button class="btn" id="watchCam">开摄像头</button>
+          <button class="btn" id="watchShareApp" title="共享开台直播正在播的画面：先尝试直接抓电视画面（免弹选择器），抓不了再让你选窗口">本应用</button>
+          <button class="btn" id="watchShareWin" title="共享某个 App 的窗口，系统选择器里挑">窗口</button>
+          <button class="btn" id="watchShareDesk" title="共享整个屏幕，系统选择器里挑显示器">桌面</button>
+        </div>
+        <!-- 视频画面区：本端/远端摄像头与屏幕共享的小窗，有画面才出现 -->
+        <div class="watch-stage" id="watchStage" hidden></div>
         <div class="watch-sec">成员（房主切台，全员跟随）</div>
         <div class="watch-members" id="watchMembers"></div>
         <!-- 跟随区：成员可见。显示房主在看什么、可手动跟上、可关自动跟随、同台多线路自选 -->
@@ -542,9 +551,21 @@
         <div class="watch-sec" style="margin-top:12px">聊天</div>
         <div class="watch-chat" id="watchChat"></div>
         <div class="watch-row" style="margin-top:8px">
-          <input id="watchMsg" class="src-input" placeholder="说点什么…" maxlength="200" autocomplete="off">
+          <textarea id="watchMsg" class="src-input" rows="3" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）" maxlength="200"></textarea>
           <button class="btn ok" id="watchSend">发送</button>
         </div>
+      </div>
+      <!-- 设备测试：进房前先验麦克风和摄像头，两种状态（大厅/已进房）下都可用 -->
+      <div id="watchTest">
+        <div class="watch-sec" style="margin-top:14px">设备测试</div>
+        <div class="watch-test-row">
+          <button class="btn" id="watchTestMic">测试麦克风</button>
+          <div class="watch-meter"><div class="watch-meter-fill" id="watchTestLevel"></div></div>
+        </div>
+        <div class="watch-test-row" style="margin-top:8px">
+          <button class="btn" id="watchTestCam">测试摄像头</button>
+        </div>
+        <video id="watchTestPreview" class="watch-test-preview" hidden playsinline muted></video>
       </div>
     </div>
   </div>

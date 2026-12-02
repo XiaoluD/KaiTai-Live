@@ -179,6 +179,33 @@ window.__mpv = function (kind, text) {
     mpvOn = false;
     stopMpvRectWatch();
     $('pause').disabled = true;
+
+    // 央视频中继线路的瞬时故障（取票超时 / 票池打满 / 上游节点抖动）值得一次自动补枪：
+    // 先探一次中继——探头已经恢复（换票在后台跑完了）就直接重播；仍是 502 就把中继
+    // 写的真实原因（"票池已满"/"接口拒绝"…）端出来，比干巴巴的 loading failed 有用。
+    // 每次播放动作只补一枪（playChannel / 重试按钮会重置 yspRetried），防死循环。
+    const relayUrl = state.current ? resolvePlayUrl(state.current.url) : '';
+    if (isYspRelayUrl(relayUrl) && state.yspRetried !== relayUrl) {
+      state.yspRetried = relayUrl;
+      setOverlay('央视频中继开小差了，自动重连…', '', false);
+      fetch(relayUrl, { cache: 'no-store' })
+        .then(async (res) => {
+          // 探测期间用户已换台/停止：结果直接作废
+          if (!state.current || resolvePlayUrl(state.current.url) !== relayUrl) return;
+          if (res.ok) {
+            enablePause(true);
+            mpvPlay(relayUrl);
+            return;
+          }
+          const reason = (await res.text()).trim().replace(/\s+/g, ' ');
+          failPlayback('内嵌播放器解码失败：' + (text || '未知原因') + '。中继说：' + reason);
+        })
+        .catch(() => {
+          if (!state.current || resolvePlayUrl(state.current.url) !== relayUrl) return;
+          failPlayback('内嵌播放器解码失败：' + (text || '未知原因') + '。本地中继无响应，请重启 App 后再试。');
+        });
+      return;
+    }
     failPlayback('内嵌播放器解码失败：' + (text || '未知原因') + '。');
     return;
   }

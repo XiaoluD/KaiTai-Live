@@ -42,9 +42,16 @@ setupHeaderHitTest();
    LiveKit DataChannel（零自建 WS），语音走 getUserMedia（App 内 127.0.0.1
    是 secure context，直接可用）。SDK 已本地化 web/vendor/livekit-client.umd.js */
 const WATCH = {
-  api: 'http://101.132.78.110:7882',
+  // 公网托管版（https://watch.wusi321.top）走同源 nginx 反代 /api → watch-svc，
+  // 避开 https 页面调 http 接口的 mixed content；App/本地环境仍直连 ECS http 接口
+  api: location.protocol === 'https:' ? '' : 'http://101.132.78.110:7882',
   joined: false, isHost: false, room: null,
   code: '', identity: '', micOn: false,
+  camOn: false, screenOn: false,
+  tiles: {},           // trackSid → 视频小窗元素（本端+远端统一管）
+  screenTrack: null,   // 当前共享的本地视频轨（停止时用）
+  shareEl: null,       // 「本应用」共享时的隐藏播放元素
+  shareKind: '',       // app | win | desk
   followName: '', followUrl: '', autoFollow: true,   // 成员侧：房主在看什么 + 是否自动跟上
 };
 
@@ -107,6 +114,12 @@ function watchSetFollow(name, url) {
   WATCH.followUrl = url || '';
   watchRenderFollow();
 }
+/* App 本机中继线路（如央视频 127.0.0.1:/ysp）只在 App 内存在——网页/其他端
+   拿到这种地址去播必然「这个源播不了」。跟随/手动跟上时直接跳过播放并提示。 */
+function watchRelayUnplayable(url) {
+  return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(url || '') && !mpvOn;
+}
+
 function watchFollowSwitch(name, url) {
   const cands = watchCandidates(name);
   if (!cands.length) { toast('没有找到房主在看的频道：' + name); return; }
@@ -125,6 +138,12 @@ function watchFollowSwitch(name, url) {
     return;
   }
   const it = watchPickRoute(cands, url);
+  if (watchRelayUnplayable(it.ch.url)) {
+    // 网页端拿不到 App 的中继，跳过播放留提示，引导去看共享画面
+    toast('「' + name + '」是 App 专属线路，网页端播不了——可看房主共享的画面，或用 App 加入');
+    watchRenderFollow();
+    return;
+  }
   playChannel(it.ch, it.src);
   watchRenderFollow();   // 起播后刷新线路高亮（渲染发生在 playChannel 之前，选中态会落空）
   toast('跟随房主切台：' + name);
@@ -189,6 +208,10 @@ function watchGoFollow() {
   const cands = watchCandidates(WATCH.followName);
   if (!cands.length) { toast('没有找到房主在看的频道：' + WATCH.followName); return; }
   const it = watchPickRoute(cands, WATCH.followUrl);
+  if (watchRelayUnplayable(it.ch.url)) {
+    toast('「' + WATCH.followName + '」是 App 专属线路，网页端播不了——可看房主共享的画面');
+    return;
+  }
   playChannel(it.ch, it.src);
   watchRenderFollow();
   toast('已跟上房主：' + WATCH.followName);
@@ -206,11 +229,50 @@ function watchSetRoomUI(on) {
   $('watchMic').textContent = '开麦克风';
   $('watchMic').classList.toggle('on', false);
   WATCH.micOn = false;
+  const camBtn = $('watchCam');
+  if (camBtn) { camBtn.textContent = '开摄像头'; camBtn.classList.toggle('on', false); }
+  WATCH.camOn = false; WATCH.screenOn = false;
+  WATCH.screenTrack = null; WATCH.shareEl = null; WATCH.shareKind = '';
+  watchUpdateShareButtons();
+  watchClearTiles();
   if (!on) watchRenderFollow();   // 回大厅态：跟随区收起
+}
+
+/* 视频小窗：本端/远端摄像头与屏幕共享统一渲染。屏幕共享用 contain 保证完整画面 */
+function watchAddTile(track, participant, isLocal) {
+  const stage = $('watchStage');
+  if (!stage || WATCH.tiles[track.sid]) return;
+  const isScreen = track.source === 'screen_share';
+  const tile = document.createElement('div');
+  tile.className = 'watch-tile' + (isScreen ? ' screen' : '');
+  const v = document.createElement('video');
+  v.autoplay = true; v.playsInline = true;
+  if (isLocal) v.muted = true;
+  track.attach(v);
+  const label = document.createElement('div');
+  label.className = 'watch-tile-label';
+  label.textContent = (isLocal ? '我' : (participant && participant.identity) || '成员')
+    + (isScreen ? ' · 屏幕' : ' · 摄像头');
+  tile.appendChild(v);
+  tile.appendChild(label);
+  stage.appendChild(tile);
+  stage.hidden = false;
+  WATCH.tiles[track.sid] = tile;
+}
+function watchRemoveTile(trackSid) {
+  const tile = WATCH.tiles[trackSid];
+  if (tile) { tile.remove(); delete WATCH.tiles[trackSid]; }
+  const stage = $('watchStage');
+  if (stage && !Object.keys(WATCH.tiles).length) stage.hidden = true;
+}
+function watchClearTiles() {
+  Object.keys(WATCH.tiles).forEach(watchRemoveTile);
 }
 
 function watchReset(msg) {
   try { WATCH.room && WATCH.room.disconnect(); } catch (e) {}
+  watchStopShare().catch(() => {});   // 离房时停掉共享采集
+  watchStopMicTest(); watchStopCamTest();
   WATCH.joined = false; WATCH.isHost = false; WATCH.room = null;
   WATCH.code = ''; WATCH.identity = ''; WATCH.micOn = false;
   WATCH.followName = ''; WATCH.followUrl = '';   // 离开房间即脱离跟随
@@ -249,7 +311,13 @@ async function watchConnect(info) {
   room.on('disconnected', (reason) => {
     if (WATCH.joined) watchReset('已断开连接' + (reason ? '（' + reason + '）' : ''));
   });
-  await room.connect(info.wsUrl, info.token);
+  // 信令地址按环境分流：App/本地用服务器下发的 ws:// 直连（不绕 nginx），
+  // https 网页版强制走 wss 反代（mixed content 不允许 http/ws 混合）
+  let wsUrl = info.wsUrl;
+  if (location.protocol === 'https:' && wsUrl.indexOf('ws://') === 0) {
+    wsUrl = wsUrl.replace(/^ws:\/\/[^/]+/, 'wss://watch.wusi321.top/lk');
+  }
+  await room.connect(wsUrl, info.token);
   // 音频播放状态监听：浏览器/WKWebView 可能拦截远端音轨的自动播放（有声 autoplay），
   // 表现为「mic 都开着但听不到对方」。被拦截时给可操作提示，点击面板任意处即恢复。
   room.on('audioPlaybackStatusChanged', () => {
@@ -261,8 +329,26 @@ async function watchConnect(info) {
   // 远端音轨挂载：LiveKit SDK 订阅成功后不会自动挂 <audio> 元素，attachedElements
   // 为空意味着完全没有声音输出（这是「权限有但没声音」的根因）。必须显式 attach()；
   // attach 内部会 play()，若被 autoplay 策略拦截则触发上面的 audioPlaybackStatusChanged 兜底。
-  room.on('trackSubscribed', (track) => {
+  room.on('trackSubscribed', (track, pub, participant) => {
     if (track.kind === 'audio') track.attach();
+    else {
+      watchAddTile(track, participant, false);   // 远端摄像头/屏幕共享 → 小窗
+      // 收到屏幕共享时自动打开面板：画面在小窗里，抽屉若收着用户会误以为共享没成功
+      if (track.source === 'screen_share') {
+        toast(((participant && participant.identity) || '对方') + ' 正在共享屏幕');
+        if ($('watchScrim').hidden) openWatchDrawer();
+      }
+    }
+  });
+  room.on('trackUnsubscribed', (track) => {
+    if (track.kind !== 'audio') watchRemoveTile(track.sid);
+  });
+  // 本端摄像头/屏幕共享也进小窗（静音预览），方便确认自己画面正常
+  room.on('localTrackPublished', (pub, participant) => {
+    if (pub.track && pub.track.kind !== 'audio') watchAddTile(pub.track, participant, true);
+  });
+  room.on('localTrackUnpublished', (pub) => {
+    if (pub.track && pub.track.kind !== 'audio') watchRemoveTile(pub.track.sid);
   });
   WATCH.joined = true;
   WATCH.isHost = !!info.isHost;
@@ -321,19 +407,211 @@ function watchResumeAudio() {
     .catch(() => {});
 }
 
+/* 通话音质：跟随模式下两边节目进度难免有偏差，对方电视里放的节目声
+   会被他的麦克风收进去漏给你——听起来就是两套不同步的声音。
+   解法是采集端回声消除（AEC）：WebRTC 用本机扬声器输出做参考信号，
+   把节目声从麦克风里滤掉，只传人声。降噪/自动增益一并开启。
+   注意不是把本地电视静音——那样自己都听不到节目了。 */
 async function watchToggleMic() {
   const room = WATCH.room;
   if (!room || !WATCH.joined) return;
   try {
-    await room.localParticipant.setMicrophoneEnabled(!WATCH.micOn);
+    await room.localParticipant.setMicrophoneEnabled(!WATCH.micOn, {
+      echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+    });
     watchResumeAudio();   // 开/关麦是用户手势，顺手恢复可能被拦截的远端声音
     WATCH.micOn = !WATCH.micOn;
     const b = $('watchMic');
     b.textContent = WATCH.micOn ? '关麦克风' : '开麦克风';
     b.classList.toggle('on', WATCH.micOn);
-    toast(WATCH.micOn ? '麦克风已开（建议戴耳机防回声）' : '麦克风已关');
+    toast(WATCH.micOn ? '麦克风已开（回声消除已启用，仍建议戴耳机）' : '麦克风已关');
   } catch (e) {
     toast('麦克风开关失败：' + e.message);
+  }
+}
+
+async function watchToggleCam() {
+  const room = WATCH.room;
+  if (!room || !WATCH.joined) return;
+  try {
+    await room.localParticipant.setCameraEnabled(!WATCH.camOn);
+    WATCH.camOn = !WATCH.camOn;
+    const b = $('watchCam');
+    b.textContent = WATCH.camOn ? '关摄像头' : '开摄像头';
+    b.classList.toggle('on', WATCH.camOn);
+    toast(WATCH.camOn ? '摄像头已开' : '摄像头已关');
+  } catch (e) {
+    toast('摄像头开关失败：' + e.message);
+  }
+}
+
+/* ===== 屏幕共享：三种入口
+   - 本应用（app）：先尝试免选择器方案——用隐藏 <video> 播放当前频道，
+     captureStream 直接抓电视画面发布（系统选择器选不了「本 App」时就靠它）；
+     抓不了（编码/格式不支持）再回退到窗口选择器手动选
+   - 窗口（win）/桌面（desk）：getDisplayMedia 带 displaySurface 约束，
+     让系统选择器默认定位到「窗口」或「整屏」标签（WKWebView 不一定遵守约束，忽略时退化为普通选择器）
+   SDK 自带的 setScreenShareEnabled 不透传 displaySurface，所以手动采集 + publishTrack。 */
+const WATCH_SHARE_BTNS = [
+  ['watchShareApp', 'app', '本应用'],
+  ['watchShareWin', 'win', '窗口'],
+  ['watchShareDesk', 'desk', '桌面'],
+];
+function watchUpdateShareButtons() {
+  for (const [id, kind, label] of WATCH_SHARE_BTNS) {
+    const b = $(id);
+    if (!b) continue;
+    const active = WATCH.screenOn && WATCH.shareKind === kind;
+    b.textContent = active ? '停止共享' : label;
+    b.classList.toggle('on', active);
+    b.disabled = WATCH.screenOn && !active;
+  }
+}
+/* 发布采集到的屏幕视频轨（三种入口共用），并处理「系统停止共享」的 ended 事件 */
+async function watchPublishShare(mediaTrack, kind) {
+  const track = new LivekitClient.LocalVideoTrack(mediaTrack, undefined, false);
+  track.source = 'screen_share';
+  await WATCH.room.localParticipant.publishTrack(track);
+  WATCH.screenTrack = track;
+  mediaTrack.addEventListener('ended', () => { watchStopShare().catch(() => {}); });
+  WATCH.screenOn = true;
+  WATCH.shareKind = kind;
+  watchUpdateShareButtons();
+  toast('屏幕共享已开启（对方打开面板即可看到）');
+}
+async function watchStopShare() {
+  const t = WATCH.screenTrack;
+  WATCH.screenOn = false;
+  WATCH.shareKind = '';
+  WATCH.screenTrack = null;
+  if (WATCH.shareEl) {   // 「本应用」的隐藏播放元素停掉，避免后台继续解码耗电
+    WATCH.shareEl.pause();
+    WATCH.shareEl.removeAttribute('src');
+    WATCH.shareEl = null;
+  }
+  watchUpdateShareButtons();
+  if (t && WATCH.room) {
+    try { await WATCH.room.localParticipant.unpublishTrack(t, true); } catch (e) {}
+    try { t.stop(); } catch (e) {}
+  }
+}
+/* 「本应用」免选择器共享：隐藏 <video> 放当前频道，captureStream 抓画面。
+   限制：依赖浏览器解码能力（WebKit 原生支持 m3u8/H.264；HEVC、裸 .ts、
+   Chrome 上的 HLS 都解不了），失败返回 false 让调用方回退到窗口选择器。 */
+async function watchShareAppCapture() {
+  const url = state.current && state.current.url;
+  if (!url) { toast('还没在播放频道：先播一个台，再共享本应用画面'); return false; }
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true;
+  if (!v.captureStream) return false;
+  v.src = url;
+  const ok = await new Promise((resolve) => {
+    let done = false;
+    const finish = (yes) => { if (!done) { done = true; resolve(yes); } };
+    const timer = setTimeout(() => finish(false), 6000);
+    v.addEventListener('loadeddata', () => { clearTimeout(timer); finish(v.videoWidth > 0); });
+    v.addEventListener('error', () => { clearTimeout(timer); finish(false); });
+    v.play().then(() => {
+      setTimeout(() => { if (v.videoWidth > 0) { clearTimeout(timer); finish(true); } }, 1500);
+    }).catch(() => { clearTimeout(timer); finish(false); });
+  });
+  if (!ok) { v.removeAttribute('src'); return false; }
+  const stream = v.captureStream();
+  const mst = stream.getVideoTracks()[0];
+  if (!mst) { v.removeAttribute('src'); return false; }
+  WATCH.shareEl = v;
+  await watchPublishShare(mst, 'app');
+  return true;
+}
+async function watchShare(kind) {
+  const room = WATCH.room;
+  if (!room || !WATCH.joined) return;
+  if (WATCH.screenOn) {   // 共享中点任意一个共享按钮 = 停止
+    await watchStopShare();
+    toast('屏幕共享已停止');
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    toast('当前环境不支持屏幕共享（请用系统浏览器打开页面再试）');
+    return;
+  }
+  try {
+    if (kind === 'app') {
+      const ok = await watchShareAppCapture();
+      if (ok) return;
+      toast('电视画面无法直接捕获，请在弹出的选择器里选开台直播的窗口');
+    }
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: kind === 'desk' ? 'monitor' : 'window' },
+      audio: false,
+    });
+    const mst = stream.getVideoTracks()[0];
+    if (!mst) throw new Error('没有拿到视频轨');
+    await watchPublishShare(mst, kind);
+  } catch (e) {
+    toast('屏幕共享未开启：' + e.message);
+  }
+}
+
+/* ===== 设备测试：进房前先验麦克风（音量条）和摄像头（预览），
+   与通话互不干扰——测试流只在本地跑，不发布 ===== */
+let testMicStream = null, testCtx = null, testRaf = 0;
+function watchStopMicTest() {
+  cancelAnimationFrame(testRaf); testRaf = 0;
+  if (testCtx) { testCtx.close().catch(() => {}); testCtx = null; }
+  if (testMicStream) { testMicStream.getTracks().forEach((t) => t.stop()); testMicStream = null; }
+  const fill = $('watchTestLevel');
+  if (fill) fill.style.width = '0';
+  const b = $('watchTestMic');
+  if (b) { b.textContent = '测试麦克风'; b.classList.toggle('on', false); }
+}
+async function watchTestMic() {
+  if (testMicStream) { watchStopMicTest(); return; }
+  try {
+    testMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    testCtx = new AudioContext();
+    const src = testCtx.createMediaStreamSource(testMicStream);
+    const ana = testCtx.createAnalyser();
+    ana.fftSize = 256;
+    src.connect(ana);
+    const buf = new Uint8Array(ana.frequencyBinCount);
+    const fill = $('watchTestLevel');
+    const tick = () => {
+      ana.getByteTimeDomainData(buf);
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++) { const d = Math.abs(buf[i] - 128); if (d > peak) peak = d; }
+      fill.style.width = Math.min(100, Math.round((peak / 128) * 160)) + '%';
+      testRaf = requestAnimationFrame(tick);
+    };
+    tick();
+    const b = $('watchTestMic');
+    b.textContent = '停止测试'; b.classList.toggle('on', true);
+    toast('麦克风测试中：对着麦克风说话，看音量条跳动');
+  } catch (e) {
+    toast('麦克风测试失败：' + e.message);
+  }
+}
+let testCamStream = null;
+function watchStopCamTest() {
+  if (testCamStream) { testCamStream.getTracks().forEach((t) => t.stop()); testCamStream = null; }
+  const v = $('watchTestPreview');
+  if (v) { v.srcObject = null; v.hidden = true; }
+  const b = $('watchTestCam');
+  if (b) { b.textContent = '测试摄像头'; b.classList.toggle('on', false); }
+}
+async function watchTestCam() {
+  if (testCamStream) { watchStopCamTest(); return; }
+  try {
+    testCamStream = await navigator.mediaDevices.getUserMedia({ video: true });
+    const v = $('watchTestPreview');
+    v.srcObject = testCamStream;
+    v.hidden = false;
+    await v.play().catch(() => {});
+    const b = $('watchTestCam');
+    b.textContent = '停止测试'; b.classList.toggle('on', true);
+    toast('摄像头预览已开启');
+  } catch (e) {
+    toast('摄像头测试失败：' + e.message);
   }
 }
 
@@ -345,6 +623,16 @@ function setupWatch() {
     $('watchJoin').addEventListener('click', () => watchCreateOrJoin('/join'));
     $('watchCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') watchCreateOrJoin('/join'); });
     $('watchMic').addEventListener('click', watchToggleMic);
+    const camBtn = $('watchCam');
+    if (camBtn) camBtn.addEventListener('click', watchToggleCam);
+    for (const [id, kind] of WATCH_SHARE_BTNS) {
+      const b = $(id);
+      if (b) b.addEventListener('click', () => watchShare(kind));
+    }
+    const tmBtn = $('watchTestMic');
+    if (tmBtn) tmBtn.addEventListener('click', watchTestMic);
+    const tcBtn = $('watchTestCam');
+    if (tcBtn) tcBtn.addEventListener('click', watchTestCam);
     const goBtn = $('watchFollowGo');
     if (goBtn) goBtn.addEventListener('click', watchGoFollow);
     const autoBtn = $('watchFollowAuto');
@@ -355,8 +643,10 @@ function setupWatch() {
     });
     $('watchCopy').addEventListener('click', () => {
       if (!WATCH.code) return;
+      // 邀请里带网页链接：对方无需装 App，浏览器（含 iPad/手机）打开输密码即可进房
       navigator.clipboard.writeText('【开台直播·一起看】房间码：' + WATCH.code
-        + '。打开 App → 控制条「一起看」→ 输入房间码加入。');
+        + '\n网页直达：https://watch.wusi321.top/?watch=' + WATCH.code
+        + '\n（打开后输入访问密码进入；或用 App「一起看」输入房间码）');
       toast('邀请已复制');
     });
     const send = () => {
@@ -369,6 +659,13 @@ function setupWatch() {
     };
     $('watchSend').addEventListener('click', send);
     $('watchMsg').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+    // 邀请链接：https://watch.wusi321.top/?watch=房间码 打开即预填并展开面板，
+    // 对方不用装 App——网页版输房间码即可进房看共享/连麦（iPad/移动端同理）
+    const m = new URLSearchParams(location.search).get('watch');
+    if (m && !WATCH.joined) {
+      $('watchCode').value = m.toUpperCase();
+      openWatchDrawer();
+    }
   } catch (e) {
     nativeBridge && nativeBridge.postMessage({ action: 'jslog', msg: 'setupWatch: ' + e.message });
   }

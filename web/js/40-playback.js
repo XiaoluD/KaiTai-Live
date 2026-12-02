@@ -35,6 +35,7 @@ function renderSrcSwitch() {
 
 function playChannel(ch, src, auto) {
   if (!auto) state.failedUrls = null;   // 主动点击清空失败线路记录；自动换线保留
+  state.yspRetried = null;   // 每次播放动作都给中继线路一次自动重连额度（见 __mpv fail）
   // 频道视图播放时带上了所属源：同步高亮 + 修复「上次频道」记录
   if (src) {
     state.activeSource = src;

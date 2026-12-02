@@ -48,6 +48,15 @@ final class YspRelay {
                      headers: ["Content-Type": "text/plain; charset=utf-8"],
                      body: Data(message.utf8))
         }
+
+        /// 临时转向远程中继（mpv/ffmpeg 会跟随 302）。
+        /// 远程清单里的分片是绝对上游地址，播放器直连 CDN 拉分片即可。
+        static func redirect(_ location: String) -> Response {
+            Response(status: 302,
+                     headers: ["Location": location,
+                               "Content-Type": "text/plain; charset=utf-8"],
+                     body: Data("redirecting".utf8))
+        }
     }
 
     // MARK: 参数（与 spike v4 对齐，别随手调）
@@ -97,6 +106,16 @@ final class YspRelay {
         cfg.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         cfg.timeoutIntervalForRequest = 12
         cfg.timeoutIntervalForResource = 20
+        // 央视频是大陆限定服务：URLSession 默认跟随系统代理，用户开着 Clash 类全局/规则代理时，
+        // 取票和分片流量会从境外节点出去——被上游按地域拒票（iretcode 非 0）、分片 403、
+        // 或分到远端边缘拖到超时，表现就是「源明明有效、过会儿自己又好了」的间歇性失败
+        // （2026-12-02 实测：订阅白名单里只有 cctv.com 没有 cctv.cn，MATCH 落进香港节点）。
+        // 显式关掉 HTTP/HTTPS/SOCKS 代理，中继上游永远直连。
+        cfg.connectionProxyDictionary = [
+            kCFNetworkProxiesHTTPEnable as String: false,
+            kCFNetworkProxiesHTTPSEnable as String: false,
+            kCFNetworkProxiesSOCKSEnable as String: false,
+        ]
         return URLSession(configuration: cfg)
     }()
 
@@ -186,7 +205,19 @@ final class YspRelay {
         let error = st.lastError
         st.cond.unlock()
 
-        return fresh ? .m3u8(body) : .text(502, "上游不可用：" + error)
+        if fresh { return .m3u8(body) }
+        // 本地取票被上游拒（实测 2026-12-03：本机出口签的票被 CDN 按 token 拒 403，
+        // 分片却照拿——典型的上游 WAF 抽风，与本机代码无关）时，别死磕，
+        // 302 到远程中继把节目先播起来。远程清单的分片是绝对上游地址，播放器直连即可。
+        if let remote = remoteRelayURL(id: id) { return .redirect(remote) }
+        return .text(502, "上游不可用：" + error)
+    }
+
+    /// 本地中继全灭时的远程回退地址。akira 中继（用户自建于 ECS，域名走 wusi321.top），
+    /// 频道 id 与本机一致（ysp-<id>.m3u8）。不在名单里的频道没有回退，照旧报 502。
+    private func remoteRelayURL(id: String) -> String? {
+        guard YspChannels.byId[id] != nil else { return nil }
+        return "https://iptv.wusi321.top/akira/relay/ysp-\(id).m3u8"
     }
 
     /// 取票 → 取清单 → 改写分片地址 → 预取最新一片

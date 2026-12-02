@@ -22,6 +22,7 @@ node --check web/app.js
 | 顶栏 / 控制条 / header 布局 | §2.2 按钮可点性 | 确认 `sendHeaderControls` 仍覆盖新按钮 |
 | 频道列表 / EPG 渲染 | §2.1 + 人工看一眼列表渲染 | 大清单（5k+ 频道）滚动流畅性 |
 | 一起看 watch | §2.3 双端链路 9 断言 + §2.6 音频链路 3 断言 | 依赖 ECS LiveKit/watch-svc 存活（`curl http://101.132.78.110:7882/healthz`） |
+| 央视频中继 / 播放失败处理 | §2.1 + §2.7 中继失败自愈 4 断言 | 原生侧重编译后手检一次真实频道 |
 | 抽屉（新增/改动） | §2.2 + 手检：打开时 mpv 画面层收起、关闭恢复 | 抽屉同构见 docs/ui-contract.md |
 | 快捷键 / 菜单 | `IPTV_MENU_ACT=1` 自检（§2.4） | 三步法缺一即静默失效（docs/architecture.md §3） |
 | mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |
@@ -67,13 +68,21 @@ IPTV_MENU_ACT=1 /Applications/开台直播.app/Contents/MacOS/KaiTai
 3. 构建 + 核对 mtime + 装包人工冒烟（播放一个频道 / 开一次抽屉）
 4. 双 tag → CI 绿 → release 双资产齐全 → `gh release edit <tag> --latest` 确认
 
-### 2.6 一起看音频链路
+### 2.6 一起看音视频链路
 
 ```bash
 node tools/smoke/watch-audio.js
 ```
 
-断言 3 项：A 开麦本地发布 / B 订阅到 A 音轨且 `attachedElements>0`（真实挂载出声通道）/ B 开麦 A 侧同理。双端 fake 麦克风（`--use-fake-device-for-media-stream`），无需真人操作。需要外网可达 ECS。
+断言 6 项：A 开麦本地发布 / B 订阅到 A 音轨且 `attachedElements>0`（真实挂载出声通道）/ B 开麦 A 侧同理 / 开麦采集端启用回声消除（`mediaStreamTrack.getSettings().echoCancellation===true`，防对方电视声音从麦克风漏过来）/ 摄像头双向订阅且小窗渲染（`#watchStage .watch-tile`）/ 屏幕共享「桌面」入口（headless 用 `--auto-select-desktop-capture-source` 自动选源，不支持时跳过不判负；含停止共享后远端取消订阅、本地小窗回收）。双端 fake 设备（`--use-fake-device-for-media-stream`），无需真人操作。需要外网可达 ECS。
+
+### 2.7 央视频中继失败自愈
+
+```bash
+node tools/smoke/ysp-retry.js
+```
+
+断言 4 项：fail 后透出中继真实原因 / 保留 mpv 原始错误 / 中继恢复时自动重播一次 / 同一播放动作只补一枪。纯网页层 stub，不需要真机播放。
 
 ## 3. 已知坑位（验证时要特别盯的）
 
@@ -86,6 +95,12 @@ node tools/smoke/watch-audio.js
 - **中继重复响应头（2026-12-02 已修）**：YspRelay 的 `.ts`/`.m3u8` 曾自带 Content-Length/Cache-Control，与 main.swift respond 统一拼装层重复——curl 能忍但 Node 等严格客户端直接 `Parse Error` 断开。已改为只在响应体构造层写 Content-Type，长度与缓存头一律由拼装层出
 - **无头截图黑画面**：Chrome CDP 截图不含视频合成层，且 4K 台多为 HEVC 无法解码（videoWidth=0）；要真实画面用 H.264 台（如湖南卫视 /ysp 中继线）+ canvas drawImage 抓帧
 - **连麦无声根因（2026-12-02 已修）**：LiveKit SDK 订阅远端音轨后**不会自动挂载** `<audio>` 元素（`attachedElements` 为空），订阅成功≠能出声。必须监听 `trackSubscribed` 显式 `track.attach()`。验证音频链路看 `attachedElements.length`，别数 DOM 里的 `<audio>`——attach 的元素不进 DOM 也能出声。WKWebView 侧另需 `mediaTypesRequiringUserActionForPlayback = []` 放开有声 autoplay
+- **视频轨同样不自动渲染（v1.8.0）**：远端摄像头/屏幕共享订阅成功后 SDK 只给 track，画面要自己 `track.attach(video)` 挂到小窗；本端画面靠 `localTrackPublished` 事件渲染。屏幕共享被系统「停止共享」按钮结束时走 `localTrackUnpublished`（`pub.source==='screen_share'`），开关状态要在这里复位，不能只听按钮点击
+- **屏幕共享在 WKWebView 的版本门槛**：macOS Sonoma 之前的 WebKit 没有 getDisplayMedia（WebKit 274896），App 需 Sonoma+ 且首次弹系统「屏幕录制」授权；headless Chrome 冒烟用 `--auto-select-desktop-capture-source` 自动选源，无源环境断言跳过不判负
+- **中继上游误走系统代理（2026-12-02 已修）**：URLSession 默认跟随系统代理；Clash 类订阅规则没覆盖 `cctv.cn`（只写了 `cctv.com`）时，取票/分片从境外节点出，被上游地域限制——症状是「源有效但间歇播不了，IINA 稍后能播」。YspRelay 已显式关代理（`connectionProxyDictionary` 三个 Enable=false）。自验：系统代理开着时 `curl http://127.0.0.1:<port>/ysp/cctv1.m3u8` 仍应秒回 200
+- **网页版信令分流（2026-12-03）**：watch-svc 下发的 `livekitWsUrl` 保持 `ws://101.132.78.110:7880`（App/本地直连不绕 nginx）；https 网页版（https://watch.wusi321.top）在客户端强制改写为 `wss://watch.wusi321.top/lk`。**不要把 config.json 直接改成 wss 域名**——域名 DNS 若失效，App 连麦会跟着全断。媒体流量永远走 ECS UDP 7881-7891（SFU），App 与网页版流量消耗相同，不存在 P2P 省流路径
+- **ECS 部署要点**：站点 `/etc/nginx/sites-enabled/watch.wusi321.top`（静态 `/var/www/kaitai` + `/api`→7882 + `/lk`→7880 wss），通配证书 `*.wusi321.top`；DNS 在阿里云解析（无通配记录，新子域要单独加 A 记录）；watch-svc 配置备份在 `/opt/livekit/config.json.bak-20261203`
+- **上游 CDN 按 token 拒清单（2026-12-03，v1.8.1 已加回退）**：本机直连取票成功后，清单 URL 可能被 CDN WAF 按 token 403（`access control configuration`，错误页带本机真实 IP——证明请求是直连的），**同 IP 拉别的出口签的票却 200**；分片（.ts）不受影响。与代理、代码、UA 均无关，疑为上游对密集取票的临时风控，几小时自行恢复。排查时**别急着怀疑本地网络/代理**，先用对照实验（别的出口签的票同机拉取）分清「IP 被封」还是「token 被封」。验证回退：`curl -I http://127.0.0.1:<port>/ysp/cctv1.m3u8` 在本地失败时应返回 `302` + `Location: https://iptv.wusi321.top/akira/relay/ysp-cctv1.m3u8`；远程中继频道表与本机一致（ysp-<id>），分片为绝对上游地址播放器直连
 
 ## 4. 维护规则
 
