@@ -9,5 +9,10 @@
 
 #include <mpv/client.h>
 #include <mpv/render.h>
+// GPU 渲染路径需要 render_gl.h 里的 mpv_opengl_init_params / mpv_opengl_fbo。
+#include <mpv/render_gl.h>
+// Swift 的 `import OpenGL` 不暴露 gl* 函数符号，直接用 C 头文件桥接。
+// gl3.h = OpenGL 3.2 core，和 mpv GPU renderer 的最低要求对齐。
+#include <OpenGL/gl3.h>
 
 #endif

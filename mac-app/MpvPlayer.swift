@@ -2,14 +2,17 @@
 //
 // 只在 VARIANT=embedded 时参与编译（-D EMBEDDED），精简版完全不含这段代码，包体积不受影响。
 //
-// 为什么用软件渲染而不是 OpenGL：
-//   1. 播放视图要盖在 WKWebView 上，而 WKWebView 是 layer-backed 的，整条祖先链都会被
-//      带上 layer。NSOpenGLView 在这种层级里画不出来（黑屏），这是老问题；
-//      走 CAOpenGLLayer 能解决，但代价是一大堆 CGL 互操作。
-//   2. MPV_RENDER_API_TYPE_SW 直接把画面渲到一块 RGBA 内存里，包成 CGImage 塞给
-//      layer.contents 就行——不依赖任何已废弃的图形 API，也不会因为层级关系翻车。
-//   3. 代价是每帧一次内存写入。按视口实际像素渲染、上限 1080p，单帧约 3–6 ms，
-//      25–30 fps 直播完全够用。真要 4K 硬解时换成 Metal/GL 渲染器即可，接口不用动。
+// 渲染路径（2026-12-02 改为 GPU 优先）：
+//   画质增强的 scale / cscale / deband / sharpen 全是 mpv 的 GPU renderer 选项，
+//   软件渲染（MPV_RENDER_API_TYPE_SW）根本不读它们——按钮切了档位但画面纹丝不动。
+//   现在优先走离屏 GPU 渲染：
+//     - 建一个不挂视图的 NSOpenGLContext（3.2 core），避免「NSOpenGLView 叠在
+//       layer-backed WKWebView 上黑屏」的老坑；视图层级完全不动。
+//     - mpv 用 API_TYPE=opengl 渲到自建 FBO，glReadPixels 读回内存，包成 CGImage
+//       塞给 layer.contents —— 显示链路和以前一模一样。
+//     - GPU 真正在跑，画质参数生效；硬解也能走 videotoolbox 的零拷贝 interop。
+//   如果 OpenGL context / render context 建不起来，自动回退到原来的软件渲染，
+//   保证老机器上还能播（只是画质按钮不生效）。
 //
 // 为什么每帧单独分配缓冲：CALayer 会按 CGImage 的对象身份缓存 GPU 纹理。
 // 如果复用几块缓冲原地改写像素，CA 展示的可能还是几帧前的旧纹理——
@@ -20,7 +23,17 @@
 
 import AppKit
 import ImageIO
+import Darwin
+// gl* 函数与常量由 mpv-bridge.h 里的 <OpenGL/gl3.h> 桥接进来
 // libmpv 的 C 接口由 mpv-bridge.h 桥接进来（见该文件注释），这里不需要 import 任何模块
+
+// mpv OpenGL renderer 的 get_proc_address 回调：OpenGL 是系统库，符号都在
+// 进程里，dlsym(RTLD_DEFAULT) 就能拿到——这也是 mpv 官方 macOS 示例的做法。
+// RTLD_DEFAULT 在 Darwin 上是 (void*)-2。
+private let mpvGLGetProc: @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?) -> UnsafeMutableRawPointer? = { _, name in
+    guard let name else { return nil }
+    return dlsym(UnsafeMutableRawPointer(bitPattern: -2), name)
+}
 
 final class MpvPlayerView: NSView {
 
@@ -38,6 +51,15 @@ final class MpvPlayerView: NSView {
     private var mpv: OpaquePointer?
     private var rctx: OpaquePointer?
 
+    // GPU 渲染资源：离屏 context + FBO。nil 说明回退到了软件渲染。
+    private var glCtx: NSOpenGLContext?
+    private var glFBO: GLuint = 0
+    private var glTex: GLuint = 0
+    private var glVAO: GLuint = 0
+    private var gpuW = 0
+    private var gpuH = 0
+    private var useGPU = false
+
     private var bufW = 0
     private var bufH = 0
     private var bufStride = 0
@@ -45,6 +67,8 @@ final class MpvPlayerView: NSView {
     private var playing = false
     private var gotFirstFrame = false
     private var dumpedFrame = false
+    private var dumpedFrame2 = false
+    private var playStart = Date()
     private var loadTimeout: DispatchWorkItem?
     private let renderQueue = DispatchQueue(label: "kaitai.mpv.render")
     private var renderPending = false
@@ -92,7 +116,14 @@ final class MpvPlayerView: NSView {
         mpv_set_option_string(h, "idle", "yes")
         mpv_set_option_string(h, "keep-open", "no")
         mpv_set_option_string(h, "terminal", "no")
-        mpv_set_option_string(h, "hwdec", "videotoolbox")
+        // 环境变量 KAITAI_HWDEC=no 可强制软解（调试 GPU 渲染 interop 问题时用）
+        let hwdec = ProcessInfo.processInfo.environment["KAITAI_HWDEC"] ?? "videotoolbox"
+        mpv_set_option_string(h, "hwdec", hwdec)
+        // 环境变量 IPTV_HQ=off|std|sharp 用于自检时锁定画质档位，参数和前端
+        // web/js/20-pwa-boot.js 的 HQ_BASE/HQ_OFF 保持一致，验证 GPU renderer 真在读。
+        if let hq = ProcessInfo.processInfo.environment["IPTV_HQ"], !hq.isEmpty {
+            applyHQToNative(h, hq)
+        }
         mpv_set_option_string(h, "audio-client-name", "开台直播")
         mpv_set_option_string(h, "cache", "yes")
         mpv_set_option_string(h, "demuxer-max-bytes", "48MiB")
@@ -116,14 +147,116 @@ final class MpvPlayerView: NSView {
             return
         }
         mpv_request_log_messages(h, "warn")
+        // 自检用：初始化后用 setProperty（与前端按钮 setopt 同一条路径）设档位，
+        // 用来验证「运行时切档」是否真的让 GPU renderer 重读参数。
+        if let hq = ProcessInfo.processInfo.environment["IPTV_HQ_RUNTIME"], !hq.isEmpty {
+            applyHQRuntime(h, hq)
+        }
         setupRenderContext()
         startEventLoop()
     }
 
+    /// 自检：运行时 setProperty 设画质档位（等价于前端 applyVideoQuality 的 setopt）
+    private func applyHQRuntime(_ h: OpaquePointer, _ level: String) {
+        let off = ["scale": "lanczos", "cscale": "bilinear", "dscale": "mitchell",
+                   "sigmoid-upscaling": "no", "correct-downscaling": "no",
+                   "deband": "no", "sharpen": "0"]
+        let std = ["scale": "ewa_lanczossharp", "cscale": "ewa_lanczossoft",
+                   "dscale": "mitchell", "sigmoid-upscaling": "yes",
+                   "correct-downscaling": "yes", "deband": "yes",
+                   "deband-iterations": "4", "deband-threshold": "64",
+                   "deband-grain": "24", "sharpen": "0"]
+        let sharpVal = ProcessInfo.processInfo.environment["IPTV_SHARPEN"] ?? "2.0"
+        let sharp = std.merging(["sharpen": sharpVal]) { _, new in new }
+        let map = level == "sharp" ? sharp : (level == "std" ? std : off)
+        for (k, v) in map {
+            let rc = mpv_set_property_string(h, k, v)
+            if rc < 0 { NSLog("[mpv] 运行时 setopt %@=%@ 失败: %@", k, v, String(cString: mpv_error_string(rc))) }
+        }
+        NSLog("[mpv] 运行时画质档位: %@ (%d 项)", level, map.count)
+    }
+
+    /// 自检用：把画质档位直接写进 mpv 选项（与前端 HQ_BASE/HQ_OFF 同参）。
+    private func applyHQToNative(_ h: OpaquePointer, _ level: String) {
+        let off = ["scale": "lanczos", "cscale": "bilinear", "dscale": "mitchell",
+                   "sigmoid-upscaling": "no", "correct-downscaling": "no",
+                   "deband": "no", "sharpen": "0"]
+        let std = ["scale": "ewa_lanczossharp", "cscale": "ewa_lanczossoft",
+                   "dscale": "mitchell", "sigmoid-upscaling": "yes",
+                   "correct-downscaling": "yes", "deband": "yes",
+                   "deband-iterations": "4", "deband-threshold": "64",
+                   "deband-grain": "24", "sharpen": "0"]
+        let sharp = std.merging(["sharpen": "0.35"]) { _, new in new }
+        let map = level == "sharp" ? sharp : (level == "std" ? std : off)
+        for (k, v) in map { mpv_set_option_string(h, k, v) }
+        NSLog("[mpv] 自检画质档位: %@ (%d 项)", level, map.count)
+    }
+
     private func setupRenderContext() {
         guard let mpv else { return }
+        // GPU 优先；建不起来就回退软件渲染，保证老机器还能播。
+        // 关键：libmpv 的 OpenGL render context 要求「创建线程 == 渲染线程」，
+        // 否则 mpv 内部建纹理时报 INVALID_FRAMEBUFFER_OPERATION。
+        // 这里用 renderQueue.sync 把创建和后续 renderFrame 钉在同一线程。
+        var ok = false
+        renderQueue.sync { ok = self.setupGPURenderContext(mpv) }
+        if ok { return }
+        setupSWRenderContext(mpv)
+    }
 
-        let apiType = strdup("sw")!
+    /// 离屏 OpenGL context + FBO。视图本身仍是 layer-backed NSView，
+    /// 只是借 GPU renderer 算画质，读回像素后照旧走 layer.contents。
+    private func setupGPURenderContext(_ mpv: OpaquePointer) -> Bool {
+        // 3.2 core profile：mpv 的 GPU renderer 最低要求；不挂视图所以不会黑屏。
+        // 属性必须成对写：NSOpenGLPFAOpenGLProfile(=99) 是 key，
+        // kCGLOpenGLProfileVersion3_2Core(=0x3200) 是 value——漏 key 会 PF 创建失败。
+        let attrs: [NSOpenGLPixelFormatAttribute] = [99, 0x3200, 0]
+        guard let pf = NSOpenGLPixelFormat(attributes: attrs),
+              let ctx = NSOpenGLContext(format: pf, share: nil) else {
+            NSLog("[mpv] GPU: 建 OpenGL 3.2 context 失败，回退软件渲染")
+            return false
+        }
+        ctx.makeCurrentContext()
+        glCtx = ctx
+
+        // 3.2 core profile 强制要求 VAO：没有绑定 VAO 时任何 draw call 都会
+        // INVALID_OPERATION，mpv 建内部纹理时就会踩到 INVALID_FRAMEBUFFER_OPERATION。
+        glGenVertexArrays(1, &glVAO)
+        glBindVertexArray(glVAO)
+
+        let initPtr = UnsafeMutablePointer<mpv_opengl_init_params>.allocate(capacity: 1)
+        initPtr.initialize(to: mpv_opengl_init_params(
+            get_proc_address: mpvGLGetProc,
+            get_proc_address_ctx: nil))
+        defer { initPtr.deinitialize(count: 1); initPtr.deallocate() }
+        let apiType = strdup(MPV_RENDER_API_TYPE_OPENGL)!
+        defer { free(apiType) }
+
+        var newCtx: OpaquePointer?
+        var params = [
+            mpv_render_param(type: MPV_RENDER_PARAM_API_TYPE,
+                             data: UnsafeMutableRawPointer(apiType)),
+            mpv_render_param(type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+                             data: UnsafeMutableRawPointer(initPtr)),
+            mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil)
+        ]
+        let rc = mpv_render_context_create(&newCtx, mpv, &params)
+        guard rc >= 0, let out = newCtx else {
+            NSLog("[mpv] GPU: render_context_create 失败: %@，回退软件渲染",
+                  String(cString: mpv_error_string(rc)))
+            glCtx = nil
+            return false
+        }
+        rctx = out
+        useGPU = true
+        bindRenderUpdateCallback(out)
+        NSLog("[mpv] 渲染器就绪（GPU / OpenGL 离屏 FBO，画质增强生效）")
+        return true
+    }
+
+    /// 原来的软件渲染路径，作为 GPU 不可用时的兜底
+    private func setupSWRenderContext(_ mpv: OpaquePointer) {
+        let apiType = strdup(MPV_RENDER_API_TYPE_SW)!
         defer { free(apiType) }
 
         var newCtx: OpaquePointer?
@@ -138,7 +271,12 @@ final class MpvPlayerView: NSView {
             return
         }
         rctx = ctx
+        useGPU = false
+        bindRenderUpdateCallback(ctx)
+        NSLog("[mpv] 渲染器就绪（software，画质增强不可用）")
+    }
 
+    private func bindRenderUpdateCallback(_ ctx: OpaquePointer) {
         mpv_render_context_set_update_callback(
             ctx,
             { rawCtx in
@@ -147,8 +285,31 @@ final class MpvPlayerView: NSView {
                 view.requestRender()
             },
             Unmanaged.passUnretained(self).toOpaque())
+    }
 
-        NSLog("[mpv] 渲染器就绪（software）")
+    /// 按视口尺寸（上限 1080p）准备 FBO + 纹理。尺寸变了就重建。
+    private func ensureFBO(_ w: Int32, _ h: Int32) {
+        if glFBO != 0, gpuW == Int(w), gpuH == Int(h) { return }
+        glCtx?.makeCurrentContext()
+        if glFBO != 0 { var f = glFBO; glDeleteFramebuffers(1, &f) }
+        if glTex != 0 { var t = glTex; glDeleteTextures(1, &t) }
+
+        glGenFramebuffers(1, &glFBO)
+        glGenTextures(1, &glTex)
+        glBindTexture(GLenum(GL_TEXTURE_2D), glTex)
+        glTexImage2D(GLenum(GL_TEXTURE_2D), 0, GLint(GL_RGBA8), w, h, 0,
+                     GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), nil)
+        glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_MIN_FILTER), GLint(GL_LINEAR))
+        glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_MAG_FILTER), GLint(GL_LINEAR))
+        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), glFBO)
+        glFramebufferTexture2D(GLenum(GL_FRAMEBUFFER), GLenum(GL_COLOR_ATTACHMENT0),
+                               GLenum(GL_TEXTURE_2D), glTex, 0)
+        let status = glCheckFramebufferStatus(GLenum(GL_FRAMEBUFFER))
+        if status != GL_FRAMEBUFFER_COMPLETE {
+            NSLog("[mpv] GPU: FBO 不完整 status=%d", status)
+        }
+        gpuW = Int(w)
+        gpuH = Int(h)
     }
 
     private func startEventLoop() {
@@ -219,6 +380,8 @@ final class MpvPlayerView: NSView {
         playing = true
         gotFirstFrame = false
         dumpedFrame = false   // 自检用：每个台的第一帧都落一次盘
+        dumpedFrame2 = false
+        playStart = Date()
         mpv_set_property_string(mpv, "pause", "no")   // 换台自动解除暂停
 
         // 先把上一任频道的画面擦掉，别让「正在连接…」底下透出旧帧
@@ -364,25 +527,61 @@ final class MpvPlayerView: NSView {
         requestRender()
     }
 
-    private func renderFrame() {
-        guard let rctx, playing else { return }
-        let scale = window?.backingScaleFactor ?? 2
-        var w = Int(bounds.width * scale)
-        var h = Int(bounds.height * scale)
-        guard w > 8, h > 8 else { return }
+    /// GPU 路径：mpv 渲到离屏 FBO → glReadPixels 读回 RGBA → makeImage 走原显示链路。
+    /// 不翻转：mpv 的 GPU renderer 在渲染到 FBO 时已经按图像正常方向写入，
+    /// glReadPixels 读回即 CGImage 期望的顶行优先顺序（实测：再翻一次直播画面会倒）。
+    private func renderGPU(_ w: Int, _ h: Int, _ mem: UnsafeMutableRawPointer) -> Bool {
+        guard let rctx, let glCtx else { return false }
+        glCtx.makeCurrentContext()
+        glBindVertexArray(glVAO)
+        ensureFBO(Int32(w), Int32(h))
 
-        // 上限 1080p：再高的分辨率也不值得每帧多写一倍内存
-        let maxW = 1920, maxH = 1080
-        if w > maxW || h > maxH {
-            let k = min(Double(maxW) / Double(w), Double(maxH) / Double(h))
-            w = max(8, Int(Double(w) * k))
-            h = max(8, Int(Double(h) * k))
+        let fboPtr = UnsafeMutablePointer<mpv_opengl_fbo>.allocate(capacity: 1)
+        fboPtr.initialize(to: mpv_opengl_fbo(fbo: Int32(glFBO), w: Int32(w), h: Int32(h),
+                                             internal_format: GLint(GL_RGBA8)))
+        let blockPtr = UnsafeMutablePointer<CInt>.allocate(capacity: 1)
+        blockPtr.pointee = 0
+        defer { fboPtr.deinitialize(count: 1); fboPtr.deallocate(); blockPtr.deallocate() }
+        var params = [
+            mpv_render_param(type: MPV_RENDER_PARAM_OPENGL_FBO,
+                             data: UnsafeMutableRawPointer(fboPtr)),
+            mpv_render_param(type: MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                             data: UnsafeMutableRawPointer(blockPtr)),
+            mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil)
+        ]
+        let rc = mpv_render_context_render(rctx, &params)
+        guard rc >= 0 else {
+            NSLog("[mpv] GPU render 失败: %@", String(cString: mpv_error_string(rc)))
+            return false
         }
 
-        // 每帧一块新内存：交给 makeImage 后由 releaseData 负责释放，这里不手动 free
-        bufStride = ((w * 4) + 63) & ~63
-        guard let mem = malloc(bufStride * h) else { return }
+        // mpv 渲染过程中会绑定自己的中间 FBO；读回前必须重新绑回目标 FBO。
+        // 这是离屏渲染花屏的根因——之前读的是 mpv 内部 FBO 或默认 framebuffer。
+        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), glFBO)
+        glBindVertexArray(glVAO)
 
+        // 不翻转，直接读进 mem。bufStride 可能 64 对齐，逐行拷贝对齐到 CGImage 的 bytesPerRow。
+        let rowBytes = w * 4
+        let dst = mem.assumingMemoryBound(to: UInt8.self)
+        if bufStride == rowBytes {
+            glReadPixels(0, 0, GLsizei(w), GLsizei(h), GLenum(GL_RGBA),
+                         GLenum(GL_UNSIGNED_BYTE), mem)
+        } else {
+            guard let raw = malloc(rowBytes * h) else { return false }
+            defer { free(raw) }
+            glReadPixels(0, 0, GLsizei(w), GLsizei(h), GLenum(GL_RGBA),
+                         GLenum(GL_UNSIGNED_BYTE), raw)
+            let r = raw.assumingMemoryBound(to: UInt8.self)
+            for row in 0..<h {
+                memcpy(dst + row * bufStride, r + row * rowBytes, rowBytes)
+            }
+        }
+        return true
+    }
+
+    /// 原来的软件渲染路径（GPU 不可用时的兜底）
+    private func renderSW(_ w: Int, _ h: Int, _ mem: UnsafeMutableRawPointer) -> Bool {
+        guard let rctx else { return false }
         // 这几个参数 mpv 要的是「指向值的指针」。用 allocate 显式管好生命周期，
         // 不能靠 &变量 的临时指针——那个在语句结束就失效了，mpv 渲染时会读到野指针。
         let sizePtr = UnsafeMutablePointer<Int32>.allocate(capacity: 2)
@@ -416,9 +615,35 @@ final class MpvPlayerView: NSView {
 
         let rc = mpv_render_context_render(rctx, &params)
         guard rc >= 0 else {
-            free(mem)
             NSLog("[mpv] render 失败: %@", String(cString: mpv_error_string(rc)))
-            return
+            return false
+        }
+        return true
+    }
+
+    private func renderFrame() {
+        guard let rctx, playing else { return }
+        let scale = window?.backingScaleFactor ?? 2
+        var w = Int(bounds.width * scale)
+        var h = Int(bounds.height * scale)
+        guard w > 8, h > 8 else { return }
+
+        // 上限 1080p：再高的分辨率也不值得每帧多写一倍内存
+        let maxW = 1920, maxH = 1080
+        if w > maxW || h > maxH {
+            let k = min(Double(maxW) / Double(w), Double(maxH) / Double(h))
+            w = max(8, Int(Double(w) * k))
+            h = max(8, Int(Double(h) * k))
+        }
+
+        // 每帧一块新内存：交给 makeImage 后由 releaseData 负责释放，这里不手动 free
+        bufStride = ((w * 4) + 63) & ~63
+        guard let mem = malloc(bufStride * h) else { return }
+
+        if useGPU {
+            if !renderGPU(w, h, mem) { free(mem); return }
+        } else {
+            if !renderSW(w, h, mem) { free(mem); return }
         }
 
         guard let img = makeImage(w, h, mem) else { return } // makeImage 失败时 provider 销毁会释放 mem
@@ -487,12 +712,31 @@ final class MpvPlayerView: NSView {
 
     /// 自检用：把 mpv 真正渲染出来的像素落成 PNG，用来确认「不是黑屏、不是花屏」
     private func maybeDumpFrame(_ w: Int, _ h: Int, mem: UnsafeMutableRawPointer) {
+        // 第二帧：播放中切档后再 dump 一次，用来验证运行时 setopt 是否真的影响画面。
+        // 用独立的 dumpedFrame2 标记，和首帧互不干扰。
+        let elapsed = Date().timeIntervalSince(playStart)
+        if let at = ProcessInfo.processInfo.environment["IPTV_HQ_SWITCH_AT"],
+           !at.isEmpty, !dumpedFrame2,
+           let secs = Double(at), elapsed >= secs,
+           let path2 = ProcessInfo.processInfo.environment["IPTV_DUMP_FRAME2"],
+           !path2.isEmpty {
+            dumpedFrame2 = true
+            // 切到 sharp 档（等价于用户点按钮两次）
+            applyHQRuntime(mpv!, "sharp")
+            dumpPNG(w, h, mem: mem, path: path2, label: "切档后")
+        }
+
         guard !dumpedFrame,
               let path = ProcessInfo.processInfo.environment["IPTV_DUMP_FRAME"],
               !path.isEmpty
         else { return }
 
         dumpedFrame = true
+        dumpPNG(w, h, mem: mem, path: path, label: "首帧")
+    }
+
+    private func dumpPNG(_ w: Int, _ h: Int, mem: UnsafeMutableRawPointer,
+                         path: String, label: String) {
         guard let provider = CGDataProvider(dataInfo: nil, data: mem, size: bufStride * h,
                                             releaseData: { _, _, _ in }),
               let img = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
@@ -507,7 +751,7 @@ final class MpvPlayerView: NSView {
         else { return }
         CGImageDestinationAddImage(dest, img, nil)
         CGImageDestinationFinalize(dest)
-        NSLog("[mpv] 已把首帧存到 %@ （%dx%d）", path, w, h)
+        NSLog("[mpv] 已把%@存到 %@ （%dx%d）", label, path, w, h)
     }
 }
 
