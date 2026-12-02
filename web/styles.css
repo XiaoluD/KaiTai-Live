@@ -1053,7 +1053,9 @@ body.ios .volwrap { display: none; }
   position: absolute; left: 4px; top: 50%;
   transform: translateY(-50%);
   display: flex; gap: 2px;
+  opacity: 0; transition: opacity .12s;
 }
+.tl-block:hover .tl-ops { opacity: 1; }
 .tl-block.has-ops { padding-left: 36px; }
 .tl-ic, .eg-ic {
   display: inline-flex; align-items: center; justify-content: center;
@@ -1198,8 +1200,10 @@ html[data-theme='dark'] .eg-block.now {
   transform: translateY(-50%);
   display: flex; gap: 2px;
   line-height: 1;
+  opacity: 0; transition: opacity .12s;
 }
 .eg-block.has-ops { padding-left: 36px; }
+.eg-block:hover .eg-ops { opacity: 1; }
 .eg-live {
   position: absolute; top: 1px; right: 5px;
   font-size: 9px; font-weight: 600; color: #e5484d;

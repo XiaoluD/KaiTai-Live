@@ -1067,6 +1067,13 @@ async function loadEpg(force) {
     list.sort((a, b) => a.start - b.start);
     map.set(key, list.filter((p) => p.stop > keepFrom && p.start < keepTo));
   });
+  // CCTV 系列别名键：EPG 侧若用长名（CCTV1综合），短 id 频道（CCTV1）也能查到
+  const aliasAdd = [];
+  map.forEach((list, k) => {
+    const a = epgAlias(k);
+    if (a && a !== k && !map.has(a)) aliasAdd.push([a, list]);
+  });
+  aliasAdd.forEach(([a, list]) => map.set(a, list));
   state.epg = { map, fetchedAt: Date.now(), from: epgAddress() };
   return state.epg;
 }
@@ -1086,6 +1093,30 @@ const hm = (ts) => { const d = new Date(ts); return pad2(d.getHours()) + ':' + p
    e.xml 的 id，如 CCTV1综合→CCTV1），再退频道显示名（卫视类两者本就一致；
    4K 后缀会被 normName 归一化掉） */
 const epgKey = (tvgId, name) => normName(tvgId) || normName(name);
+
+/* CCTV 系列归一化键：央视频等源频道叫 "CCTV1综合 / CCTV5+体育赛事"，
+   而 EPG（fanmingming e.xml）channel 是 "CCTV1 / CCTV5+"——normName 只剥
+   4K/高清这类清晰度后缀，剥不掉中文频道后缀，导致央视频分类整类"暂无数据"。
+   提取编号归一：cctv1综合→cctv1，cctv5+/cctv5plus→cctv5+（5+ 是独立频道不能并进 5） */
+function epgAlias(name) {
+  const raw = String(name || '').toLowerCase().replace(/[\s_-·]/g, '');
+  let m = /^cctv(\d+)k$/.exec(raw);   // CCTV4K / CCTV8K：独立频道，"4k"不是清晰度后缀
+  if (m) return 'cctv' + m[1] + 'k';
+  const n = normName(name);
+  m = /^cctv(\d+)(\+|plus|p)?/.exec(n);
+  if (m) return 'cctv' + m[1] + (m[2] ? '+' : '');
+  return n;
+}
+
+/* 频道的节目列表（全站统一入口）：tvg-id 键 → 频道名键 → 两者 CCTV 归一化键。
+   不同源对同一频道的 tvg-id/名称写法可能不同，多级匹配兜住跨源切换 */
+function epgListFor(ch) {
+  if (!state.epg) return [];
+  return state.epg.map.get(epgKey(ch.tvgId, ch.name)) ||
+    state.epg.map.get(normName(ch.name)) ||
+    state.epg.map.get(epgAlias(ch.tvgId)) ||
+    state.epg.map.get(epgAlias(ch.name)) || [];
+}
 
 /* ---------- 频道行「正在播」：当前节目 + 进度条（三件套1，规范学 IPTVnator） ---------- */
 
