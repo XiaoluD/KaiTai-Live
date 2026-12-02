@@ -279,6 +279,10 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
     /// 菜单开合是同步的，原生没法当场等网页回话，所以由网页在设置变化时主动推。
     var uiStateChanged: (([String: Any]) -> Void)?
 
+    /// 网页顶栏可交互控件的矩形（AppKit 坐标，y 已翻转）。
+    /// DragStripView.hitTest 命中即穿透给网页——顶栏按钮可点，空白处拖窗口。
+    var headerRects: [(CGFloat, CGFloat, CGFloat, CGFloat)] = []
+
     func userContentController(_ ucc: WKUserContentController,
                                didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
@@ -320,6 +324,20 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "uistate":
             // 网页把当前设置推过来，原生存一份用于菜单勾选
             DispatchQueue.main.async { self.uiStateChanged?(body) }
+            reply(["ok": true], nil)
+
+        case "headerrects":
+            // 顶栏控件矩形：解析后存 bridge.headerRects 供 DragStripView.hitTest 穿透判断
+            var arr: [(CGFloat, CGFloat, CGFloat, CGFloat)] = []
+            if let list = body["rects"] as? [[String: Any]] {
+                for it in list {
+                    if let x = it["x"] as? Double, let y = it["y"] as? Double,
+                       let w = it["w"] as? Double, let h = it["h"] as? Double {
+                        arr.append((CGFloat(x), CGFloat(y), CGFloat(w), CGFloat(h)))
+                    }
+                }
+            }
+            DispatchQueue.main.async { self.headerRects = arr }
             reply(["ok": true], nil)
 
         case "jslog":
@@ -700,6 +718,22 @@ extension WKWebView {
 
 final class DragStripView: NSView {
     private var lastClick = Date.distantPast
+    /// 持桥引用：hitTest 要读网页上报的顶栏控件矩形（headerRects）
+    weak var bridge: JSBridge?
+
+    /// 命中网页顶栏控件（预约/录制/设置/一起看等按钮）→ 返回 nil 穿透给 WKWebView，
+    /// 网页按钮才能收到点击；只有空白处才留在本视图走拖动。
+    /// 否则整条顶栏（strip 覆盖 x≥80、高 52px）的点击全被拖动吃掉——2026-12-02
+    /// 用户实测「预约/录制点了没反应」即此坑：拖动修好了、顶栏按钮全瞎了。
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        for (x, y, w, h) in bridge?.headerRects ?? [] {
+            if point.x >= x - 2, point.x <= x + w + 2,
+               point.y >= y - 2, point.y <= y + h + 2 {
+                return nil
+            }
+        }
+        return super.hitTest(point)
+    }
 
     override func mouseDown(with event: NSEvent) {
         let now = Date()
@@ -951,6 +985,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         container.addSubview(dragStrip, positioned: .above, relativeTo: nil)
         self.dragStrip = dragStrip
         container.strip = dragStrip
+        dragStrip.bridge = bridge
         container.alignStripNow()   // 创建即按实际容器高度对齐（autosave 可能已恢复成非 840 高度）
 
         win.makeKeyAndOrderFront(nil)

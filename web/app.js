@@ -4850,6 +4850,44 @@ function setupAI() {
   }
 }
 
+/* ===== 顶栏控件矩形上报（仅 App 内）=====
+   原生拖动条钉在顶栏整条（x≥80、高 52px），不知道网页哪里有按钮——
+   不上报的话顶栏按钮（预约/录制/设置/一起看等）的点击全被拖动条吃掉。
+   这里把 header 内可交互元素的矩形推给原生，DragStripView.hitTest 命中即穿透，
+   空白处才拖窗口。坐标系：AppKit 左下原点，y = innerHeight - cssY - cssH */
+function sendHeaderControls() {
+  if (!nativeBridge || !nativeBridge.postMessage) return;
+  const H = window.innerHeight;
+  const rects = [];
+  document.querySelectorAll('header button, header input, header select, header [role="button"], header .volwrap')
+    .forEach((el) => {
+      if (el.hidden || el.offsetParent === null) return;   // 隐藏态（如全屏 UI 隐藏）不上报
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      rects.push({ x: r.x, y: H - r.y - r.height, w: r.width, h: r.height });
+    });
+  nativeBridge.postMessage({ action: 'headerrects', rects }).catch(() => {});
+}
+let headerSendTimer = null;
+const sendHeaderControlsSoon = () => {
+  clearTimeout(headerSendTimer);
+  headerSendTimer = setTimeout(sendHeaderControls, 120);
+};
+function setupHeaderHitTest() {
+  try {
+    if (!nativeBridge) return;
+    window.addEventListener('resize', sendHeaderControlsSoon);
+    window.addEventListener('load', () => sendHeaderControlsSoon());
+    // 全屏模式 body class 切换（fs-mode/fs-idle）会显隐顶栏 UI —— class 一变就重发
+    new MutationObserver(sendHeaderControlsSoon).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    setTimeout(sendHeaderControls, 800);    // 首屏布局稳定后
+    setTimeout(sendHeaderControls, 2500);   // 字体/晚到元素兜底
+  } catch (e) {
+    nativeBridge && nativeBridge.postMessage({ action: 'jslog', msg: 'setupHeaderHitTest: ' + e.message });
+  }
+}
+setupHeaderHitTest();
+
 /* ===== 一起看（LiveKit 房间：房主切台全员跟随 + 文字聊天 + 语音连麦） =====
    服务端只签 token（watch-svc @101.132.78.110:7882），聊天/切台同步全走
    LiveKit DataChannel（零自建 WS），语音走 getUserMedia（App 内 127.0.0.1
