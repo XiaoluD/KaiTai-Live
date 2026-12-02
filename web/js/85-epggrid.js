@@ -103,8 +103,8 @@ function renderEpgGrid() {
       if (w < 3) continue;
       const cls = p.stop <= now ? 'past' : (p.start <= now ? 'now' : 'next');
       const live = cls === 'now' && w > 110 ? '<span class="eg-live">● 正在播放</span>' : '';
-      // 快捷图标：预约 / 录制（块够宽才放，点击直接执行）
-      const ops = cls !== 'past' && w > 110 ? '<span class="eg-ops">' +
+      // 快捷图标常显：预约 / 录制（块 >72px 即放，图标区 46px 常态预留，点击直接执行）
+      const ops = cls !== 'past' && w > 72 ? '<span class="eg-ops">' +
         '<button class="eg-ic" data-act="book" title="预约：到点自动切台播放">' + IC_CAL + '</button>' +
         (REC_SUPPORT ? '<button class="eg-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
         '</span>' : '';

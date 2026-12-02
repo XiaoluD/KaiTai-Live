@@ -1181,8 +1181,8 @@ async function catchupSupported(ch) {
 }
 
 /* 快捷操作小图标（内联 SVG，currentColor 随块配色） */
-const IC_CAL = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14zM5 8V6h14v2z"/></svg>';
-const IC_REC = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>';
+const IC_CAL = '<svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14zM5 8V6h14v2z"/></svg>';
+const IC_REC = '<svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>';
 
 /* 全天横向时间轴（节目单主视图，纯横轴）：当天 0–24h 一条轴，8px/分钟，
    块内两行（时段 + 标题），正在播带红徽标与进度条；
@@ -1214,7 +1214,7 @@ function epgTimelineHtml(list, canReplay, now) {
       const pct = Math.max(0, Math.min(100, ((now - p.start) / (p.stop - p.start)) * 100));
       bar = '<div class="tl-bar"><i data-s="' + p.start + '" data-e="' + p.stop + '" style="width:' + pct.toFixed(1) + '%"></i></div>';
     }
-    const ops = cls !== 'past' ? '<span class="tl-ops">' +
+    const ops = (cls !== 'past' && w > 72) ? '<span class="tl-ops">' +
       '<button class="tl-ic" data-act="book" title="预约：到点自动切台播放">' + IC_CAL + '</button>' +
       (REC_SUPPORT ? '<button class="tl-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
       '</span>' : '';
