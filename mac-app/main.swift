@@ -95,9 +95,13 @@ final class StaticServer {
             if path.hasPrefix("/epgrelay?u=") {
                 let enc = String(path.dropFirst("/epgrelay?u=".count))
                 if let target = URL(string: enc.removingPercentEncoding ?? enc), let host = target.host {
-                    // 只放行可信 EPG 白名单域，避免被当成任意代理用
-                    let allowed = ["epg.51zmt.top", "s.102031.xyz", "101.132.78.110", "iptv.wusi321.top"]
-                    if allowed.contains(host) {
+                    // 通用规则：只放行公网地址。私网/回环一律拒绝——本服务绑
+                    // 127.0.0.1，不能被网页当跳板探测内网（SSRF）。用户自定义源
+                    // 清单头的 EPG host 不可预知，硬编码白名单会漏（2026-12-02
+                    // WUSI321 的 http 裸 IP 就漏了，导致全没节目单），改黑名单私网。
+                    let privatePattern = "^(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.|0\\.0\\.0\\.0|\\[?::1\\]?|172\\.(1[6-9]|2[0-9]|3[01])\\.|[fF][cCdD])"
+                    let isPrivate = host.range(of: privatePattern, options: .regularExpression) != nil
+                    if !isPrivate {
                         Task {
                             do {
                                 var req = URLRequest(url: target)
