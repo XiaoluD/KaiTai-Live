@@ -167,9 +167,15 @@ async function loadAllSources() {
   for (const r of results) {
     if (r.meta && (r.meta.tvgUrl || r.meta.catchupSource)) { state.playlistMeta = r.meta; break; }
   }
-  // EPG 地址收集：所有启用源清单头的 x-tvg-url 去重。单源 EPG 只覆盖自家频道池，
-  // 只拉第一个源的 EPG 会导致其他分类大面积"没节目单"——loadEpg 会合并全部源
-  state.epgUrls = [...new Set(results.map((r) => r.meta && r.meta.tvgUrl).filter(Boolean))];
+  // EPG 地址收集：所有启用源清单头的 x-tvg-url 去重。清单头惯例允许一个
+  // x-tvg-url 里空格分隔多个地址（XMLTV 多源），这里统一拆开。
+  // 单源 EPG 只覆盖自家频道池，只拉第一个源的 EPG 会导致其他分类大面积"没节目单"
+  // ——loadEpg 会合并全部源（2026-12-02 实测：fanmingming 26 频道今天 0 条 + CCTV1
+  // 4h 空档；老张 EPG 全覆盖且 CCTV1 连续；112114 527 频道，三源互补）
+  state.epgUrls = [...new Set(results
+    .flatMap((r) => (r.meta && r.meta.tvgUrl ? r.meta.tvgUrl.split(/\s+/) : []))
+    .map((u) => u.trim())
+    .filter(Boolean))];
 
   // 按频道名去重聚合（2026-12-01 用户明确要求）：同一条频道名只出**一行**，
   // 不同源/不同地址的线路全部挂进该行的 items —— 播放页「换线路」和失败自动

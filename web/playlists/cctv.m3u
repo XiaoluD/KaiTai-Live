@@ -1,4 +1,4 @@
-#EXTM3U x-tvg-url="https://fastly.jsdelivr.net/gh/fanmingming/live@master/e.xml"
+#EXTM3U x-tvg-url="https://fastly.jsdelivr.net/gh/fanmingming/live@master/e.xml http://epg.51zmt.top:8000/e.xml https://peterhchina.github.io/iptv/EPG.xml"
 # 开台直播 · 默认央视源（63 台）
 # 央视频公开频道 30 台 + 全国卫视 33 台 | 台标/EPG 用 fanmingming/live 公开图床
 # 央视频线路是 App 内置中继的相对地址（/ysp/<台>.m3u8），App 内直连官方 CDN；

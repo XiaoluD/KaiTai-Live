@@ -1015,13 +1015,24 @@ function recordHistory(cat, name, url) {
 const EPG_TTL = 30 * 60 * 1000;
 const EPG_FALLBACK_URL = 'https://fastly.jsdelivr.net/gh/fanmingming/live@master/e.xml';
 
+/* http:// EPG 源（老张 epg.51zmt.top，无 CORS 头）在 WebView 里 fetch 会被拦：
+   App 内置中继（window.__yspRelay）时代走 /epgrelay?u=；纯网页版直接丢弃该源 */
+function epgFetchUrl(u) {
+  if (u.startsWith('http://')) {
+    return (typeof window.__yspRelay !== 'undefined' && window.__yspRelay)
+      ? '/epgrelay?u=' + encodeURIComponent(u) : null;
+  }
+  return u;
+}
+
 /* EPG 地址集合：聚合时收集的所有启用源清单头 x-tvg-url（去重，最多 4 个防拉爆）；
-   兜底：当前播放源清单头 → 默认 fanmingming */
+   兜底：当前播放源清单头 → 默认 fanmingming。http 源无中继时丢弃 */
 function epgAddresses() {
-  let urls = (state.epgUrls && state.epgUrls.length)
+  const raw = (state.epgUrls && state.epgUrls.length)
     ? state.epgUrls.slice(0, 4)
     : (state.playlistMeta && state.playlistMeta.tvgUrl ? [state.playlistMeta.tvgUrl] : []);
-  if (!urls.length) urls = [EPG_FALLBACK_URL];
+  const urls = raw.map(epgFetchUrl).filter(Boolean);
+  if (!urls.length) urls.push(EPG_FALLBACK_URL);
   return urls;
 }
 
@@ -1032,14 +1043,22 @@ function epgTime(s) {
   return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
 }
 
-/* 拉取并解析单个 EPG 源 → Map<normName(channel), [{start,stop,title,desc}]> */
+/* 拉取并解析单个 EPG 源 → Map<normName(channel), [{start,stop,title,desc}]>
+   注意键取 channel 的 display-name 而非 id：老张 EPG 的 id 是纯数字（"1"），
+   display-name 才是 "CCTV1"；fanmingming/112114 两者一致，不受影响 */
 async function fetchEpgOne(url) {
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) throw new Error('EPG HTTP ' + res.status);
   const doc = new DOMParser().parseFromString(await res.text(), 'text/xml');
+  const nameOf = new Map();
+  doc.querySelectorAll('channel').forEach((c) => {
+    const id = c.getAttribute('id');
+    const dn = c.querySelector('display-name');
+    if (id && dn && dn.textContent.trim()) nameOf.set(id, dn.textContent.trim());
+  });
   const map = new Map();
   doc.querySelectorAll('programme').forEach((node) => {
-    const ch = node.getAttribute('channel');
+    const ch = nameOf.get(node.getAttribute('channel')) || node.getAttribute('channel');
     const start = epgTime(node.getAttribute('start'));
     const stop = epgTime(node.getAttribute('stop'));
     if (!ch || !start || !stop) return;

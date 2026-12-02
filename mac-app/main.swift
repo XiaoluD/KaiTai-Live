@@ -88,6 +88,39 @@ final class StaticServer {
             // 注意顺序：先解码 %2e%2e 再判断，否则 "../" 编码后能绕过检查。
             let requestLine = text.split(separator: "\r\n").first.map(String.init) ?? ""
             var path = requestLine.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+
+            // EPG 中继代理：/epgrelay?u=<encoded url> —— http EPG 源（如老张
+            // epg.51zmt.top，无 CORS 头）在 WebView 里 fetch 会被拦，App 进程内
+            // URLSession 没有这个限制，代拉回写并补 CORS 头。
+            if path.hasPrefix("/epgrelay?u=") {
+                let enc = String(path.dropFirst("/epgrelay?u=".count))
+                if let target = URL(string: enc.removingPercentEncoding ?? enc), let host = target.host {
+                    // 只放行可信 EPG 白名单域，避免被当成任意代理用
+                    let allowed = ["epg.51zmt.top", "s.102031.xyz"]
+                    if allowed.contains(host) {
+                        Task {
+                            do {
+                                var req = URLRequest(url: target)
+                                req.timeoutInterval = 60
+                                let (data, _) = try await URLSession.shared.data(for: req)
+                                Self.respond(conn, response: YspRelay.Response(
+                                    status: 200,
+                                    headers: ["Content-Type": "text/xml; charset=utf-8",
+                                              "Cache-Control": "no-store",
+                                              "Access-Control-Allow-Origin": "*"],
+                                    body: data))
+                            } catch {
+                                Self.respond(conn, response: YspRelay.Response(
+                                    status: 502,
+                                    headers: ["Content-Type": "text/plain"],
+                                    body: Data("epg relay error".utf8)))
+                            }
+                        }
+                        return
+                    }
+                }
+            }
+
             if let q = path.firstIndex(of: "?") { path = String(path[path.startIndex..<q]) }
             if path == "/" { path = "/index.html" }
             path = path.removingPercentEncoding ?? path
