@@ -686,26 +686,41 @@ extension WKWebView {
 final class DragStripView: NSView {
     private var lastClick = Date.distantPast
 
-    /// 窗口是否处于「最大化铺满」状态（zoom 后 frame ≈ 屏幕可视区）。
-    /// 铺满时 performDrag 没有可移动空间，表现就是「拖不动」；此时拖一下 = 先还原。
-    private var isMaximized: Bool {
-        guard let win = window, let screen = win.screen ?? NSScreen.main else { return false }
-        let vf = screen.visibleFrame
-        return win.frame.width >= vf.width - 1 && win.frame.height >= vf.height - 1
-    }
-
     override func mouseDown(with event: NSEvent) {
         let now = Date()
         if now.timeIntervalSince(lastClick) < 0.35 {
             window?.performZoom(nil)   // 双击：最大化 / 窗口化切换
-        } else if isMaximized {
-            window?.performZoom(nil)   // 铺满状态直接拖：先还原窗口，下一次拖动即正常移动
         } else {
-            window?.performDrag(with: event)
+            window?.performDrag(with: event)   // 最大化时拖动也交给系统（移动窗口，不误退出最大化）
         }
         lastClick = now
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// 宿主容器：窗口缩放时把顶栏拖动条钉回顶部可视区。
+/// 拖动条创建 frame 曾硬编码 840 高度（y=788），窗口被 autosave 恢复成其他高度时
+/// 一出生就在可视区外——这就是「窗口拖不动」的根因（2026-12-02 实锤：探针显示
+/// 条件点击全部命中 WKWebView，DragStripView 零命中）。三重兜底：
+/// ① 创建时按实际 bounds 算 frame ② 本钩子随每次容器缩放重排 ③ windowDidResize。
+final class HostContainerView: NSView {
+    weak var strip: DragStripView?
+
+    private func repositionStrip() {
+        guard let strip else { return }
+        let b = bounds
+        strip.frame = NSRect(x: 80, y: b.height - 52, width: max(0, b.width - 80), height: 52)
+    }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        repositionStrip()
+    }
+
+    /// 创建后立即对齐一次（此时容器可能已被 autosave 恢复成任意高度）
+    func alignStripNow() {
+        repositionStrip()
+    }
 }
 
 // MARK: - App
@@ -721,6 +736,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var pipPanel: NSPanel?        // 画中画悬浮面板
     private var pipActive = false
     #endif
+    private var dragStrip: DragStripView?  // 顶栏拖动条（窗口 resize 时手动重排，见 windowDidResize）
     /// 网页里的搜索框是否正在输入（由 JS 上报）。为 true 时键盘兜底一律放行，
     /// 否则拼音的字母键会被当成快捷键吞掉。
     private var webIsEditing = false
@@ -863,7 +879,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         // 网页和播放视图放同一个容器里：播放视图叠在网页上方，位置由网页报上来的
         // #screen 矩形决定。容器本身不设 wantsLayer，避免把整条层级带成 layer-backed。
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 1280, height: 840))
+        let container = HostContainerView(frame: NSRect(x: 0, y: 0, width: 1280, height: 840))
         container.autoresizingMask = [.width, .height]
         container.addSubview(wv)
         self.contentHost = container
@@ -913,6 +929,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let dragStrip = DragStripView(frame: NSRect(x: 80, y: 840 - 52, width: 1280 - 80, height: 52))
         dragStrip.autoresizingMask = [.width, .minYMargin]
         container.addSubview(dragStrip, positioned: .above, relativeTo: nil)
+        self.dragStrip = dragStrip
+        container.strip = dragStrip
+        container.alignStripNow()   // 创建即按实际容器高度对齐（autosave 可能已恢复成非 840 高度）
 
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -986,6 +1005,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        // 顶栏拖动条跟随窗口。autoresizingMask([.width, .minYMargin]) 实测不生效
+        // （2026-12-02 拖动失灵根因：窗口从 840 缩到 755 后拖动条还停在 y=788，
+        // 飘出可视区上方，点击永远命中 WKWebView）。这里手动重排兜死。
+        guard let strip = dragStrip, let host = strip.superview else { return }
+        let b = host.bounds
+        strip.frame = NSRect(x: 80, y: b.height - 52, width: max(0, b.width - 80), height: 52)
     }
 
     // MARK: - 画中画（2026-12-02）
