@@ -1105,12 +1105,18 @@ async function loadEpg(force) {
     list.sort((a, b) => a.start - b.start);
     const seen = new Set();
     const out = [];
+    let last = null;
     for (const p of list) {
       if (p.stop <= keepFrom || p.start >= keepTo) continue;
       const sig = p.start + '_' + p.stop + '_' + p.title;
       if (seen.has(sig)) continue;
       seen.add(sig);
+      // 多源节目切分边界不一致（主源一条 18:00-19:30，副源切成两条）会产生
+      // 部分重叠块，时间轴上块叠块文字叠印（2026-12-02 用户截图实测）——
+      // 主源优先：与已保留块重叠的后来块直接剔除，副源只补空档
+      if (last && p.start < last.stop - 1000) continue;
       out.push(p);
+      last = p;
     }
     map.set(key, out);
   });
