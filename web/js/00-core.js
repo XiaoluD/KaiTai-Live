@@ -16,6 +16,7 @@ const state = {
   prevVol: 100, // 静音前的音量，供音量图标点击后恢复
   // 清单头元数据（EPG 地址、回看模板）
   playlistMeta: { tvgUrl: '', catchup: '', catchupSource: '' },
+  epgUrls: [],      // 所有启用源清单头的 x-tvg-url 去重集合（loadEpg 合并全部）
   epg: null,        // { map: Map<normName, [{start,stop,title}]>, fetchedAt }
   favs: [],         // ['分组::频道名']
   history: []       // [{cat,name,url,ts}] 最近观看，最新在前
@@ -166,6 +167,9 @@ async function loadAllSources() {
   for (const r of results) {
     if (r.meta && (r.meta.tvgUrl || r.meta.catchupSource)) { state.playlistMeta = r.meta; break; }
   }
+  // EPG 地址收集：所有启用源清单头的 x-tvg-url 去重。单源 EPG 只覆盖自家频道池，
+  // 只拉第一个源的 EPG 会导致其他分类大面积"没节目单"——loadEpg 会合并全部源
+  state.epgUrls = [...new Set(results.map((r) => r.meta && r.meta.tvgUrl).filter(Boolean))];
 
   // 按频道名去重聚合（2026-12-01 用户明确要求）：同一条频道名只出**一行**，
   // 不同源/不同地址的线路全部挂进该行的 items —— 播放页「换线路」和失败自动

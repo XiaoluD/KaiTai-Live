@@ -1010,13 +1010,19 @@ function recordHistory(cat, name, url) {
 }
 
 /* ============================================================
-   节目单（EPG）：清单头 x-tvg-url 指向的 XMLTV，30 分钟内存缓存
+   节目单（EPG）：合并所有启用源清单头 x-tvg-url 指向的 XMLTV，30 分钟内存缓存
    ============================================================ */
 const EPG_TTL = 30 * 60 * 1000;
+const EPG_FALLBACK_URL = 'https://fastly.jsdelivr.net/gh/fanmingming/live@master/e.xml';
 
-function epgAddress() {
-  return (state.playlistMeta && state.playlistMeta.tvgUrl) ||
-    'https://fastly.jsdelivr.net/gh/fanmingming/live@master/e.xml';
+/* EPG 地址集合：聚合时收集的所有启用源清单头 x-tvg-url（去重，最多 4 个防拉爆）；
+   兜底：当前播放源清单头 → 默认 fanmingming */
+function epgAddresses() {
+  let urls = (state.epgUrls && state.epgUrls.length)
+    ? state.epgUrls.slice(0, 4)
+    : (state.playlistMeta && state.playlistMeta.tvgUrl ? [state.playlistMeta.tvgUrl] : []);
+  if (!urls.length) urls = [EPG_FALLBACK_URL];
+  return urls;
 }
 
 /* XMLTV 时间：20261124001500 +0800 → 本地时间戳 */
@@ -1026,24 +1032,10 @@ function epgTime(s) {
   return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
 }
 
-async function loadEpg(force) {
-  // from 校验：EPG 地址跟源走（清单头 x-tvg-url），切换源后地址变了缓存必须重拉，
-  // 否则 30 分钟 TTL 内一直用旧源的节目单（2026-12-02 用户实测：切源后节目报只剩
-  // CGTN/CETV、CCTV 主力频道整行消失——缓存还是上一个源的 EPG）
-  if (!force && state.epg && state.epg.from === epgAddress() &&
-      Date.now() - state.epg.fetchedAt < EPG_TTL) return state.epg;
-  const stale = state.epg && state.epg.from !== epgAddress() ? state.epg : null;
-  let res;
-  try {
-    res = await fetch(epgAddress(), { cache: 'no-store' });
-  } catch (e) {
-    if (stale) state.epg = null;   // 地址已换但新 EPG 拉不到：宁可空（回退显示分类）也不展示别的源的数据
-    throw e;
-  }
-  if (!res.ok) {
-    if (stale) state.epg = null;
-    throw new Error('EPG HTTP ' + res.status);
-  }
+/* 拉取并解析单个 EPG 源 → Map<normName(channel), [{start,stop,title,desc}]> */
+async function fetchEpgOne(url) {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error('EPG HTTP ' + res.status);
   const doc = new DOMParser().parseFromString(await res.text(), 'text/xml');
   const map = new Map();
   doc.querySelectorAll('programme').forEach((node) => {
@@ -1058,6 +1050,32 @@ async function loadEpg(force) {
     map.get(k).push({ start, stop, title: tn ? tn.textContent.trim() : '',
       desc: dn ? dn.textContent.trim() : '' });
   });
+  return map;
+}
+
+async function loadEpg(force) {
+  // 多源合并：单源 EPG 只覆盖自家频道池（fanmingming 112 频道，26 个今天 0 条），
+  // 只拉第一个源的 EPG 会让其他分类大面积"没节目单"。合并所有启用源的 XMLTV，
+  // 同频道空档还能被其他源的数据互补（2026-12-02 用户实测 CCTV1 下午 4 小时空档）。
+  // from 校验：任一源地址变了（清单跟源走）整体重拉
+  const urls = epgAddresses();
+  const from = urls.join('|');
+  if (!force && state.epg && state.epg.from === from &&
+      Date.now() - state.epg.fetchedAt < EPG_TTL) return state.epg;
+  const stale = state.epg && state.epg.from !== from ? state.epg : null;
+  const results = await Promise.allSettled(urls.map(fetchEpgOne));
+  const okMaps = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  if (!okMaps.length) {
+    if (stale) state.epg = null;   // 地址已换但全部拉不到：宁可空也不展示别的源的数据
+    throw new Error('EPG 全部源加载失败（' + urls.length + ' 个源）');
+  }
+  // 合并：同键 concat → 排序 → 窗口裁剪 + 相邻去重（多源对同一频道数据常重叠）
+  const map = okMaps[0];
+  for (let i = 1; i < okMaps.length; i++) {
+    okMaps[i].forEach((list, k) => {
+      map.set(k, map.has(k) ? map.get(k).concat(list) : list);
+    });
+  }
   // 内存裁剪：XMLTV 全量约 7 天 × 116 频道，数万条节目对象常驻 JS 堆。
   // 节目单面板（整档渲染 + 已播回看）最多用到现在往前 12 小时，
   // 预约/录制对齐用的也是近几天 → 过滤到 [now-12h, now+6d]，堆减一半以上。
@@ -1065,7 +1083,16 @@ async function loadEpg(force) {
   const keepTo = Date.now() + 6 * 24 * 3600 * 1000;
   map.forEach((list, key) => {
     list.sort((a, b) => a.start - b.start);
-    map.set(key, list.filter((p) => p.stop > keepFrom && p.start < keepTo));
+    const seen = new Set();
+    const out = [];
+    for (const p of list) {
+      if (p.stop <= keepFrom || p.start >= keepTo) continue;
+      const sig = p.start + '_' + p.stop + '_' + p.title;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      out.push(p);
+    }
+    map.set(key, out);
   });
   // CCTV 系列别名键：EPG 侧若用长名（CCTV1综合），短 id 频道（CCTV1）也能查到
   const aliasAdd = [];
@@ -1074,7 +1101,7 @@ async function loadEpg(force) {
     if (a && a !== k && !map.has(a)) aliasAdd.push([a, list]);
   });
   aliasAdd.forEach(([a, list]) => map.set(a, list));
-  state.epg = { map, fetchedAt: Date.now(), from: epgAddress() };
+  state.epg = { map, fetchedAt: Date.now(), from };
   return state.epg;
 }
 
