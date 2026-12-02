@@ -1218,7 +1218,7 @@ function epgTimelineHtml(list, canReplay, now) {
       '<button class="tl-ic" data-act="book" title="预约：到点自动切台播放">' + IC_CAL + '</button>' +
       (REC_SUPPORT ? '<button class="tl-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
       '</span>' : '';
-    blocks += '<div class="eg-block tl-block ' + cls + '" style="left:' + left.toFixed(0) + 'px;width:' + Math.max(6, w - 3).toFixed(0) + 'px"' +
+    blocks += '<div class="eg-block tl-block ' + cls + (ops ? ' has-ops' : '') + '" style="left:' + left.toFixed(0) + 'px;width:' + Math.max(6, w - 3).toFixed(0) + 'px"' +
       ' data-s="' + p.start + '" data-e="' + p.stop + '" data-t="' + escapeHtml(p.title || '') + '"' +
       ' title="' + escapeHtml(hm(p.start) + '–' + hm(p.stop) + ' ' + (p.title || '') + (p.desc ? '\n' + p.desc : '')) + '">' +
       live +

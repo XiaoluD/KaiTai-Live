@@ -108,7 +108,7 @@ function renderEpgGrid() {
         '<button class="eg-ic" data-act="book" title="预约：到点自动切台播放">' + IC_CAL + '</button>' +
         (REC_SUPPORT ? '<button class="eg-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
         '</span>' : '';
-      blocks += '<div class="eg-block ' + cls + '" style="left:' + left.toFixed(1) + 'px;width:' + Math.max(3, w - 3).toFixed(1) + 'px"' +
+      blocks += '<div class="eg-block ' + cls + (ops ? ' has-ops' : '') + '" style="left:' + left.toFixed(1) + 'px;width:' + Math.max(3, w - 3).toFixed(1) + 'px"' +
         ' data-s="' + p.start + '" data-e="' + p.stop + '" data-t="' + escapeHtml(p.title || '') + '"' +
         ' data-row="' + idx + '" title="' + escapeHtml(a.name + ' ' + hm(p.start) + '–' + hm(p.stop) + ' ' + (p.title || '')) + '">' +
         live + ops + '<span class="eg-bt">' + (p.title || '') + '</span></div>';
