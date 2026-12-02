@@ -1025,15 +1025,16 @@ function epgFetchUrl(u) {
   return u;
 }
 
-/* EPG 地址集合：聚合时收集的所有启用源清单头 x-tvg-url（去重，最多 4 个防拉爆）；
-   兜底：当前播放源清单头 → 默认 fanmingming。http 源无中继时丢弃 */
+/* EPG 地址集合：聚合时收集的所有启用源清单头 x-tvg-url（去重，最多 4 个防拉爆）。
+   fanmingming 永远兜底在内——用户源清单头的 EPG 可能失效（http 中继拒绝/域名挂），
+   唯一源失败时若不兜底会整份节目单全灭（2026-12-02 用户实测：禁用内置源只留
+   WUSI321 后全没节目单——其 EPG 是 http 裸 IP，中继白名单没放行） */
 function epgAddresses() {
   const raw = (state.epgUrls && state.epgUrls.length)
     ? state.epgUrls.slice(0, 4)
     : (state.playlistMeta && state.playlistMeta.tvgUrl ? [state.playlistMeta.tvgUrl] : []);
-  const urls = raw.map(epgFetchUrl).filter(Boolean);
-  if (!urls.length) urls.push(EPG_FALLBACK_URL);
-  return urls;
+  const urls = [...new Set([EPG_FALLBACK_URL, ...raw.map(epgFetchUrl).filter(Boolean)])];
+  return urls.slice(0, 4);
 }
 
 /* XMLTV 时间：20261124001500 +0800 → 本地时间戳 */

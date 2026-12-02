@@ -96,7 +96,7 @@ final class StaticServer {
                 let enc = String(path.dropFirst("/epgrelay?u=".count))
                 if let target = URL(string: enc.removingPercentEncoding ?? enc), let host = target.host {
                     // 只放行可信 EPG 白名单域，避免被当成任意代理用
-                    let allowed = ["epg.51zmt.top", "s.102031.xyz"]
+                    let allowed = ["epg.51zmt.top", "s.102031.xyz", "101.132.78.110", "iptv.wusi321.top"]
                     if allowed.contains(host) {
                         Task {
                             do {
