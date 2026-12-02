@@ -1,0 +1,355 @@
+'use strict';
+/* ---------- 交互绑定 ---------- */
+
+/* 搜索输入节流：频道列表 600+ 行 innerHTML 全量重建（含节目搜索扫 EPG），
+ * 连续按键时每键都重画既卡手又浪费；120ms 合并足够跟手（2026-12-02） */
+let qDebounce = null;
+$('q').addEventListener('input', () => {
+  clearTimeout(qDebounce);
+  qDebounce = setTimeout(() => {
+    renderList();
+    // 节目搜索依赖节目单（EPG，30 分钟内存缓存）：首次搜索时异步拉取，到位后重画一次。
+    // 拉取失败记 epgFail，避免每个按键都重试打爆源站。
+    if ($('q').value.trim() && !state.epg && !state.epgFail) {
+      loadEpg().then(() => { if ($('q').value.trim()) renderList(); }).catch(() => { state.epgFail = true; });
+    }
+  }, 120);
+});
+
+/* ---------- 键盘快捷键（播放器相关） ---------- */
+
+// 在当前可见频道列表里向上/向下换台
+function stepChannel(dir) {
+  const rows = state.visibleRows || [];
+  if (!rows.length) return;
+  let idx = rows.findIndex((r) => r.ch.url === state.current?.url);
+  idx = idx < 0 ? 0 : (idx + dir + rows.length) % rows.length;
+  playChannel(rows[idx].ch, rows[idx].src);
+}
+
+/* 数字键 1–9：直接播当前列表的第 n 个（顺序与侧边栏所见一致） */
+function playNth(n) {
+  const rows = state.visibleRows || [];
+  const r = rows[n - 1];
+  if (!r) return;
+  playChannel(r.ch, r.src);
+}
+
+/* ---------- 数字键切台：台号缓冲（2026-12-02） ----------
+ * 输入数字累积成台号（如 5 → CCTV5、13 → CCTV13、5+ → CCTV5+），
+ * 1.2 秒无后续输入即解析；优先按台号精确匹配当前可见列表里的频道名，
+ * 匹配不到回退旧的「第 N 个台」语义。Esc/退格清空缓冲。 */
+let chanBuf = '';
+let chanBufTimer = null;
+
+function chanBufPush(key) {
+  if (key === '+') {
+    if (chanBuf && !chanBuf.includes('+')) chanBuf += '+';
+  } else {
+    if (chanBuf.includes('+') || chanBuf.length >= 2) chanBuf = '';  // 新一轮输入
+    chanBuf += key;
+  }
+  if (chanBuf === '0') { chanBufClear(); return; }
+  chanOsdShow(chanBuf);
+  clearTimeout(chanBufTimer);
+  chanBufTimer = setTimeout(chanBufResolve, 1200);
+}
+
+function chanBufClear() {
+  chanBuf = '';
+  clearTimeout(chanBufTimer);
+  chanBufTimer = null;
+  chanOsdHide();
+}
+
+function chanOsdShow(text) {
+  let osd = $('chanOsd');
+  if (!osd) {
+    osd = document.createElement('div');
+    osd.id = 'chanOsd';
+    $('screen').appendChild(osd);
+  }
+  osd.textContent = text;
+  osd.classList.add('show');
+}
+
+function chanOsdHide() {
+  const osd = $('chanOsd');
+  if (osd) osd.classList.remove('show');
+}
+
+function chanBufResolve() {
+  const buf = chanBuf;
+  chanBufClear();
+  if (!buf) return;
+  const rows = state.visibleRows || [];
+  const m = buf.match(/^(\d+)(\+?)$/);
+  if (m) {
+    // 台号语义：CCTV5 / CCTV13 / CCTV5+（从频道名前缀提取台号比对，兼容「CCTV5体育赛事」等带后缀名）
+    const num = m[1].replace(/^0+/, '') || '0';
+    const wantPlus = !!m[2];
+    const hit = rows.find((r) => {
+      const mm = (r.ch.name || '').match(/^cctv[- ]?(\d{1,2})(\+?)/i);
+      return mm && mm[1] === num && (mm[2] === '+') === wantPlus;
+    });
+    if (hit) { playChannel(hit.ch, hit.src); return; }
+    // 没有对应台号（或非 CCTV 频道）时回退「第 N 个台」
+    const n = parseInt(num, 10);
+    if (!wantPlus && n >= 1 && n <= rows.length) { playNth(n); return; }
+    toast('没有找到台号 ' + buf);
+    return;
+  }
+  // 带加号没匹配上（如 5+ 但列表里没有 CCTV5+）：试第 N 个台
+  const n = parseInt(buf, 10);
+  if (!isNaN(n) && n >= 1 && n <= rows.length) { playNth(n); return; }
+  toast('没有找到台号 ' + buf);
+}
+
+/* ⌘F / 菜单「频道 → 搜索频道」：聚焦搜索框并全选，方便直接覆盖输入 */
+function focusSearch() {
+  const q = $('q');
+  if (!q) return;
+  q.focus();
+  q.select();
+}
+
+/* 收藏当前正在播的频道（菜单 ⇧⌘D）。
+ * state.current 只有 url/name/group，收藏键要的是聚合条目的 cat，
+ * 所以按 url 反查聚合表，保证与列表里点星标落到同一个 key。 */
+function favCurrent() {
+  if (!state.current) { toast('还没有在播的频道'); return; }
+  const ch = state.current;
+  const agg = state.aggregated.find((a) => a.items.some((it) => it.ch.url === ch.url));
+  const cat = agg ? agg.cat : (ch.group || '');
+  toggleFav(cat, ch.name);
+  toast(isFav(cat, ch.name) ? '已收藏：' + ch.name : '已取消收藏：' + ch.name);
+}
+
+/* 睡眠定时：minutes 为 0 表示取消。到点只暂停播放，
+ * 不退出全屏、不关应用 —— 看电视看到睡着是最常见的使用场景。 */
+let sleepTimer = null;
+let sleepEndAt = 0;
+function setSleep(minutes) {
+  clearTimeout(sleepTimer);
+  sleepTimer = null;
+  sleepEndAt = 0;
+  if (!minutes) { toast('已取消睡眠定时'); return; }
+  const ms = minutes * 60 * 1000;
+  sleepEndAt = Date.now() + ms;
+  sleepTimer = setTimeout(() => {
+    sleepTimer = null;
+    sleepEndAt = 0;
+    if (!$('pause').disabled && !mpvPaused) $('pause').click();
+    toast('睡眠定时到点，已暂停播放');
+  }, ms);
+  toast('睡眠定时：' + minutes + ' 分钟后自动暂停');
+}
+
+function toggleMute() {
+  if (curVol() > 0) {
+    state.prevVol = curVol();
+    applyVolume(0, true);
+  } else {
+    applyVolume(state.prevVol || 50, true);
+  }
+}
+
+/* ---------- 播放器全屏：隐藏侧边栏/顶栏，画面铺满整个屏幕 ---------- */
+let fsIdleTimer = null;
+
+function isFsMode() { return document.body.classList.contains('fs-mode'); }
+
+function fsWake() {
+  document.body.classList.remove('fs-idle');
+  clearTimeout(fsIdleTimer);
+  fsIdleTimer = setTimeout(() => document.body.classList.add('fs-idle'), 2600);
+}
+
+function enterFsMode() {
+  document.body.classList.add('fs-mode');
+  fsWake();
+  if (mpvOn) {
+    mpvCall('fullscreen');   // 系统全屏 + UI 隐藏后 #screen 铺满窗口 → 画面真全屏
+  } else if (IS_IOS && $('video').webkitEnterFullscreen) {
+    // iOS Safari/PWA 只支持 video 元素的原生全屏（自带旋转与系统控制条）
+    $('video').webkitEnterFullscreen();
+    document.body.classList.remove('fs-mode', 'fs-idle');
+  } else {
+    $('screen').requestFullscreen?.().catch(() => {});
+  }
+}
+
+function exitFsMode() {
+  document.body.classList.remove('fs-mode', 'fs-idle');
+  clearTimeout(fsIdleTimer);
+  if (mpvOn) {
+    mpvCall('fullscreen');
+  } else if (IS_IOS && $('video').webkitExitFullscreen) {
+    $('video').webkitExitFullscreen();
+  } else if (document.fullscreenElement) {
+    document.exitFullscreen();
+  }
+}
+
+function toggleFullscreen() {
+  if (isFsMode()) exitFsMode();
+  else enterFsMode();
+}
+
+// 全屏按钮：toggle（内嵌版走 mpv 原生全屏 + UI 隐藏，网页版走 Fullscreen API）
+$('fullscreen').addEventListener('click', toggleFullscreen);
+$('pipBtn').addEventListener('click', togglePip);
+
+// 网页版：浏览器 Esc 退出全屏时同步移除 UI 隐藏态
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && !mpvOn) {
+    document.body.classList.remove('fs-mode', 'fs-idle');
+    clearTimeout(fsIdleTimer);
+  }
+});
+
+// 全屏中鼠标动一下 → 控制条浮现，2.6s 无操作自动隐藏
+document.addEventListener('mousemove', () => { if (isFsMode()) fsWake(); });
+
+// Esc：任何时候都可退出播放器全屏（不受快捷键开关限制）
+document.addEventListener('keydown', (e) => {
+  if (normKey(e) === 'Escape' && isFsMode()) exitFsMode();
+});
+
+// ⌘F / Ctrl+F：聚焦搜索框（与菜单「频道 → 搜索频道」同效）。
+// 单独一条是因为下面那个全局处理器遇到 metaKey 会直接 return。
+document.addEventListener('keydown', (e) => {
+  if (!settings.hotkeys) return;
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+  if (normKey(e) !== 'f') return;
+  e.preventDefault();
+  focusSearch();
+});
+
+/* 告诉原生层「现在是不是在打字」：输入法候选阶段按的字母键
+ * 必须放行给输入法，不能被快捷键兜底吞掉。
+ * 2026-12-02 从只盯搜索框改为盯所有可编辑元素——源管理表单/设置项里
+ * 打「tst」被当成快捷键、URL 里的数字触发切台，都是只豁免搜索框的漏网。 */
+(function bindEditingState() {
+  if (!nativeBridge) return;
+  const send = (on) => nativeBridge.postMessage({ action: 'editing', on: on }).catch(() => {});
+  const isEditable = (el) => !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
+  document.addEventListener('focusin', (e) => { if (isEditable(e.target)) send(true); });
+  document.addEventListener('focusout', (e) => { if (isEditable(e.target)) send(false); });
+})();
+
+/* 键盘归一化（2026-11-30 修「所有快捷键都不生效」）：
+ * 中文/日文输入法处于激活状态时，macOS WebKit 会把单键的 e.key 变成
+ * "Process"（keyCode 229），switch (e.key) 全部匹配不上 —— 用户感知就是
+ * 「一个快捷键都不灵」。物理键位 e.code 不受输入法影响，所以优先用它。
+ * 顺便把大小写统一成小写，少写一倍 case。 */
+function normKey(e) {
+  const code = e.code || '';
+  const k = e.key || '';
+  const usable = k && k !== 'Process' && k !== 'Unidentified';
+  if (usable && k.length === 1) return k.toLowerCase();
+  if (usable && k.length > 1) return k;          // ArrowUp / Escape / Enter…
+  if (code === 'Space') return ' ';
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^Numpad[0-9]$/.test(code)) return code.slice(6);
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  if (/^Arrow(Up|Down|Left|Right)$/.test(code)) return code;
+  if (code === 'Escape') return 'Escape';
+  return k;
+}
+
+/* 快捷键统一入口：网页 keydown 与原生层兜底（window.__kaitaiKey）都走这里，
+ * 业务只在这一处实现，避免两条路径行为不一致。返回是否处理了该键。 */
+function handleShortcut(key) {
+  if (!settings.hotkeys) return false;
+  if (/^[0-9]$/.test(key)) { chanBufPush(key); return true; }
+  if (key === '+' || key === '=') { if (chanBuf) { chanBufPush('+'); return true; } }
+  if (key === 'Backspace' || key === 'Delete') { chanBufClear(); return true; }
+  switch (key) {
+    case ' ': $('pause').click(); return true;
+    case 'ArrowUp': stepChannel(-1); return true;
+    case 'ArrowDown': stepChannel(1); return true;
+    case 'ArrowLeft': applyVolume(Math.max(0, curVol() - 5), true); return true;
+    case 'ArrowRight': applyVolume(Math.min(100, curVol() + 5), true); return true;
+    case 'm': toggleMute(); return true;
+    case 'f': toggleFullscreen(); return true;
+    case 'r': $('retry').click(); return true;
+    case 'e': $('epgBtn').click(); return true;
+  }
+  return false;
+}
+
+/* 原生兜底入口：输入法激活时 WebKit 可能把按键整个吞掉（连 keydown 都不发），
+ * 这时只能由 App 层的 NSEvent 监视器把键位传进来。 */
+window.__kaitaiKey = function (key) {
+  key = String(key || '');
+  if (key === 'Escape') {
+    if (isFsMode()) { exitFsMode(); return true; }
+    return false;
+  }
+  return handleShortcut(key);
+};
+
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+  const key = normKey(e);
+
+  // 按键留痕：万一还有环境收不到键，可以读 window.__keylog 判断到底是
+  // 「事件没到」「被输入法吃了」还是「匹配不上」，比反复猜快得多
+  if (!window.__keylog) window.__keylog = [];
+  window.__keylog.push(key + '|' + (e.code || '') + '|' + (e.key || '') + '|' + (e.isComposing ? 'C' : ''));
+  if (window.__keylog.length > 20) window.__keylog.shift();
+
+  if (handleShortcut(key)) e.preventDefault();
+});
+
+$('retry').addEventListener('click', () => {
+  if (!state.current) return;
+  setOverlay('正在重试…', state.current.url, false);
+  resetPlayer();
+  enablePause(true);
+  if (hasEmbeddedPlayer) mpvPlay(resolvePlayUrl(state.current.url));
+  else startBrowserPlay(resolvePlayUrl(state.current.url));
+});
+
+/* 暂停：内嵌走 mpv，网页版走 <video>，同一个按钮 */
+$('pause').addEventListener('click', () => {
+  if ($('pause').disabled) return;
+  if (mpvOn) {
+    mpvPaused = !mpvPaused;
+    mpvCall('pause', { paused: mpvPaused });
+    // 暂停时隐藏 mpv 画面层，让网页的暂停图标露出来；恢复播放时再显示画面
+    mpvCall('overlay', { hidden: mpvPaused });
+    setPauseUI(mpvPaused);
+    return;
+  }
+  const video = $('video');
+  if (video.paused) video.play().catch(() => {});
+  else video.pause();
+});
+
+/* 点画面切换暂停/播放（连接中或出错时不响应） */
+$('screen').addEventListener('click', () => {
+  if ($('pause').disabled) return;
+  if (!$('overlay').classList.contains('hide')) return;
+  $('pause').click();
+});
+$('video').addEventListener('pause', () => setPauseUI(true));
+$('video').addEventListener('play', () => setPauseUI(false));
+
+/* 音量：内嵌走 mpv，网页版走 <video>；设置持久化 */
+$('vol').addEventListener('input', (e) => applyVolume(+e.target.value || 0, true));
+/* 点音量图标 = 静音开关，再点恢复；键盘 Enter/Space 同效。
+   必须 stopPropagation：全局 keydown 把空格绑成了暂停，不拦会误触 */
+$('volico').addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); });
+$('volico').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  e.stopPropagation();
+  toggleMute();
+});
+$('vol').value = curVol();
+applyVolume(curVol(), false); // 启动即渲染音量图标与初始状态

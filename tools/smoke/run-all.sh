@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# 冒烟全量入口（发版前必跑，见 docs/validation-map.md §2.5）
+# 用法: bash tools/smoke/run-all.sh [--with-watch]
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+
+BASE="http://127.0.0.1:39107"
+FAIL=0
+
+echo "== smoke/health.js"
+node tools/smoke/health.js "$BASE" || FAIL=1
+echo "== smoke/buttons.js"
+node tools/smoke/buttons.js "$BASE" || FAIL=1
+echo "== smoke/perf.js"
+node tools/smoke/perf.js "$BASE" || true   # 只记录不卡门禁
+
+if [[ "${1:-}" == "--with-watch" ]]; then
+  echo "== smoke/watch-pair.js（依赖 ECS LiveKit/watch-svc 可达）"
+  node tools/smoke/watch-pair.js || FAIL=1
+fi
+
+if [[ $FAIL -ne 0 ]]; then
+  echo "RUN-ALL: FAIL"; exit 1
+fi
+echo "RUN-ALL: OK"
