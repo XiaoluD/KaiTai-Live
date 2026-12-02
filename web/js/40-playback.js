@@ -43,6 +43,9 @@ function playChannel(ch, src, auto) {
     });
   }
   state.current = ch;
+  // EPG 跟源走：换源后清单头 x-tvg-url 可能变化，loadEpg 的 from 校验会自动重拉；
+  // 拉完后频道行 ticker（30s 一轮）自动把「正在播」刷新成新源的数据
+  if (typeof loadEpg === 'function') loadEpg().catch(() => {});
   watchBroadcastSwitch(ch.name);   // 一起看：房主切台全员跟随（未加入/非房主时内部直接 return）
   rememberChannel();
   // 记录观看历史（分组取聚合条目的 cat，保证与收藏/列表的键一致）

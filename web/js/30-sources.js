@@ -1027,9 +1027,23 @@ function epgTime(s) {
 }
 
 async function loadEpg(force) {
-  if (!force && state.epg && Date.now() - state.epg.fetchedAt < EPG_TTL) return state.epg;
-  const res = await fetch(epgAddress(), { cache: 'no-store' });
-  if (!res.ok) throw new Error('EPG HTTP ' + res.status);
+  // from 校验：EPG 地址跟源走（清单头 x-tvg-url），切换源后地址变了缓存必须重拉，
+  // 否则 30 分钟 TTL 内一直用旧源的节目单（2026-12-02 用户实测：切源后节目报只剩
+  // CGTN/CETV、CCTV 主力频道整行消失——缓存还是上一个源的 EPG）
+  if (!force && state.epg && state.epg.from === epgAddress() &&
+      Date.now() - state.epg.fetchedAt < EPG_TTL) return state.epg;
+  const stale = state.epg && state.epg.from !== epgAddress() ? state.epg : null;
+  let res;
+  try {
+    res = await fetch(epgAddress(), { cache: 'no-store' });
+  } catch (e) {
+    if (stale) state.epg = null;   // 地址已换但新 EPG 拉不到：宁可空（回退显示分类）也不展示别的源的数据
+    throw e;
+  }
+  if (!res.ok) {
+    if (stale) state.epg = null;
+    throw new Error('EPG HTTP ' + res.status);
+  }
   const doc = new DOMParser().parseFromString(await res.text(), 'text/xml');
   const map = new Map();
   doc.querySelectorAll('programme').forEach((node) => {
@@ -1053,8 +1067,16 @@ async function loadEpg(force) {
     list.sort((a, b) => a.start - b.start);
     map.set(key, list.filter((p) => p.stop > keepFrom && p.start < keepTo));
   });
-  state.epg = { map, fetchedAt: Date.now() };
+  state.epg = { map, fetchedAt: Date.now(), from: epgAddress() };
   return state.epg;
+}
+
+/* 频道的节目列表（全站统一入口）：先 tvg-id 键，再退频道名键。
+   不同源对同一频道的 tvg-id 写法可能不同，两级匹配兜住跨源切换 */
+function epgListFor(ch) {
+  if (!state.epg) return [];
+  return state.epg.map.get(epgKey(ch.tvgId, ch.name)) ||
+    state.epg.map.get(normName(ch.name)) || [];
 }
 
 const pad2 = (n) => (n < 10 ? '0' + n : '' + n);
@@ -1069,10 +1091,8 @@ const epgKey = (tvgId, name) => normName(tvgId) || normName(name);
 
 /* 频道当前正在播的节目；无 EPG 或无命中返回 null */
 function nowProgram(ch) {
-  if (!state.epg) return null;
-  const list = state.epg.map.get(epgKey(ch.tvgId, ch.name)) || [];
   const now = Date.now();
-  return list.find((p) => p.start <= now && p.stop > now) || null;
+  return epgListFor(ch).find((p) => p.start <= now && p.stop > now) || null;
 }
 
 /* 把"当前节目 + 进度条"填进一个频道行（btn._row 由 buildRow 挂上）。
@@ -1229,9 +1249,9 @@ async function renderEpg() {
     return;
   }
   if (seq !== epgSeq) return;
-  // 匹配键两级：先 tvg-id（清单里已对齐 fanmingming e.xml 的 id，如 CCTV1综合→CCTV1），
+  // 匹配两级：先 tvg-id（清单里已对齐 fanmingming e.xml 的 id，如 CCTV1综合→CCTV1），
   // 再退频道显示名（卫视类两者本就一致；4K 后缀会被 normName 归一化掉）
-  const list = epg.map.get(epgKey(cur.tvgId, cur.name)) || [];
+  const list = epgListFor(cur);
   if (!list.length) {
     box.innerHTML = '<div class="epg-head"><span>节目单 · ' + escapeHtml(cur.name) +
       '</span><span class="epg-sub">暂无数据</span></div>';

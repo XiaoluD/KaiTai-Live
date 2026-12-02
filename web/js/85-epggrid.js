@@ -16,7 +16,7 @@ const EG = {
   seq: 0,
 };
 
-const EG_PX = [2, 4];          // 两档：px / 分钟
+const EG_PX = [3, 6];          // 两档：px / 分钟（粗≈8h视野，细≈4h视野）
 const EG_MAX_ROWS = 60;
 
 function egPxPerMin() { return EG_PX[EG.zoom]; }
@@ -58,9 +58,8 @@ function egCollectRows() {
   const out = [];
   for (const a of rows) {
     const pick = pickDefaultItem(a);
-    const key = epgKey(pick.ch.tvgId, pick.ch.name || a.name);
-    const list = state.epg.map.get(key);
-    if (list && list.length) out.push({ a, pick, list });
+    const list = epgListFor(pick.ch);
+    if (list.length) out.push({ a, pick, list });
     if (out.length >= EG_MAX_ROWS) break;
   }
   return out;
@@ -76,9 +75,9 @@ function renderEpgGrid() {
   EG.rows = egCollectRows();
   const { dayStart, dayEnd } = egDayRange();
   const now = Date.now();
-  // 时间窗：今天=now-30min 起（带一点历史感）；其他天=全天
+  // 时间窗：今天=now-10min 起（聚焦未来，过去块不再挤在窗口左缘）；其他天=全天
   const px = egPxPerMin();
-  EG.winStart = EG.day === 0 ? Math.max(dayStart, now - 30 * 60000) : dayStart;
+  EG.winStart = EG.day === 0 ? Math.max(dayStart, now - 10 * 60000) : dayStart;
   EG.winEnd = Math.min(dayEnd, EG.winStart + (24 * 60) / px * 60000);
   if (EG.winEnd <= EG.winStart) EG.winEnd = EG.winStart + 60000;
   const winMin = (EG.winEnd - EG.winStart) / 60000;
@@ -103,7 +102,7 @@ function renderEpgGrid() {
       const w = right - left;
       if (w < 3) continue;
       const cls = p.stop <= now ? 'past' : (p.start <= now ? 'now' : 'next');
-      blocks += '<div class="eg-block ' + cls + '" style="left:' + left.toFixed(1) + 'px;width:' + (w - 2).toFixed(1) + 'px"' +
+      blocks += '<div class="eg-block ' + cls + '" style="left:' + left.toFixed(1) + 'px;width:' + Math.max(2, w - 3).toFixed(1) + 'px"' +
         ' data-s="' + p.start + '" data-e="' + p.stop + '" data-t="' + escapeHtml(p.title || '') + '"' +
         ' data-row="' + idx + '" title="' + escapeHtml(a.name + ' ' + hm(p.start) + '–' + hm(p.stop) + ' ' + (p.title || '')) + '">' +
         (p.title || '') + '</div>';
