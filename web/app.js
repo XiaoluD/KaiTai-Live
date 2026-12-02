@@ -401,6 +401,24 @@ let mpvOn = false;
 let mpvRectTimer = null;
 let mpvObserver = null;
 let mpvLastRect = '';   // 上次同步的 rect 缓存（变化才跨桥，见 syncMpvRect）
+let pipOn = false;      // 画中画中：画面在原生悬浮面板，主窗口不跟进 rect
+
+/* ---------- 画中画（⇧⌘P / 菜单「播放 → 画中画」，仅内嵌版） ----------
+ * 原生侧把 mpv 视图搬进悬浮面板；网页这边只管开关与状态提示。
+ * 返回主窗口时清 rect 缓存，让下一次 syncMpvRect 立刻把视图放回 #screen。 */
+async function togglePip() {
+  if (!hasEmbeddedPlayer) { toast('画中画仅内嵌版（App）支持'); return; }
+  if (!mpvOn && !pipOn) { toast('还没有在播的频道'); return; }
+  pipOn = !pipOn;
+  await mpvCall('pip', { on: pipOn });
+  if (!pipOn) {
+    mpvLastRect = '';      // 强制重发主窗口 rect，播放视图回到 #screen
+    syncMpvRect();
+    toast('已返回主窗口');
+  } else {
+    toast('已进入画中画 · ⇧⌘P 或双击顶条返回');
+  }
+}
 
 function mpvCall(op, extra) {
   if (!nativeBridge) return Promise.resolve(null);
@@ -411,6 +429,7 @@ function mpvCall(op, extra) {
 
 function syncMpvRect() {
   if (!mpvOn) return;
+  if (pipOn) return;   // 画中画时画面在悬浮面板里，主窗口 rect 不再驱动位置
   const el = $('screen');
   if (!el) return;
   const r = el.getBoundingClientRect();
@@ -481,6 +500,7 @@ window.__kaitaiMenu = function (action) {
   switch (action) {
     case 'pause': $('pause').click(); break;
     case 'retry': $('retry').click(); break;
+    case 'pip': togglePip(); break;
     case 'copy':
       if (state.current) navigator.clipboard.writeText(absChannelUrl(state.current.url));
       break;
@@ -2852,6 +2872,76 @@ function playNth(n) {
   playChannel(r.ch, r.src);
 }
 
+/* ---------- 数字键切台：台号缓冲（2026-12-02） ----------
+ * 输入数字累积成台号（如 5 → CCTV5、13 → CCTV13、5+ → CCTV5+），
+ * 1.2 秒无后续输入即解析；优先按台号精确匹配当前可见列表里的频道名，
+ * 匹配不到回退旧的「第 N 个台」语义。Esc/退格清空缓冲。 */
+let chanBuf = '';
+let chanBufTimer = null;
+
+function chanBufPush(key) {
+  if (key === '+') {
+    if (chanBuf && !chanBuf.includes('+')) chanBuf += '+';
+  } else {
+    if (chanBuf.includes('+') || chanBuf.length >= 2) chanBuf = '';  // 新一轮输入
+    chanBuf += key;
+  }
+  if (chanBuf === '0') { chanBufClear(); return; }
+  chanOsdShow(chanBuf);
+  clearTimeout(chanBufTimer);
+  chanBufTimer = setTimeout(chanBufResolve, 1200);
+}
+
+function chanBufClear() {
+  chanBuf = '';
+  clearTimeout(chanBufTimer);
+  chanBufTimer = null;
+  chanOsdHide();
+}
+
+function chanOsdShow(text) {
+  let osd = $('chanOsd');
+  if (!osd) {
+    osd = document.createElement('div');
+    osd.id = 'chanOsd';
+    $('screen').appendChild(osd);
+  }
+  osd.textContent = text;
+  osd.classList.add('show');
+}
+
+function chanOsdHide() {
+  const osd = $('chanOsd');
+  if (osd) osd.classList.remove('show');
+}
+
+function chanBufResolve() {
+  const buf = chanBuf;
+  chanBufClear();
+  if (!buf) return;
+  const rows = state.visibleRows || [];
+  const m = buf.match(/^(\d+)(\+?)$/);
+  if (m) {
+    // 台号语义：CCTV5 / CCTV13 / CCTV5+（从频道名前缀提取台号比对，兼容「CCTV5体育赛事」等带后缀名）
+    const num = m[1].replace(/^0+/, '') || '0';
+    const wantPlus = !!m[2];
+    const hit = rows.find((r) => {
+      const mm = (r.ch.name || '').match(/^cctv[- ]?(\d{1,2})(\+?)/i);
+      return mm && mm[1] === num && (mm[2] === '+') === wantPlus;
+    });
+    if (hit) { playChannel(hit.ch, hit.src); return; }
+    // 没有对应台号（或非 CCTV 频道）时回退「第 N 个台」
+    const n = parseInt(num, 10);
+    if (!wantPlus && n >= 1 && n <= rows.length) { playNth(n); return; }
+    toast('没有找到台号 ' + buf);
+    return;
+  }
+  // 带加号没匹配上（如 5+ 但列表里没有 CCTV5+）：试第 N 个台
+  const n = parseInt(buf, 10);
+  if (!isNaN(n) && n >= 1 && n <= rows.length) { playNth(n); return; }
+  toast('没有找到台号 ' + buf);
+}
+
 /* ⌘F / 菜单「频道 → 搜索频道」：聚焦搜索框并全选，方便直接覆盖输入 */
 function focusSearch() {
   const q = $('q');
@@ -2996,8 +3086,8 @@ function normKey(e) {
   if (usable && k.length === 1) return k.toLowerCase();
   if (usable && k.length > 1) return k;          // ArrowUp / Escape / Enter…
   if (code === 'Space') return ' ';
-  if (/^Digit[1-9]$/.test(code)) return code.slice(5);
-  if (/^Numpad[1-9]$/.test(code)) return code.slice(6);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^Numpad[0-9]$/.test(code)) return code.slice(6);
   if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
   if (/^Arrow(Up|Down|Left|Right)$/.test(code)) return code;
   if (code === 'Escape') return 'Escape';
@@ -3008,7 +3098,9 @@ function normKey(e) {
  * 业务只在这一处实现，避免两条路径行为不一致。返回是否处理了该键。 */
 function handleShortcut(key) {
   if (!settings.hotkeys) return false;
-  if (/^[1-9]$/.test(key)) { playNth(+key); return true; }
+  if (/^[0-9]$/.test(key)) { chanBufPush(key); return true; }
+  if (key === '+' || key === '=') { if (chanBuf) { chanBufPush('+'); return true; } }
+  if (key === 'Backspace' || key === 'Delete') { chanBufClear(); return true; }
   switch (key) {
     case ' ': $('pause').click(); return true;
     case 'ArrowUp': stepChannel(-1); return true;
@@ -3377,6 +3469,25 @@ async function refreshRecDrawer() {
   if ($('recScrim').hidden) return;
   renderRecList(await recListTasks());
   refreshRecDirLabel();
+  refreshNotifBanner();
+}
+
+/* ---------- 录制完成提醒自检（2026-12-02） ----------
+ * 通知权限被拒时系统静默丢弃横幅，用户只会觉得「录完是哑的」。
+ * 抽屉顶部展示授权状态，未授权给出一键测试 + 系统设置指引。 */
+async function refreshNotifBanner() {
+  const box = $('notifBanner');
+  if (!box || !nativeBridge) return;
+  const r = await recCall('rec-notif-status');
+  const st = r && r.status;
+  if (st === 'granted') { box.hidden = true; box.innerHTML = ''; return; }
+  const denied = st === 'denied';
+  box.hidden = false;
+  box.innerHTML = denied
+    ? '⚠️ 系统通知已被关闭——录制完成不会有任何提醒。请到 <b>系统设置 → 通知 → 开台直播</b> 打开「允许通知」。<button class="btn" id="notifTest" style="margin-left:8px">发测试通知验证</button>'
+    : 'ℹ️ 通知权限还没确认。录制完成想收到提醒的话，点这里验证：<button class="btn" id="notifTest" style="margin-left:8px">发测试通知</button>';
+  const btn = $('notifTest');
+  if (btn) btn.addEventListener('click', () => recCall('rec-notif-test'));
 }
 
 

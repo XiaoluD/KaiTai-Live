@@ -256,6 +256,8 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
     var mpvView: (() -> NSView?)?
     /// 内嵌播放内核是否可用，决定 probe 回什么
     var embeddedAvailable = false
+    /// 画中画开关（AppDelegate 注入）：面板挂载/归还播放视图
+    var pipHandler: ((Bool) -> Void)?
     /// 网页里的搜索框获得/失去焦点：键盘兜底要知道此刻能不能吞按键
     var editingChanged: ((Bool) -> Void)?
     /// 网页上报的「菜单需要打勾/单选」的设置状态（主题、密度、只看收藏…）。
@@ -366,6 +368,15 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             // 设置面板「打开录制文件夹」：Finder 定位到录制根目录
             if let err = RecordingManager.shared.openRoot() { reply(nil, err) }
             else { reply(["ok": true], nil) }
+
+        case "rec-notif-status":
+            // 通知授权状态：前端录制抽屉据此提示「通知被关了会收不到完成提醒」
+            RecordingManager.shared.notificationStatus { s in reply(["status": s], nil) }
+
+        case "rec-notif-test":
+            // 发一条测试通知（带声音），用户可当场确认提醒链路
+            RecordingManager.shared.sendTestNotification()
+            reply(["ok": true], nil)
 
         case "rec-dir":
             // 保存位置读取/设置：body.path 为空串=恢复默认；返回当前生效目录
@@ -627,6 +638,12 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             DispatchQueue.main.async { view.window?.toggleFullScreen(nil) }
             reply(["ok": true], nil)
 
+        case "pip":
+            // 画中画：把播放视图搬进/搬出悬浮面板（视图本身不动，mpv 渲染是 layer.contents 直更）
+            let on = body["on"] as? Bool ?? false
+            DispatchQueue.main.async { self.pipHandler?(on) }
+            reply(["ok": true], nil)
+
         case "logo":
             // 播放画面右上角的频道台标（网页层看不到，得贴在 mpv 视图上）
             let url = body["url"] as? String
@@ -690,6 +707,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var bridge: JSBridge?
     #if EMBEDDED
     private var player: MpvPlayerView?
+    private var contentHost: NSView?      // 播放视图在主窗口的宿主容器（PiP 归还时要挂回去）
+    private var pipPanel: NSPanel?        // 画中画悬浮面板
+    private var pipActive = false
     #endif
     /// 网页里的搜索框是否正在输入（由 JS 上报）。为 true 时键盘兜底一律放行，
     /// 否则拼音的字母键会被当成快捷键吞掉。
@@ -836,6 +856,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 1280, height: 840))
         container.autoresizingMask = [.width, .height]
         container.addSubview(wv)
+        self.contentHost = container
 
         #if EMBEDDED
         let player = MpvPlayerView(frame: NSRect(x: 0, y: 0, width: 960, height: 540))
@@ -845,6 +866,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if let bridge {
             bridge.mpvView = { [weak player] in player }
             bridge.embeddedAvailable = true
+            bridge.pipHandler = { [weak self] on in self?.setPip(on) }
         }
         player.onFirstFrame = { [weak player, weak wv] in
             player?.isHidden = false
@@ -955,6 +977,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
+
+    // MARK: - 画中画（2026-12-02）
+    //
+    // 把 MpvPlayerView 从主窗口容器搬进悬浮 NSPanel，播什么由网页继续管（切台/暂停/音量
+    // 走原有桥）。mpv 渲染是 layer.contents 直更，不绑定窗口，跨窗口搬移不需要重建内核。
+    // ⌃⌘P（菜单「播放 → 画中画」）进出；面板顶部条可拖动，双击返回主窗口。
+    #if EMBEDDED
+    private static let pipSize = NSSize(width: 426, height: 262)   // 16:9 画面 + 22px 拖动条
+
+    func setPip(_ on: Bool) {
+        guard let player = self.player else { return }
+        if on == pipActive { return }
+        pipActive = on
+        if on {
+            let panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.pipSize),
+                                styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+            panel.title = "画中画"
+            panel.isOpaque = true
+            panel.backgroundColor = .black
+            panel.level = .floating
+            panel.hasShadow = true
+            panel.isReleasedWhenClosed = false
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]  // 主窗口全屏时也能浮
+
+            let bar = PipBarView(frame: NSRect(x: 0, y: Self.pipSize.height - 22,
+                                               width: Self.pipSize.width, height: 22))
+            bar.onReturn = { [weak self] in self?.setPip(false) }
+            panel.contentView?.addSubview(bar)
+            player.removeFromSuperview()
+            player.frame = NSRect(x: 0, y: 0,
+                                  width: Self.pipSize.width, height: Self.pipSize.height - 22)
+            panel.contentView?.addSubview(player)
+
+            // 挂在主窗口所在屏幕的右下角（visibleFrame 已排除 Dock 与菜单栏）
+            let screen = window?.screen ?? NSScreen.main
+            let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+            panel.setFrameOrigin(NSPoint(x: vf.maxX - Self.pipSize.width - 16, y: vf.minY + 10))
+            panel.orderFront(nil)
+            pipPanel = panel
+        } else {
+            guard let host = contentHost else { return }
+            player.removeFromSuperview()
+            player.frame = NSRect(x: 0, y: 0, width: 960, height: 540)  // 占位，网页马上重发 rect
+            host.addSubview(player, positioned: .above, relativeTo: host.subviews.first)
+            pipPanel?.orderOut(nil)
+            pipPanel = nil
+        }
+    }
+    #endif
 
     /// 设置项接进菜单的自检：点菜单里的「深色」「只看收藏」，网页状态必须真的变。
     private func runMenuCfgTest() {
@@ -1322,6 +1394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         switch (ev.keyCode, shift) {
         case (35, false): return "pause"        // ⌘P
+        case (35, true): return "pip"           // ⇧⌘P 画中画
         case (15, false): return "reload"       // ⌘R
         case (15, true): return "retry"         // ⇧⌘R
         case (2, true): return "fav"            // ⇧⌘D
@@ -1407,6 +1480,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let playMenu = NSMenu(title: "播放")
         playMenu.addItem(menuItem("暂停 / 继续", action: "pause", key: "p"))
         playMenu.addItem(menuItem("重试当前频道", action: "retry", key: "r", shift: true))
+        // 画中画（2026-12-02）：悬浮小窗边看边干活；⇧⌘P 进出，双击面板顶条返回
+        playMenu.addItem(menuItem("画中画", action: "pip", key: "p", shift: true))
         playMenu.addItem(.separator())
 
         // 画质三档：以前只能点控制条或进设置，全屏时得先把控制条呼出来
@@ -1722,3 +1797,30 @@ let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.regular)
 app.run()
+
+/// 画中画面板顶部拖动条：拖动移动面板，双击返回主窗口
+final class PipBarView: NSView {
+    var onReturn: (() -> Void)?
+    private let label = NSTextField(labelWithString: "画中画 · 双击返回主窗口")
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 0.08, alpha: 0.96).cgColor
+        label.font = NSFont.systemFont(ofSize: 11)
+        label.textColor = NSColor(white: 0.85, alpha: 1)
+        label.frame = NSRect(x: 8, y: (frameRect.height - 14) / 2,
+                             width: frameRect.width - 16, height: 14)
+        addSubview(label)
+        autoresizingMask = [.width]
+    }
+    required init?(coder: NSCoder) { fatalError("unsupported") }
+
+    override func mouseDown(with event: NSEvent) {
+        let now = Date()
+        window?.performDrag(with: event)
+        if now.timeIntervalSince(lastClick) < 0.35 { onReturn?() }   // 双击返回
+        lastClick = now
+    }
+    private var lastClick = Date.distantPast
+}

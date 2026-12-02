@@ -548,13 +548,34 @@ final class RecordingManager {
 
     private func pruneNotificationAuth() {
         let c = UNUserNotificationCenter.current()
-        c.requestAuthorization(options: [.alert]) { _, _ in }
+        c.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    /// 通知授权状态（authorized/provisional = 可送达；denied/notDetermined = 会「哑」）
+    func notificationStatus(completion: @escaping (String) -> Void) {
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            DispatchQueue.main.async {
+                switch s.authorizationStatus {
+                case .authorized, .provisional: completion("granted")
+                case .denied: completion("denied")
+                default: completion("undetermined")
+                }
+            }
+        }
+    }
+
+    /// 发一条测试通知，让用户当场验证链路（权限被拒时系统会静默丢弃，所以要看授权状态）
+    func sendTestNotification() {
+        pruneNotificationAuth()
+        notify(title: "测试通知 · 开台直播",
+               body: "录制完成会在这里提醒你。如果看不到这条横幅，请到 系统设置 → 通知 → 开台直播 里开启「允许通知」。")
     }
 
     private func notify(title: String, body: String) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
+        content.sound = UNNotificationSound.default
         let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req)
     }

@@ -1358,3 +1358,16 @@ body.ios .volwrap { display: none; }
 .rule-epg-row.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .rule-epg-time { flex: none; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .rule-epg-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 数字键切台 OSD（右上角大台号，1.2s 无输入自动切台） */
+#chanOsd {
+  position: absolute; top: 14px; right: 18px; z-index: 30;
+  min-width: 56px; padding: 6px 14px; border-radius: 10px;
+  background: rgba(0,0,0,.62); color: #fff;
+  font-size: 34px; font-weight: 700; line-height: 1.2;
+  text-align: center; letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0; transform: translateY(-6px); pointer-events: none;
+  transition: opacity .15s ease, transform .15s ease;
+}
+#chanOsd.show { opacity: 1; transform: none; }
