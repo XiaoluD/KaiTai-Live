@@ -834,7 +834,14 @@ function renderChannelList() {
     const meta = document.createElement('div');
     meta.className = 'meta';
     meta.textContent = metaOverride || a.cat;   // 默认显示分类；节目命中显示「HH:MM 节目名」
-    col.append(nm, meta);
+    // 「正在播」进度条（IPTVnator 式规范行）：EPG 命中时显示，秒级宽度由 ticker 维护
+    const progWrap = document.createElement('div');
+    progWrap.className = 'prog';
+    progWrap.hidden = true;
+    const progFill = document.createElement('div');
+    progFill.className = 'prog-fill';
+    progWrap.appendChild(progFill);
+    col.append(nm, meta, progWrap);
 
     // 收藏星标
     const fav = isFav(a.cat, a.name);
@@ -848,6 +855,8 @@ function renderChannelList() {
     });
 
     btn.append(img, col, star);
+    btn._row = { ch: pick.ch, cat: a.cat, meta, progWrap, progFill, override: !!metaOverride };
+    if (state.epg) applyNowProgram(btn);   // EPG 已就绪则渲染时直接填当前节目
     btn.addEventListener('click', () => playChannel(pick.ch, pick.src));
     frag.appendChild(btn);
   };
@@ -877,6 +886,8 @@ function renderChannelList() {
 
   const cur = box.querySelector('.chan.on');
   if (cur) cur.scrollIntoView({ block: 'nearest' });
+
+  startProgTicker();   // 频道行「正在播」分钟级刷新（幂等，只起一个）
 }
 
 /* ============================================================
@@ -1027,9 +1038,11 @@ async function loadEpg(force) {
     const stop = epgTime(node.getAttribute('stop'));
     if (!ch || !start || !stop) return;
     const tn = node.querySelector('title');
+    const dn = node.querySelector('desc');
     const k = normName(ch);
     if (!map.has(k)) map.set(k, []);
-    map.get(k).push({ start, stop, title: tn ? tn.textContent.trim() : '' });
+    map.get(k).push({ start, stop, title: tn ? tn.textContent.trim() : '',
+      desc: dn ? dn.textContent.trim() : '' });
   });
   // 内存裁剪：XMLTV 全量约 7 天 × 116 频道，数万条节目对象常驻 JS 堆。
   // 节目单面板（整档渲染 + 已播回看）最多用到现在往前 12 小时，
@@ -1051,6 +1064,45 @@ const hm = (ts) => { const d = new Date(ts); return pad2(d.getHours()) + ':' + p
    e.xml 的 id，如 CCTV1综合→CCTV1），再退频道显示名（卫视类两者本就一致；
    4K 后缀会被 normName 归一化掉） */
 const epgKey = (tvgId, name) => normName(tvgId) || normName(name);
+
+/* ---------- 频道行「正在播」：当前节目 + 进度条（三件套1，规范学 IPTVnator） ---------- */
+
+/* 频道当前正在播的节目；无 EPG 或无命中返回 null */
+function nowProgram(ch) {
+  if (!state.epg) return null;
+  const list = state.epg.map.get(epgKey(ch.tvgId, ch.name)) || [];
+  const now = Date.now();
+  return list.find((p) => p.start <= now && p.stop > now) || null;
+}
+
+/* 把"当前节目 + 进度条"填进一个频道行（btn._row 由 buildRow 挂上）。
+   无命中回退显示分类；节目搜索命中行（override）不被覆盖 */
+function applyNowProgram(btn) {
+  const r = btn && btn._row;
+  if (!r) return;
+  const np = nowProgram(r.ch);
+  if (np) {
+    const now = Date.now();
+    const pct = Math.max(0, Math.min(100, ((now - np.start) / (np.stop - np.start)) * 100));
+    r.progWrap.hidden = false;
+    r.progFill.style.width = pct.toFixed(1) + '%';
+    if (!r.override) r.meta.textContent = np.title + '  ' + hm(np.start) + '–' + hm(np.stop);
+  } else {
+    r.progWrap.hidden = true;
+    if (!r.override) r.meta.textContent = r.cat;
+  }
+}
+
+/* 分钟级刷新：30s 一轮（够准、够省）。只更新已有 DOM 的行，不重建列表；
+   EPG 晚到（boot 异步预载）后下一轮自动补上；跨节目边界自动换节目名与进度 */
+function startProgTicker() {
+  if (window.__progTimer) return;
+  const tick = () => {
+    document.querySelectorAll('#list .chan').forEach(applyNowProgram);
+    window.__progTimer = setTimeout(tick, 30000);
+  };
+  tick();
+}
 
 function catchupTemplate() {
   const t = state.playlistMeta && state.playlistMeta.catchupSource;
@@ -1108,31 +1160,56 @@ async function catchupSupported(ch) {
   return catchupProbe;
 }
 
+/* EPG 卡片（三件套2，卡片式节目流）：时间列 + 标题/简介 + 直播中徽标与进度 + 录制/预约/回看。
+   视觉规范学 IPTVnator：当前节目卡 LIVE 徽标 + 进度条；未来节目卡带「预约」；
+   历史节目卡点整卡回看（保持原 data-start/stop 机制） */
 function epgRowHtml(p, cls, canReplay, now) {
   let bar = '';
   if (cls === 'now') {
     const pct = Math.max(0, Math.min(100, ((now - p.start) / (p.stop - p.start)) * 100));
-    bar = '<span class="epg-bar"><i style="width:' + pct.toFixed(1) + '%"></i></span>';
+    bar = '<span class="ec-bar"><i data-s="' + p.start + '" data-e="' + p.stop + '" style="width:' + pct.toFixed(1) + '%"></i></span>';
   }
   const clickable = cls === 'past' && canReplay;
   const attr = clickable ? ' data-start="' + p.start + '" data-stop="' + p.stop + '"' : '';
   const tag = cls === 'now' ? '<span class="epg-tag live">直播中</span>'
     : (clickable ? '<span class="epg-tag re">回看</span>' : '');
-  // 录制按钮（App 内）：当前/未来节目可「录一次」或「每天自动录」（2026-12-02）
-  const recBtns = (REC_SUPPORT && cls !== 'past')
-    ? '<span class="epg-rec">' +
-      '<button class="epg-rec-btn" data-rec="once" data-s="' + p.start + '" data-e="' + p.stop + '"' +
-      ' data-t="' + escapeHtml(p.title || '') + '" title="录制这一档节目">录</button>' +
-      '<button class="epg-rec-btn day" data-rec="daily" data-s="' + p.start + '" data-e="' + p.stop + '"' +
-      ' data-t="' + escapeHtml(p.title || '') + '" title="每天到点自动录这一档（按节目标题对齐）">每天</button>' +
-      '</span>'
+  const bookBtn = cls !== 'past'
+    ? '<button class="ec-btn book" data-book="1" data-s="' + p.start + '" data-e="' + p.stop + '"' +
+      ' data-t="' + escapeHtml(p.title || '') + '" title="到点自动切台播放">预约</button>'
     : '';
-  return '<div class="epg-row ' + cls + '"' + attr + '>' +
-    '<time>' + hm(p.start) + '</time>' +
-    '<span class="epg-t">' + escapeHtml(p.title || '—') + '</span>' + bar + tag + recBtns + '</div>';
+  const recBtns = (REC_SUPPORT && cls !== 'past')
+    ? '<button class="ec-btn" data-rec="once" data-s="' + p.start + '" data-e="' + p.stop + '"' +
+      ' data-t="' + escapeHtml(p.title || '') + '" title="录制这一档节目">录</button>' +
+      '<button class="ec-btn" data-rec="daily" data-s="' + p.start + '" data-e="' + p.stop + '"' +
+      ' data-t="' + escapeHtml(p.title || '') + '" title="每天到点自动录这一档（按节目标题对齐）">每天</button>'
+    : '';
+  const ops = (bookBtn || recBtns) ? '<div class="ec-ops">' + bookBtn + recBtns + '</div>' : '';
+  const desc = p.desc ? '<div class="ec-desc">' + escapeHtml(p.desc) + '</div>' : '';
+  return '<div class="epg-card ' + cls + '"' + attr + '>' +
+    '<div class="ec-time">' + hm(p.start) + '<span>–' + hm(p.stop) + '</span></div>' +
+    '<div class="ec-main"><div class="ec-title">' + escapeHtml(p.title || '—') + tag + '</div>' +
+    desc + bar + '</div>' + ops + '</div>';
 }
 
 let epgSeq = 0;
+let epgDay = 0;   // 节目单日期偏移：0=今天，1..6=未来几天（XMLTV 预载窗口 6 天）
+
+function epgDayLabel(offset) {
+  const d = new Date(Date.now() + offset * 86400000);
+  const prefix = offset === 0 ? '今天 ' : offset === 1 ? '明天 ' : '';
+  return prefix + d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) +
+    ' 周' + '日一二三四五六'[d.getDay()];
+}
+
+/* 按日期偏移过滤节目（offset=0 保持整档含过去 12h，回看依赖它） */
+function epgDayList(list, offset) {
+  if (!offset) return list;
+  const d = new Date(Date.now() + offset * 86400000);
+  const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const dayEnd = dayStart + 86400000;
+  return list.filter((p) => p.start < dayEnd && p.stop > dayStart);
+}
+
 async function renderEpg() {
   const box = $('epg');
   if (!box || box.hidden) return;
@@ -1161,11 +1238,12 @@ async function renderEpg() {
     return;
   }
   const now = Date.now();
-  const curIdx = list.findIndex((p) => p.start <= now && p.stop > now);
+  const dayListFull = epgDayList(list, epgDay);
+  const curIdx = dayListFull.findIndex((p) => p.start <= now && p.stop > now);
   const canReplay = await catchupSupported(cur);
   const declared = channelSupportsCatchup(cur);
   // 整档节目全部渲染（通常一整天），面板自身滚动；绝对时间轴上的空档照实呈现
-  const rows = list.map((p) => {
+  const rows = dayListFull.map((p) => {
     const cls = p.stop <= now ? 'past' : (p.start <= now ? 'now' : 'next');
     return epgRowHtml(p, cls, cls === 'past' ? canReplay : false, now);
   });
@@ -1173,12 +1251,27 @@ async function renderEpg() {
   const hint = canReplay ? '· 点历史节目回看'
     : (declared ? '· 该源未实现回看' : '· 该频道不支持回看');
   box.innerHTML = '<div class="epg-head"><span>节目单 · ' + escapeHtml(cur.name) + '</span>' +
-    '<span class="epg-sub">' + new Date().toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) +
-    ' ' + hint + '</span></div>' +
+    '<span class="epg-sub">' + hint + '</span></div>' +
+    '<div class="epg-days">' +
+    '<button class="ec-btn day-nav" id="epgDayPrev" title="前一天"' + (epgDay <= 0 ? ' disabled' : '') + '>‹</button>' +
+    '<span class="epg-day-label">' + epgDayLabel(epgDay) + '</span>' +
+    '<button class="ec-btn day-nav" id="epgDayNext" title="后一天"' + (epgDay >= 6 ? ' disabled' : '') + '>›</button>' +
+    (epgDay > 0 ? '<button class="ec-btn day-nav" id="epgDayToday">回到今天</button>' : '') +
+    '</div>' +
     '<div class="epg-list">' + rows.join('') + '</div>';
 
+  // 日期导航：0..6（XMLTV 预载窗口 [now-12h, now+6d]，未来最多 6 天）
+  const nav = (delta) => {
+    epgDay = Math.max(0, Math.min(6, epgDay + delta));
+    renderEpg();
+  };
+  const prev = $('epgDayPrev'), next = $('epgDayNext'), todayBtn = $('epgDayToday');
+  if (prev) prev.addEventListener('click', () => nav(-1));
+  if (next) next.addEventListener('click', () => nav(1));
+  if (todayBtn) todayBtn.addEventListener('click', () => { epgDay = 0; renderEpg(); });
+
   const ch = cur;
-  box.querySelectorAll('.epg-row[data-start]').forEach((el) => {
+  box.querySelectorAll('.epg-card[data-start]').forEach((el) => {
     el.addEventListener('click', () => {
       const start = +el.dataset.start, stop = +el.dataset.stop;
       const u = catchupUrl(ch, start, stop);
@@ -1187,9 +1280,17 @@ async function renderEpg() {
     });
   });
 
+  // 「预约」按钮：一键建到点自动切台的预约（与预约抽屉同一记录结构）
+  box.querySelectorAll('.ec-btn.book').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      bookQuick(ch, { start: +el.dataset.s, stop: +el.dataset.e, title: el.dataset.t });
+    });
+  });
+
   // EPG 行内录制按钮（App 内）：录一次 / 每天自动录
   if (REC_SUPPORT) {
-    box.querySelectorAll('.epg-rec-btn').forEach((el) => {
+    box.querySelectorAll('.ec-btn[data-rec]').forEach((el) => {
       el.addEventListener('click', async (e) => {
         e.stopPropagation();
         const mode = el.dataset.rec;
@@ -1211,8 +1312,21 @@ async function renderEpg() {
 
   // 整档节目一次铺开，打开时把「正在播」滚到面板上部 1/4 处（既不遮住当前，
   // 又留出后面几小时可翻）；没有当前节目就停在第一条
-  const nowRow = box.querySelector('.epg-row.now');
+  const nowRow = box.querySelector('.epg-card.now');
   box.scrollTop = Math.max(0, (nowRow ? nowRow.offsetTop : 0) - box.clientHeight / 4);
+
+  // 「直播中」卡片进度条 30s 刷新（面板关了自动停）
+  clearInterval(window.__epgPanelTimer);
+  if (nowRow) {
+    window.__epgPanelTimer = setInterval(() => {
+      if (box.hidden || !state.current) { clearInterval(window.__epgPanelTimer); return; }
+      const bar = box.querySelector('.epg-card.now .ec-bar i');
+      if (!bar) { clearInterval(window.__epgPanelTimer); return; }
+      const p = { start: +bar.dataset.s, stop: +bar.dataset.e };
+      const pct = Math.max(0, Math.min(100, ((Date.now() - p.start) / (p.stop - p.start)) * 100));
+      bar.style.width = pct.toFixed(1) + '%';
+    }, 30000);
+  }
 }
 
 /* 节目单面板开关：默认收合，展开状态记在本机 */

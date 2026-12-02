@@ -124,6 +124,7 @@ window.__kaitaiMenu = function (action) {
     case 'ai': if (typeof openAiDrawer === 'function') openAiDrawer(); break;
     case 'book': if (typeof openBookDrawer === 'function') openBookDrawer(); break;
     case 'watch': openWatchDrawer(); break;
+    case 'epggrid': openEpgGrid(); break;
     case 'checkupd': { const b = $('checkupd'); if (!b.hidden) b.click(); break; }
     case 'update': { const b = $('update'); if (!b.hidden) b.click(); break; }
     // 画质三档（菜单「播放 → 画质增强」）

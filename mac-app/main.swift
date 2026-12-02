@@ -1503,6 +1503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case (0, true): return "ai"             // ⇧⌘A AI 节目管家
         case (11, true): return "book"          // ⇧⌘B 预约节目
         case (13, true): return "watch"         // ⇧⌘W 一起看
+        case (7, true): return "epggrid"        // ⇧⌘G 节目报（多频道时间轴）
         default: return nil
         }
     }
@@ -1677,6 +1678,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         taskMenu.addItem(menuItem("录制任务…", action: "rec", key: "t", shift: true))
         taskMenu.addItem(menuItem("AI 节目管家…", action: "ai", key: "a", shift: true))
         taskMenu.addItem(menuItem("一起看…", action: "watch", key: "w", shift: true))
+        taskMenu.addItem(menuItem("节目报…", action: "epggrid", key: "g", shift: true))
         taskMenu.addItem(.separator())
         taskMenu.addItem(menuItem("打开录制文件夹", action: "", key: "",
                                   selector: #selector(openRecFolderInFinder(_:))))

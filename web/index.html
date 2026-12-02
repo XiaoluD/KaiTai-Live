@@ -108,6 +108,10 @@
         <button id="epgBtn" class="ctl" title="节目单 / 回看（E）">
           <span class="ctl-ico">☰</span><span class="ctl-label">节目单</span>
         </button>
+        <button id="gridBtn" class="ctl" title="节目报：多频道时间轴，一眼看清接下来演什么">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>
+          <span class="ctl-label">节目报</span>
+        </button>
         <button id="hqBtn" class="ctl" title="画质增强：关 → 标准 → 锐化（点击切换）">
           <span class="ctl-ico">✦</span><span class="ctl-label" id="hqLabel">画质</span>
         </button>
@@ -468,6 +472,29 @@
   </div>
 </div>
 
+<!-- 节目报抽屉：多频道时间轴（横轴时间×纵轴频道），now 线贯穿，点节目块看详情/预约/录制 -->
+<div class="settings-scrim" id="epgGridScrim" hidden>
+  <div class="settings epg-grid-panel" role="dialog" aria-label="节目报">
+    <div class="settings-head">
+      <span class="settings-title">节目报 · <span id="egCatName" class="eg-cat-name"></span></span>
+      <div class="eg-tools">
+        <button class="ec-btn day-nav" id="egDayPrev" title="前一天">‹</button>
+        <span class="epg-day-label" id="egDayLabel">今天</span>
+        <button class="ec-btn day-nav" id="egDayNext" title="后一天">›</button>
+        <button class="ec-btn" id="egZoom" title="缩放：切粗/细时间粒度">缩放</button>
+        <button class="ec-btn" id="egNowBtn" title="跳到现在时刻">现在</button>
+      </div>
+      <button class="iconbtn" id="egClose" aria-label="关闭">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="eg-scroll" id="egScroll">
+      <div class="eg-grid" id="egGrid"></div>
+    </div>
+    <div class="eg-detail" id="egDetail" hidden></div>
+  </div>
+</div>
+
 <!-- 一起看抽屉：建房/加入房间，房主切台全员跟随，语音连麦 + 文字聊天 -->
 <div class="settings-scrim" id="watchScrim" hidden>
   <div class="settings" role="dialog" aria-label="一起看">
@@ -524,6 +551,7 @@
 <script src="./js/60-rec-book.js"></script>
 <script src="./js/70-epg-ai.js"></script>
 <script src="./js/80-watch.js"></script>
+<script src="./js/85-epggrid.js"></script>
 <script src="./js/99-boot.js"></script>
 </body>
 </html>

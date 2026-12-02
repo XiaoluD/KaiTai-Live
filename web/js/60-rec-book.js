@@ -350,6 +350,27 @@ function fillChannelSelect(selId) {
  * 想看的），被覆盖的标记「已跳过」并保留一键切换入口。添加时即时警示重叠。 */
 
 const BOOK_KEY = 'kaitai-book-list';
+
+/* EPG 卡片一键预约（三件套2，节目单卡流的「预约」按钮入口）：
+   绝对时间仅一次预约，与预约抽屉共用同一记录结构（bookTick/bookPlay 直接消费） */
+function bookQuick(ch, prog) {
+  const list = loadBook();
+  if (list.some((b) => b.channel === ch.name && Math.abs((b.startTs || 0) - prog.start) < 60000)) {
+    toast('该频道同一时间已有预约');
+    return;
+  }
+  const entry = {
+    id: 'b' + Date.now() + Math.random().toString(36).slice(2, 6),
+    seq: ++BOOK_SEQ,
+    channel: ch.name, tvgId: ch.tvgId || '',
+    title: prog.title || (ch.name + ' ' + hm(prog.start)),
+    startTs: prog.start, stopTs: prog.stop, created: Date.now(),
+    days: 'once', timeHM: hm(prog.start),
+  };
+  list.push(entry);
+  saveBook(list);
+  toast('已预约：' + entry.title + '（' + hm(prog.start) + ' 到点自动切台）');
+}
 function loadBook() {
   try { return JSON.parse(localStorage.getItem(BOOK_KEY) || '[]') || []; }
   catch (e) { return []; }
@@ -711,7 +732,7 @@ function closeDrawer(id) {
   try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
 }
 function hideAllDrawers() {
-  ['recScrim', 'bookScrim', 'aiScrim', 'watchScrim'].forEach(closeDrawer);
+  ['recScrim', 'bookScrim', 'aiScrim', 'watchScrim', 'epgGridScrim'].forEach(closeDrawer);
 }
 
 /* 到点执行：切台播放。先收所有抽屉并恢复画面层（mpv 层在网页之上） */
