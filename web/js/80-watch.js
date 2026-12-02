@@ -250,6 +250,20 @@ async function watchConnect(info) {
     if (WATCH.joined) watchReset('已断开连接' + (reason ? '（' + reason + '）' : ''));
   });
   await room.connect(info.wsUrl, info.token);
+  // 音频播放状态监听：浏览器/WKWebView 可能拦截远端音轨的自动播放（有声 autoplay），
+  // 表现为「mic 都开着但听不到对方」。被拦截时给可操作提示，点击面板任意处即恢复。
+  room.on('audioPlaybackStatusChanged', () => {
+    if (!room.canPlaybackAudio) {
+      toast('对方的声音被浏览器拦截了，点一下本面板任意处即可恢复');
+      $('watchScrim').addEventListener('click', watchResumeAudio, { once: true });
+    }
+  });
+  // 远端音轨挂载：LiveKit SDK 订阅成功后不会自动挂 <audio> 元素，attachedElements
+  // 为空意味着完全没有声音输出（这是「权限有但没声音」的根因）。必须显式 attach()；
+  // attach 内部会 play()，若被 autoplay 策略拦截则触发上面的 audioPlaybackStatusChanged 兜底。
+  room.on('trackSubscribed', (track) => {
+    if (track.kind === 'audio') track.attach();
+  });
   WATCH.joined = true;
   WATCH.isHost = !!info.isHost;
   // 成员进房握手：主动 hello，房主应答 now（当前频道+线路）——解决盲推时
@@ -298,11 +312,21 @@ async function watchCreateOrJoin(path) {
   }
 }
 
+/* 恢复被拦截的音频播放（用户手势上下文里调 startAudio 才能生效） */
+function watchResumeAudio() {
+  const room = WATCH.room;
+  if (!room) return;
+  room.startAudio()
+    .then(() => toast('声音已恢复'))
+    .catch(() => {});
+}
+
 async function watchToggleMic() {
   const room = WATCH.room;
   if (!room || !WATCH.joined) return;
   try {
     await room.localParticipant.setMicrophoneEnabled(!WATCH.micOn);
+    watchResumeAudio();   // 开/关麦是用户手势，顺手恢复可能被拦截的远端声音
     WATCH.micOn = !WATCH.micOn;
     const b = $('watchMic');
     b.textContent = WATCH.micOn ? '关麦克风' : '开麦克风';

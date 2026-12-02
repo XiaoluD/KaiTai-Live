@@ -21,7 +21,7 @@ node --check web/app.js
 | web/*.js 任何改动 | `node --check` + 构建 + 无头 Chrome 冒烟（§2.1） | |
 | 顶栏 / 控制条 / header 布局 | §2.2 按钮可点性 | 确认 `sendHeaderControls` 仍覆盖新按钮 |
 | 频道列表 / EPG 渲染 | §2.1 + 人工看一眼列表渲染 | 大清单（5k+ 频道）滚动流畅性 |
-| 一起看 watch | §2.3 双端链路 9 断言 | 依赖 ECS LiveKit/watch-svc 存活（`curl http://101.132.78.110:7882/healthz`） |
+| 一起看 watch | §2.3 双端链路 9 断言 + §2.6 音频链路 3 断言 | 依赖 ECS LiveKit/watch-svc 存活（`curl http://101.132.78.110:7882/healthz`） |
 | 抽屉（新增/改动） | §2.2 + 手检：打开时 mpv 画面层收起、关闭恢复 | 抽屉同构见 docs/ui-contract.md |
 | 快捷键 / 菜单 | `IPTV_MENU_ACT=1` 自检（§2.4） | 三步法缺一即静默失效（docs/architecture.md §3） |
 | mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |
@@ -54,7 +54,6 @@ node tools/smoke/watch-pair.js
 断言 9 项：建房（6位码）/ 加入成员互见 / B→A 聊天 / A→B 聊天 / 房主切台跟随 / 房主离开成员自动回大厅 / 进房自动开播（成员 hello 握手 → 房主应答当前频道+线路，成员自动跟上）/ 手动选线不被房主广播打回（同台多线路时）/ 关自动跟随只提示 + 「跟上」手动同步。需要外网可达 ECS。
 
 ### 2.4 菜单端到端自检（App 内，人工配合）
-
 ```bash
 IPTV_MENU_ACT=1 /Applications/开台直播.app/Contents/MacOS/KaiTai
 ```
@@ -64,9 +63,17 @@ IPTV_MENU_ACT=1 /Applications/开台直播.app/Contents/MacOS/KaiTai
 ### 2.5 发版全量清单
 
 1. `node tools/smoke/health.js && node tools/smoke/buttons.js`
-2. `node tools/smoke/watch-pair.js`（若动了 watch 或桥）
+2. `node tools/smoke/watch-pair.js && node tools/smoke/watch-audio.js`（若动了 watch 或桥）
 3. 构建 + 核对 mtime + 装包人工冒烟（播放一个频道 / 开一次抽屉）
 4. 双 tag → CI 绿 → release 双资产齐全 → `gh release edit <tag> --latest` 确认
+
+### 2.6 一起看音频链路
+
+```bash
+node tools/smoke/watch-audio.js
+```
+
+断言 3 项：A 开麦本地发布 / B 订阅到 A 音轨且 `attachedElements>0`（真实挂载出声通道）/ B 开麦 A 侧同理。双端 fake 麦克风（`--use-fake-device-for-media-stream`），无需真人操作。需要外网可达 ECS。
 
 ## 3. 已知坑位（验证时要特别盯的）
 
@@ -78,6 +85,7 @@ IPTV_MENU_ACT=1 /Applications/开台直播.app/Contents/MacOS/KaiTai
 - **网页端访问密码门**：演示/冒烟脚本先 `localStorage.setItem('kaitai-auth-ok','ok')` 再 reload 绕过（密码 8800，App 内免密）
 - **中继重复响应头（2026-12-02 已修）**：YspRelay 的 `.ts`/`.m3u8` 曾自带 Content-Length/Cache-Control，与 main.swift respond 统一拼装层重复——curl 能忍但 Node 等严格客户端直接 `Parse Error` 断开。已改为只在响应体构造层写 Content-Type，长度与缓存头一律由拼装层出
 - **无头截图黑画面**：Chrome CDP 截图不含视频合成层，且 4K 台多为 HEVC 无法解码（videoWidth=0）；要真实画面用 H.264 台（如湖南卫视 /ysp 中继线）+ canvas drawImage 抓帧
+- **连麦无声根因（2026-12-02 已修）**：LiveKit SDK 订阅远端音轨后**不会自动挂载** `<audio>` 元素（`attachedElements` 为空），订阅成功≠能出声。必须监听 `trackSubscribed` 显式 `track.attach()`。验证音频链路看 `attachedElements.length`，别数 DOM 里的 `<audio>`——attach 的元素不进 DOM 也能出声。WKWebView 侧另需 `mediaTypesRequiringUserActionForPlayback = []` 放开有声 autoplay
 
 ## 4. 维护规则
 

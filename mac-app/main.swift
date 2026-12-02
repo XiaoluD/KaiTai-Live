@@ -928,6 +928,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         let config = WKWebViewConfiguration()
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        // 一起看连麦：远端音轨是 SDK 自动挂的 <audio autoplay>，默认策略下可能被判
+        // 「有声自动播放」拦截——mic 开着却两边都没声。本地可信页面直接放开。
+        config.mediaTypesRequiringUserActionForPlayback = []
         // 注入 JS 桥：前端可用 window.webkit.messageHandlers.iptv 调外部播放器 / 更新源
         self.bridge = JSBridge()
         if let bridge {
