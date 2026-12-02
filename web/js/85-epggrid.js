@@ -91,7 +91,7 @@ function renderEpgGrid() {
     ticks += '<div class="eg-tick" style="left:' + (m * px) + 'px"><span>' + hm(ts) + '</span></div>';
   }
 
-  // 频道行
+  // 频道行（带台标：高清图床 logo 优先，失败回退源 logo，再失败隐藏留序号）
   let rowsHtml = '';
   EG.rows.forEach(({ a, pick, list }, idx) => {
     let blocks = '';
@@ -102,27 +102,35 @@ function renderEpgGrid() {
       const w = right - left;
       if (w < 3) continue;
       const cls = p.stop <= now ? 'past' : (p.start <= now ? 'now' : 'next');
-      // 学参考排版：正在播的块带「● 正在播放」红徽标（块宽够才显示）
-      const live = cls === 'now' && w > 96 ? '<span class="eg-live">● 正在播放</span>' : '';
+      const live = cls === 'now' && w > 110 ? '<span class="eg-live">● 正在播放</span>' : '';
+      // 快捷图标：预约 / 录制（块够宽才放，点击直接执行）
+      const ops = cls !== 'past' && w > 110 ? '<span class="eg-ops">' +
+        '<button class="eg-ic" data-act="book" title="预约：到点自动切台播放">' + IC_CAL + '</button>' +
+        (REC_SUPPORT ? '<button class="eg-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
+        '</span>' : '';
       blocks += '<div class="eg-block ' + cls + '" style="left:' + left.toFixed(1) + 'px;width:' + Math.max(3, w - 3).toFixed(1) + 'px"' +
         ' data-s="' + p.start + '" data-e="' + p.stop + '" data-t="' + escapeHtml(p.title || '') + '"' +
         ' data-row="' + idx + '" title="' + escapeHtml(a.name + ' ' + hm(p.start) + '–' + hm(p.stop) + ' ' + (p.title || '')) + '">' +
-        live + (p.title || '') + '</div>';
+        live + ops + '<span class="eg-bt">' + (p.title || '') + '</span></div>';
     }
     rowsHtml += '<div class="eg-row" data-idx="' + idx + '">' +
-      '<div class="eg-chan"><span class="eg-no">' + (idx + 1) + '</span>' + escapeHtml(a.name) + '</div>' +
+      '<div class="eg-chan"><span class="eg-no">' + (idx + 1) + '</span>' +
+      '<img class="eg-logo" alt="" loading="lazy" referrerPolicy="no-referrer"' +
+      (a.logo ? ' src="' + escapeHtml(a.logo) + '"' : '') +
+      (a.fallbackLogo ? ' data-fb="' + escapeHtml(a.fallbackLogo) + '"' : '') + '>' +
+      '<span class="eg-cname">' + escapeHtml(a.name) + '</span></div>' +
       '<div class="eg-track" style="width:' + width + 'px">' + blocks + '</div></div>';
   });
 
   const nowLeft = EG.day === 0 && now >= EG.winStart && now < EG.winEnd
     ? ((now - EG.winStart) / 60000 * px).toFixed(1) : null;
 
-  grid.style.width = (180 + width + 20) + 'px';
+  grid.style.width = (216 + width + 20) + 'px';
   grid.innerHTML =
     '<div class="eg-headrow"><div class="eg-chan eg-chan-head">频道 / 时间</div>' +
     '<div class="eg-track" style="width:' + width + 'px">' + ticks + '</div></div>' +
     rowsHtml +
-    (nowLeft ? '<div class="eg-nowline" style="left:' + (180 + 10 + +nowLeft) + 'px"></div>' : '');
+    (nowLeft ? '<div class="eg-nowline" style="left:' + (216 + 10 + +nowLeft) + 'px"></div>' : '');
 
   // now 线 30s 推进（仅今天视图）
   clearInterval(window.__egTimer);
@@ -132,7 +140,7 @@ function renderEpgGrid() {
       if (!line || !EG.open) { clearInterval(window.__egTimer); return; }
       const n = Date.now();
       if (n < EG.winStart || n >= EG.winEnd) { clearInterval(window.__egTimer); return; }
-      line.style.left = (180 + 10 + (n - EG.winStart) / 60000 * egPxPerMin()).toFixed(1) + 'px';
+      line.style.left = (216 + 10 + (n - EG.winStart) / 60000 * egPxPerMin()).toFixed(1) + 'px';
     }, 30000);
   }
 
@@ -140,6 +148,17 @@ function renderEpgGrid() {
     grid.innerHTML = '<div class="eg-empty">当前分类的频道没有节目单数据（EPG 覆盖约 112 个主流频道，换到央视/卫视分类试试）</div>';
     return;
   }
+  // 台标加载失败回退：高清图床 → 源 logo → 隐藏（留序号）
+  grid.querySelectorAll('.eg-logo').forEach((img) => {
+    img.addEventListener('error', () => {
+      if (img.dataset.fb && img.dataset.stage !== 'fb') {
+        img.dataset.stage = 'fb';
+        img.src = img.dataset.fb;
+      } else {
+        img.classList.add('eg-logo-off');
+      }
+    });
+  });
   // 打开即选中第一个「正在播」的节目，详情条常显（预约/录制快捷入口不用先点块）
   const firstNow = grid.querySelector('.eg-block.now');
   if (firstNow) egShowDetail(+firstNow.dataset.s, +firstNow.dataset.e, firstNow.dataset.t, +firstNow.dataset.row);
@@ -208,8 +227,23 @@ function setupEpgGrid() {
         scroll.scrollLeft = Math.max(0, (now - EG.winStart) / 60000 * egPxPerMin() - scroll.clientWidth / 3);
       }
     });
-    // 节目块点击（委托：块是动态渲染的）
-    $('egGrid').addEventListener('click', (e) => {
+    // 节目块点击（委托：块是动态渲染的）；块内快捷图标优先处理
+    $('egGrid').addEventListener('click', async (e) => {
+      const ic = e.target.closest('.eg-ic');
+      if (ic) {
+        e.stopPropagation();
+        const block = ic.closest('.eg-block');
+        const row = EG.rows[+block.dataset.row];
+        if (!row) return;
+        const start = +block.dataset.s, stop = +block.dataset.e, title = block.dataset.t || '';
+        if (ic.dataset.act === 'book') { bookQuick(row.pick.ch, { start, stop, title }); return; }
+        if (ic.dataset.act === 'rec' && REC_SUPPORT) {
+          const url = resolvePlayUrl(row.pick.ch.url);
+          const [, err] = await recCreate(url, row.a.name, title, start - 120000, (stop - start) / 1000 + 240);
+          toast(err ? '创建失败：' + err : '已创建录制：' + title);
+        }
+        return;
+      }
       const block = e.target.closest('.eg-block');
       if (!block) return;
       egShowDetail(+block.dataset.s, +block.dataset.e, block.dataset.t, +block.dataset.row);
