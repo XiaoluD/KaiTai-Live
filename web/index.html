@@ -531,7 +531,15 @@
         </div>
         <div class="watch-sec">成员（房主切台，全员跟随）</div>
         <div class="watch-members" id="watchMembers"></div>
-        <div class="watch-sec">聊天</div>
+        <!-- 跟随区：成员可见。显示房主在看什么、可手动跟上、可关自动跟随、同台多线路自选 -->
+        <div class="watch-sec" id="watchFollowSec" hidden style="margin-top:12px">跟随房主</div>
+        <div class="watch-follow" id="watchFollow" hidden>
+          <div class="watch-follow-name" id="watchFollowName">—</div>
+          <button class="btn ok" id="watchFollowGo">跟上</button>
+          <button class="btn" id="watchFollowAuto">自动跟随：开</button>
+        </div>
+        <div class="watch-routes" id="watchRoutes" hidden></div>
+        <div class="watch-sec" style="margin-top:12px">聊天</div>
         <div class="watch-chat" id="watchChat"></div>
         <div class="watch-row" style="margin-top:8px">
           <input id="watchMsg" class="src-input" placeholder="说点什么…" maxlength="200" autocomplete="off">

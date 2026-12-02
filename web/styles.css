@@ -1636,3 +1636,21 @@ html[data-theme='dark'] .eg-block.now {
 .watch-chat-line { line-height: 1.45; word-break: break-all; color: var(--ink-2); }
 .watch-chat-line b { color: var(--ink); margin-right: 6px; font-weight: 600; }
 .watch-chat-line.mine span { color: var(--accent, #4084ff); }
+/* 跟随区：房主在看什么 + 同台线路自选（选中态与 .ss-btn.on 同配方，禁止第二套选中语言） */
+.watch-follow { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.watch-follow .btn { flex: none; height: 26px; padding: 0 10px; font-size: 11px; }
+.watch-follow .btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.watch-follow-name {
+  flex: 1; min-width: 0; font-size: 12px; font-weight: 600; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.watch-routes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.watch-route {
+  height: 24px; padding: 0 10px;
+  border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--surface); color: var(--ink-2);
+  font-size: 11px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  transition: all .12s ease-out;
+}
+.watch-route:hover { border-color: var(--accent); color: var(--accent); }
+.watch-route.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }

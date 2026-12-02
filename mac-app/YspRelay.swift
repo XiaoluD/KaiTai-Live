@@ -31,15 +31,15 @@ final class YspRelay {
 
         static func m3u8(_ text: String) -> Response {
             Response(status: 200,
-                     headers: ["Content-Type": "application/vnd.apple.mpegurl",
-                               "Cache-Control": "no-store"],
+                     headers: ["Content-Type": "application/vnd.apple.mpegurl"],
                      body: Data(text.utf8))
         }
 
         static func ts(_ data: Data) -> Response {
+            // Content-Length 由统一响应拼装层（main.swift respond）按 body.count 写入，
+            // 这里再写一份会产出重复 Content-Length 头——curl 能忍，Node 等严格客户端直接断开（2026-12-02 实锤）
             Response(status: 200,
-                     headers: ["Content-Type": "video/mp2t",
-                               "Content-Length": String(data.count)],
+                     headers: ["Content-Type": "video/mp2t"],
                      body: data)
         }
 
