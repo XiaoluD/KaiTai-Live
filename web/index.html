@@ -104,6 +104,10 @@
         <button id="epgBtn" class="ctl" title="节目单 / 回看（E）">
           <span class="ctl-ico">☰</span><span class="ctl-label">节目单</span>
         </button>
+        <button id="watchBtn" class="ctl" title="一起看：语音房间，房主切台全员跟随">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span class="ctl-label">一起看</span>
+        </button>
         <button id="hqBtn" class="ctl" title="画质增强：关 → 标准 → 锐化（点击切换）">
           <span class="ctl-ico">✦</span><span class="ctl-label" id="hqLabel">画质</span>
         </button>
@@ -211,6 +215,7 @@
             <span><span class="kbd">⇧⌘D</span>收藏当前</span>
             <span><span class="kbd">⇧⌘T</span>录制任务</span>
             <span><span class="kbd">⇧⌘A</span>AI 管家</span>
+            <span><span class="kbd">⇧⌘W</span>一起看</span>
             <span><span class="kbd">⌘=</span><span class="kbd">⌘-</span>音量 ±5</span>
           </div>
         </div>
@@ -463,6 +468,53 @@
   </div>
 </div>
 
+<!-- 一起看抽屉：建房/加入房间，房主切台全员跟随，语音连麦 + 文字聊天 -->
+<div class="settings-scrim" id="watchScrim" hidden>
+  <div class="settings" role="dialog" aria-label="一起看">
+    <div class="settings-head">
+      <span class="settings-title">一起看</span>
+      <button class="iconbtn" id="watchClose" aria-label="关闭">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="settings-body">
+      <!-- 未加入态：创建或加入 -->
+      <div id="watchLobby">
+        <div class="watch-sec">创建房间（自动成为房主，切台时全员跟随）</div>
+        <div class="watch-row">
+          <input id="watchNick" class="src-input" placeholder="你的昵称" maxlength="16" autocomplete="off">
+          <button class="btn ok" id="watchCreate">创建房间</button>
+        </div>
+        <div class="watch-sec" style="margin-top:14px">加入房间（输入 6 位房间码）</div>
+        <div class="watch-row">
+          <input id="watchCode" class="src-input" placeholder="房间码，如 CAAT8S" maxlength="6" autocomplete="off" style="text-transform:uppercase">
+          <button class="btn ok" id="watchJoin">加入</button>
+        </div>
+        <div class="ai-hint" id="watchHint"></div>
+        <div class="ai-test-status" style="margin-top:10px">房间最多 8 人。语音连麦建议戴耳机，避免回声。文字聊天与切台同步走服务器中继。</div>
+      </div>
+      <!-- 已加入态 -->
+      <div id="watchRoom" hidden>
+        <div class="watch-room-head">
+          <div class="watch-code" id="watchCodeBig">—</div>
+          <button class="btn" id="watchCopy">复制邀请</button>
+          <button class="btn ok" id="watchMic">开麦克风</button>
+          <button class="btn danger" id="watchLeave">离开</button>
+        </div>
+        <div class="watch-sec">成员（房主切台，全员跟随）</div>
+        <div class="watch-members" id="watchMembers"></div>
+        <div class="watch-sec">聊天</div>
+        <div class="watch-chat" id="watchChat"></div>
+        <div class="watch-row" style="margin-top:8px">
+          <input id="watchMsg" class="src-input" placeholder="说点什么…" maxlength="200" autocomplete="off">
+          <button class="btn ok" id="watchSend">发送</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="./vendor/livekit-client.umd.js"></script>
 <script src="./app.js"></script>
 </body>
 </html>

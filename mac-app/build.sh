@@ -204,6 +204,8 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>「一起看」语音连麦需要使用麦克风。</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

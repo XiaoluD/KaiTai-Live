@@ -1371,3 +1371,33 @@ body.ios .volwrap { display: none; }
   transition: opacity .15s ease, transform .15s ease;
 }
 #chanOsd.show { opacity: 1; transform: none; }
+
+/* ===== 一起看抽屉 ===== */
+.watch-sec { font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
+.watch-row { display: flex; gap: 8px; align-items: center; }
+.watch-row .src-input { flex: 1; }
+.watch-row .btn { flex: none; height: 30px; padding: 0 14px; }
+.watch-room-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.watch-code {
+  min-width: 96px; padding: 4px 12px; border-radius: 8px;
+  background: var(--accent-weak, rgba(64,132,255,.14)); color: var(--accent, #4084ff);
+  font-size: 20px; font-weight: 700; letter-spacing: 3px; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.watch-room-head .btn { height: 28px; padding: 0 12px; }
+.watch-room-head .btn.on { background: var(--accent, #4084ff); color: #fff; }
+.watch-members { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; }
+.watch-member {
+  padding: 3px 10px; border-radius: 12px; font-size: 12px;
+  background: var(--surface-2, rgba(127,127,127,.14)); color: var(--ink-2);
+}
+.watch-member.is-host { background: var(--accent-weak, rgba(64,132,255,.14)); color: var(--accent, #4084ff); font-weight: 600; }
+.watch-chat {
+  height: 170px; overflow-y: auto; border-radius: 8px;
+  background: var(--surface-2, rgba(127,127,127,.08));
+  padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;
+  font-size: 12px;
+}
+.watch-chat-line { line-height: 1.45; word-break: break-all; color: var(--ink-2); }
+.watch-chat-line b { color: var(--ink); margin-right: 6px; font-weight: 600; }
+.watch-chat-line.mine span { color: var(--accent, #4084ff); }

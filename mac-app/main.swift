@@ -246,6 +246,21 @@ final class EditingWebView: WKWebView {
     }
 }
 
+/// WKUIDelegate：媒体权限自动放行（2026-12-03「一起看」）。
+/// 没有它，getUserMedia（麦克风）请求会静默挂起 —— WebKit 默认没有 UIDelegate 时
+/// 不弹授权框也不回调，语音连麦永远没画面没声音。App 内 origin 是 127.0.0.1，
+/// 属于安全上下文，getUserMedia 可用；这里把 capturedMedia 类型一律授予。
+/// 只授麦克风/摄像头，不涉及其他 UI 委托行为。
+final class MediaPermissionUIDelegate: NSObject, WKUIDelegate {
+    func webView(_ webView: WKWebView,
+                 requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(.grant)
+    }
+}
+
 final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
     static let name = "iptv"
 
@@ -733,6 +748,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     #if EMBEDDED
     private var player: MpvPlayerView?
     private var contentHost: NSView?      // 播放视图在主窗口的宿主容器（PiP 归还时要挂回去）
+    private var mediaDelegate: MediaPermissionUIDelegate?   // 麦克风权限自动放行（一起看连麦）
     private var pipPanel: NSPanel?        // 画中画悬浮面板
     private var pipActive = false
     #endif
@@ -868,6 +884,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let wv = EditingWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 840), configuration: config)
         wv.autoresizingMask = [.width, .height]
         wv.allowsBackForwardNavigationGestures = false
+        // 挂 UIDelegate：getUserMedia（一起看麦克风）的授权回调走这里，必须持有强引用
+        let mediaDelegate = MediaPermissionUIDelegate()
+        wv.uiDelegate = mediaDelegate
+        self.mediaDelegate = mediaDelegate
 
         if let pageURL {
             wv.load(URLRequest(url: pageURL))
@@ -1447,6 +1467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case (17, true): return "rec"           // ⇧⌘T 录制任务
         case (0, true): return "ai"             // ⇧⌘A AI 节目管家
         case (11, true): return "book"          // ⇧⌘B 预约节目
+        case (13, true): return "watch"         // ⇧⌘W 一起看
         default: return nil
         }
     }
@@ -1620,6 +1641,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         taskMenu.addItem(menuItem("预约节目…", action: "book", key: "b", shift: true))
         taskMenu.addItem(menuItem("录制任务…", action: "rec", key: "t", shift: true))
         taskMenu.addItem(menuItem("AI 节目管家…", action: "ai", key: "a", shift: true))
+        taskMenu.addItem(menuItem("一起看…", action: "watch", key: "w", shift: true))
         taskMenu.addItem(.separator())
         taskMenu.addItem(menuItem("打开录制文件夹", action: "", key: "",
                                   selector: #selector(openRecFolderInFinder(_:))))
