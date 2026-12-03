@@ -82,7 +82,7 @@ node tools/smoke/watch-audio.js
 node tools/smoke/ysp-retry.js
 ```
 
-断言 4 项：fail 后透出中继真实原因 / 保留 mpv 原始错误 / 中继恢复时自动重播一次 / 同一播放动作只补一枪。纯网页层 stub，不需要真机播放。
+断言 5 项：fail 后透出中继真实原因 / 延迟补枪失败后才亮 mpv 原始错误 / 中继恢复时自动重播一次 / 同一播放动作只补一轮 / ended（EOF）同样自动重播。纯网页层 stub，不需要真机播放。脚本会 stub `__yspRelay`+`yspIds` 模拟 App 环境——不 stub 的话 resolvePlayUrl 走网页分支把地址映射到远程中继，自愈按设计不接管。延迟补枪间隔由 `yspHealRetryMs`（let）控制，测试调到 300ms。
 
 ## 3. 已知坑位（验证时要特别盯的）
 
@@ -100,7 +100,12 @@ node tools/smoke/ysp-retry.js
 - **中继上游误走系统代理（2026-12-02 已修）**：URLSession 默认跟随系统代理；Clash 类订阅规则没覆盖 `cctv.cn`（只写了 `cctv.com`）时，取票/分片从境外节点出，被上游地域限制——症状是「源有效但间歇播不了，IINA 稍后能播」。YspRelay 已显式关代理（`connectionProxyDictionary` 三个 Enable=false）。自验：系统代理开着时 `curl http://127.0.0.1:<port>/ysp/cctv1.m3u8` 仍应秒回 200
 - **网页版信令分流（2026-12-03）**：watch-svc 下发的 `livekitWsUrl` 保持 `ws://101.132.78.110:7880`（App/本地直连不绕 nginx）；https 网页版（https://watch.wusi321.top）在客户端强制改写为 `wss://watch.wusi321.top/lk`。**不要把 config.json 直接改成 wss 域名**——域名 DNS 若失效，App 连麦会跟着全断。媒体流量永远走 ECS UDP 7881-7891（SFU），App 与网页版流量消耗相同，不存在 P2P 省流路径
 - **ECS 部署要点**：站点 `/etc/nginx/sites-enabled/watch.wusi321.top`（静态 `/var/www/kaitai` + `/api`→7882 + `/lk`→7880 wss），通配证书 `*.wusi321.top`；DNS 在阿里云解析（无通配记录，新子域要单独加 A 记录）；watch-svc 配置备份在 `/opt/livekit/config.json.bak-20261203`
-- **上游 CDN 按 token 拒清单（2026-12-03，v1.8.1 已加回退）**：本机直连取票成功后，清单 URL 可能被 CDN WAF 按 token 403（`access control configuration`，错误页带本机真实 IP——证明请求是直连的），**同 IP 拉别的出口签的票却 200**；分片（.ts）不受影响。与代理、代码、UA 均无关，疑为上游对密集取票的临时风控，几小时自行恢复。排查时**别急着怀疑本地网络/代理**，先用对照实验（别的出口签的票同机拉取）分清「IP 被封」还是「token 被封」。验证回退：`curl -I http://127.0.0.1:<port>/ysp/cctv1.m3u8` 在本地失败时应返回 `302` + `Location: https://iptv.wusi321.top/akira/relay/ysp-cctv1.m3u8`；远程中继频道表与本机一致（ysp-<id>），分片为绝对上游地址播放器直连
+- **上游 CDN 按 token 拒清单（2026-12-03，v1.8.1 已加回退）**：本机直连取票成功后，清单 URL 可能被 CDN WAF 按 token 403（`access control configuration`，错误页带本机真实 IP——证明请求是直连的），**同 IP 拉别的出口签的票却 200**；分片（.ts）不受影响。与代理、代码、UA 均无关，疑为上游对密集取票的临时风控，几小时自行恢复。排查时**别急着怀疑本地网络/代理**，先用对照实验（别的出口签的票同机拉取）分清「IP 被封」还是「token 被封」。验证回退：`curl -i http://127.0.0.1:<port>/ysp/cctv1.m3u8` 在本地失败时应返回远程中继的 `#EXTM3U` 清单（远程也不可用时 502 + 双方原因）；远程中继频道表与本机一致（ysp-<id>），分片为绝对上游地址播放器直连
+- **裸 302 回退是毒丸（2026-12-03 二修）**：v1.8.1 的 302 回退没考虑远程中继自身失败时回的是「200 + 错误文本」——mpv 当清单解析失败抛 EOF，界面显示「播放已结束」，比直接报错更误导，自动重连也落空。**任何把播放器指给第三方地址的回退，都要先由中继验证响应是合法 HLS（#EXTM3U 头）再放行**。ysp 线路的 `ended` 事件现已纳入自动重连（直播没有「播完」，EOF 即故障）
+- **resolvePlayUrl 分支改动别丢声明（2026-12-03 已修）**：网页分支改动把 `let m` 移进分支后，App 分支第一处 `m` 引用变成未声明变量——strict 模式 ReferenceError，App 内每次选台必炸、且 node --check 查不出（语法合法）。改动后必须跑 ysp-retry.js（它 stub App 环境走这条路径），别只跑 health
+- **票据复用后的换票前提（2026-12-03）**：refresh 默认复用 `st.urls` 里的旧票，**任何需要"真的换一张票"的场景（分片全灭换 CDN 家族、票被 403）都必须先清空 `st.urls`/`firstSid`/`sameWindow` 再调 refresh**，否则 refresh 只会拿旧票刷清单，换票静默不发生。验证复用是否生效看日志：`票#N` 应远小于 `复用#N`（健康时买票 1~2 张/分钟）；`票#` 还在持续上涨说明复用没生效（比如上游清单地址真的是一次性快照——sameWindow≥4 的废票兜底会自动退回旧行为，功能不坏但降频失效，要回来查）
+- **央视频 403 的官方对照**：akira/iptv 作者 issue #247 实锤「央视频 403 是探测太多太频繁」；其 kankanews 模块（commit d8bb3c83）同款 token 限频的官方修法=在途合并+按 token 排队+403 即弃票+换票限频。我们票据层改动先看这套范式，别另起炉灶
+- **风控冷却期的现象不是回归（2026-12-03）**：买票成功但清单仍 403 会触发 5 分钟冷却，期间 `/ysp/<id>.m3u8` 毫秒级回 502（不撞上游）——这是设计行为，别当成中继挂了。判断是否冷却看日志「疑似上游风控 → 冷却 5 分钟走回退」。刷新间隔已随机化（st.nextRefreshGap 3.5~7s），minTicketGap 只剩远程回退缓存在用，改它不再影响本地节奏
 
 ## 4. 维护规则
 

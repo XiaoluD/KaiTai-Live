@@ -309,6 +309,7 @@ function resolvePlayUrl(url) {
     return wm ? 'https://iptv.wusi321.top/akira/relay/ysp-' + wm[1] + '.m3u8' : url;
   }
   if (!yspIds) return url;
+  let m = /^\/ysp\/([a-z0-9]+)\.m3u8$/.exec(path);
   if (m && yspIds.has(m[1])) return location.origin + path;
   m = /ysp-([a-z0-9]+)\.m3u8$/.exec(path);
   if (!m || !yspIds.has(m[1])) return url;

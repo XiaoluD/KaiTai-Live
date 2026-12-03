@@ -183,27 +183,9 @@ window.__mpv = function (kind, text) {
     // 央视频中继线路的瞬时故障（取票超时 / 票池打满 / 上游节点抖动）值得一次自动补枪：
     // 先探一次中继——探头已经恢复（换票在后台跑完了）就直接重播；仍是 502 就把中继
     // 写的真实原因（"票池已满"/"接口拒绝"…）端出来，比干巴巴的 loading failed 有用。
-    // 每次播放动作只补一枪（playChannel / 重试按钮会重置 yspRetried），防死循环。
     const relayUrl = state.current ? resolvePlayUrl(state.current.url) : '';
     if (isYspRelayUrl(relayUrl) && state.yspRetried !== relayUrl) {
-      state.yspRetried = relayUrl;
-      setOverlay('央视频中继开小差了，自动重连…', '', false);
-      fetch(relayUrl, { cache: 'no-store' })
-        .then(async (res) => {
-          // 探测期间用户已换台/停止：结果直接作废
-          if (!state.current || resolvePlayUrl(state.current.url) !== relayUrl) return;
-          if (res.ok) {
-            enablePause(true);
-            mpvPlay(relayUrl);
-            return;
-          }
-          const reason = (await res.text()).trim().replace(/\s+/g, ' ');
-          failPlayback('内嵌播放器解码失败：' + (text || '未知原因') + '。中继说：' + reason);
-        })
-        .catch(() => {
-          if (!state.current || resolvePlayUrl(state.current.url) !== relayUrl) return;
-          failPlayback('内嵌播放器解码失败：' + (text || '未知原因') + '。本地中继无响应，请重启 App 后再试。');
-        });
+      yspRelayHeal(relayUrl, '内嵌播放器解码失败：' + (text || '未知原因'));
       return;
     }
     failPlayback('内嵌播放器解码失败：' + (text || '未知原因') + '。');
@@ -213,9 +195,58 @@ window.__mpv = function (kind, text) {
     mpvOn = false;
     stopMpvRectWatch();
     $('pause').disabled = true;
+    // 直播没有「播完」这回事：中继线路收到 EOF，是中继回退链给了一段非清单文本
+    // （v1.8.x 裸 302 到远程中继时，远程被风控会回 200+错误文本，mpv 当清单解析
+    // 失败按流结束处理，2026-12-03 用户截图实锤）。和 fail 一样自动补一枪，
+    // 别拿「播放已结束」把用户晾在这。
+    const relayUrl = state.current ? resolvePlayUrl(state.current.url) : '';
+    if (isYspRelayUrl(relayUrl) && state.yspRetried !== relayUrl) {
+      yspRelayHeal(relayUrl, '直播流中断');
+      return;
+    }
     setOverlay('播放已结束', '这个台没有新数据了，换一个试试。', false);
   }
 };
+
+/* 央视频中继线路的自动重连：探一次中继，恢复就直接重播，仍 502 亮出中继写的真实原因，
+ * 并在 20 秒后再补最后一次（上游风控窗口通常几十秒到几分钟，第二次不用用户动手）。
+ * 每次播放动作只补一轮（playChannel / 重试按钮会重置 yspRetried），防死循环。
+ * yspHealRetryMs 是 let 不是 const：冒烟测试要把它调到几百毫秒，别真等 20 秒。 */
+let yspHealRetryMs = 20000;
+function yspRelayHeal(relayUrl, failText) {
+  state.yspRetried = relayUrl;
+  setOverlay('央视频中继开小差了，自动重连…', '', false);
+  const stillHere = () => state.current && resolvePlayUrl(state.current.url) === relayUrl;
+  fetch(relayUrl, { cache: 'no-store' })
+    .then(async (res) => {
+      if (!stillHere()) return;   // 探测期间用户已换台/停止：结果直接作废
+      if (res.ok) {
+        enablePause(true);
+        mpvPlay(relayUrl);
+        return;
+      }
+      const reason = (await res.text()).trim().replace(/\s+/g, ' ');
+      setOverlay('中继还在恢复中，稍后再自动试一次…', reason, false);
+      setTimeout(() => {
+        if (!stillHere()) return;
+        fetch(relayUrl, { cache: 'no-store' })
+          .then((res2) => {
+            if (!stillHere()) return;
+            if (res2.ok) {
+              enablePause(true);
+              mpvPlay(relayUrl);
+            } else {
+              failPlayback(failText + '。中继说：' + reason);
+            }
+          })
+          .catch(() => { if (stillHere()) failPlayback(failText + '。本地中继无响应，请重启 App 后再试。'); });
+      }, yspHealRetryMs);
+    })
+    .catch(() => {
+      if (!stillHere()) return;
+      failPlayback(failText + '。本地中继无响应，请重启 App 后再试。');
+    });
+}
 
 /* ---------- 暂停 / 音量（两条播放路径共用） ---------- */
 
