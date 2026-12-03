@@ -1674,6 +1674,8 @@ html[data-theme='dark'] .eg-block.now {
   background: rgba(0,0,0,.55); color: #fff; max-width: calc(100% - 12px);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* 屏幕共享是成员进房要看的主体：铺满抽屉整宽（摄像头保持半宽并排） */
+.watch-tile.screen { width: 100%; }
 .watch-tile.screen video { object-fit: contain; }
 
 /* 设备测试：麦克风音量条 + 摄像头预览 */

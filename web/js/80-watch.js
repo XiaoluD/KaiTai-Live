@@ -114,10 +114,13 @@ function watchSetFollow(name, url) {
   WATCH.followUrl = url || '';
   watchRenderFollow();
 }
-/* App 本机中继线路（如央视频 127.0.0.1:/ysp）只在 App 内存在——网页/其他端
-   拿到这种地址去播必然「这个源播不了」。跟随/手动跟上时直接跳过播放并提示。 */
-function watchRelayUnplayable(url) {
-  return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(url || '') && !mpvOn;
+/* App 本机中继线路（央视频 /ysp/<台>.m3u8，相对或 127.0.0.1 写法）。
+   网页端不跳过——resolvePlayUrl 会把它映射到远程 akira 中继照常播放，
+   这里只负责在网页端跟随时说明一句去向。 */
+function watchIsRelayLine(url) {
+  const path = String(url || '').split('?')[0];
+  return /^\/ysp\/[a-z0-9]+\.m3u8$/.test(path)
+    || /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/ysp\/[a-z0-9]+\.m3u8$/.test(path);
 }
 
 function watchFollowSwitch(name, url) {
@@ -138,11 +141,9 @@ function watchFollowSwitch(name, url) {
     return;
   }
   const it = watchPickRoute(cands, url);
-  if (watchRelayUnplayable(it.ch.url)) {
-    // 网页端拿不到 App 的中继，跳过播放留提示，引导去看共享画面
-    toast('「' + name + '」是 App 专属线路，网页端播不了——可看房主共享的画面，或用 App 加入');
-    watchRenderFollow();
-    return;
+  if (!mpvOn && watchIsRelayLine(it.ch.url)) {
+    // 网页端经远程 akira 中继播放（resolvePlayUrl 负责映射），提示去向
+    toast('「' + name + '」是 App 线路，网页端经远程中继播放（画质以 App 内最佳）');
   }
   playChannel(it.ch, it.src);
   watchRenderFollow();   // 起播后刷新线路高亮（渲染发生在 playChannel 之前，选中态会落空）
@@ -208,13 +209,11 @@ function watchGoFollow() {
   const cands = watchCandidates(WATCH.followName);
   if (!cands.length) { toast('没有找到房主在看的频道：' + WATCH.followName); return; }
   const it = watchPickRoute(cands, WATCH.followUrl);
-  if (watchRelayUnplayable(it.ch.url)) {
-    toast('「' + WATCH.followName + '」是 App 专属线路，网页端播不了——可看房主共享的画面');
-    return;
-  }
+  const relayNote = !mpvOn && watchIsRelayLine(it.ch.url)
+    ? '（App 线路，网页端经远程中继播放）' : '';
   playChannel(it.ch, it.src);
   watchRenderFollow();
-  toast('已跟上房主：' + WATCH.followName);
+  toast('已跟上房主：' + WATCH.followName + relayNote);
 }
 
 function watchToggleAutoFollow() {

@@ -297,9 +297,18 @@ async function loadYspChannels() {
  * 绝对地址（mpv loadfile 不认相对路径）。两种形态都只接管 yspIds 里的台，
  * 会员台（ysp-vip-*）中继不做，改了反而播不了 */
 function resolvePlayUrl(url) {
-  if (!window.__yspRelay || !yspIds) return url;
   const path = String(url || '').split('?')[0];
-  let m = /^\/ysp\/([a-z0-9]+)\.m3u8$/.exec(path);
+  if (!window.__yspRelay) {
+    /* 网页/PWA 没有本机中继：相对 /ysp/<台>.m3u8 会在站点域名下拿到 HTML 404，
+     * 播放器报「这个源播不了」（2026-12-03 网页跟随房主实锤）。
+     * 改走用户自建的远程 akira 中继（ECS）——实测清单与分片都带
+     * Access-Control-Allow-Origin: *，hls.js 可直接播放。
+     * 会员台（ysp-vip-*，带横线）不匹配 [a-z0-9]+，维持原样。 */
+    let wm = /^\/ysp\/([a-z0-9]+)\.m3u8$/.exec(path);
+    if (!wm) wm = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/ysp\/([a-z0-9]+)\.m3u8$/.exec(path);
+    return wm ? 'https://iptv.wusi321.top/akira/relay/ysp-' + wm[1] + '.m3u8' : url;
+  }
+  if (!yspIds) return url;
   if (m && yspIds.has(m[1])) return location.origin + path;
   m = /ysp-([a-z0-9]+)\.m3u8$/.exec(path);
   if (!m || !yspIds.has(m[1])) return url;
