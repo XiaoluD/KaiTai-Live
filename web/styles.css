@@ -1708,10 +1708,17 @@ html[data-theme='dark'] .eg-block.now {
 }
 .watch-focus .watch-tile video { height: 100%; aspect-ratio: auto; }
 .watch-focus-bar {
-  flex: none; display: flex; align-items: center; justify-content: space-between;
+  flex: none; display: flex; align-items: center; gap: 6px;
   padding: 4px 12px; font-size: 12px; color: #fff;
   background: rgba(0,0,0,.72);
 }
+.watch-focus-bar > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-focus-cb {
+  border: none; border-radius: 6px; background: rgba(255,255,255,.14); color: #fff;
+  font-size: 13px; cursor: pointer; padding: 3px 10px; flex: none;
+}
+.watch-focus-cb:hover { background: rgba(255,255,255,.3); }
+.watch-focus-cb.on { background: var(--ok); }
 .watch-focus-x {
   border: none; background: transparent; color: #fff; font-size: 14px;
   cursor: pointer; padding: 2px 8px;
@@ -1790,6 +1797,8 @@ body.fs-mode #watchFloat .watch-tile { width: 200px; }
   flex-direction: column; max-width: none; max-height: 80%;
   overflow-y: auto; overflow-x: hidden;
 }
+/* 全屏时胶片条作为悬浮 overlay 浮在共享大窗之上（屏12：共享全屏=共享大+视频条） */
+:root:fullscreen #watchFilm { z-index: 10001; bottom: 16px; }
 #watchFilm.collapsed .watch-tile video { display: none; }
 #watchFilm.collapsed .watch-tile { width: 52px; min-height: 40px; }
 #watchFilm.collapsed .watch-tile-label { font-size: 10px; writing-mode: vertical-rl; }

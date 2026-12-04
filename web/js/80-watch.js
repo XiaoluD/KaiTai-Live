@@ -500,14 +500,43 @@ function watchToggleFocus(sid) {
   const bar = document.createElement('div');
   bar.className = 'watch-focus-bar';
   const name = tile.querySelector('.watch-tile-label');
-  bar.textContent = (name ? name.textContent : '屏幕共享') + ' · 点击画面或 ✕ 收起';
+  const title = document.createElement('span');
+  title.textContent = (name ? name.textContent : '屏幕共享') + ' · 点击画面或 ✕ 收起';
+  bar.appendChild(title);
+  // 屏幕 6/8：看共享时语音/视频/全屏控制就在手边，不用收起大窗摸通话条
+  const mkBtn = (txt, title2, fn) => {
+    const b = document.createElement('button');
+    b.className = 'watch-focus-cb'; b.textContent = txt; b.title = title2;
+    b.addEventListener('click', (e) => { e.stopPropagation(); fn(b); });
+    bar.appendChild(b);
+    return b;
+  };
+  const micB = mkBtn('🎙', '开麦 / 静音', () => { watchToggleMic(); micB.textContent = WATCH.micOn ? '🎙 开' : '🎙'; micB.classList.toggle('on', WATCH.micOn); });
+  const camB = mkBtn('📷', '摄像头', () => { watchToggleCam(); camB.textContent = WATCH.camOn ? '📷 开' : '📷'; camB.classList.toggle('on', WATCH.camOn); });
+  micB.textContent = WATCH.micOn ? '🎙 开' : '🎙';
+  camB.textContent = WATCH.camOn ? '📷 开' : '📷';
+  const fsTarget = () => nativeBridge ? box : document.documentElement;
+  const fsToggle = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else { const t = fsTarget(); t.requestFullscreen && t.requestFullscreen().catch(() => toast('此环境不支持全屏')); }
+  };
+  mkBtn('⛶', '全屏（或双击画面）', fsToggle);
+  // AirPlay（屏幕 8：可投到电视）：仅 webkit 支持时显示
+  const v0 = tile.querySelector('video');
+  if (v0 && v0.webkitShowPlaybackTargetPicker) {
+    mkBtn('📺', '投放到电视（AirPlay）', () => { try { v0.webkitShowPlaybackTargetPicker(); } catch (e) {} });
+  }
+  box.addEventListener('dblclick', (e) => {
+    if (e.target.closest && e.target.closest('.watch-focus-bar')) return;
+    fsToggle();
+  });
   const x = document.createElement('button');
   x.className = 'watch-focus-x'; x.textContent = '✕'; x.title = '收起';
   x.addEventListener('click', (e) => { e.stopPropagation(); watchUnfocus(); });
   bar.appendChild(x);
   box.appendChild(bar);
   box.appendChild(tile);            // 整个 tile（含 <video>）搬进来，播放不中断
-  box.addEventListener('click', watchUnfocus);
+  box.addEventListener('click', (e) => { if (e.target === box || e.target.tagName === 'VIDEO') watchUnfocus(); });
   document.body.appendChild(box);
   watchFocusBox = box; watchFocusSid = sid;
   tile.classList.add('focused');
