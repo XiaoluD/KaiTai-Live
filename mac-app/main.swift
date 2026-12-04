@@ -373,13 +373,17 @@ final class MeetingWindowController: NSObject, NSWindowDelegate {
         window?.delegate = nil
         let cb = onClose
         onClose = nil
+        /* 关会议窗 ≠ 退出 App：同步把主窗口拉回台前——macOS 的
+           applicationShouldTerminateAfterLastWindowClosed 在窗口真正消失后才判定，
+           主窗口先亮出来，会议窗关时就不再是"最后一个窗口"，App 不会被带退。
+           必须在动画前的同步阶段做，晚于这一步就来不及了。 */
+        cb?()
         /* 关闭动画（_NSWindowTransformAnimation）还在运行时释放 NSWindow 会 SEGSEGV
            （2026-12-04 两份崩溃报告同源）。把 window 释放和控制器解引用推迟到下一轮
            runloop，等动画结束再动手。async 块强持有 self，控制器不会被提前回收。 */
         DispatchQueue.main.async { [self] in
             window = nil
             webView = nil
-            cb?()   // 通知 AppDelegate 解引用本控制器
         }
     }
 }
@@ -996,6 +1000,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             backing: .buffered,
             defer: false
         )
+        win.isReleasedWhenClosed = false   // 关主窗口后保留对象，会议窗关闭时能手背亮出主窗口（否则关会议窗=关最后一个窗口，整个 App 被带退）
         // 标题栏融入界面：内容延伸到标题栏下、透明标题栏、隐藏标题文字，
         // 红绿灯直接悬浮在网页顶栏上（顶栏给左侧留出 80px）
         win.styleMask.insert(.fullSizeContentView)
@@ -1207,7 +1212,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard let urlStr = body["url"] as? String, let url = URL(string: urlStr) else { return }
         if meeting == nil {
             let m = MeetingWindowController()
-            m.onClose = { [weak self] in self?.meeting = nil }
+            m.onClose = { [weak self] in
+                self?.meeting = nil
+                self?.window?.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
             meeting = m
         }
         meeting?.open(url: url)

@@ -236,6 +236,18 @@ function watchToggleAutoFollow() {
 }
 
 function watchSetRoomUI(on) {
+  // 已经在房里（或连接进行中）时，false 只是显示态调整，绝不清理房间资产——
+  // trackSubscribed 会在 connect 返回前、state 还是 connecting 时就派发，
+  // 此时清 tile 会把共享画面抹掉。真正退房前 watchReset 会先置空 WATCH.room。
+  const inRoom = WATCH.joined || !!WATCH.room;
+  if (!on && inRoom) {
+    $('watchLobby').hidden = true;
+    $('watchRoom').hidden = false;
+    watchSyncBar();
+    const bar = $('watchBar');
+    if (bar) bar.hidden = false;
+    return;
+  }
   $('watchLobby').hidden = on;
   $('watchRoom').hidden = !on;
   const dm = $('watchMic');
@@ -246,7 +258,8 @@ function watchSetRoomUI(on) {
   WATCH.camOn = false; WATCH.screenOn = false;
   WATCH.screenTrack = null; WATCH.shareEl = null; WATCH.shareKind = '';
   watchUpdateShareButtons();
-  watchClearTiles();
+  // 不清 tile：connect 窗口期派发的 trackSubscribed 会先建 tile、末尾的
+  // watchSetRoomUI(true) 再到——在这里清就把共享画面抹了。清 tile 只归 watchReset。
   watchSyncBar();
   // 通话条 / PiP 浮层随房间状态显隐（原型第 3 屏：通话是伴随态，不占页面）
   const bar = $('watchBar');
@@ -538,6 +551,7 @@ function watchReset(msg) {
   if (watchUndoBox) { watchUndoBox.remove(); watchUndoBox = null; }
   clearTimeout(watchUndoTimer);
   WATCH.joined = false; WATCH.isHost = false; WATCH.room = null;
+  watchClearTiles();   // 清 tile 收归 watchReset（watchSetRoomUI 里已移除，防 connect 窗口误清）
   WATCH.code = ''; WATCH.identity = ''; WATCH.micOn = false;
   WATCH.followName = ''; WATCH.followUrl = '';   // 离开房间即脱离跟随
   WATCH._key = ''; WATCH.e2eeOn = false;
@@ -682,38 +696,30 @@ async function watchConnect(info) {
   room.on('disconnected', (reason) => {
     if (WATCH.joined && !WATCH.delegated) watchReset('已断开连接' + (reason ? '（' + reason + '）' : ''));
   });
-  // 信令地址按环境分流：App/本地用服务器下发的 ws:// 直连（不绕 nginx），
-  // https 网页版强制走 wss 反代（mixed content 不允许 http/ws 混合）
-  let wsUrl = info.wsUrl;
-  if (location.protocol === 'https:' && wsUrl.indexOf('ws://') === 0) {
-    wsUrl = wsUrl.replace(/^ws:\/\/[^/]+/, 'wss://watch.wusi321.top/lk');
-  }
-  await room.connect(wsUrl, info.token);
-  // 音频播放状态监听：浏览器/WKWebView 可能拦截远端音轨的自动播放（有声 autoplay），
-  // 表现为「mic 都开着但听不到对方」。被拦截时给可操作提示，点击面板任意处即恢复。
+  // 远端音轨挂载：LiveKit SDK 订阅成功后不会自动挂 <audio> 元素，attachedElements
+  // 为空意味着完全没有声音输出（这是「权限有但没声音」的根因）。必须显式 attach()；
+  // attach 内部会 play()，若被 autoplay 策略拦截则触发下面的 audioPlaybackStatusChanged 兜底。
+  // ★ 这些监听必须在 room.connect() 之前注册：房主先共享、访客后进房时，
+  //   订阅事件在 connect 返回瞬间就已派发，注册晚了对存量轨道永远收不到（看了个 p 的根因）。
   room.on('audioPlaybackStatusChanged', () => {
     if (!room.canPlaybackAudio) {
       toast('对方的声音被浏览器拦截了，点一下本面板任意处即可恢复');
       $('watchScrim').addEventListener('click', watchResumeAudio, { once: true });
     }
   });
-  // 远端音轨挂载：LiveKit SDK 订阅成功后不会自动挂 <audio> 元素，attachedElements
-  // 为空意味着完全没有声音输出（这是「权限有但没声音」的根因）。必须显式 attach()；
-  // attach 内部会 play()，若被 autoplay 策略拦截则触发上面的 audioPlaybackStatusChanged 兜底。
   room.on('trackSubscribed', (track, pub, participant) => {
-    if (track.kind === 'audio') track.attach();
-    else {
-      watchAddTile(track, participant, false);   // 远端摄像头/屏幕共享 → 小窗
-      // 收到屏幕共享：自动切到共享画面（原型第 6 屏「共享优先」）——
-      // 放大主屏 + 暂停本机节目 + 6 秒可撤回；手动收起大窗 = 撤销
-      if (track.source === 'screen_share') {
-        const who = (participant && participant.identity) || '对方';
-        watchToggleFocus(track.sid);
-        watchFocusAutoSid = track.sid;
-        watchProgramAutoPaused = watchProgramSetPaused(true);
-        watchUndoToast(who + ' 开始共享，已为你切换', watchUndoAutoFocus);
-        if ($('watchScrim').hidden) openWatchDrawer();   // 通话条入口可见（抽屉不关大窗）
-      }
+    if (track.kind === 'audio') { track.attach(); return; }
+    watchAddTile(track, participant, false);   // 远端摄像头/屏幕共享 → 小窗
+    // 收到屏幕共享：自动切到共享画面（原型第 6 屏「共享优先」）——
+    // 放大主屏 + 暂停本机节目 + 6 秒可撤回；手动收起大窗 = 撤销
+    if (track.source === 'screen_share') {
+      const who = (participant && participant.identity) || '对方';
+      watchToggleFocus(track.sid);
+      watchFocusAutoSid = track.sid;
+      watchProgramAutoPaused = watchProgramSetPaused(true);
+      watchUndoToast(who + ' 开始共享，已为你切换', watchUndoAutoFocus);
+      // 通话条入口可见（抽屉不关大窗）。仅 App 内需要：网页端抽屉是模态会挡住通话条
+      if (nativeBridge && $('watchScrim').hidden) openWatchDrawer();
     }
   });
   room.on('trackUnsubscribed', (track) => {
@@ -739,8 +745,36 @@ async function watchConnect(info) {
   room.on('localTrackUnpublished', (pub) => {
     if (pub.track && pub.track.kind !== 'audio') watchRemoveTile(pub.track.sid);
   });
+  // 信令地址按环境分流：App/本地用服务器下发的 ws:// 直连（不绕 nginx），
+  // https 网页版强制走 wss 反代（mixed content 不允许 http/ws 混合）
+  let wsUrl = info.wsUrl;
+  if (location.protocol === 'https:' && info.wsUrl.indexOf('ws://') === 0) {
+    wsUrl = info.wsUrl.replace(/^ws:\/\/[^/]+/, 'wss://watch.wusi321.top/lk');
+  }
+  await room.connect(wsUrl, info.token);
+  // 连接一成功就置 joined：connect 与后续赋值之间是异步窗口，期间就会派发
+  // 存量轨道的 trackSubscribed（共享自动放大路径会 openWatchDrawer），
+  // joined 还是 false 会被误判"未进房"把刚建的 tile 全清掉
   WATCH.joined = true;
   WATCH.isHost = !!info.isHost;
+  // 兜底 reconcile：connect 前已注册监听，正常不会漏；但 SDK 对"加入前已存在的
+  // 轨道"可能直接置 isSubscribed 而不补事件——连上后扫一遍存量轨道，缺的补上。
+  room.remoteParticipants.forEach((p) => {
+    p.trackPublications.forEach((pub) => {
+      if (pub.isSubscribed && pub.track) {
+        if (pub.track.kind === 'audio') { pub.track.attach(); return; }
+        if (!WATCH.tiles[pub.track.sid]) {
+          watchAddTile(pub.track, p, false);
+          if (pub.source === 'screen_share' && !watchFocusSid) {
+            watchToggleFocus(pub.track.sid);
+            watchFocusAutoSid = pub.track.sid;
+            watchProgramAutoPaused = watchProgramSetPaused(true);
+            watchUndoToast((p.identity || '对方') + ' 开始共享，已为你切换', watchUndoAutoFocus);
+          }
+        }
+      }
+    });
+  });
   // 成员进房握手：主动 hello，房主应答 now（当前频道+线路）——解决盲推时
   // DataChannel 未建好导致进房提示/自动开播偶发丢失的问题
   if (!WATCH.isHost) watchSendRaw({ t: 'hello' });
@@ -767,7 +801,8 @@ function openWatchDrawer() {
   try {
     $('watchScrim').hidden = false;
     mpvCall('overlay', { hidden: true });   // 收 mpv 画面层，否则盖住抽屉（与其他抽屉同款处理）
-    if (!WATCH.joined && !WATCH.delegated) watchSetRoomUI(false);
+    if (!WATCH.joined && !WATCH.delegated
+        && (!WATCH.room || WATCH.room.state !== 'connected')) watchSetRoomUI(false);
   } catch (e) { toast('一起看面板打开失败：' + e.message); }
 }
 
