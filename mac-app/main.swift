@@ -298,6 +298,92 @@ final class MediaPermissionUIDelegate: NSObject, WKUIDelegate {
     }
 }
 
+// MARK: - 一起看 · 独立会议窗口（共享模式，原型屏4：腾讯会议式浅窗）
+/// 主程序网页发 {action:"watch-win", url:...} 弹出，op:"close" 关闭。
+/// 会议窗口自己持有 WKWebView（meeting.html），LiveKit 连接只活在窗口里，
+/// 主程序让位继续播节目；窗口关掉后主程序通过 /api/room 轮询回接。
+final class MeetingWindowController: NSObject, NSWindowDelegate {
+    private(set) var window: NSWindow?
+    private var webView: EditingWebView?
+    private var mediaDelegate: MediaPermissionUIDelegate?
+
+    /// 会议网页 → 原生：目前只有 {action:"watch-win", op:"close"}（离开房间关窗）
+    final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
+        static let name = "iptv"
+        var onClose: (() -> Void)?
+        func userContentController(_ ucc: WKUserContentController,
+                                   didReceive message: WKScriptMessage,
+                                   replyHandler: @escaping (Any?, String?) -> Void) {
+            let reply: (Any?, String?) -> Void = { p, e in DispatchQueue.main.async { replyHandler(p, e) } }
+            guard let body = message.body as? [String: Any],
+                  body["action"] as? String == "watch-win" else { reply(nil, "unsupported"); return }
+            DispatchQueue.main.async { self.onClose?() }
+            reply(["ok": true], nil)
+        }
+    }
+    private let bridge = Bridge()
+
+    var onClose: (() -> Void)?
+
+    func open(url: URL) {
+        if let win = window {
+            webView?.load(URLRequest(url: url))
+            win.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered, defer: false)
+        win.title = "开台 · 一起看"
+        win.minSize = NSSize(width: 960, height: 600)   // 会议窗最小可用尺寸
+        win.center()
+        win.setFrameAutosaveName("KaiTaiMeetingWindow")
+        // 自动恢复出来的存档可能偏小（用户误拖/旧版本），保证至少默认尺寸
+        if win.frame.width < 1100 || win.frame.height < 700 {
+            win.setContentSize(NSSize(width: 1280, height: 800))
+            win.center()
+        }
+        let config = WKWebViewConfiguration()
+        config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        config.mediaTypesRequiringUserActionForPlayback = []
+        bridge.onClose = { [weak self] in self?.close() }
+        config.userContentController.addScriptMessageHandler(
+            bridge, contentWorld: .page, name: Bridge.name)
+        let wv = EditingWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
+        wv.autoresizingMask = [.width, .height]
+        let md = MediaPermissionUIDelegate()
+        wv.uiDelegate = md
+        self.mediaDelegate = md
+        win.contentView = wv
+        win.delegate = self
+        wv.load(URLRequest(url: url))
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        self.window = win
+        self.webView = wv
+    }
+
+    func close() {
+        window?.close()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        window?.delegate = nil
+        let cb = onClose
+        onClose = nil
+        /* 关闭动画（_NSWindowTransformAnimation）还在运行时释放 NSWindow 会 SEGSEGV
+           （2026-12-04 两份崩溃报告同源）。把 window 释放和控制器解引用推迟到下一轮
+           runloop，等动画结束再动手。async 块强持有 self，控制器不会被提前回收。 */
+        DispatchQueue.main.async { [self] in
+            window = nil
+            webView = nil
+            cb?()   // 通知 AppDelegate 解引用本控制器
+        }
+    }
+}
+
 final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
     static let name = "iptv"
 
@@ -320,6 +406,9 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
     /// DragStripView.hitTest 命中即穿透给网页——顶栏按钮可点，空白处拖窗口。
     var headerRects: [(CGFloat, CGFloat, CGFloat, CGFloat)] = []
 
+    /// 一起看会议窗口：{action:"watch-win", url/op} 由 AppDelegate 注入实现
+    var watchWinHandler: (([String: Any]) -> Void)?
+
     func userContentController(_ ucc: WKUserContentController,
                                didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
@@ -338,8 +427,7 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
         NSLog("[IPTV] bridge msg: %@", action)
 
         switch action {
-        case "probe":
-            // 返回可用的外部播放器列表，前端据此决定按钮文案。
+        case "probe":            // 返回可用的外部播放器列表，前端据此决定按钮文案。
             // 只留一条有信息的日志：另外两条「开始查询 / 已回复」纯流程噪音，排查时没人看。
             let playerNames = PlayerBridge.installed().map { $0.name }
             NSLog("[IPTV] probe: players=[%@] embedded=%d",
@@ -390,6 +478,11 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
                     if let fh = FileHandle(forWritingAtPath: tickLog.path) { fh.seekToEndOfFile(); fh.write(data); fh.closeFile() }
                 } else { try? data.write(to: tickLog) }
             }
+            reply(["ok": true], nil)
+
+        case "watch-win":
+            // 一起看独立会议窗口：{op:"open", url} 弹出 / {op:"close"} 关闭
+            DispatchQueue.main.async { self.watchWinHandler?(body) }
             reply(["ok": true], nil)
 
         // ---- 录制任务（仅内嵌版；RecordingManager 单例内部自带并发/磁盘闸）----
@@ -824,6 +917,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var pipActive = false
     #endif
     private var dragStrip: DragStripView?  // 顶栏拖动条（窗口 resize 时手动重排，见 windowDidResize）
+    private var meeting: MeetingWindowController?   // 一起看独立会议窗口（共享模式）
     /// 网页里的搜索框是否正在输入（由 JS 上报）。为 true 时键盘兜底一律放行，
     /// 否则拼音的字母键会被当成快捷键吞掉。
     private var webIsEditing = false
@@ -936,6 +1030,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if let bridge {
             bridge.playlistsDir = { Self.writableRoot().appendingPathComponent("playlists", isDirectory: true) }
             bridge.editingChanged = { [weak self] on in self?.webIsEditing = on }
+            bridge.watchWinHandler = { [weak self] body in self?.handleWatchWin(body) }
             bridge.uiStateChanged = { [weak self] st in
                 guard let self else { return }
                 self.uiState = st
@@ -1100,6 +1195,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    /// 一起看会议窗口：网页 {action:"watch-win", op/url} 的落点
+    func handleWatchWin(_ body: [String: Any]) {
+        let op = body["op"] as? String ?? "open"
+        if op == "close" {
+            meeting?.close()
+            return
+        }
+        guard let urlStr = body["url"] as? String, let url = URL(string: urlStr) else { return }
+        if meeting == nil {
+            let m = MeetingWindowController()
+            m.onClose = { [weak self] in self?.meeting = nil }
+            meeting = m
+        }
+        meeting?.open(url: url)
     }
 
     func windowDidResize(_ notification: Notification) {

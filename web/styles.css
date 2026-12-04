@@ -1675,8 +1675,124 @@ html[data-theme='dark'] .eg-block.now {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* 屏幕共享是成员进房要看的主体：铺满抽屉整宽（摄像头保持半宽并排） */
-.watch-tile.screen { width: 100%; }
+.watch-tile.screen { width: 100%; cursor: zoom-in; }
 .watch-tile.screen video { object-fit: contain; }
+
+/* 模式卡片（原型第 2 屏发起弹层）：跟随/共享二选一 */
+.watch-mode-card {
+  border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px 14px; margin-bottom: 10px; cursor: pointer;
+}
+.watch-mode-card.sel { border-color: var(--accent); background: rgba(79,140,255,.08); }
+.watch-mode-card b { font-size: 13px; display: block; margin-bottom: 4px; }
+.watch-mode-card p { font-size: 11px; color: var(--sub); line-height: 1.6; margin: 0; }
+.tag-g, .tag-o { font-size: 10px; border-radius: 99px; padding: 1px 8px; margin-left: 4px; vertical-align: 1px; }
+.tag-g { background: rgba(63,185,111,.18); color: var(--ok); }
+.tag-o { background: rgba(232,163,61,.18); color: var(--warn, #e8a33d); }
+/* 房间抽屉副标题行：房间码小字 + 撤销链接 + 离开（控制主体在通话条） */
+.watch-room-sub {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 12px; color: var(--sub); margin-bottom: 10px;
+}
+.watch-room-sub b { color: var(--tx); font-size: 14px; letter-spacing: 1px; }
+
+/* 屏幕共享放大层（原型第 6 屏「共享=主屏」）：固定覆盖主播放区，
+   抽屉收起大窗仍在——共享内容不被面板层级埋没 */
+.watch-focus {
+  position: fixed; left: 0; right: 0; top: 52px; bottom: 46px; z-index: 940;
+  background: #000; display: flex; flex-direction: column;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.watch-focus .watch-tile {
+  width: 100%; flex: 1; min-width: 0; border: none; border-radius: 0; cursor: zoom-out;
+}
+.watch-focus .watch-tile video { height: 100%; aspect-ratio: auto; }
+.watch-focus-bar {
+  flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding: 4px 12px; font-size: 12px; color: #fff;
+  background: rgba(0,0,0,.72);
+}
+.watch-focus-x {
+  border: none; background: transparent; color: #fff; font-size: 14px;
+  cursor: pointer; padding: 2px 8px;
+}
+/* 全屏（fs-mode）下共享大窗铺满：顶栏/底栏都藏了 */
+body.fs-mode .watch-focus { top: 0; bottom: 0; border: none; }
+body.fs-mode #watchFloat .watch-tile { width: 200px; }
+
+/* 可撤回提示条：共享自动切换时给 6 秒反悔窗口（返回跟随） */
+.watch-undo {
+  position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 950;
+  display: flex; align-items: center; gap: 10px; white-space: nowrap;
+  background: rgba(20,26,38,.94); border: 1px solid var(--accent);
+  color: #fff; font-size: 12px; border-radius: 99px; padding: 6px 8px 6px 16px;
+}
+.watch-undo button {
+  border: none; border-radius: 99px; padding: 3px 12px; font-size: 12px;
+  background: var(--accent); color: #fff; cursor: pointer;
+}
+
+/* 通话条（原型第 3 屏）：加入房间后主界面底部常驻，替代「通话必须开抽屉」 */
+#watchBar {
+  display: flex; align-items: center; gap: 8px;
+  margin-top: 8px; padding: 6px 10px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+  font-size: 12px; color: var(--tx2);
+}
+.wb-btn {
+  border: 1px solid var(--line); background: var(--bg2); color: var(--tx);
+  border-radius: 7px; padding: 4px 10px; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.wb-btn.on { background: var(--ok); border-color: var(--ok); color: #fff; }
+.wb-btn.danger { color: var(--danger); border-color: var(--danger); }
+.wb-btn:disabled { opacity: .45; cursor: default; }
+.wb-members { cursor: pointer; padding: 2px 6px; border-radius: 6px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-duck { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--sub); white-space: nowrap; }
+.wb-duck input[type=range] { width: 72px; accent-color: var(--ok); }
+.wb-members:hover { background: var(--bg2); }
+
+/* 视频通话 PiP 小窗：浮在节目画面上（#screen 相对定位），可拖拽 */
+#watchFloat {
+  position: absolute; top: 10px; right: 10px; z-index: 60;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+  pointer-events: none;   /* 容器不挡画面点击，tile 自己接事件 */
+}
+#watchFloat .watch-tile {
+  width: 168px; pointer-events: auto; cursor: grab;
+  box-shadow: 0 4px 16px rgba(0,0,0,.45);
+}
+#watchFloat .watch-tile:active { cursor: grabbing; }
+/* 拖拽脱离列布局时定位到画面任意位置 */
+#watchFloat .watch-tile.dragging { position: absolute; margin: 0; }
+
+/* 网页端底部胶片条（原型屏11 FocusLayout）：1 大 + N 小，点小放大 */
+#watchFilm {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+  z-index: 60; display: flex; align-items: center; gap: 8px;
+  max-width: 92%; overflow-x: auto; padding: 4px;
+  background: rgba(10, 12, 18, .55); border-radius: 10px;
+}
+#watchFilm[hidden] { display: none; }
+#watchFilm .watch-tile {
+  width: 160px; flex: none; cursor: zoom-in;
+  border: 1px solid rgba(255,255,255,.18); box-shadow: 0 4px 14px rgba(0,0,0,.4);
+}
+#watchFilm .watch-tile-label { font-size: 11px; }
+.watch-film-fs {
+  flex: none; width: 30px; height: 30px; border-radius: 8px; border: none;
+  background: rgba(255,255,255,.14); color: #fff; font-size: 14px; cursor: pointer;
+}
+.watch-film-fs:hover { background: rgba(255,255,255,.28); }
+/* 全屏时胶片条挪到右侧竖排（屏12 共享全屏规则），可一键收成细条只露名字 */
+#screen:fullscreen #watchFilm {
+  left: auto; right: 12px; bottom: auto; top: 50%;
+  transform: translateY(-50%);
+  flex-direction: column; max-width: none; max-height: 80%;
+  overflow-y: auto; overflow-x: hidden;
+}
+#watchFilm.collapsed .watch-tile video { display: none; }
+#watchFilm.collapsed .watch-tile { width: 52px; min-height: 40px; }
+#watchFilm.collapsed .watch-tile-label { font-size: 10px; writing-mode: vertical-rl; }
 
 /* 设备测试：麦克风音量条 + 摄像头预览 */
 .watch-test-row { display: flex; align-items: center; gap: 8px; }
