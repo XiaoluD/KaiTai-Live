@@ -193,11 +193,11 @@ window.__mpv = function (kind, text) {
 /* ---------- 暂停 / 音量（两条播放路径共用） ---------- */
 
 let mpvPaused = false;
-const VOL_KEY = 'kaitai-vol';
+const VOL_KEY = STORE_KEYS.vol;
 
 function curVol() {
   let v = 100;
-  try { v = parseInt(localStorage.getItem(VOL_KEY) ?? '100', 10); } catch (e) {}
+  v = store.num(VOL_KEY, 100);
   return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 100;
 }
 
@@ -209,11 +209,11 @@ const VOL_OFF =
 
 function applyVolume(v, persist) {
   if (persist) {
-    try { localStorage.setItem(VOL_KEY, String(v)); } catch (e) {}
+    store.set(VOL_KEY, v);
   }
   const muted = v === 0;
   // 记住最后一次非零音量：无论是图标静音还是拖到 0，点图标都能回到原来的音量
-  if (!muted) state.prevVol = v;
+  if (!muted) stateW.prevVol(v);
   $('vol').value = v;
   $('volico').innerHTML = muted ? VOL_OFF : VOL_ON;
   $('volico').title = muted ? '取消静音（M）' : '静音（M）';

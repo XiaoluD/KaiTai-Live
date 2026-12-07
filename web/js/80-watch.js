@@ -86,12 +86,13 @@ function watchSendRaw(obj) {
   } catch (e) {}
 }
 
-/* 房主切台广播：playChannel 挂钩（跟随者收到后按名字/URL 找到频道播放） */
-function watchBroadcastSwitch(name, url) {
+/* 房主切台广播：订阅播放链路的 channel:changed 事实，而不是被播放器直接调用。
+   这样 40-playback.js 不需要认识一起看，未加入房间时也没有空调用开销。 */
+bus.on(EV.channelChanged, (ev) => {
   if (WATCH.joined && WATCH.isHost) {
-    watchSendRaw({ t: 'switch', channel: name, url: url || '' });
+    watchSendRaw({ t: 'switch', channel: ev.name, url: ev.url || '' });
   }
-}
+});
 function watchFollowSwitch(name, url) {
   // 路线 3 的「房主统一拉源」：房主把当前线路 URL 一并广播，成员直接照拉——
   // 不需要成员本地清单里也有这个频道（新用户默认只有内置源时尤其重要）。

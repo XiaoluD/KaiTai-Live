@@ -6,11 +6,10 @@
  * 'weekend'（周六日），规则列表里点击天数徽标循环切换。 */
 
 function loadRecRules() {
-  try { return JSON.parse(localStorage.getItem(REC_RULES_KEY) || '[]') || []; }
-  catch (e) { return []; }
+  return store.json(REC_RULES_KEY, []);
 }
 function saveRecRules(rules) {
-  try { localStorage.setItem(REC_RULES_KEY, JSON.stringify(rules)); } catch (e) {}
+  store.setJson(REC_RULES_KEY, rules);
 }
 function recAddRule(rule) {
   const rules = loadRecRules();
@@ -180,11 +179,10 @@ const AI_PRESETS = [
 ];
 
 function loadAiCfg() {
-  try { return JSON.parse(localStorage.getItem(AI_CFG_KEY) || '{}') || {}; }
-  catch (e) { return {}; }
+  return store.json(AI_CFG_KEY, {});
 }
 function saveAiCfg(cfg) {
-  try { localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg)); } catch (e) {}
+  store.setJson(AI_CFG_KEY, cfg);
 }
 
 /* 给模型的节目上下文：收藏频道 + 当前台优先，最多 30 个台、未来 12 小时，
@@ -473,7 +471,7 @@ function setupAI() {
     $('aiModelRefresh').addEventListener('click', () => loadAiModels(true));
     $('aiClear').addEventListener('click', () => {
       aiMsgs = [];
-      try { localStorage.removeItem(AI_CHAT_KEY); } catch (e) {}
+      store.del(AI_CHAT_KEY);
       aiMsgs.push({ role: 'assistant', text: '已清空会话。直接问我「今晚有什么好看的」或「帮我录 XX 台的 XX」。' });
       saveAiChat();
       aiChatRender(aiMsgs);

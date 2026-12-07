@@ -7,12 +7,12 @@
 
 const REC_SUPPORT = !!(nativeBridge && window.__recSupport);
 const AI_SUPPORT = !!(nativeBridge && window.__aiSupport);
-const REC_FORMAT_KEY = 'kaitai-rec-format';
-const REC_RULES_KEY = 'kaitai-rec-rules';
+const REC_FORMAT_KEY = STORE_KEYS.recFormat;
+const REC_RULES_KEY = STORE_KEYS.recRules;
 /* 一次性迁移（v1.4.5，2026-12-01）：旧版 dispatch 先设 lastDay 后创建任务，创建失败
    规则当天永久卡死。把 lastDay=今天的规则解冻一次，交给新版「成功才记 lastDay」重试。 */
 try {
-  if (!localStorage.getItem('kaitai-lastday-mig')) {
+  if (!store.str(STORE_KEYS.lastdayMig)) {
     const _migRules = loadRecRules();
     const _today = new Date().toISOString().slice(0, 10);
     let _migChanged = false;
@@ -20,28 +20,28 @@ try {
       if (r.lastDay === _today) { r.lastDay = ''; _migChanged = true; }
     }
     if (_migChanged) saveRecRules(_migRules);
-    localStorage.setItem('kaitai-lastday-mig', '1');
+    store.set(STORE_KEYS.lastdayMig, '1');
   }
 } catch (e) { /* 迁移失败不阻塞 */ }
-const REC_COMPRESS_KEY = 'kaitai-rec-compress';
-const AI_CFG_KEY = 'kaitai-ai-cfg';
-const AI_CHAT_KEY = 'kaitai-ai-chat';
+const REC_COMPRESS_KEY = STORE_KEYS.recCompress;
+const AI_CFG_KEY = STORE_KEYS.aiCfg;
+const AI_CHAT_KEY = STORE_KEYS.aiChat;
 
 /* AI 会话持久化（2026-12-01 用户要求）：重启 App 后二次打开抽屉仍能看到历史。
  * 存 localStorage，保留最近 60 条；恢复的「创建录制」按钮仍可用（rec.url 存在消息里）。 */
 function saveAiChat() {
-  try { localStorage.setItem(AI_CHAT_KEY, JSON.stringify(aiMsgs.slice(-60))); } catch (e) {}
+  store.setJson(AI_CHAT_KEY, aiMsgs.slice(-60));
 }
 function loadAiChat() {
   try {
-    const a = JSON.parse(localStorage.getItem(AI_CHAT_KEY) || '[]');
+    const a = store.json(AI_CHAT_KEY, []);
     return Array.isArray(a) ? a : [];
   } catch (e) { return []; }
 }
 
 /* 录制后压缩（HEVC 1080p 硬件转码）：默认关；开时 mp4 录完转码体积约减半 */
 function recCompress() {
-  try { return localStorage.getItem(REC_COMPRESS_KEY) === '1'; } catch (e) { return false; }
+  return store.bool(REC_COMPRESS_KEY);
 }
 
 /* JS 错误回传原生 NSLog（2026-12-01）：WKWebView 里 JS 静默挂掉已坑过多次
@@ -68,8 +68,7 @@ let recRuleTimer = null;
 let ruleEpgRenderer = null;   // setupRecording 里赋值，openRecDrawer 触发节目预览渲染
 
 function recFormat() {
-  try { return localStorage.getItem(REC_FORMAT_KEY) === 'ts' ? 'ts' : 'mp4'; }
-  catch (e) { return 'mp4'; }
+  return store.str(REC_FORMAT_KEY) === 'ts' ? 'ts' : 'mp4';
 }
 
 /* 桥调用统一包装：原生 reply(nil, err) 会让 Promise reject（WKWebView 语义），
@@ -349,7 +348,7 @@ function fillChannelSelect(selId) {
  * 冲突策略：同一时段允许多条并存；到点播「最新添加」的那条（刚设的通常是当下
  * 想看的），被覆盖的标记「已跳过」并保留一键切换入口。添加时即时警示重叠。 */
 
-const BOOK_KEY = 'kaitai-book-list';
+const BOOK_KEY = STORE_KEYS.bookList;
 
 /* EPG 卡片一键预约（三件套2，节目单卡流的「预约」按钮入口）：
    绝对时间仅一次预约，与预约抽屉共用同一记录结构（bookTick/bookPlay 直接消费） */
@@ -372,11 +371,10 @@ function bookQuick(ch, prog) {
   toast('已预约：' + entry.title + '（' + hm(prog.start) + ' 到点自动切台）');
 }
 function loadBook() {
-  try { return JSON.parse(localStorage.getItem(BOOK_KEY) || '[]') || []; }
-  catch (e) { return []; }
+  return store.json(BOOK_KEY, []);
 }
 function saveBook(list) {
-  try { localStorage.setItem(BOOK_KEY, JSON.stringify(list)); } catch (e) {}
+  store.setJson(BOOK_KEY, list);
 }
 
 /* 时段窗口：once 用绝对起止；重复预约（2026-12-01）用「下一次触发日」的 timeHM 窗口 */
@@ -1028,7 +1026,7 @@ function setupRecording() {
     seg.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      try { localStorage.setItem(REC_FORMAT_KEY, b.dataset.v); } catch (err) {}
+      store.set(REC_FORMAT_KEY, b.dataset.v);
       sync();
     });
     sync();
@@ -1116,7 +1114,7 @@ function setupRecording() {
   const syncCmp = () => cmp.setAttribute('aria-checked', String(recCompress()));
   cmp.addEventListener('click', () => {
     const next = !recCompress();
-    try { localStorage.setItem(REC_COMPRESS_KEY, next ? '1' : '0'); } catch (e) {}
+    store.setBool(REC_COMPRESS_KEY, next);
     syncCmp();
     toast(next ? '录制后将自动压缩为 HEVC 1080p（体积约减半，转码需等一会）'
                : '已关闭录制后压缩，保持无损原样');
@@ -1152,7 +1150,7 @@ function setupRecording() {
   window.__recBound = true;   // 原生启动自检读这个标记
   } catch (e) {
     toast('录制功能初始化失败：' + e.message);
-    try { localStorage.setItem('kaitai-rec-err', String(e.stack || e.message)); } catch (err) {}
+    store.set(STORE_KEYS.recErr, String(e.stack || e.message));
     nativeBridge && nativeBridge.postMessage({ action: 'jslog', msg: 'setupRecording: ' + e.message });
   }
 }

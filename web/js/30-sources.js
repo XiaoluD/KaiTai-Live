@@ -60,7 +60,7 @@ async function writePlaylist(source, url) {
   } else {
     const ov = readPlaylistOverrides();
     ov[source.id] = raw;
-    try { localStorage.setItem(PLAYLIST_OVERRIDES_KEY, JSON.stringify(ov)); } catch (e) {}
+    store.setJson(PLAYLIST_OVERRIDES_KEY, ov);
   }
   return channels.length;
 }
@@ -96,9 +96,9 @@ async function updateCustomSource(source, name, url) {
 }
 
 async function removeCustomSource(s) {
-  state.sources = state.sources.filter((x) => x.id !== s.id);
+  stateW.sources(state.sources.filter((x) => x.id !== s.id));
   const ov = readPlaylistOverrides();
-  if (ov[s.id]) { delete ov[s.id]; try { localStorage.setItem(PLAYLIST_OVERRIDES_KEY, JSON.stringify(ov)); } catch (e) {} }
+  if (ov[s.id]) { delete ov[s.id]; store.setJson(PLAYLIST_OVERRIDES_KEY, ov); }
   await saveLocalSources(state.sources.filter((x) => !x.builtin));
   await refreshAfterSourceChange();
   // 清单文件不删：App 侧没有 delete 通道，playlists/custom-*.m3u 留着也占不了多少空间，
@@ -285,17 +285,15 @@ function bindSourceManager(syncers) {
 /* 恢复上次频道：记住 源 + 频道URL，启动后静默重放 */
 function rememberChannel() {
   if (!state.current || !state.activeSource) return;
-  try {
-    localStorage.setItem('kaitai-last', JSON.stringify({
-      src: state.activeSource.id, url: state.current.url,
-    }));
-  } catch (e) {}
+  store.setJson(STORE_KEYS.last, {
+    src: state.activeSource.id, url: state.current.url,
+  });
 }
 
 async function restoreLastChannel() {
   if (!settings.resume) return false;
   let last = null;
-  try { last = JSON.parse(localStorage.getItem('kaitai-last') || 'null'); } catch (e) {}
+  last = store.json(STORE_KEYS.last, null);
   if (!last || !last.url) return false;
 
   // 频道视图：直接在聚合表里找这条直链，播放
@@ -477,11 +475,10 @@ function toast(text) {
 /* 保存的列表按设备隔离（本机浏览器专用），加载时覆盖服务器上的 playlists 文件 */
 
 /* v2：换源后旧覆盖快照不再复用，强制以部署清单为准（旧 key 数据留作回滚存档） */
-const PLAYLIST_OVERRIDES_KEY = 'kaitai-playlist-overrides-v2';
+const PLAYLIST_OVERRIDES_KEY = STORE_KEYS.playlistOverrides;
 
 function readPlaylistOverrides() {
-  try { return JSON.parse(localStorage.getItem(PLAYLIST_OVERRIDES_KEY) || '{}'); }
-  catch (e) { return {}; }
+  return store.json(PLAYLIST_OVERRIDES_KEY, {});
 }
 
 async function runUpdateWeb(remote, st) {
@@ -523,7 +520,7 @@ async function runUpdateWeb(remote, st) {
       parts.push(src.name + ' ' + channels.length + ' → ' + kept.length + ' 条');
     }
     try {
-      localStorage.setItem(PLAYLIST_OVERRIDES_KEY, JSON.stringify(overrides));
+      store.setJson(PLAYLIST_OVERRIDES_KEY, overrides);
     } catch (e) {
       throw new Error('本地存储空间不足，无法保存更新结果');
     }
@@ -679,7 +676,7 @@ function renderGroups() {
       '<span class="gname">' + escapeHtml(label) + '</span>' +
       '<span class="gn">' + n + '</span>';
     b.addEventListener('click', () => {
-      state.activeCat = val;
+      stateW.activeCat(val);
       box.querySelectorAll('.gitem').forEach((x) => x.classList.toggle('on', x === b));
       renderList();
     });
@@ -703,7 +700,7 @@ function renderGroups() {
   // 不跳的话界面会出现「分类行里找不到选中项、列表又是空的」，用户看不出为什么。
   const isRealCat = state.activeCat && state.activeCat !== FAV_CAT && state.activeCat !== HIS_CAT;
   if (isRealCat && !(counts.get(state.activeCat) > 0)) {
-    state.activeCat = order.find((c) => counts.get(c) > 0) || '';
+    stateW.activeCat(order.find((c) => counts.get(c) > 0) || '');
   }
 
   order.forEach((c) => {
@@ -798,7 +795,7 @@ function renderChannelList() {
 
   const box = $('list');
   const frag = document.createDocumentFragment();
-  state.visibleRows = [];
+  stateW.visibleRows([]);
 
   // 行构建：频道名命中与节目命中共用（metaOverride = 节目搜索时显示命中的节目信息）
   const buildRow = (a, metaOverride) => {
@@ -894,8 +891,8 @@ function renderChannelList() {
    收藏 / 最近观看
    键用「分组+频道名」而不是 tvg-id —— 订阅刷新后 tvg-id 可能变，名称稳定得多
    ============================================================ */
-const FAV_KEY = 'kaitai-favs-v1';
-const HIS_KEY = 'kaitai-history-v1';
+const FAV_KEY = STORE_KEYS.favs;
+const HIS_KEY = STORE_KEYS.history;
 const FAV_CAT = '★ 收藏';
 const HIS_CAT = '↺ 最近观看';
 
@@ -912,8 +909,8 @@ const HIS_CAT = '↺ 最近观看';
 const PREFS_FILE = 'user-prefs.json';
 
 function loadPrefs() {
-  try { state.favs = JSON.parse(localStorage.getItem(FAV_KEY) || '[]') || []; } catch (e) { state.favs = []; }
-  try { state.history = JSON.parse(localStorage.getItem(HIS_KEY) || '[]') || []; } catch (e) { state.history = []; }
+  stateW.favs(store.json(FAV_KEY, []));
+  stateW.history(store.json(HIS_KEY, []));
 }
 
 /* 落盘：切台会连续触发 recordHistory，用 400ms 节流合并写入 */
@@ -931,8 +928,8 @@ function flushPrefsToDisk() {
 
 function savePrefs() {
   try {
-    localStorage.setItem(FAV_KEY, JSON.stringify(state.favs));
-    localStorage.setItem(HIS_KEY, JSON.stringify(state.history));
+    store.setJson(FAV_KEY, state.favs);
+    store.setJson(HIS_KEY, state.history);
   } catch (e) { /* 隐私模式下忽略 */ }
   clearTimeout(prefsFlushTimer);
   prefsFlushTimer = setTimeout(flushPrefsToDisk, 400);
@@ -963,7 +960,7 @@ async function syncPrefsFromDisk() {
 
   if (diskFavs.length || !state.favs.length) {
     if (JSON.stringify(diskFavs) !== JSON.stringify(state.favs)) {
-      state.favs = diskFavs;
+      stateW.favs(diskFavs);
       changed = true;
     }
   } else {
@@ -971,7 +968,7 @@ async function syncPrefsFromDisk() {
   }
   if (diskHist.length || !state.history.length) {
     if (JSON.stringify(diskHist) !== JSON.stringify(state.history)) {
-      state.history = diskHist;
+      stateW.history(diskHist);
       changed = true;
     }
   } else {
@@ -982,8 +979,8 @@ async function syncPrefsFromDisk() {
 
   if (changed) {
     try {
-      localStorage.setItem(FAV_KEY, JSON.stringify(state.favs));
-      localStorage.setItem(HIS_KEY, JSON.stringify(state.history));
+      store.setJson(FAV_KEY, state.favs);
+      store.setJson(HIS_KEY, state.history);
     } catch (e) {}
     renderGroups();
     renderList();
@@ -1003,7 +1000,7 @@ function toggleFav(cat, name) {
 }
 
 function recordHistory(cat, name, url) {
-  state.history = state.history.filter((h) => !(h.cat === cat && h.name === name));
+  stateW.history(state.history.filter((h) => !(h.cat === cat && h.name === name)));
   state.history.unshift({ cat, name, url, ts: Date.now() });
   if (state.history.length > 30) state.history.length = 30;
   savePrefs();
@@ -1086,7 +1083,7 @@ async function loadEpg(force) {
   const results = await Promise.allSettled(urls.map(fetchEpgOne));
   const okMaps = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
   if (!okMaps.length) {
-    if (stale) state.epg = null;   // 地址已换但全部拉不到：宁可空也不展示别的源的数据
+    if (stale) stateW.epg(null);   // 地址已换但全部拉不到：宁可空也不展示别的源的数据
     throw new Error('EPG 全部源加载失败（' + urls.length + ' 个源）');
   }
   // 合并：同键 concat → 排序 → 窗口裁剪 + 相邻去重（多源对同一频道数据常重叠）
@@ -1127,7 +1124,7 @@ async function loadEpg(force) {
     if (a && a !== k && !map.has(a)) aliasAdd.push([a, list]);
   });
   aliasAdd.forEach(([a, list]) => map.set(a, list));
-  state.epg = { map, fetchedAt: Date.now(), from };
+  stateW.epg({ map, fetchedAt: Date.now(), from });
   return state.epg;
 }
 
@@ -1231,12 +1228,12 @@ function channelSupportsCatchup(ch) {
 /* 回看能力探测：清单头声明 append 不代表回放端真支持。
  * 实测 akira relay 会忽略 playbackbegin/playseek，直接回直播清单 —— 用一次请求验证：
  * 返回清单首片时间贴近请求起点（±3 分钟）才算真回看，结果缓存 24 小时 */
-const CATCHUP_PROBE_KEY = 'kaitai-catchup-probe-v1';
+const CATCHUP_PROBE_KEY = STORE_KEYS.catchupProbe;
 let catchupProbe = null;
 
 async function probeCatchup(ch) {
   try {
-    const c = JSON.parse(localStorage.getItem(CATCHUP_PROBE_KEY) || 'null');
+    const c = store.json(CATCHUP_PROBE_KEY, null);
     if (c && typeof c.ok === 'boolean' && Date.now() - c.at < 24 * 3600 * 1000) return c.ok;
   } catch (e) { /* 忽略 */ }
   const start = Date.now() - 10 * 60 * 1000;
@@ -1253,7 +1250,7 @@ async function probeCatchup(ch) {
       }
     }
   } catch (e) { ok = false; }
-  try { localStorage.setItem(CATCHUP_PROBE_KEY, JSON.stringify({ ok, at: Date.now() })); } catch (e) {}
+  store.setJson(CATCHUP_PROBE_KEY, { ok, at: Date.now() });
   return ok;
 }
 
@@ -1458,18 +1455,18 @@ async function renderEpg() {
 }
 
 /* 节目单面板开关：默认收合，展开状态记在本机 */
-const EPG_OPEN_KEY = 'kaitai-epg-open';
+const EPG_OPEN_KEY = STORE_KEYS.epgOpen;
 function setupEpgPanel() {
   const box = $('epg'), btn = $('epgBtn');
   if (!box || !btn) return;
   const apply = (open) => {
     box.hidden = !open;
     btn.classList.toggle('on', open);
-    try { localStorage.setItem(EPG_OPEN_KEY, open ? '1' : '0'); } catch (e) {}
+    store.setBool(EPG_OPEN_KEY, open);
     if (open) renderEpg();
   };
   btn.addEventListener('click', () => apply(box.hidden));
   let open = false;
-  try { open = localStorage.getItem(EPG_OPEN_KEY) === '1'; } catch (e) {}
+  open = store.bool(EPG_OPEN_KEY);
   apply(open);
 }

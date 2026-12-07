@@ -147,7 +147,7 @@ function setSleep(minutes) {
 
 function toggleMute() {
   if (curVol() > 0) {
-    state.prevVol = curVol();
+    stateW.prevVol(curVol());
     applyVolume(0, true);
   } else {
     applyVolume(state.prevVol || 50, true);

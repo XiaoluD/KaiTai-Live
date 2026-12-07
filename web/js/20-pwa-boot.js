@@ -67,19 +67,18 @@ function updateNowPlaying(ch) {
 
 // 密码 8800，base64 轻混淆（JS 源码可见，防君子不防小人——真正的门在「别人不知道这个地址」）
 const AUTH_PASS_B64 = 'ODgwMA==';
-const AUTH_KEY = 'kaitai-auth-ok';
+const AUTH_KEY = STORE_KEYS.authOk;
 
 // 双存储：localStorage 会被 Safari 无痕/隐私设置拒写（静默失败导致「输了密码进不去」），
 // cookie 作会话级备份；两处任一通过即放行
 function authPassed() {
   if (nativeBridge) return true;   // macOS App 本机使用，免密
   if (document.cookie.indexOf(AUTH_KEY + '=ok') !== -1) return true;
-  try { return localStorage.getItem(AUTH_KEY) === 'ok'; }
-  catch (e) { return false; }
+  return store.str(AUTH_KEY) === 'ok';
 }
 
 function saveAuthMark() {
-  try { localStorage.setItem(AUTH_KEY, 'ok'); } catch (e) { /* 无痕/禁存储：忽略 */ }
+  store.set(AUTH_KEY, 'ok');   // 无痕/禁存储：store 内部静默失败
   document.cookie = AUTH_KEY + '=ok; path=/; max-age=31536000; SameSite=Lax';
 }
 
@@ -145,7 +144,7 @@ async function initApp() {
     builtinEnabled = local.builtinEnabled || {};
     // sources.json 是只读的，用户在面板里改的启用开关存在本地，合并时盖回去
     builtin.forEach((s) => { if (s.id in builtinEnabled) s.enabled = builtinEnabled[s.id]; });
-    state.sources = builtin.concat(local.list);
+    stateW.sources(builtin.concat(local.list));
   } catch (err) {
     $('count').textContent = '配置读取失败';
     setOverlay('缺少 sources.json', '请确认 web/sources.json 已随站点一起部署。', true);
@@ -269,9 +268,9 @@ function setupAppUpdate() {
 
 /* ---------- 设置（localStorage 持久化） ---------- */
 
-const SET_KEY = 'kaitai-settings';
+const SET_KEY = STORE_KEYS.settings;
 let savedSettings = {};
-try { savedSettings = JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {}; } catch (e) {}
+savedSettings = store.json(SET_KEY, {});
 const settings = Object.assign(
   { theme: 'light', density: 'normal', resume: true, hwdec: true, hq: 'off',
     hotkeys: true, autoCheck: true, autoInstall: true, favOnly: false },
@@ -284,7 +283,7 @@ if (['off', 'std', 'sharp'].indexOf(settings.hq) < 0) settings.hq = 'off';
 
 function saveSettings(patch) {
   Object.assign(settings, patch);
-  try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch (e) {}
+  store.setJson(SET_KEY, settings);
   applySettings();
 }
 

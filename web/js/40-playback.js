@@ -37,16 +37,17 @@ function playChannel(ch, src, auto) {
   if (!auto) state.failedUrls = null;   // 主动点击清空失败线路记录；自动换线保留
   // 频道视图播放时带上了所属源：同步高亮 + 修复「上次频道」记录
   if (src) {
-    state.activeSource = src;
+    stateW.activeSource(src);
     document.querySelectorAll('.src').forEach((b) => {
       b.classList.toggle('on', b.dataset.id === src.id);
     });
   }
-  state.current = ch;
+  stateW.current(ch);
   // EPG 跟源走：换源后清单头 x-tvg-url 可能变化，loadEpg 的 from 校验会自动重拉；
   // 拉完后频道行 ticker（30s 一轮）自动把「正在播」刷新成新源的数据
   if (typeof loadEpg === 'function') loadEpg().catch(() => {});
-  watchBroadcastSwitch(ch.name, ch.url);   // 一起看：房主切台全员跟随，带线路 URL 供成员统一拉源
+  // 切台事实广播：一起看/AI/界面各自订阅，播放链路不认识它们是谁（P1 解耦）
+  bus.emit(EV.channelChanged, { name: ch.name, url: ch.url, group: ch.group || '' });
   rememberChannel();
   // 记录观看历史（分组取聚合条目的 cat，保证与收藏/列表的键一致）
   const aggEntry = state.aggregated.find((a) => a.items.some((it) => it.ch.url === ch.url));

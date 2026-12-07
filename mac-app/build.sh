@@ -51,6 +51,7 @@ mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
 echo "== 编译 Swift"
 SRC=("$HERE/main.swift" "$HERE/Updater.swift"
+     "$HERE/WatchFrameBus.swift" "$HERE/StaticServer.swift" "$HERE/PlayerBridge.swift"
      "$HERE/YspTicket.swift" "$HERE/YspRelay.swift" "$HERE/YspChannels.swift"
      "$HERE/RecordingManager.swift")
 FLAGS=(-O -swift-version 5 -target "${ARCH}-apple-macosx13.0")
@@ -131,8 +132,25 @@ if [ "$VARIANT" = "embedded" ]; then
 fi
 
 echo "== 复制前端资源"
+# 必须先删再拷：`cp -R src dst` 在 dst 已存在时会把 src 复制成 dst/src 基线名，
+# 结果是 Resources/web/web/... —— App 仍加载旧的 Resources/web，前端改动全部不生效。
+# 这个坑直到 2026-12-07 才被发现（本地构建多次"成功"但界面无变化）。
+# 另外 App 在运行时 rm 会失败，所以先确保进程已退出。
+if pgrep -x KaiTai >/dev/null 2>&1; then
+  echo "   检测到 App 正在运行，先退出（否则资源文件被占用，覆盖会失败）"
+  osascript -e 'tell application "开台直播" to quit' >/dev/null 2>&1 || true
+  sleep 2
+  pgrep -x KaiTai >/dev/null 2>&1 && pkill -x KaiTai 2>/dev/null
+  sleep 1
+fi
+rm -rf "$CONTENTS/Resources/web"
 cp -R "$ROOT/web" "$CONTENTS/Resources/web"
 rm -rf "$CONTENTS/Resources/web/.DS_Store"
+# 自检：确认新资源真的落到位（新增前端文件后最容易在这里静默失败）
+if [ ! -f "$CONTENTS/Resources/web/js/00-store.js" ]; then
+  echo "   错误：前端资源复制不完整（缺 js/00-store.js）" >&2
+  exit 4
+fi
 
 echo "== 复制图标"
 # 图标带 LIVE 徽章（v1.0.9 起；旧版是区分变体的 Full 徽章）

@@ -4,23 +4,34 @@
 const $ = (id) => document.getElementById(id);
 
 const state = {
-  sources: [],
-  activeSource: null,        // 当前频道是从哪个源起的播，用于「记得上次频道」
+  sources: [],               // 写归属：源域（20-pwa-boot 初始化、30-sources 增删）
+  activeSource: null,        // 写归属：播放域（playChannel）；源域只读
   // 频道视图：跨源聚合 + 分类
-  aggregated: [],
-  customCats: new Set(),     // 自定义源贡献的分类名，renderGroups 排序时优先
-  activeCat: '央视频',        // 进入程序默认打开央视源的央视频组（见 CNY_CAT）
-  current: null,
-  hls: null,
-  timer: null,
-  prevVol: 100, // 静音前的音量，供音量图标点击后恢复
+  aggregated: [],            // 写归属：源域（loadAllSources）
+  customCats: new Set(),     // 写归属：源域；renderGroups 排序时优先
+  activeCat: '央视频',        // 写归属：源域（分类切换）；进入程序默认央视频组
+  current: null,             // 写归属：播放域（playChannel）；其余模块只读
+  hls: null,                 // 播放器内部句柄，无需写入口
+  timer: null,               // 播放器内部句柄，无需写入口
+  prevVol: 100,              // 写归属：音量域（静音前音量）
   // 清单头元数据（EPG 地址、回看模板）
-  playlistMeta: { tvgUrl: '', catchup: '', catchupSource: '' },
+  playlistMeta: { tvgUrl: '', catchup: '', catchupSource: '' },   // 写归属：源域
   epgUrls: [],      // 所有启用源清单头的 x-tvg-url 去重集合（loadEpg 合并全部）
-  epg: null,        // { map: Map<normName, [{start,stop,title}]>, fetchedAt }
-  favs: [],         // ['分组::频道名']
-  history: []       // [{cat,name,url,ts}] 最近观看，最新在前
+  epg: null,        // 写归属：源域（loadEpg）；{ map, fetchedAt, from }
+  favs: [],         // 写归属：源域；['分组::频道名']
+  history: [],       // 写归属：源域；[{cat,name,url,ts}] 最近观看，最新在前
+  visibleRows: []    // 写归属：源域；频道列表当前渲染出的行（供键盘导航定位）
 };
+
+/* 状态写入口（P1 解耦，2026-12-07）
+   此前任何文件都能直接 `state.xxx = ...`：`aggregated` 被 9 个文件读写、
+   `current` 被 8 个文件读写，改一次结构没人能判断影响面。
+   现在业务字段的写入统一走 stateW.<字段>(v)，字段归属写在上面的注释里；
+   读取仍可直接用 state.xxx——读点太多且无收益，不强制。
+   句柄类字段（hls/timer）是播放器私有的，不走写入口。 */
+const stateW = Object.fromEntries(
+  Object.keys(state).map((k) => [k, (v) => { state[k] = v; }])
+);
 
 let aggLoaded = false;
 
@@ -36,7 +47,7 @@ const CATS = ['央视', '卫视', '地方台', '港澳台', '少儿', '体育', 
  * 启动时两者合并成 state.sources，内置源在前、自定义源在后（仅影响列表展示，
  * 分类排序另有规则，见 renderGroups）。
  */
-const LOCAL_SRC_KEY = 'kaitai-sources-local-v1';
+const LOCAL_SRC_KEY = STORE_KEYS.sourcesLocal;   // 键值唯一来源：00-store.js
 const LOCAL_SRC_FILE = 'playlists/sources-local.json';
 
 /* 央视源的分类名。这一组要按台号 1→17 排，不能跟其他分类一样按热度 */
@@ -113,7 +124,7 @@ async function loadLocalSources() {
     } catch (e) { /* 首次运行文件还不存在，正常 */ }
   }
   if (!raw) {
-    try { raw = localStorage.getItem(LOCAL_SRC_KEY) || ''; } catch (e) {}
+    raw = store.str(LOCAL_SRC_KEY);
   }
   if (!raw) return { list: [], builtinEnabled: {} };
   let cfg = null;
@@ -138,7 +149,7 @@ async function saveLocalSources(list) {
     }))
   };
   const json = JSON.stringify(payload, null, 2);
-  try { localStorage.setItem(LOCAL_SRC_KEY, json); } catch (e) {}
+  store.set(LOCAL_SRC_KEY, json);
   if (nativeBridge) {
     await nativeBridge.postMessage({ action: 'save', file: LOCAL_SRC_FILE, content: json });
   }
@@ -163,19 +174,19 @@ async function loadAllSources() {
   }));
 
   // 清单头元数据（EPG 地址、回看模板）取第一个有内容的源
-  state.playlistMeta = { tvgUrl: '', catchup: '', catchupSource: '' };
+  stateW.playlistMeta({ tvgUrl: '', catchup: '', catchupSource: '' });
   for (const r of results) {
-    if (r.meta && (r.meta.tvgUrl || r.meta.catchupSource)) { state.playlistMeta = r.meta; break; }
+    if (r.meta && (r.meta.tvgUrl || r.meta.catchupSource)) { stateW.playlistMeta(r.meta); break; }
   }
   // EPG 地址收集：所有启用源清单头的 x-tvg-url 去重。清单头惯例允许一个
   // x-tvg-url 里空格分隔多个地址（XMLTV 多源），这里统一拆开。
   // 单源 EPG 只覆盖自家频道池，只拉第一个源的 EPG 会导致其他分类大面积"没节目单"
   // ——loadEpg 会合并全部源（2026-12-02 实测：fanmingming 26 频道今天 0 条 + CCTV1
   // 4h 空档；老张 EPG 全覆盖且 CCTV1 连续；112114 527 频道，三源互补）
-  state.epgUrls = [...new Set(results
+  stateW.epgUrls([...new Set(results
     .flatMap((r) => (r.meta && r.meta.tvgUrl ? r.meta.tvgUrl.split(/\s+/) : []))
     .map((u) => u.trim())
-    .filter(Boolean))];
+    .filter(Boolean))]);
 
   // 按频道名去重聚合（2026-12-01 用户明确要求）：同一条频道名只出**一行**，
   // 不同源/不同地址的线路全部挂进该行的 items —— 播放页「换线路」和失败自动
@@ -201,7 +212,7 @@ async function loadAllSources() {
       a.items.push({ src, ch });
     }
   }
-  state.aggregated = [...byName.values()];
+  stateW.aggregated([...byName.values()]);
   console.info('[聚合] 按频道名去重：' + totalLines + ' 行 → ' + state.aggregated.length + ' 个频道');
 
   // CCTV 系列统一换成高清台标（fanmingming/live 图床，640×360 透明底）；失败回退源 logo
@@ -214,7 +225,7 @@ async function loadAllSources() {
   }
 
   // 自定义源产出的分类单独记一份：分类行排序时它们优先（避免每次渲染都重扫 items）
-  state.customCats = new Set();
+  stateW.customCats(new Set());
   for (const { src, channels } of results) {
     if (src.builtin) continue;
     for (const ch of channels) {
