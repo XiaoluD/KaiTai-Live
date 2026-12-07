@@ -100,8 +100,14 @@ node tools/smoke/layer-probe.js
 ## 3. 已知坑位（验证时要特别盯的）
 
 - **build.sh 管道吞退出码**：`| grep` 后 grep 匹配 error 也返回 0 → 必须核对产物 mtime
-- **版本号取 git describe**：不打 tag 构建出的版本号是旧的，自更新不会命中
-- **watch 模块**：`watchState` 是 const 不挂 window，DOM 断言用 `#watchRoom.hidden` 等
+- **⚠️ 本地构建版本号陷阱（2026-12-07 踩了两小时）**：`APP_VERSION` 不显式传就取 `git describe`
+  （当前是 1.6.9），低于线上最新 release（1.9.0）。App **启动后静默调 `appupdate check`**，
+  `settings.autoInstall` 默认开着 → **15–20 秒后自动下载并 install，把整个 .app 换回 release 旧快照**
+  （解压保留原 mtime，症状是 `Resources/web/js` 自己变回十几个文件）。
+  表现极像"前端改动不生效"，极易误判成 `cp -R` 嵌套或缓存。
+  **本地验证一律 `APP_VERSION=9.9.9 ./mac-app/build.sh`**；验收时确认 `Resources/web/js` 文件数符合预期。
+- **取全局符号**：`state`/`bus`/`EV`/`store`/`watchState` 都是顶层 `const`，不挂 `window`。
+  `page.evaluate` 看不见它们（局部 eval），要用 `addScriptTag` 注入 `<script>` 桥接（见 §2.6）
 - **无头 Chrome 里 stageTop/REC 按钮 hidden**：REC_SUPPORT=false，recBtn 点击无反应是正常现象，别误判为回归
 - **双端测试房服务器残留**：watch-svc 有 cleanup 自动清理，测试房间码无需手工删
 

@@ -14,9 +14,20 @@ ARCH="$(uname -m)"
 APP_VERSION="${APP_VERSION:-}"
 # 版本号默认取最近的 v* tag，保证本地构建与线上同一版本（自更新只比较大小，
 # 版本对不上会导致检查更新误判、旧逻辑甚至会降级覆盖）。无 tag 时退回 1.0.0。
+#
+# ⚠️ 本地验证务必显式传 APP_VERSION=9.9.9。
+# 原因（2026-12-07 排查了两小时）：网页端启动后会静默调 appupdate check，
+# settings.autoInstall 默认开着，若本地版本（git describe 来的 1.6.9）低于线上
+# 最新 release（1.9.0），App 会在启动 15–20 秒后自动下载并 install，
+# 把整个 .app 换回 release 里的旧快照（解压保留原 mtime，看起来像"文件自己变回去了"）。
+# 症状：构建成功、ls 也能看到新文件，启动一会儿后 Resources/web 悄悄回退，
+# 前端改动"不生效"——12-04 那次误判成 cp -R 嵌套，其实是这个。
+# 传一个比任何 release 都大的版本号，check 就不会命中。
+VERSION_FROM_GIT=0
 if [ -z "$APP_VERSION" ]; then
   APP_VERSION="$(git -C "$ROOT" describe --tags --abbrev=0 --match 'v*' 2>/dev/null | sed 's/^v//' || true)"
   APP_VERSION="${APP_VERSION:-1.0.0}"
+  VERSION_FROM_GIT=1
 fi
 
 case "$VARIANT" in
@@ -46,6 +57,11 @@ CONTENTS="$APP/Contents"
 BIN_NAME="KaiTai"
 
 echo "== 构建 ${APP_NAME} v${APP_VERSION}（VARIANT=$VARIANT, $ARCH, macOS 13+）"
+if [ "$VERSION_FROM_GIT" = "1" ]; then
+  echo "   ⚠️  版本号来自 git describe（v${APP_VERSION}）。本地验证请改用："
+  echo "      APP_VERSION=9.9.9 ./mac-app/build.sh"
+  echo "      否则 App 启动 15–20 秒后可能自更新到线上版本，把这里的产物整个换掉。"
+fi
 rm -rf "$APP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
