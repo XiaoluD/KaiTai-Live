@@ -4,7 +4,7 @@
 const $ = (id) => document.getElementById(id);
 
 const state = {
-  sources: [],               // 写归属：源域（20-pwa-boot 初始化、30-sources 增删）
+  sources: [],               // 写归属：源域（20-pwa-boot 初始化、30-sources-domain 增删）
   activeSource: null,        // 写归属：播放域（playChannel）；源域只读
   // 频道视图：跨源聚合 + 分类
   aggregated: [],            // 写归属：源域（loadAllSources）

@@ -55,7 +55,32 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 - 发版：双 tag `v<ver>` + `windows-<ver>` → push 触发双 CI → `gh release view <tag>` 核对资产（mac zip + windows zip）
 - Windows 版共享同一套 web/（UI 自动可用），但 WebView2 麦克风权限未实现（一起看连麦无声，待补）
 
-## 五、文档索引
+## 五、前端分层（P2，2026-12-07）
+
+零构建 + 全局脚本共享作用域的老架构保留，只把「谁认识谁」理成单向。三条通道：
+
+| 通道 | 文件 | 规则 |
+|---|---|---|
+| 存储 | `web/js/00-store.js` | 18 个 localStorage 键的唯一来源；业务代码不写裸键名，一律走 `STORE_KEYS` + `store.*` |
+| 事件 | `web/js/05-bus.js` | 只允许「下层 → 上层」的事实广播（`EV.*`），不拿它做请求-响应 |
+| 状态写 | `web/js/00-core.js` 的 `stateW` | `state.x = v` 只允许状态所有者写；跨层一律走 `stateW.x(v)` |
+
+源/EPG 拆成两层，方向单向：
+
+- `web/js/30-sources-domain.js` —— 数据与业务（清单解析、源增删改、EPG 抓取、收藏历史、回看探测）。
+  **不含 `$()`、不含 `document`（唯一例外：`probeOne()` 的离屏 `<video>` 探活）、不调 `render*` / `toast`。**
+- `web/js/31-sources-ui.js` —— 只做 DOM 渲染与交互，可以调下层任何函数。
+
+下层要让界面变化时 emit 事实事件，由 `31-sources-ui.js` 末尾的订阅块统一重画：
+
+- `sources:reloaded` → `renderGroups + renderList + renderSourceList`
+- `prefs:changed` → `renderGroups + renderList`（收藏/历史变化）
+- `ui:toast` → `toast(text)`（下层要提示用户时用，不直接调 UI 函数）
+
+约束由 `tools/test/layers.test.js` 静态守住（越层、重名、`epgListFor` 重复定义都会红）。
+运行期链路由 `tools/smoke/layer-probe.js` 验证。
+
+## 六、文档索引
 
 - `docs/validation-map.md`：改了什么，最低成本跑什么验证
 - `docs/ui-contract.md`：网页 UI 的结构约定（抽屉同构/选中态/响应式降级）

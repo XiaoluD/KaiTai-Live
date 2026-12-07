@@ -11,6 +11,8 @@ echo "== smoke/health.js"
 node tools/smoke/health.js "$BASE" || FAIL=1
 echo "== smoke/buttons.js"
 node tools/smoke/buttons.js "$BASE" || FAIL=1
+echo "== smoke/layer-probe.js（domain 层 emit → UI 层重画）"
+node tools/smoke/layer-probe.js "$BASE" || FAIL=1
 echo "== smoke/perf.js"
 node tools/smoke/perf.js "$BASE" || true   # 只记录不卡门禁
 

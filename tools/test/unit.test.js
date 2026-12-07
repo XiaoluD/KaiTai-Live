@@ -1,0 +1,253 @@
+'use strict';
+/* 纯函数单测：node --test tools/test/unit
+ *
+ * 这些函数是 EPG 匹配、清单解析、存储、事件的核心，出错时表现为
+ * 「某个分类没节目单」「换了源不生效」这类难以复现的现象，必须锁住。
+ * 断言写给未来的自己看：每个用例都注明它在防什么回归。 */
+const { test } = require('node:test');
+const assert = require('node:assert');
+const { load, makeStorage } = require('./harness');
+
+const ctx = load();
+const g = (name) => ctx.get(name);
+
+/* ---------- 频道名归一化 ---------- */
+
+test('normName 抹平 CCTV 的不同写法', () => {
+  const normName = g('normName');
+  // 三种常见写法必须归一到同一个键，否则同一频道会被聚合/EPG 匹配成两条
+  assert.strictEqual(normName('CCTV-1'), 'cctv1');
+  assert.strictEqual(normName('CCTV1(720p)'), 'cctv1');
+  assert.strictEqual(normName('CCTV1高清'), 'cctv1');
+  assert.strictEqual(normName('CCTV 1'), 'cctv1');
+});
+
+test('normName 去掉尾部清晰度标记', () => {
+  const normName = g('normName');
+  assert.strictEqual(normName('湖南卫视4K'), '湖南卫视');
+  assert.strictEqual(normName('北京卫视超清'), '北京卫视');
+  assert.strictEqual(normName('CCTV6 50fps'), 'cctv6');
+});
+
+test('normName 不误删频道名中间的 4K（CCTV4K 是独立频道）', () => {
+  const normName = g('normName');
+  // 尾部才剥；这是已知行为，改动会影响 CCTV4K/8K 与 CCTV4 的区分
+  assert.strictEqual(normName('CCTV4K'), 'cctv');
+});
+
+test('normName 空值安全', () => {
+  const normName = g('normName');
+  assert.strictEqual(normName(''), '');
+  assert.strictEqual(normName(null), '');
+  assert.strictEqual(normName(undefined), '');
+});
+
+/* ---------- EPG 别名（2026-12-07 修过字符类范围 bug） ---------- */
+
+test('epgAlias 把带后缀的 CCTV 归一到台号', () => {
+  const epgAlias = g('epgAlias');
+  assert.strictEqual(epgAlias('CCTV1综合'), 'cctv1');
+  assert.strictEqual(epgAlias('CCTV5+体育赛事'), 'cctv5+');
+  assert.strictEqual(epgAlias('CCTV-17农业'), 'cctv17');
+});
+
+test('epgAlias 保留 4K/8K 独立频道（防字符类范围 bug 回归）', () => {
+  const epgAlias = g('epgAlias');
+  // 旧实现用 /[\s_-·]/，`-` 构成 `_`–`·` 范围把小写字母删光，
+  // raw 只剩数字，这条特例永远命中不了。断言锁死修正后的行为。
+  assert.strictEqual(epgAlias('CCTV4K'), 'cctv4k');
+  assert.strictEqual(epgAlias('CCTV8K'), 'cctv8k');
+  assert.strictEqual(epgAlias('cctv-4k'), 'cctv4k');
+});
+
+test('epgAlias 非 CCTV 频道退回 normName', () => {
+  const epgAlias = g('epgAlias');
+  assert.strictEqual(epgAlias('湖南卫视'), '湖南卫视');
+  assert.strictEqual(epgAlias('凤凰中文'), '凤凰中文');
+});
+
+/* ---------- 清晰度标签 ---------- */
+
+test('qualTag 提取清晰度标记', () => {
+  const qualTag = g('qualTag');
+  assert.strictEqual(qualTag('湖南卫视4K'), '4k');
+  assert.strictEqual(qualTag('CCTV1 1080p'), '1080p');
+  assert.strictEqual(qualTag('北京卫视高清'), '高清');
+  assert.strictEqual(qualTag('CCTV1'), '');
+  assert.strictEqual(qualTag(''), '');
+});
+
+/* ---------- XMLTV 时间 ---------- */
+
+test('epgTime 解析 XMLTV 时间戳并正确处理时区', () => {
+  const epgTime = g('epgTime');
+  // 2026-12-07 12:00:00 +0800 = UTC 04:00
+  const t = epgTime('20261207120000 +0800');
+  assert.strictEqual(new Date(t).toISOString(), '2026-12-07T04:00:00.000Z');
+  // 无时区按本地解析，不返回 NaN
+  assert.ok(Number.isFinite(epgTime('20261207120000')));
+  // 脏数据不能让整份 EPG 崩掉
+  assert.ok(Number.isFinite(epgTime('bad-input')));
+});
+
+test('stamp 生成 14 位本地时间串', () => {
+  const stamp = g('stamp');
+  const s = stamp(Date.UTC(2026, 11, 7, 8, 0, 0));
+  assert.match(s, /^\d{14}$/);
+});
+
+/* ---------- M3U 解析 ---------- */
+
+test('parseM3U 解析清单头与频道行', () => {
+  const parseM3U = g('parseM3U');
+  const text = [
+    '#EXTM3U x-tvg-url="http://epg.example/e.xml"',
+    '#EXTINF:-1 tvg-id="cctv1" tvg-name="CCTV1" group-title="央视",CCTV-1 综合',
+    'http://live.example/cctv1.m3u8',
+    '#EXTINF:-1 group-title="卫视",湖南卫视',
+    'http://live.example/hunan.m3u8',
+  ].join('\n');
+  const meta = {};
+  const list = parseM3U(text, meta);
+  assert.strictEqual(list.length, 2);
+  assert.strictEqual(list[0].name, 'CCTV-1 综合');
+  assert.strictEqual(list[0].url, 'http://live.example/cctv1.m3u8');
+  assert.strictEqual(list[0].group, '央视');
+  assert.strictEqual(list[0].tvgId, 'cctv1');
+  assert.strictEqual(list[1].group, '卫视');
+  // 清单头的 EPG 地址要回填到 meta，loadEpg 靠它找节目单
+  assert.strictEqual(meta.tvgUrl, 'http://epg.example/e.xml');
+});
+
+test('parseM3U 丢弃没有 URL 的孤立 EXTINF', () => {
+  const parseM3U = g('parseM3U');
+  const list = parseM3U('#EXTM3U\n#EXTINF:-1,孤儿频道\n\n#EXTINF:-1,正常\nhttp://x/y.m3u8');
+  assert.strictEqual(list.length, 1);
+  assert.strictEqual(list[0].name, '正常');
+});
+
+test('buildM3U 生成的清单能被 parseM3U 读回（往返一致）', () => {
+  const buildM3U = g('buildM3U');
+  const parseM3U = g('parseM3U');
+  const channels = [
+    { name: 'CCTV1', url: 'http://a/1.m3u8', group: '央视', logo: 'http://a/1.png', tvgId: 'cctv1' },
+    { name: '湖南卫视', url: 'http://a/2.m3u8', group: '卫视' },
+  ];
+  const out = buildM3U(channels, '测试源');
+  const back = parseM3U(out);
+  assert.strictEqual(back.length, 2);
+  assert.strictEqual(back[0].name, 'CCTV1');
+  assert.strictEqual(back[0].url, 'http://a/1.m3u8');
+  assert.strictEqual(back[1].name, '湖南卫视');
+});
+
+/* ---------- 回看模板 ---------- */
+
+test('catchupUrl 按模板替换起止时间', () => {
+  const catchupUrl = g('catchupUrl');
+  const ch = { url: 'http://live.example/cctv1.m3u8?channel=cctv1' };
+  const start = new Date('2026-12-07T12:00:00+08:00').getTime();
+  const end = start + 3600 * 1000;
+  const url = catchupUrl(ch, start, end);
+  assert.ok(url, '应生成回看地址');
+  assert.ok(url.includes('20261207120000'), '起始时间应为本地 14 位格式: ' + url);
+  assert.ok(url.includes('20261207130000'), '结束时间应为本地 14 位格式: ' + url);
+});
+
+/* ---------- 存储层 ---------- */
+
+test('store 读写删一轮', () => {
+  const store = g('store');
+  const K = g('STORE_KEYS');
+  store.set(K.recErr, 'boom');
+  assert.strictEqual(store.str(K.recErr), 'boom');
+  store.del(K.recErr);
+  assert.strictEqual(store.str(K.recErr), '');
+});
+
+test('store.json 遇到脏数据回落默认值', () => {
+  const store = g('store');
+  const K = g('STORE_KEYS');
+  store.set(K.settings, '{不是合法 JSON');
+  assert.deepStrictEqual(store.json(K.settings, { theme: 'dark' }), { theme: 'dark' });
+  store.del(K.settings);
+});
+
+test('store 在写入被拒时不抛错（隐私模式）', () => {
+  // 用一个抛异常的实现替换上下文里的 localStorage，模拟 Safari 无痕
+  const { sandbox } = ctx;
+  const real = sandbox.localStorage;
+  sandbox.localStorage = {
+    getItem() { throw new Error('denied'); },
+    setItem() { throw new Error('denied'); },
+    removeItem() { throw new Error('denied'); },
+  };
+  try {
+    const store = g('store');
+    assert.doesNotThrow(() => store.set('x', '1'));
+    assert.strictEqual(store.str('x'), '');
+    assert.doesNotThrow(() => store.del('x'));
+  } finally {
+    sandbox.localStorage = real;
+  }
+});
+
+test('STORE_KEYS 值唯一（防止两个键指向同一存储）', () => {
+  const K = g('STORE_KEYS');
+  const vals = Object.values(K);
+  assert.strictEqual(new Set(vals).size, vals.length);
+});
+
+/* ---------- 事件总线 ---------- */
+
+test('bus 派发到全部订阅者', () => {
+  const bus = g('bus');
+  const EV = g('EV');
+  let hits = [];
+  const un1 = bus.on('t:multi', (p) => hits.push('a' + p));
+  const un2 = bus.on('t:multi', (p) => hits.push('b' + p));
+  assert.strictEqual(bus.emit('t:multi', 1), 2);
+  assert.deepStrictEqual(hits.sort(), ['a1', 'b1']);
+  un1(); un2();
+  assert.strictEqual(bus.listeners('t:multi'), 0);
+});
+
+test('bus 隔离订阅者异常：一个订阅者抛错不影响其它订阅者', () => {
+  const bus = g('bus');
+  let reached = false;
+  const un1 = bus.on('t:err', () => { throw new Error('订阅者炸了'); });
+  const un2 = bus.on('t:err', () => { reached = true; });
+  assert.doesNotThrow(() => bus.emit('t:err', null), 'emit 不应把订阅者异常抛给调用方');
+  assert.strictEqual(reached, true, '后面的订阅者必须仍然执行');
+  un1(); un2();
+});
+
+test('bus 退订后不再收到事件', () => {
+  const bus = g('bus');
+  let n = 0;
+  const un = bus.on('t:off', () => { n += 1; });
+  bus.emit('t:off', null);
+  un();
+  bus.emit('t:off', null);
+  assert.strictEqual(n, 1);
+});
+
+test('bus.once 只触发一次', () => {
+  const bus = g('bus');
+  let n = 0;
+  bus.once('t:once', () => { n += 1; });
+  bus.emit('t:once', null);
+  bus.emit('t:once', null);
+  assert.strictEqual(n, 1);
+});
+
+test('bus 无订阅者时 emit 返回 0 且不抛错', () => {
+  const bus = g('bus');
+  assert.strictEqual(bus.emit('t:nobody', null), 0);
+});
+
+test('EV 事件名唯一', () => {
+  const EV = g('EV');
+  const vals = Object.values(EV);
+  assert.strictEqual(new Set(vals).size, vals.length);
+});

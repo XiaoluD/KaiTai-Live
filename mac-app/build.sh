@@ -151,6 +151,19 @@ if [ ! -f "$CONTENTS/Resources/web/js/00-store.js" ]; then
   echo "   错误：前端资源复制不完整（缺 js/00-store.js）" >&2
   exit 4
 fi
+# 逐个比对源目录与产物目录的 js 文件清单：不写死文件名，增删前端文件都不会漏
+WANT_JS=$(ls "$ROOT/web/js" | sort | tr '\n' ' ')
+GOT_JS=$(ls "$CONTENTS/Resources/web/js" 2>/dev/null | sort | tr '\n' ' ')
+if [ "$WANT_JS" != "$GOT_JS" ]; then
+  echo "   错误：前端 js 清单不一致" >&2
+  echo "     源目录：${WANT_JS}" >&2
+  echo "     产物：  ${GOT_JS}" >&2
+  exit 4
+fi
+if ! grep -q 'js/30-sources-domain.js' web/index.html; then
+  echo "   错误：index.html 未引入 30-sources-domain.js（分层拆分后漏改）" >&2
+  exit 4
+fi
 
 echo "== 复制图标"
 # 图标带 LIVE 徽章（v1.0.9 起；旧版是区分变体的 Full 徽章）

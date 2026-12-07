@@ -18,12 +18,13 @@ node --check web/app.js
 
 | 改动范围 | 必跑 | 补充 |
 |---|---|---|
-| web/*.js 任何改动 | `node --check` + 构建 + 无头 Chrome 冒烟（§2.1） | |
+| web/*.js 任何改动 | `node --check` + `bash tools/test/run.sh` + 构建 + 无头 Chrome 冒烟（§2.1） | |
 | 顶栏 / 控制条 / header 布局 | §2.2 按钮可点性 | 确认 `sendHeaderControls` 仍覆盖新按钮 |
 | 频道列表 / EPG 渲染 | §2.1 + 人工看一眼列表渲染 | 大清单（5k+ 频道）滚动流畅性 |
 | 一起看 watch | §2.3 双端链路 6 断言 | 依赖 ECS LiveKit/watch-svc 存活（`curl http://101.132.78.110:7882/healthz`） |
 | 抽屉（新增/改动） | §2.2 + 手检：打开时 mpv 画面层收起、关闭恢复 | 抽屉同构见 docs/ui-contract.md |
 | 快捷键 / 菜单 | `IPTV_MENU_ACT=1` 自检（§2.4） | 三步法缺一即静默失效（docs/architecture.md §3） |
+| 源/收藏/EPG 逻辑（30-sources-domain.js） | §2.5 分层契约 + §2.6 事件链路 | 越层调用 `render*` 会被静态测试直接拦下 |
 | mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |
 | 发版前 | §2.5 冒烟全量 + 双 tag + release 资产核对 | |
 
@@ -61,12 +62,40 @@ IPTV_MENU_ACT=1 /Applications/开台直播.app/Contents/MacOS/KaiTai
 
 判定标准：网页状态真的变了（不是菜单能点）。
 
-### 2.5 发版全量清单
+### 2.5 纯函数单测（node --test，秒级，不用起 App）
 
-1. `node tools/smoke/health.js && node tools/smoke/buttons.js`
-2. `node tools/smoke/watch-pair.js`（若动了 watch 或桥）
-3. 构建 + 核对 mtime + 装包人工冒烟（播放一个频道 / 开一次抽屉）
-4. 双 tag → CI 绿 → release 双资产齐全 → `gh release edit <tag> --latest` 确认
+```bash
+bash tools/test/run.sh
+```
+
+`tools/test/harness.js` 用 `vm` 造最小浏览器环境，**加载 web/js 下的真实源码**（不是另抄一份副本），
+因此测的就是 App 实际跑的那份代码。当前 34 例：频道名归一化 / EPG 别名 / 清单解析与回写 /
+回看 URL / 存储层 / 事件总线 / 分层契约。
+
+分层契约（`tools/test/layers.test.js`）是静态扫描 + 运行期订阅数断言：domain 层不许出现
+`$()`、不许调 `render*`/`toast`、两层的函数不许重名、`epgListFor` 只能定义一次。
+这类约束靠人工评审会漏，交给测试守。
+
+### 2.6 分层事件链路（domain emit → UI 重画）
+
+```bash
+node tools/smoke/layer-probe.js
+```
+
+断言 15 项，覆盖 `sources:reloaded` / `prefs:changed` / `ui:toast` 三条链路真的驱动了界面：
+收藏后分类行计数变化、停用源后聚合条目与列表 DOM 同步减少、轻提示真的弹出。
+
+**取全局符号的坑**：`state` / `bus` / `EV` / `store` 都是顶层 `const`，落在全局词法环境而不是
+`window` 上。`page.evaluate` 会把字符串包进函数里的 `eval`（局部作用域），**看不见这些绑定**；
+必须用 `addScriptTag` 注入 `<script>`（脚本级作用域）把符号桥到 `window.__L`。
+
+### 2.7 发版全量清单
+
+1. `bash tools/test/run.sh`（快，先跑）
+2. `node tools/smoke/health.js && node tools/smoke/buttons.js && node tools/smoke/layer-probe.js`
+3. `node tools/smoke/watch-pair.js`（若动了 watch 或桥）
+4. 构建 + 核对产物 js 清单与 mtime + 装包人工冒烟（播放一个频道 / 开一次抽屉）
+5. 双 tag → CI 绿 → release 双资产齐全 → `gh release edit <tag> --latest` 确认
 
 ## 3. 已知坑位（验证时要特别盯的）
 

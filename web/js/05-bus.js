@@ -66,6 +66,8 @@ const EV = {
   playbackStarted: 'playback:started', // 首帧出现
   playbackFailed: 'playback:failed',   // 拉流失败
   playbackStopped: 'playback:stopped',
-  sourcesReloaded: 'sources:reloaded', // 清单重载完成
+  sourcesReloaded: 'sources:reloaded', // 清单重载完成（{reason}）→ 界面重画分类/频道/源列表
+  prefsChanged: 'prefs:changed',       // 收藏或历史变化（{from}）→ 界面重画分类/频道
   settingsChanged: 'settings:changed', // 任意设置项变化
+  uiToast: 'ui:toast',                 // 下层请求一条轻提示（{text}）
 };
