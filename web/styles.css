@@ -292,6 +292,16 @@ html[data-theme='dark'] .brand-logo {
 .screen video,
 .screen .overlay { position: absolute; inset: 0; }
 .screen video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* 一起看·共享画面：盖在 mpv 画面层之上，显示房主推过来的播放器画面 */
+#watchShareVideo { z-index: 4; }
+#watchShareVideo[hidden] { display: none; }
+.watch-share-tag {
+  position: absolute; top: 12px; left: 12px; z-index: 5;
+  padding: 5px 11px; border-radius: 8px; font-size: 12px; font-weight: 600;
+  color: #fff; background: rgba(220, 53, 69, .9); box-shadow: 0 2px 12px rgba(0,0,0,.25);
+  pointer-events: none;
+}
+.watch-share-tag[hidden] { display: none; }
 
 /* ---------- 播放器全屏模式：画面铺满整个屏幕，UI 淡出 ---------- */
 body.fs-mode .topbar,
@@ -1608,6 +1618,23 @@ html[data-theme='dark'] .eg-block.now {
 #chanOsd.show { opacity: 1; transform: none; }
 
 /* ===== 一起看抽屉 ===== */
+.watch-modes { display: flex; gap: 10px; }
+.watch-mode {
+  flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--line, rgba(127,127,127,.24));
+  background: var(--surface-2, rgba(127,127,127,.08)); color: var(--ink);
+  text-align: left; display: flex; flex-direction: column; gap: 4px;
+  transition: border-color .15s, background .15s;
+}
+.watch-mode b { font-size: 13px; }
+.watch-mode span { font-size: 11px; color: var(--ink-2); line-height: 1.4; }
+.watch-mode:hover { border-color: var(--accent, #4084ff); }
+.watch-mode.on {
+  border-color: var(--accent, #4084ff);
+  background: var(--accent-weak, rgba(64,132,255,.14));
+}
+.watch-mode.on b { color: var(--accent, #4084ff); }
+.watch-mode:disabled { cursor: default; opacity: .55; }
 .watch-sec { font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
 .watch-row { display: flex; gap: 8px; align-items: center; }
 .watch-row .src-input { flex: 1; }

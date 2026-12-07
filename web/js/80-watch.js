@@ -37,14 +37,23 @@ function setupHeaderHitTest() {
 }
 setupHeaderHitTest();
 
-/* ===== 一起看（LiveKit 房间：房主切台全员跟随 + 文字聊天 + 语音连麦） =====
-   服务端只签 token（watch-svc @101.132.78.110:7882），聊天/切台同步全走
-   LiveKit DataChannel（零自建 WS），语音走 getUserMedia（App 内 127.0.0.1
-   是 secure context，直接可用）。SDK 已本地化 web/vendor/livekit-client.umd.js */
+/* ===== 一起看：两种模式 =====
+   模式 A「同步播放」：成员各自拉源，房主切台广播（可带房主线路 URL，成员直接照拉）。
+   模式 B「共享画面」：房主把本机 mpv 播放器画面通过 LiveKit 视频轨推给成员——
+     mpv 画在原生 NSView 的 layer.contents 上，WKWebView 里的 <video> 根本看不到，
+     所以走「原生渲染帧 → 127.0.0.1/watchframe.jpg → canvas.captureStream →
+     LiveKit publishTrack」这条链；成员收到轨后 attach 到屏幕上的 <video>。
+   语音：房主/成员都用 LiveKit 的 audio track。此前只调了 setMicrophoneEnabled，
+   从没监听 trackSubscribed / 把远端音频轨 attach 到 <audio>——所以「麦克风开了
+   也没声音」。这条监听在本文件里补齐。
+   服务端只签 token（watch-svc @101.132.78.110:7882），同步全走 LiveKit DataChannel。 */
 const WATCH = {
   api: 'http://101.132.78.110:7882',
   joined: false, isHost: false, room: null,
   code: '', identity: '', micOn: false,
+  mode: 'sync', sharing: false, remoteShare: false,
+  shareTrack: null, shareTimer: null, shareSeq: 0,
+  remoteAudioEls: new Map(),
 };
 
 async function watchApi(path, body) {
@@ -77,11 +86,21 @@ function watchSendRaw(obj) {
   } catch (e) {}
 }
 
-/* 房主切台广播：playChannel 挂钩（跟随者收到后按名字找到频道播放） */
-function watchBroadcastSwitch(name) {
-  if (WATCH.joined && WATCH.isHost) watchSendRaw({ t: 'switch', channel: name });
+/* 房主切台广播：playChannel 挂钩（跟随者收到后按名字/URL 找到频道播放） */
+function watchBroadcastSwitch(name, url) {
+  if (WATCH.joined && WATCH.isHost) {
+    watchSendRaw({ t: 'switch', channel: name, url: url || '' });
+  }
 }
-function watchFollowSwitch(name) {
+function watchFollowSwitch(name, url) {
+  // 路线 3 的「房主统一拉源」：房主把当前线路 URL 一并广播，成员直接照拉——
+  // 不需要成员本地清单里也有这个频道（新用户默认只有内置源时尤其重要）。
+  if (url && /^https?:\/\//i.test(url)) {
+    const ch = { name, url, group: '' };
+    playChannel(ch, null, true);
+    toast('跟随房主拉源：' + name);
+    return;
+  }
   const a = state.aggregated.find((x) => normName(x.name) === normName(name));
   if (!a || !a.items.length) { toast('没有找到房主在看的频道：' + name); return; }
   playChannel(a.items[0].ch, a.items[0].src, true);
@@ -103,41 +122,218 @@ function watchRenderMembers() {
   for (const p of room.remoteParticipants.values()) add(p.identity, p.identity.endsWith('·房主'));
 }
 
+function watchModeLabel(mode) {
+  return mode === 'share' ? '共享画面（看房主播放器画面）' : '同步播放（各自拉源，房主切台跟随）';
+}
+
+function watchApplyMode(mode, fromRemote) {
+  WATCH.mode = mode === 'share' ? 'share' : 'sync';
+  document.querySelectorAll('.watch-mode').forEach((b) => {
+    b.classList.toggle('on', b.dataset.mode === WATCH.mode);
+  });
+  $('watchModeSec').textContent = '观看模式：' + watchModeLabel(WATCH.mode);
+  const sb = $('watchShare');
+  if (sb) sb.hidden = !(WATCH.joined && WATCH.isHost && WATCH.mode === 'share');
+  if (!fromRemote && WATCH.joined && WATCH.isHost) {
+    watchSendRaw({ t: 'mode', mode: WATCH.mode });
+  }
+}
+
+/* 共享画面显示：成员看到房主的播放器画面时，原生 mpv 层必须藏起来——
+   它是 NSView，盖在 WKWebView 之上，不藏的话会把共享 <video> 整个压住。 */
+function watchShowRemoteShare(on) {
+  WATCH.remoteShare = on;
+  const v = $('watchShareVideo');
+  const tag = $('watchShareTag');
+  if (!v || !tag) return;
+  v.hidden = !on;
+  tag.hidden = !on;
+  try { mpvCall('overlay', { hidden: on ? true : mpvPaused }); } catch (e) {}
+  if (on) {
+    v.play().catch(() => {});
+    toast('正在看房主共享的播放器画面');
+  }
+}
+
+/* ===== 轨道订阅：语音 + 共享画面 =====
+   LiveKit 只负责把轨送到浏览器，attach 是前端的活。此前缺了这段，
+   远端音频轨从来没接进 <audio>，所以「麦克风开了听不到」。 */
+function watchAttachTrack(track, publication, participant) {
+  if (track.kind === 'audio') {
+    const a = document.createElement('audio');
+    a.autoplay = true;
+    a.playsInline = true;
+    a.style.display = 'none';
+    track.attach(a);
+    document.body.appendChild(a);
+    WATCH.remoteAudioEls.set(track.sid, a);
+    a.play().catch((e) => {
+      // 浏览器自动播放策略：用户点过「开麦克风 / 加入房间」后一般就能播
+      nativeBridge && nativeBridge.postMessage({
+        action: 'jslog', msg: 'watch audio autoplay: ' + e.message
+      }).catch(() => {});
+    });
+    watchChatLine('系统', (participant ? participant.identity : '对方') + ' 的语音已接入', false);
+    return;
+  }
+  if (track.kind === 'video') {
+    const fromHost = !participant || participant.identity.endsWith('·房主');
+    if (!fromHost) return;
+    const v = $('watchShareVideo');
+    if (!v) return;
+    track.attach(v);
+    watchShowRemoteShare(true);
+  }
+}
+
+function watchDetachTrack(track) {
+  if (!track) return;
+  if (track.kind === 'audio') {
+    const a = WATCH.remoteAudioEls.get(track.sid);
+    if (a) { try { track.detach(a); } catch (e) {} a.remove(); WATCH.remoteAudioEls.delete(track.sid); }
+  } else if (track.kind === 'video') {
+    const v = $('watchShareVideo');
+    if (v) { try { track.detach(v); } catch (e) {} }
+    watchShowRemoteShare(false);
+  }
+}
+
 function watchSetRoomUI(on) {
   $('watchLobby').hidden = on;
   $('watchRoom').hidden = !on;
   $('watchMic').textContent = '开麦克风';
   $('watchMic').classList.toggle('on', false);
   WATCH.micOn = false;
+  const sb = $('watchShare');
+  if (sb) {
+    sb.hidden = !(on && WATCH.isHost && WATCH.mode === 'share');
+    sb.textContent = '共享画面';
+    sb.classList.remove('on');
+  }
 }
 
 function watchReset(msg) {
+  watchStopShare(true);
+  for (const t of WATCH.remoteAudioEls.values()) t.remove();
+  WATCH.remoteAudioEls.clear();
   try { WATCH.room && WATCH.room.disconnect(); } catch (e) {}
   WATCH.joined = false; WATCH.isHost = false; WATCH.room = null;
   WATCH.code = ''; WATCH.identity = ''; WATCH.micOn = false;
+  watchShowRemoteShare(false);
   watchSetRoomUI(false);
   if (msg) toast(msg);
+}
+
+/* ===== 房主共享播放器画面：帧总线 → canvas → LiveKit 视频轨 ===== */
+async function watchStartShare() {
+  if (!WATCH.joined || !WATCH.isHost || WATCH.sharing) return;
+  const room = WATCH.room;
+  if (!room) return;
+  try {
+    // 1) 打开原生帧总线（App 内才有 mpv；网页版没有桥就退回屏幕捕获）
+    const r = nativeBridge && nativeBridge.postMessage
+      ? await nativeBridge.postMessage({ action: 'mpv', op: 'share', on: true })
+      : null;
+    if (r && r.ok === false) throw new Error(r.reason || '原生共享未开启');
+
+    // 2) 建隐藏 canvas，持续把 /watchframe.jpg 的最新帧画上去
+    const canvas = document.createElement('canvas');
+    canvas.width = 960; canvas.height = 540;
+    canvas.style.display = 'none';
+    document.body.appendChild(canvas);
+    const ctx = canvas.getContext('2d');
+    WATCH.shareSeq = 0;
+
+    // 204 = 暂无新帧，稍等再拉；200 = 有新帧，立刻拉下一张。
+    let stopped = false;
+    const loop = async () => {
+      while (!stopped && WATCH.sharing) {
+        try {
+          const resp = await fetch('/watchframe.jpg?seq=' + WATCH.shareSeq, { cache: 'no-store' });
+          if (resp.status === 200) {
+            const blob = await resp.blob();
+            const bmp = await createImageBitmap(blob);
+            ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+            bmp.close && bmp.close();
+            WATCH.shareSeq = Number(resp.headers.get('X-Frame-Seq') || (WATCH.shareSeq + 1));
+          } else {
+            await new Promise((res) => setTimeout(res, 200));
+          }
+        } catch (e) {
+          await new Promise((res) => setTimeout(res, 300));
+        }
+      }
+    };
+    WATCH._shareStop = () => { stopped = true; };
+
+    // 3) canvas 流 → LiveKit 视频轨（标记为 screen_share 源）
+    const stream = canvas.captureStream(15);
+    const msTrack = stream.getVideoTracks()[0];
+    if (!msTrack) throw new Error('canvas 捕获视频轨失败');
+    const track = new LivekitClient.LocalVideoTrack(msTrack);
+    track.source = LivekitClient.Track.Source.ScreenShare;
+    WATCH.shareTrack = track;
+    WATCH.sharing = true;
+    loop();
+    await room.localParticipant.publishTrack(track, { name: 'player-screen', source: 'screen_share' });
+    watchSendRaw({ t: 'share', on: true });
+    const b = $('watchShare');
+    b.textContent = '停止共享';
+    b.classList.add('on');
+    toast('已共享播放器画面，房间内成员可直接看到');
+  } catch (e) {
+    WATCH.sharing = false;
+    toast('共享画面失败：' + e.message);
+  }
+}
+
+function watchStopShare(silent) {
+  if (!WATCH.sharing && !WATCH.shareTrack) return;
+  WATCH.sharing = false;
+  if (WATCH._shareStop) { try { WATCH._shareStop(); } catch (e) {} WATCH._shareStop = null; }
+  if (WATCH.shareTimer) { clearTimeout(WATCH.shareTimer); WATCH.shareTimer = null; }
+  if (WATCH.shareTrack) {
+    try { WATCH.room && WATCH.room.localParticipant.unpublishTrack(WATCH.shareTrack); } catch (e) {}
+    try { WATCH.shareTrack.stop(); } catch (e) {}
+    WATCH.shareTrack = null;
+  }
+  nativeBridge && nativeBridge.postMessage({ action: 'mpv', op: 'share', on: false }).catch(() => {});
+  if (WATCH.joined && WATCH.isHost && !silent) watchSendRaw({ t: 'share', on: false });
+  const b = $('watchShare');
+  if (b) { b.textContent = '共享画面'; b.classList.remove('on'); }
 }
 
 async function watchConnect(info) {
   const room = new LivekitClient.Room({ adaptiveStream: false, dynacast: false });
   WATCH.room = room;
+
+  // 远端音轨/视频轨：LiveKit 送来后必须 attach，否则「开麦了也没声」
+  room.on('trackSubscribed', (track, publication, participant) => {
+    watchAttachTrack(track, publication, participant);
+  });
+  room.on('trackUnsubscribed', (track) => watchDetachTrack(track));
+
   room.on('dataReceived', (payload, participant) => {
     let m = null;
     try { m = JSON.parse(new TextDecoder().decode(payload)); } catch (e) { return; }
     const who = participant ? participant.identity : '对方';
     if (m.t === 'chat') watchChatLine(who, m.text, false);
-    else if (m.t === 'switch' && !WATCH.isHost) watchFollowSwitch(m.channel);
+    else if (m.t === 'switch' && !WATCH.isHost) watchFollowSwitch(m.channel, m.url);
+    else if (m.t === 'mode' && !WATCH.isHost) watchApplyMode(m.mode, true);
+    else if (m.t === 'share' && !WATCH.isHost) watchShowRemoteShare(!!m.on);
     else if (m.t === 'now' && !WATCH.isHost) toast('房主正在看：' + m.channel);
     else if (m.t === 'bye' && !WATCH.isHost) {
       // 房主离开=房间失去意义（没人切台同步了），成员自动退出。
-      // LiveKit 的 disconnected 只在自己连接断时触发，远端离开不会——必须自己广播
       watchReset('房主已离开，已自动退出房间');
     }
   });
   room.on('participantConnected', () => {
     watchRenderMembers();
-    if (WATCH.isHost && state.current) watchSendRaw({ t: 'now', channel: state.current.name });
+    if (WATCH.isHost && state.current) {
+      watchSendRaw({ t: 'now', channel: state.current.name });
+      watchSendRaw({ t: 'mode', mode: WATCH.mode });
+      watchSendRaw({ t: 'share', on: WATCH.sharing });
+    }
   });
   room.on('participantDisconnected', () => watchRenderMembers());
   room.on('disconnected', (reason) => {
@@ -155,6 +351,7 @@ async function watchConnect(info) {
     : '已加入房间，会跟随房主切台', false);
   watchRenderMembers();
   watchSetRoomUI(true);
+  watchApplyMode(WATCH.mode, false);
   toast(WATCH.isHost ? '房间已创建：' + WATCH.code : '已加入房间：' + WATCH.code);
 }
 
@@ -212,6 +409,16 @@ function setupWatch() {
     $('watchJoin').addEventListener('click', () => watchCreateOrJoin('/join'));
     $('watchCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') watchCreateOrJoin('/join'); });
     $('watchMic').addEventListener('click', watchToggleMic);
+    document.querySelectorAll('.watch-mode').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (WATCH.joined && !WATCH.isHost) { toast('观看模式由房主决定'); return; }
+        watchApplyMode(b.dataset.mode, false);
+      });
+    });
+    $('watchShare').addEventListener('click', () => {
+      if (WATCH.sharing) watchStopShare(false);
+      else watchStartShare();
+    });
     $('watchLeave').addEventListener('click', () => {
       if (WATCH.isHost) watchSendRaw({ t: 'bye' });   // 房主离开 → 通知全员自动退出
       watchReset('已离开房间');

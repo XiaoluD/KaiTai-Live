@@ -87,6 +87,9 @@
   <main class="stage">
     <div class="screen" id="screen">
       <video id="video" playsinline></video>
+      <!-- 一起看·共享画面：成员端在此渲染房主的播放器画面 -->
+      <video id="watchShareVideo" playsinline hidden></video>
+      <div class="watch-share-tag" id="watchShareTag" hidden>一起看 · 房主画面</div>
       <div class="play-state" id="playState"><div class="badge" id="playStateBadge"></div></div>
       <div class="overlay" id="overlay">
         <div class="ov-title">选一个频道开始</div>
@@ -508,7 +511,16 @@
     <div class="settings-body">
       <!-- 未加入态：创建或加入 -->
       <div id="watchLobby">
-        <div class="watch-sec">创建房间（自动成为房主，切台时全员跟随）</div>
+        <div class="watch-sec">观看模式</div>
+        <div class="watch-modes" id="watchModes">
+          <button class="watch-mode on" data-mode="sync" id="watchModeSync">
+            <b>同步播放</b><span>各自拉源，房主切台跟随</span>
+          </button>
+          <button class="watch-mode" data-mode="share" id="watchModeShare">
+            <b>共享画面</b><span>看房主本机播放器画面</span>
+          </button>
+        </div>
+        <div class="watch-sec" style="margin-top:14px">创建房间（自动成为房主）</div>
         <div class="watch-row">
           <input id="watchNick" class="src-input" placeholder="你的昵称" maxlength="16" autocomplete="off">
           <button class="btn ok" id="watchCreate">创建房间</button>
@@ -527,9 +539,11 @@
           <div class="watch-code" id="watchCodeBig">—</div>
           <button class="btn" id="watchCopy">复制邀请</button>
           <button class="btn ok" id="watchMic">开麦克风</button>
+          <button class="btn" id="watchShare" hidden>共享画面</button>
           <button class="btn danger" id="watchLeave">离开</button>
         </div>
-        <div class="watch-sec">成员（房主切台，全员跟随）</div>
+        <div class="watch-sec" id="watchModeSec">观看模式：同步播放（各自拉源，房主切台跟随）</div>
+        <div class="watch-sec">成员</div>
         <div class="watch-members" id="watchMembers"></div>
         <div class="watch-sec">聊天</div>
         <div class="watch-chat" id="watchChat"></div>

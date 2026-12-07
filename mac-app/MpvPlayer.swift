@@ -377,6 +377,7 @@ final class MpvPlayerView: NSView {
             onFailed?("播放内核没起来")
             return
         }
+        WatchFrameBus.shared.clear()   // 换台先清帧，共享成员不会看到上一台的定格
         playing = true
         gotFirstFrame = false
         dumpedFrame = false   // 自检用：每个台的第一帧都落一次盘
@@ -411,6 +412,7 @@ final class MpvPlayerView: NSView {
         loadTimeout?.cancel()
         playing = false
         gotFirstFrame = false
+        WatchFrameBus.shared.clear()
         runCommand(["stop"])
         DispatchQueue.main.async { [weak self] in
             CATransaction.begin()
@@ -649,6 +651,11 @@ final class MpvPlayerView: NSView {
         guard let img = makeImage(w, h, mem) else { return } // makeImage 失败时 provider 销毁会释放 mem
 
         present(img)
+
+        // 一起看·共享画面：渲染完顺手把这一帧交给帧总线（内部限流 10fps，
+        // 未开共享时直接 return）。mem 归 layer.contents 的 CGImage 持有，
+        // 这里只读不持有，帧总线会自己编码一份 NSData。
+        WatchFrameBus.shared.publish(pixel: mem, width: w, height: h, stride: bufStride)
 
         let hasContent = frameHasContent(mem, h)
         if hasContent { maybeDumpFrame(w, h, mem: mem) }
