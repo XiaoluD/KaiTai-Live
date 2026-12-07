@@ -1,167 +1,8 @@
 'use strict';
-/* ---------- EPG 定时规则 ----------
- * 规则按「频道 + HH:MM + 标题」对齐：到点前先查 EPG 拿到当天的实际起止
- * （节目表每天会漂几分钟），再按 ±2 分钟缓冲派发一次性任务。
- * days: 'once'（仅一次，默认；录完自动清除）/ 'all'（每天）/ 'weekday'（周一~五）/
- * 'weekend'（周六日），规则列表里点击天数徽标循环切换。 */
-
-function loadRecRules() {
-  return store.json(REC_RULES_KEY, []);
-}
-function saveRecRules(rules) {
-  store.setJson(REC_RULES_KEY, rules);
-}
-function recAddRule(rule) {
-  const rules = loadRecRules();
-  if (!rule.days) rule.days = 'once';   // 默认仅一次：录完自动清除，要重复得手动切「每天」
-  const k = rule.channel + '|' + rule.timeHM + '|' + rule.title;
-  if (rules.some((r) => r.channel + '|' + r.timeHM + '|' + r.title === k)) return;
-  rules.push(Object.assign({ id: 'r' + Date.now() + Math.random().toString(36).slice(2, 6) }, rule));
-  saveRecRules(rules);
-}
-const REC_DAYS_LABEL = { once: '仅一次', all: '每天', weekday: '仅工作日', weekend: '仅周末' };
-function ruleDayMatch(days, date) {
-  const dow = date.getDay();
-  if (days === 'weekday') return dow >= 1 && dow <= 5;
-  if (days === 'weekend') return dow === 0 || dow === 6;
-  return true;   // once / all：不限星期（once 的一次性由 done 标记保证）
-}
-
-async function recRuleTick() {
-  const rules = loadRecRules();
-  const tickLog = (m) => { try { recCall('jslog', { msg: '[tick] ' + m }); } catch (e) {} };
-  tickLog('rules=' + rules.length);
-  if (!rules.length) return;
-  let epg;
-  try { epg = await loadEpg(); } catch (e) { tickLog('epg_error=' + e.message); return; }
-  const now = new Date();
-  const nowTs = now.getTime();
-  const today = now.toISOString().slice(0, 10);
-  let dirty = false;
-  for (const rule of rules) {
-    // 仅一次：已触发（done）的规则，错过补录窗口（6 小时）过后自动清除——
-    // 任务本身已在任务列表里，规则留着只会误导
-    if (rule.days === 'once' && rule.done) {
-      const stale = !rule.missedStart || (nowTs - rule.missedStart > 6 * 3600 * 1000);
-      if (stale) { rules.splice(rules.indexOf(rule), 1); dirty = true; }
-      tickLog('skip done ' + (rule.title || '').slice(0, 14));
-      continue;
-    }
-    if (rule.lastDay === today) { tickLog('skip lastDay ' + (rule.title || '').slice(0, 14)); continue; }
-    // 天数模式不匹配今天（仅工作日/仅周末）→ 整天跳过
-    if (!ruleDayMatch(rule.days, now)) continue;
-    // 时间窗：今天该节目开播前后 40 分钟内找匹配（节目表漂移兜底）
-    const [h, m] = String(rule.timeHM || '').split(':').map(Number);
-    if (!(h >= 0 && m >= 0)) continue;
-    const noon = new Date(); noon.setHours(h, m, 0, 0);
-    const target = noon.getTime();
-    const missed = nowTs - target;   // 正数=已过开播时间
-    if (missed > 40 * 60000) {
-      // 已过窗：标记 lastDay 防止每天重复提醒；近 6 小时内的错过提供补录
-      rule.lastDay = today;
-      if (rule.days === 'once') rule.done = true;   // 仅一次：错过也视为已消费，补录窗口过后自动清除
-      if (missed < 6 * 3600 * 1000 && !rule.missedNotified) {
-        rule.missedNotified = true;
-        dirty = true;
-        notifyMissedRule(rule, target);
-      }
-      continue;
-    }
-    if (Math.abs(target - nowTs) > 40 * 60000) continue;
-    const key = epgKey(rule.tvgId, rule.channel);
-    const list = epg.map.get(key) || epg.map.get(normName(rule.channel)) || [];
-    tickLog('probe ' + rule.channel + ' ' + rule.timeHM + ' key=' + key + ' listLen=' + list.length +
-      ' lastDay=' + (rule.lastDay || '-') + ' days=' + (rule.days || '-'));
-    // 存量规则自愈：v1.4.4 前手动添加的规则 url 为空（聚合条目无 .url），按频道名补线路地址
-    if (!rule.url) {
-      const a = state.aggregated.find((x) => normName(x.name) === normName(rule.channel));
-      const u = a ? chanPlayUrl(a) : '';
-      if (u) { rule.url = u; dirty = true; tickLog('url_heal ' + rule.channel + ' -> ' + u.slice(0, 40)); }
-    }
-    // 规则里存的若是本机 ysp 中继地址，校正到当前 origin（中继端口万一变化时自动跟随）
-    if (rule.url && window.__yspRelay) {
-      const m = /^https?:\/\/127\.0\.0\.1:\d+(\/ysp\/[a-z0-9]+\.m3u8)$/.exec(rule.url);
-      if (m && location.origin + m[1] !== rule.url) {
-        rule.url = location.origin + m[1];
-        dirty = true;
-        tickLog('url_rebind ' + rule.channel + ' -> ' + rule.url);
-      }
-    }
-    // 节目匹配：优先按基础标题（去掉「（22:23 CCTV6电影）」这类后缀，v1.3.3 起规则标题
-    // 都带时间频道后缀，拿整段去 includes 必然失败 → 规则永远排不上任务，2026-12-01 实锤）；
-    // 标题匹配不到时退回纯时间匹配（±25 分钟窗口本身已收紧）
-    const baseTitle = (rule.title || '').split('（')[0].trim();
-    const hit = list.find((p) => Math.abs(p.start - target) < 25 * 60000 &&
-      baseTitle && (p.title || '').includes(baseTitle)) ||
-      list.find((p) => Math.abs(p.start - target) < 25 * 60000) || null;
-    tickLog('hit=' + (hit ? (hit.title + ' ' + hm(hit.start) + '-' + hm(hit.stop)) : 'none'));
-    if (!hit) continue;
-    // 节目已播完：标记今天已处理，不再重试
-    if (hit.stop <= nowTs) { rule.lastDay = today; dirty = true; continue; }
-    rule.missedNotified = false;
-    dirty = true;
-    // 已开播且还在播：直接录制剩余部分（与添加时「时间已过直接录」行为一致）
-    if (hit.start <= nowTs) {
-      const remainSec = (hit.stop - nowTs) / 1000 + 240;
-      const [, err] = await recCreate(rule.url || '',
-        rule.channel, rule.title, Date.now(), remainSec);
-      tickLog('dispatch_imm err=' + (err || 'ok') + ' url=' + (rule.url || '').slice(0, 24) +
-        ' remainMin=' + Math.round(remainSec / 60000));
-      // lastDay 只在创建成功后记录（旧版先记后创建，失败即当天永久卡死——2026-12-01 实锤修复）
-      if (!err) {
-        rule.lastDay = today;
-        if (rule.days === 'once') rule.done = true;
-        toast('节目已开播，直接录制剩余 ' + Math.max(1, Math.round((hit.stop - nowTs) / 60000)) + ' 分钟：' + rule.title);
-      }
-      continue;
-    }
-    // 未来节目：正常排队（提前 2 分钟起录 + 结束后 4 分钟缓冲）
-    const [, err] = await recCreate(rule.url || '',
-      rule.channel, rule.title, hit.start - 120000, (hit.stop - hit.start) / 1000 + 240);
-    tickLog('dispatch err=' + (err || 'ok'));
-    if (!err) {
-      rule.lastDay = today;
-      if (rule.days === 'once') rule.done = true;   // 仅一次：成功排队即消费
-      toast('定时录制已排队：' + rule.title);
-    }
-  }
-  if (dirty) {
-    saveRecRules(rules);
-    // 仅一次规则被消费/清除、或任务派发后，抽屉开着就同步刷新列表
-    if (!$('recScrim').hidden) refreshRecDrawer();
-  }
-}
-
-/* 错过的定时录制提示：任务列表的定时条目上会出现「回看补录」按钮（仅源支持回看时） */
-function notifyMissedRule(rule, targetTs) {
-  // 补录可行性：同名频道支持回看（catchup）才能录过去的时间段
-  const ch = state.aggregated.find((a) => normName(a.name) === normName(rule.channel));
-  const canCatchup = ch ? channelSupportsCatchup(ch) : false;
-  toast('错过的定时录制：' + (rule.title || rule.channel) + ' ' + (rule.timeHM || '') +
-    (canCatchup ? '，可到任务列表补录' : '（该源不支持回看，无法补录）'));
-  if (canCatchup) {
-    rule.canCatchup = true;
-    rule.missedStart = targetTs - 120000;
-  }
-}
-
-/* 补录：用该频道的回看地址录过去的时间段（时长按规则 durMin）；入口在任务列表的定时条目上 */
-async function recCatchupMissed(ruleId) {
-  const rules = loadRecRules();
-  const rule = rules.find((x) => x.id === ruleId);
-  if (!rule) return;
-  const ch = state.aggregated.find((a) => normName(a.name) === normName(rule.channel));
-  if (!ch || !channelSupportsCatchup(ch)) { toast('该源不支持回看，无法补录'); return; }
-  const start = rule.missedStart || Date.now() - 30 * 60000;
-  const stop = start + (rule.durMin ? rule.durMin * 60000 : 30 * 60000);
-  const url = catchupUrl(ch, start, stop);
-  const [, err] = await recCreate(url, rule.channel,
-    '补录 ' + (rule.title || rule.channel), Date.now(), (stop - Date.now()) / 1000);
-  toast(err ? '补录失败：' + err : '补录已开始：' + (rule.title || rule.channel));
-  updateRecBadge();
-  refreshRecDrawer();
-}
-
+/* AI 支持标记 + 配置/会话存储键（2026-12-07 从 60-rec-book 归位：只有 AI 功能在用） */
+const AI_SUPPORT = !!(nativeBridge && window.__aiSupport);
+const AI_CFG_KEY = STORE_KEYS.aiCfg;
+const AI_CHAT_KEY = STORE_KEYS.aiChat;
 /* ---------- AI 节目管家（App 内；对话式推荐 + 一句话建录制任务） ----------
  * 请求由原生 ai 桥代理（绕 CORS，OpenAI 兼容 /chat/completions）。
  * 协议：模型用 <<REC>>{json}<<END>> 标记要录的节目，前端解析成任务按钮。 */
@@ -223,21 +64,21 @@ async function buildAIContext() {
 
 function aiChatRender(msgs) {
   $('aiMsgs').innerHTML = msgs.map((m, mi) => {
-    if (m.role === 'user') return '<div class="ai-msg user">' + esc(m.text) + '</div>';
+    if (m.role === 'user') return '<div class="ai-msg user">' + escapeHtml(m.text) + '</div>';
     // 助手消息：<<REC>>/<<BOOK>> 块解析成创建按钮，其余按纯文本显示
     const recs = m.recs || [];
     const books = m.books || [];
     const plain = (m.text || '').replace(/<<REC>>[\s\S]*?<<END>>/g, '').replace(/<<BOOK>>[\s\S]*?<<END>>/g, '');
-    let html = '<div class="ai-msg bot">' + esc(plain.trim()).replace(/\n/g, '<br>') + '</div>';
+    let html = '<div class="ai-msg bot">' + escapeHtml(plain.trim()).replace(/\n/g, '<br>') + '</div>';
     if (recs.length) {
       html += recs.map((r, ri) =>
-        '<button class="ai-rec-btn" data-mi="' + mi + '" data-ri="' + ri + '">⏺ 创建录制：' + esc(r.title || r.channel) +
-        (r.time ? '（' + esc(r.time) + '）' : '') + '</button>').join('');
+        '<button class="ai-rec-btn" data-mi="' + mi + '" data-ri="' + ri + '">⏺ 创建录制：' + escapeHtml(r.title || r.channel) +
+        (r.time ? '（' + escapeHtml(r.time) + '）' : '') + '</button>').join('');
     }
     if (books.length) {
       html += books.map((b, bi) =>
-        '<button class="ai-rec-btn book" data-mi="' + mi + '" data-bi="' + bi + '">⏰ 创建预约：' + esc(b.title || b.channel) +
-        (b.time ? '（' + esc(b.date || '') + ' ' + esc(b.time) + (b.days && b.days !== 'once' ? ' · ' + esc(b.days) : '') + '）' : '') + '</button>').join('');
+        '<button class="ai-rec-btn book" data-mi="' + mi + '" data-bi="' + bi + '">⏰ 创建预约：' + escapeHtml(b.title || b.channel) +
+        (b.time ? '（' + escapeHtml(b.date || '') + ' ' + escapeHtml(b.time) + (b.days && b.days !== 'once' ? ' · ' + escapeHtml(b.days) : '') + '）' : '') + '</button>').join('');
     }
     return html;
   }).join('');
@@ -290,6 +131,18 @@ function aiChatRender(msgs) {
 /* 会话态：文本 + REC 块都挂在 aiMsgs 各消息上，渲染和按钮引用同一份数据 */
 let aiMsgs = [];
 let aiBusy = false;
+
+/* AI 会话持久化（2026-12-01 用户要求）：重启 App 后二次打开抽屉仍能看到历史。
+ * 存 localStorage，保留最近 60 条；恢复的「创建录制」按钮仍可用（rec.url 存在消息里）。 */
+function saveAiChat() {
+  store.setJson(AI_CHAT_KEY, aiMsgs.slice(-60));
+}
+function loadAiChat() {
+  try {
+    const a = store.json(AI_CHAT_KEY, []);
+    return Array.isArray(a) ? a : [];
+  } catch (e) { return []; }
+}
 
 async function aiSendFlow(text) {
   const cfg = loadAiCfg();
@@ -394,15 +247,35 @@ async function loadAiModels(manual) {
   const r = await recCall('ai-models', { url: cfg.url, apiKey: cfg.key || '' });
   if (r && !r.__error && Array.isArray(r.models) && r.models.length) {
     const cur = cfg.model || '';
-    sel.innerHTML = '<option value="">模型：' + esc(cur || '未选') + '</option>' +
-      r.models.map((m) => '<option value="' + esc(m) + '"' + (m === cur ? ' selected' : '') + '>' +
-        esc(m) + '</option>').join('');
+    sel.innerHTML = '<option value="">模型：' + escapeHtml(cur || '未选') + '</option>' +
+      r.models.map((m) => '<option value="' + escapeHtml(m) + '"' + (m === cur ? ' selected' : '') + '>' +
+        escapeHtml(m) + '</option>').join('');
     if (manual) toast('获取到 ' + r.models.length + ' 个模型');
   } else {
     const detail = r && r.__error ? '：' + r.__error.slice(0, 80) : '';
-    sel.innerHTML = '<option value="">模型：' + esc(cfg.model || '未配置') + '</option>';
+    sel.innerHTML = '<option value="">模型：' + escapeHtml(cfg.model || '未配置') + '</option>';
     if (manual) toast('获取模型列表失败' + detail);
   }
+}
+
+/* AI 抽屉开关（2026-12-07 从 60-rec-book 归位：AI 界面归 AI 文件，录制文件不再认识 aiMsgs / loadAiModels） */
+function openAiDrawer() {
+  try {
+    $('aiScrim').hidden = false;
+    mpvCall('overlay', { hidden: true });
+    if (!aiMsgs.length) {
+      aiMsgs = loadAiChat();   // 恢复上次会话（含可点击的创建录制按钮）
+      if (!aiMsgs.length) {
+        aiMsgs.push({ role: 'assistant', text: '我是你的节目管家，直接问我「今晚有什么好看的」或「帮我录 XX 台的 XX」。' });
+        saveAiChat();
+      }
+      aiChatRender(aiMsgs);
+    }
+    loadAiModels(false);   // 静默刷新模型下拉；失败保留手填模型
+  } catch (e) { toast('AI 管家打开失败：' + e.message); }
+}
+function closeAiDrawer() {
+  closeDrawer('aiScrim');
 }
 
 function setupAI() {
@@ -428,7 +301,7 @@ function setupAI() {
           (b.dataset.id === 'custom' && !AI_PRESETS.some((p) => p.url && p.url === cfg.url))));
     };
     presetBox.innerHTML = AI_PRESETS.map((p) =>
-      '<button data-id="' + p.id + '">' + esc(p.name) + '</button>').join('');
+      '<button data-id="' + p.id + '">' + escapeHtml(p.name) + '</button>').join('');
     presetBox.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -501,3 +374,6 @@ function setupAI() {
     nativeBridge && nativeBridge.postMessage({ action: 'jslog', msg: 'setupAI: ' + e.message });
   }
 }
+
+/* ---------- 本模块对外暴露的菜单命令（AI 管家） ---------- */
+cmds.on('ai', openAiDrawer);

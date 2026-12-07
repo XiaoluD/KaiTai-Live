@@ -13,7 +13,13 @@ const path = require('path');
 const JS_DIR = path.resolve(process.argv[2] || path.join(__dirname, '../../web/js'));
 const files = fs.readdirSync(JS_DIR).filter((f) => f.endsWith('.js')).sort();
 
-/** 去掉注释与字符串/模板字面量，留下可安全做标识符扫描的代码骨架 */
+/** 去掉注释与字符串/模板字面量/正则字面量，留下可安全做标识符扫描的代码骨架
+ *
+ *  2026-12-07 补正则识别：此前 strip 只认识 ' " ` 三种字符串，遇到正则字面量
+ *  （如 00-core 的 /[&<>"']/g）会把里面的引号当成字符串起点，一路吞到下一行，
+ *  连带丢掉中间的花括号 → topLevelDecls 的 depth 从此错位，该文件后半段的
+ *  顶层声明全部漏统计（closeDrawer / state / settings 都不在册）。
+ *  表现是「明明有引用，边里却没有这个符号」，等于给双向依赖开了漏报口子。 */
 function strip(src) {
   let out = '';
   let mode = 'code';
@@ -22,6 +28,27 @@ function strip(src) {
     if (mode === 'code') {
       if (c === '/' && n === '/') { mode = 'line'; continue; }
       if (c === '/' && n === '*') { mode = 'block'; i++; continue; }
+      if (c === '/') {
+        // 是除号还是正则起点？看前一个非空白字符：`)`、标识符、数字后面是除号
+        let k = out.length - 1;
+        while (k >= 0 && /\s/.test(out[k])) k--;
+        const prev = k >= 0 ? out[k] : '';
+        const isRegex = k < 0 || '=(,:[!&|?+-*%~^<>{};\\n'.indexOf(prev) >= 0;
+        if (isRegex) {
+          let j = i + 1, inClass = false;
+          for (; j < src.length; j++) {
+            const d = src[j];
+            if (d === '\\') { j++; continue; }
+            if (d === '[') { inClass = true; continue; }
+            if (d === ']') { inClass = false; continue; }
+            if (d === '/' && !inClass) break;
+            if (d === '\n') break;            // 正则不跨行，防御性终止
+          }
+          out += ' ';                        // 正则整体丢弃，只留一个占位空格
+          i = j;
+          continue;
+        }
+      }
       if (c === "'") { mode = 'sq'; continue; }
       if (c === '"') { mode = 'dq'; continue; }
       if (c === '`') { mode = 'tpl'; continue; }

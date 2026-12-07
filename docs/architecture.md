@@ -105,11 +105,32 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 | `play:requested` | 40-playback | 源域恢复上次频道时请求开播 |
 | `playback:failed` | 40-playback | 内嵌内核解码失败后的补救（换线路/提示） |
 | `ui:toast` | 31-sources-ui | `toast(text)`（下层要提示用户时用，不直接调 UI 函数） |
+| `ui:drawerClosed` | 10-mpv-pip | 任一抽屉收起后恢复画面覆盖层（抽屉本身由 core 的 `closeDrawer` 收） |
 
 约束由 `tools/test/layers.test.js` 静态守住（越层、重名、`epgListFor` 重复定义都会红），
-**文件级双向依赖由 `tools/test/coupling.js` 统计并设上限**（当前只允许 `60-rec-book ↔ 70-epg-ai` 这一对，
-它靠 27 个引用点互相咬合，单独一轮拆）。
-运行期链路由 `tools/smoke/layer-probe.js` 验证。
+**文件级双向依赖由 `tools/test/coupling.js` 统计，闸门是 0 对**（2026-12-07 清零）。
+
+清零靠的不是加事件，而是**把放错文件的模块搬回去**——最后一对 `60-rec-book ↔ 70-epg-ai`
+的真实病因是两个文件各自躺着对方的东西：
+
+| 错位的东西 | 原位置 | 归位到 | 判据 |
+|---|---|---|---|
+| EPG 定时录制规则引擎（`loadRecRules`/`recAddRule`/`recRuleTick`/`recCatchupMissed` 等 8 个） | 70 | 60 | 它只认 `recCreate`/`REC_RULES_KEY`/`refreshRecDrawer`，全是录制模块的东西 |
+| AI 抽屉开关 + AI 会话持久化 + `AI_CFG_KEY`/`AI_CHAT_KEY`/`AI_SUPPORT` | 60 | 70 | 只有 AI 功能在用，录制模块没必要认识 `aiMsgs` |
+
+搬完后 `60 → 70` 引用归零，`70 → 60` 剩 9 个（AI 要建录制任务/建预约/刷徽标）——**单向、健康**。
+
+同轮修掉两个底层互咬：
+
+- `closeDrawer` 从 60 下沉到 `00-core`。它原实现里调 `mpvCall`（播放器层的），
+  下沉后改成「收抽屉 + emit `ui:drawerClosed`」，覆盖层恢复交给 10 订阅——
+  否则 core 就得反向借上层的 `mpvCall`。
+- `bus` 的异常日志原写死 `nativeBridge.postMessage`，而 `nativeBridge` 定义在 `00-core`，
+  于是最底层反过来依赖另一个底层。改成上游注入：core 定义完 `nativeBridge` 后调
+  `bus.setLogger(...)`，总线保持零依赖。
+
+运行期链路由 `tools/smoke/layer-probe.js`（分层事件）与 `tools/smoke/drawer-probe.js`
+（抽屉开关 + 规则引擎 tick）验证。
 
 ## 六、文档索引
 

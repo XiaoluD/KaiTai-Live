@@ -252,6 +252,12 @@ function enablePause(on) {
   setPauseUI(mpvPaused);
 }
 
+/* 抽屉收起后恢复画面覆盖层（原先藏在 60-rec-book 的 closeDrawer 里，
+   那是 UI 文件调播放器的事；现在反过来由这里订阅事件，core 不认识 mpv） */
+bus.on(EV.drawerClosed, () => {
+  try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
+});
+
 /* ---------- 本模块对外暴露的菜单命令 ----------
    原生菜单只给个名字，实现在这里。新增菜单项时在对应模块登记即可，
    15-menu.js 不需要改（见 05-bus.js 的 cmds 说明）。 */

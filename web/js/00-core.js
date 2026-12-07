@@ -63,6 +63,15 @@ function setOverlay(title, sub, bad, link) {
   }
 }
 
+/* 抽屉通用关闭（录制/预约/AI/一起看/节目单五个抽屉同构）
+ * 这里只做「收抽屉」这一件纯 DOM 事；「恢复播放画面覆盖层」是播放器的事，
+ * 通过事件交给 10-mpv-pip 订阅——否则 core 就得反过来借上层的 mpvCall。 */
+function closeDrawer(id) {
+  const el = $(id);
+  if (el) el.hidden = true;
+  bus.emit(EV.drawerClosed, id);
+}
+
 const state = {
   sources: [],               // 写归属：源域（20-pwa-boot 初始化、30-sources-domain 增删）
   activeSource: null,        // 写归属：播放域（playChannel）；源域只读
@@ -567,6 +576,13 @@ if (WIN_BRIDGE) {
 const nativeBridge =
   (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iptv) ||
   (WIN_BRIDGE ? { postMessage: winPost } : null);
+
+/* 把「内部异常写原生日志」这个能力推给事件总线（2026-12-07）
+ * 总线自己不该认识 nativeBridge——那是本文件的东西，它一引用就变成 core ↔ bus 的环。
+ * 现在是反向注入：底层总线零依赖，能力由上层递下来。 */
+bus.setLogger((msg) => {
+  try { if (nativeBridge && nativeBridge.postMessage) nativeBridge.postMessage({ action: 'jslog', msg }); } catch (e) {}
+});
 
 let externalPlayers = [];
 // 内嵌版（VARIANT=embedded）原生桥会回 embedded:true，表示本机自带 libmpv 内核，

@@ -12,6 +12,12 @@
    - 同步派发：调用 emit 返回时订阅者已全部执行完，行为与直接调用一致，便于逐处替换。 */
 const bus = (() => {
   const map = new Map();   // event -> Set<handler>
+  /* 诊断日志出口：原先写死成 nativeBridge.postMessage，可 nativeBridge 定义在 00-core，
+     于是最底层的总线反过来依赖了另一个底层文件，形成 core ↔ bus 的环。
+     改成由启动层注入（core 定义完 nativeBridge 后调 bus.setLogger），总线保持零依赖。 */
+  let logger = null;
+
+  function setLogger(fn) { logger = typeof fn === 'function' ? fn : null; }
 
   function on(event, handler) {
     if (typeof handler !== 'function') return () => {};
@@ -42,11 +48,7 @@ const bus = (() => {
     for (const h of handlers) {
       try { h(payload); fired += 1; } catch (e) {
         // 订阅者自己的问题自己消化；这里只记日志，不打断其它订阅者
-        try {
-          if (typeof nativeBridge !== 'undefined' && nativeBridge && nativeBridge.postMessage) {
-            nativeBridge.postMessage({ action: 'jslog', msg: 'bus:' + event + ': ' + e.message });
-          }
-        } catch (_) {}
+        try { if (logger) logger('bus:' + event + ': ' + e.message); } catch (_) {}
       }
     }
     return fired;
@@ -57,7 +59,7 @@ const bus = (() => {
     return map.has(event) ? map.get(event).size : 0;
   }
 
-  return { on, off, once, emit, listeners };
+  return { on, off, once, emit, listeners, setLogger };
 })();
 
 /* 事件名常量：避免字面量散落（改一个事件名不再靠全局搜字符串） */
@@ -72,6 +74,7 @@ const EV = {
   prefsChanged: 'prefs:changed',       // 收藏或历史变化（{from}）→ 界面重画分类/频道
   settingsChanged: 'settings:changed', // 设置项变化（patch）→ 启动/界面层应用主题·画质·菜单勾选
   uiToast: 'ui:toast',                 // 下层请求一条轻提示（{text}）
+  drawerClosed: 'ui:drawerClosed',     // 任一抽屉收起（抽屉 id）→ 播放器层恢复画面覆盖层
 };
 
 /* ===== 命令注册表 =====

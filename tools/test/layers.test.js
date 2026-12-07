@@ -118,17 +118,19 @@ test('EV 里 prefsChanged / uiToast 是新增且取值不与旧事件冲突', ()
 
 /* ---------- 文件级耦合：不许新增双向依赖 ---------- */
 
-test('文件级双向依赖只有白名单里的那一对', () => {
+test('文件级没有双向依赖（白名单已清空）', () => {
   const { analyze } = require('./coupling');
   const r = analyze();
-  // 白名单：60-rec-book ↔ 70-epg-ai。录制规则与 AI 对话确实互相需要
-  // （AI 要建录制、录制面板要显示 AI 徽标），
-  // 拆它要动 27 个引用点 + 重新划职责，单独一轮做，别混在小改动里。
-  const ALLOW = ['60-rec-book.js ↔ 70-epg-ai.js'];
+  // 2026-12-07 清零：最后一对 60-rec-book ↔ 70-epg-ai 已按职责拆开——
+  // EPG 定时规则引擎（依赖 recCreate/recRules）归 60，AI 抽屉+会话（依赖 aiMsgs/loadAiModels）归 70，
+  // 剩下的 70 → 60 是单向的（AI 要建录制任务/预约），录制不再反向认识 AI。
+  // 以后任何新增的环都应该当场修掉，不要把名字加进白名单——加了就等于默认它可以继续烂。
+  const ALLOW = [];
   const unexpected = r.bidir.map((x) => x.key).filter((k) => !ALLOW.includes(k));
   assert.deepStrictEqual(unexpected, [], '新增了双向依赖：' + unexpected.join(' | '));
-  // 白名单项若被消掉也要知道（说明可以收紧白名单）
-  assert.ok(r.bidir.length <= ALLOW.length, '双向依赖对数量异常：' + r.bidir.length);
+  assert.strictEqual(r.bidir.length, 0, '双向依赖对应当为 0，实际：' + r.bidir.length);
+  // 单向边数只做观测，不设硬闸：重构本身会让边数上下浮动，
+  // 卡死一个数字只会逼人在下次重构时顺手改断言，闸就废了。
 });
 
 test('settings 写入口广播 settingsChanged（界面副作用交给订阅方）', () => {
