@@ -9,9 +9,6 @@
  * 所以删除做成两次点击确认（第一次变成「确认删除」，3 秒后自己收回）。
  */
 
-// 内置源的启用开关覆盖值。sources.json 不能改，用户的改动只能存本地
-let builtinEnabled = {};
-
 function makeSourceId() {
   return 'c-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
@@ -125,7 +122,8 @@ async function restoreLastChannel() {
   for (const a of state.aggregated) {
     const it = a.items.find((x) => x.ch.url === last.url);
     if (it) {
-      playChannel(it.ch, it.src);
+      // 源域只管「找到这条频道」，开播是播放层的事（播放层订阅 playRequested）
+      bus.emit(EV.playRequested, { ch: it.ch, src: it.src });
       return true;
     }
   }
@@ -242,13 +240,6 @@ function samePlaylist(a, b) {
 
 /* ---------- 网页/PWA 的更新源：无原生桥，fetch + <video> 实测 + 存 localStorage ---------- */
 /* 保存的列表按设备隔离（本机浏览器专用），加载时覆盖服务器上的 playlists 文件 */
-
-/* v2：换源后旧覆盖快照不再复用，强制以部署清单为准（旧 key 数据留作回滚存档） */
-const PLAYLIST_OVERRIDES_KEY = STORE_KEYS.playlistOverrides;
-
-function readPlaylistOverrides() {
-  return store.json(PLAYLIST_OVERRIDES_KEY, {});
-}
 
 async function runUpdateWeb(remote, st) {
   const overrides = readPlaylistOverrides();

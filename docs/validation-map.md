@@ -25,6 +25,8 @@ node --check web/app.js
 | 抽屉（新增/改动） | §2.2 + 手检：打开时 mpv 画面层收起、关闭恢复 | 抽屉同构见 docs/ui-contract.md |
 | 快捷键 / 菜单 | `IPTV_MENU_ACT=1` 自检（§2.4） | 三步法缺一即静默失效（docs/architecture.md §3） |
 | 源/收藏/EPG 逻辑（30-sources-domain.js） | §2.5 分层契约 + §2.6 事件链路 | 越层调用 `render*` 会被静态测试直接拦下 |
+| 新增/改菜单项 | §2.5 `menu-wiring.js` + `IPTV_MENU_ACT=1` 端到端 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
+| 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 双向依赖对数超过白名单会直接测试红 |
 | mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |
 | 发版前 | §2.5 冒烟全量 + 双 tag + release 资产核对 | |
 
@@ -69,12 +71,25 @@ bash tools/test/run.sh
 ```
 
 `tools/test/harness.js` 用 `vm` 造最小浏览器环境，**加载 web/js 下的真实源码**（不是另抄一份副本），
-因此测的就是 App 实际跑的那份代码。当前 34 例：频道名归一化 / EPG 别名 / 清单解析与回写 /
-回看 URL / 存储层 / 事件总线 / 分层契约。
+因此测的就是 App 实际跑的那份代码。当前 37 例：频道名归一化 / EPG 别名 / 清单解析与回写 /
+回看 URL / 存储层 / 事件总线 / 设置写入口 / 分层契约 / 文件级耦合上限。
 
 分层契约（`tools/test/layers.test.js`）是静态扫描 + 运行期订阅数断言：domain 层不许出现
-`$()`、不许调 `render*`/`toast`、两层的函数不许重名、`epgListFor` 只能定义一次。
+`$()`、不许调 `render*`/`toast`、两层的函数不许重名、`epgListFor` 只能定义一次、
+**文件级双向依赖只允许白名单里的那一对**（`60-rec-book ↔ 70-epg-ai`）。
 这类约束靠人工评审会漏，交给测试守。
+
+耦合统计可以单独跑，看谁在跟谁互相引用：
+
+```bash
+node tools/test/coupling.js
+```
+
+菜单接线单独跑（静态比对 main.swift 与 `cmds.on` 登记）：
+
+```bash
+node tools/test/menu-wiring.js
+```
 
 ### 2.6 分层事件链路（domain emit → UI 重画）
 
@@ -91,7 +106,7 @@ node tools/smoke/layer-probe.js
 
 ### 2.7 发版全量清单
 
-1. `bash tools/test/run.sh`（快，先跑）
+1. `bash tools/test/run.sh`（单测 + 分层契约 + 耦合上限 + 菜单接线，秒级）
 2. `node tools/smoke/health.js && node tools/smoke/buttons.js && node tools/smoke/layer-probe.js`
 3. `node tools/smoke/watch-pair.js`（若动了 watch 或桥）
 4. 构建 + 核对产物 js 清单与 mtime + 装包人工冒烟（播放一个频道 / 开一次抽屉）
@@ -114,3 +129,6 @@ node tools/smoke/layer-probe.js
 ## 4. 维护规则
 
 新增功能交付时**顺手补一行对照表 + 一个断言**（如果适用）——这就是验证地图的生长方式。验证脚本坏了要修，不许注释掉断言让它"绿"。
+
+重构类改动（拆文件、挪函数、加事件）交付时**跑一次 `node tools/test/coupling.js` 看双向依赖对数有没有涨**，
+涨了就在 `layers.test.js` 的白名单里写清原因——白名单是债务台账，不是免死金牌。

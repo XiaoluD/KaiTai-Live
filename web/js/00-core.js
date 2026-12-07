@@ -1,7 +1,67 @@
 'use strict';
-'use strict';
+
+/* ---------- UI 原语（最底层，任何层都能用；不含业务语义） ----------
+ *
+ * 原先这几样分散在三处，制造了典型的反向依赖：
+ *   escapeHtml  挂在 40-playback.js（播放器文件里躺着字符串转义）
+ *   toast       挂在 31-sources-ui.js（源界面里躺着全局提示，录制/AI 都得来借）
+ *   setOverlay  挂在 40-playback.js（连接中/失败/结束三种状态浮层）
+ * 谁用谁就得引用那个"主人"文件，一句话的功能牵出一整条文件依赖。
+ * 2026-12-07 统一收到底层：这里只依赖 document，不认识任何业务模块。
+ */
 
 const $ = (id) => document.getElementById(id);
+
+/* HTML 转义：清单里的频道名可能带 & < > " '，直接拼 innerHTML 会破坏结构 */
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (m) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[m]));
+}
+
+/* 轻提示：右下角浮出，4 秒淡出 */
+function toast(text) {
+  let el = document.getElementById('toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast';
+    el.className = 'toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.classList.add('on');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('on'), 4000);
+}
+
+/* 播放区状态浮层：title 为空即隐藏。bad=true 用红色失败样式 */
+function setOverlay(title, sub, bad, link) {
+  const ov = $('overlay');
+  if (!title) {
+    ov.classList.add('hide');
+    return;
+  }
+  ov.classList.remove('hide');
+  ov.classList.toggle('bad', !!bad);
+  ov.innerHTML = '';
+
+  const t = document.createElement('div');
+  t.className = 'ov-title';
+  t.textContent = title;
+
+  const s = document.createElement('div');
+  s.className = 'ov-sub';
+  s.textContent = sub || '';
+
+  ov.append(t, s);
+  if (link) {
+    const a = document.createElement('a');
+    a.href = link.href;
+    a.textContent = link.text;
+    a.className = 'ov-link';
+    ov.append(a);
+  }
+}
 
 const state = {
   sources: [],               // 写归属：源域（20-pwa-boot 初始化、30-sources-domain 增删）
@@ -35,6 +95,43 @@ const stateW = Object.fromEntries(
 
 let aggLoaded = false;
 
+/* ---------- 全局设置（localStorage 持久化，最底层） ----------
+ *
+ * 设置项被所有层读：播放器读 hwdec / hq，源域读 resume / favOnly，
+ * 界面读 theme / density。原先是定义在 20-pwa-boot.js 里的，于是
+ * 源域、源界面、播放器全都要反过来引用启动文件 —— 4 对双向依赖的源头。
+ *
+ * 分工：这里只「存下来 + 广播 settingsChanged」，不认识界面。
+ * 真正应用（改主题、重设画质、回推原生菜单勾选）由 20-pwa-boot.js 订阅后做。
+ * 总线是同步派发，所以调用方拿到的时序与原先「存完立即 applySettings」完全一致。 */
+const SET_KEY = STORE_KEYS.settings;
+const settings = Object.assign(
+  { theme: 'light', density: 'normal', resume: true, hwdec: true, hq: 'off',
+    hotkeys: true, autoCheck: true, autoInstall: true, favOnly: false },
+  store.json(SET_KEY, {})
+);
+// hq 早期是布尔开关（true=标准、false=关），归一成三档的字符串，兼容已存的旧值
+if (settings.hq === true) settings.hq = 'std';
+if (settings.hq === false || settings.hq == null) settings.hq = 'off';
+if (['off', 'std', 'sharp'].indexOf(settings.hq) < 0) settings.hq = 'off';
+
+const HQ_LEVELS = ['off', 'std', 'sharp'];
+
+/** 画质档位归一：历史值（true/false）与非法值都收敛到三档之一 */
+function hqLevel() {
+  const v = settings.hq;
+  if (v === true) return 'std';
+  if (!v || v === false) return 'off';
+  return HQ_LEVELS.indexOf(v) >= 0 ? v : 'off';
+}
+
+/** 设置写入口：存 localStorage + 广播。应用界面的活儿交给订阅方 */
+function saveSettings(patch) {
+  Object.assign(settings, patch);
+  store.setJson(SET_KEY, settings);
+  bus.emit(EV.settingsChanged, patch || {});
+}
+
 const CATS = ['央视', '卫视', '地方台', '港澳台', '少儿', '体育', '国际', '央视景观', '教育', '文旅', '其他'];
 
 /* ---------- 播放源体系 ----------
@@ -47,9 +144,114 @@ const CATS = ['央视', '卫视', '地方台', '港澳台', '少儿', '体育', 
  * 启动时两者合并成 state.sources，内置源在前、自定义源在后（仅影响列表展示，
  * 分类排序另有规则，见 renderGroups）。
  */
+/* 内置源的启用开关覆盖值。sources.json 随包发布只读，用户的改动只能存本地。
+   放在核心层是因为内置源的加载（本文件 loadAllSources）也要读它——
+   原先定义在 30-sources-domain.js，导致核心层反过来引用源业务层。 */
+let builtinEnabled = {};
+
+/* 网页版「更新源」把下载到的清单快照按源 id 存在本地（App 版直接写文件）。
+   v2：换源后旧覆盖快照不再复用，强制以部署清单为准（旧 key 数据留作回滚存档）。
+   读它的是 loadAllSources（本文件）与源更新流程，同样属于存储读，下沉到核心层。 */
+const PLAYLIST_OVERRIDES_KEY = STORE_KEYS.playlistOverrides;
+
+function readPlaylistOverrides() {
+  return store.json(PLAYLIST_OVERRIDES_KEY, {});
+}
+
 const LOCAL_SRC_KEY = STORE_KEYS.sourcesLocal;   // 键值唯一来源：00-store.js
 const LOCAL_SRC_FILE = 'playlists/sources-local.json';
 
+/* 清单解析放在核心层而不是播放器层：内置源加载（本文件）、源的增删改（30-sources-domain）、
+   网页版更新源都要用它，挂在播放器下面会让「谁能用 m3u 解析」取决于播放器的依赖图。
+   纯函数，只依赖 normName。 */
+
+/* ---------- m3u 解析 ---------- */
+
+function parseM3U(text, meta) {
+  const out = [];
+  const lines = text.split(/\r?\n/);
+  let pending = null;
+
+  // 同频道同地址的重复行只留第一条（2026-12-02）：
+  // 上游清单常把同一条线路写进两个分组（如 广东体育 体育组 + 广东组，URL 完全一致），
+  // 按频道名聚合后会变成两个「换线路」按钮，点哪个都是同一条流。
+  // 去重键 = normName(name) + url —— 只用 url 会误删「不同频道共用一路流」的条目，
+  // 只用频道名会误删真实的多上游线路（浙江/江苏/深圳卫视各 3 条），两者都不能单用。
+  // 只做读取时过滤，落盘原文不动：上游清单可回溯，更新源后同样生效。
+  const seen = new Set();
+
+  // 清单头元数据：#EXTM3U x-tvg-url="…" catchup="append" catchup-source="…"
+  if (meta) {
+    const head = lines.find((l) => l.trim().startsWith('#EXTM3U'));
+    if (head) {
+      const tv = /x-tvg-url="([^"]*)"/i.exec(head);
+      if (tv) meta.tvgUrl = tv[1];
+      const cs = /catchup-source="([^"]*)"/i.exec(head);
+      if (cs) meta.catchupSource = cs[1];
+      const cu = /catchup="([^"]*)"/i.exec(head);
+      if (cu) meta.catchup = cu[1];
+    }
+  }
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+
+    if (line.startsWith('#EXTINF')) {
+      pending = parseInfo(line);
+      continue;
+    }
+    if (line.startsWith('#EXTGRP')) {
+      if (pending) {
+        const g = line.slice(line.indexOf(':') + 1).trim();
+        if (g) pending.group = g;
+      }
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+
+    // 接受两种地址：绝对 URL（scheme://…）与站内相对路径（/ysp/…，App 内置中继的
+    // 内置清单写法；web 版同样能解析，只是播放需要 /ysp/* 网关）。其余行视为坏行丢弃
+    if (pending && (/^[a-z][a-z0-9+.-]*:\/\//i.test(line) || /^\/[^/]/.test(line))) {
+      const dupKey = normName(pending.name) + '|' + line;
+      if (seen.has(dupKey)) { pending = null; continue; }   // 同频道同地址的重复行，丢弃
+      seen.add(dupKey);
+      pending.url = line;
+      out.push(pending);
+      pending = null;
+    }
+  }
+  return out;
+}
+
+function parseInfo(line) {
+  const info = { name: '', logo: '', group: '', url: '', tvgId: '', catchup: '' };
+
+  const logo = /tvg-logo="([^"]*)"/i.exec(line);
+  if (logo) info.logo = logo[1];
+
+  const grp = /group-title="([^"]*)"/i.exec(line);
+  if (grp) info.group = grp[1];
+
+  const nm = /tvg-name="([^"]*)"/i.exec(line);
+  if (nm) info.name = nm[1];
+
+  // 节目单匹配键（akira 的 tvg-id 就是频道名）与频道级回看开关（"none" 表示不回看）
+  const id = /tvg-id="([^"]*)"/i.exec(line);
+  if (id) info.tvgId = id[1];
+  const cu = /catchup="([^"]*)"/i.exec(line);
+  if (cu) info.catchup = cu[1];
+
+  const comma = line.lastIndexOf(',');
+  if (comma > -1) {
+    const disp = line.slice(comma + 1).trim();
+    if (disp) info.name = disp;
+  }
+
+  if (!info.group) info.group = '未分组';
+  if (!info.name) info.name = '未命名频道';
+  return info;
+}
 /* 央视源的分类名。这一组要按台号 1→17 排，不能跟其他分类一样按热度 */
 const CNY_CAT = '央视频';
 

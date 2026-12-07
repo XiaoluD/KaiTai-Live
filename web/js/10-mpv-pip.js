@@ -97,65 +97,8 @@ async function mpvStop() {
   await mpvCall('stop');
 }
 
-// 原生菜单栏 → 网页 的入口（main.swift 用 evaluateJavaScript 调它）
-//
-// ⚠️ 新增/改名动作必须两边同时改：
-//    ① 这里加一个 case
-//    ② main.swift 的 buildMenu 里加 menuItem(action: "同名")
-//    漏掉任何一边的症状都是「菜单能点、但什么都不发生」，而且 sendAction 返回 true、
-//    evaluateJavaScript 也不报错 —— 2026-11-30 就是在这上面栽了半天（另一边传的还不是字符串）。
-//    改动后建议跑 IPTV_MENU_ACT=1 做端到端自检，判定标准是网页状态真的变了。
-window.__kaitaiMenu = function (action) {
-  // 容错：原生侧历史版本传的是数组 ["fav"]，这里统一拆成字符串，
-  // 免得两边签名对不上时「什么都不发生」又没有任何报错（2026-11-30 踩过）
-  if (Array.isArray(action)) action = action[0];
-  switch (action) {
-    case 'pause': $('pause').click(); break;
-    case 'retry': $('retry').click(); break;
-    case 'pip': togglePip(); break;
-    case 'copy':
-      if (state.current) navigator.clipboard.writeText(absChannelUrl(state.current.url));
-      break;
-    case 'settings': $('settingsBtn').click(); break;
-    // 源管理（2026-12-02 菜单「频道 → 源管理…」，原侧边栏按钮已移除）
-    case 'sources': openSourcePanel(); break;
-    // 录制任务 / AI 节目管家 / 预约节目（菜单「高级」，⇧⌘T / ⇧⌘A / ⇧⌘B；仅 App 内可用）
-    case 'rec': if (typeof openRecDrawer === 'function') openRecDrawer(); break;
-    case 'ai': if (typeof openAiDrawer === 'function') openAiDrawer(); break;
-    case 'book': if (typeof openBookDrawer === 'function') openBookDrawer(); break;
-    case 'watch': openWatchDrawer(); break;
-    case 'epggrid': openEpgGrid(); break;
-    case 'checkupd': { const b = $('checkupd'); if (!b.hidden) b.click(); break; }
-    case 'update': { const b = $('update'); if (!b.hidden) b.click(); break; }
-    // 画质三档（菜单「播放 → 画质增强」）
-    case 'hq-off': saveSettings({ hq: 'off' }); break;
-    case 'hq-std': saveSettings({ hq: 'std' }); break;
-    case 'hq-sharp': saveSettings({ hq: 'sharp' }); break;
-    // 频道
-    case 'fav': favCurrent(); break;
-    case 'prev': stepChannel(-1); break;
-    case 'next': stepChannel(1); break;
-    case 'search': focusSearch(); break;
-    // 音量（菜单「播放 → 音量 ±」，与 ←→ 同样的步长 5）
-    case 'volup': applyVolume(Math.min(100, curVol() + 5), true); break;
-    case 'voldown': applyVolume(Math.max(0, curVol() - 5), true); break;
-    // 睡眠定时（菜单「播放 → 睡眠定时」）
-    case 'sleep-off': setSleep(0); break;
-    case 'sleep-30': setSleep(30); break;
-    case 'sleep-60': setSleep(60); break;
-    case 'sleep-90': setSleep(90); break;
-    // 设置项也接到菜单上（2026-11-30）：面板保留为完整入口，常用项在菜单里直接勾选。
-    // 改完 applySettings 会把状态回推给原生，菜单里的勾/单选跟着变。
-    case 'theme-light': saveSettings({ theme: 'light' }); break;
-    case 'theme-dark': saveSettings({ theme: 'dark' }); break;
-    case 'theme-system': saveSettings({ theme: 'system' }); break;
-    case 'density-normal': saveSettings({ density: 'normal' }); break;
-    case 'density-compact': saveSettings({ density: 'compact' }); break;
-    case 'favonly': saveSettings({ favOnly: !settings.favOnly }); break;
-    case 'resume': saveSettings({ resume: !settings.resume }); break;
-    case 'hwdec': saveSettings({ hwdec: !settings.hwdec }); break;
-  }
-};
+// 原生菜单入口已迁到 15-menu.js（走 cmds 命令表，本文件只登记自己负责的命令，
+// 见文件末尾的 cmds.on 块）。这样菜单层不再需要逐个认识各功能模块。
 
 // 原生「在浏览器打开」先取当前直链，再交给 NSWorkspace
 window.__kaitaiCurrentURL = function () {
@@ -179,7 +122,8 @@ window.__mpv = function (kind, text) {
     mpvOn = false;
     stopMpvRectWatch();
     $('pause').disabled = true;
-    failPlayback('内嵌播放器解码失败：' + (text || '未知原因') + '。');
+    // 只报事实：补救（换线路/给提示）由播放层订阅 playbackFailed 处理
+    bus.emit(EV.playbackFailed, { detail: '内嵌播放器解码失败：' + (text || '未知原因') + '。' });
     return;
   }
   if (kind === 'ended') {
@@ -189,6 +133,56 @@ window.__mpv = function (kind, text) {
     setOverlay('播放已结束', '这个台没有新数据了，换一个试试。', false);
   }
 };
+
+/* ---------- 画质增强（mpv 渲染参数，三档） ----------
+ * off   ：全部还原 mpv 默认值
+ * std   ：高质量缩放 + 去色带，不加锐化。画面干净，副作用最小
+ * sharp ：在 std 基础上加明显边缘锐化（sharpen=2.0，mpv 官方建议的可见范围）。
+ *         低码率源观感更利落，但块效应和暗部噪点会被一起放大——这是"锐化档"的代价
+ * 三档都不开 interpolation：会增加 1 帧以上延迟，直播不能接受。
+ * 全部走 setopt 桥（Swift 侧是 mpv_set_property_string），播放中即时生效。
+ */
+const HQ_BASE = {
+  scale: 'ewa_lanczossharp',      // 上采样最锐，1080p → Retina 全屏收益最大
+  cscale: 'ewa_lanczossoft',      // 色度单独用软一点的，减少彩边
+  dscale: 'mitchell',
+  'sigmoid-upscaling': 'yes',     // 抑制振铃
+  'correct-downscaling': 'yes',   // 缩小画面时不丢细节
+  deband: 'yes',                  // 去色带：低码率直播最直观的一项
+  'deband-iterations': '4',
+  'deband-threshold': '64',
+  'deband-grain': '24'            // 保留少量颗粒，避免「涂抹感」
+};
+// 还原 mpv 默认：scale=lanczos、cscale=bilinear、deband=no、sharpen=0
+const HQ_OFF = {
+  scale: 'lanczos',
+  cscale: 'bilinear',
+  dscale: 'mitchell',
+  'sigmoid-upscaling': 'no',
+  'correct-downscaling': 'no',
+  deband: 'no',
+  sharpen: '0'
+};
+
+function applyVideoQuality() {
+  if (!mpvOn) return;   // 网页版没有内嵌内核，跳过
+  const lv = hqLevel();
+  let map;
+  if (lv === 'off') {
+    map = HQ_OFF;
+  } else {
+    map = Object.assign({}, HQ_BASE);
+    // 锐化：mpv 官方建议可见范围是 2–4。之前 0.35 低了近 10 倍，
+    // 实测同帧 PSNR 48.5dB（几乎无差异）；提到 2.0 后 30.1dB，肉眼可见。
+    // std 档不锐化（保持"干净"），sharp 档才上 2.0。
+    map.sharpen = lv === 'sharp' ? '2.0' : '0';
+  }
+  Object.keys(map).forEach((k) => mpvCall('setopt', { key: k, value: map[k] }));
+}
+
+
+/* 这三档属于「mpv 渲染参数」，跟播放内核一起放，避免启动文件既管设置又管 mpv 细节。
+   档位归一（hqLevel）在 00-core，这里只负责把档位翻成 setopt 调用。 */
 
 /* ---------- 暂停 / 音量（两条播放路径共用） ---------- */
 
@@ -257,3 +251,17 @@ function enablePause(on) {
   $('pause').disabled = !on;
   setPauseUI(mpvPaused);
 }
+
+/* ---------- 本模块对外暴露的菜单命令 ----------
+   原生菜单只给个名字，实现在这里。新增菜单项时在对应模块登记即可，
+   15-menu.js 不需要改（见 05-bus.js 的 cmds 说明）。 */
+cmds.on('pause', () => $('pause').click());
+cmds.on('retry', () => $('retry').click());
+cmds.on('pip', togglePip);
+cmds.on('settings', () => $('settingsBtn').click());
+cmds.on('copy', () => {
+  if (state.current) navigator.clipboard.writeText(absChannelUrl(state.current.url));
+});
+// 音量步长 5，与 ←→ 一致（菜单「播放 → 音量 ±」）
+cmds.on('volup', () => applyVolume(Math.min(100, curVol() + 5), true));
+cmds.on('voldown', () => applyVolume(Math.max(0, curVol() - 5), true));

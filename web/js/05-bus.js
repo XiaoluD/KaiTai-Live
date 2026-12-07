@@ -62,12 +62,50 @@ const bus = (() => {
 
 /* 事件名常量：避免字面量散落（改一个事件名不再靠全局搜字符串） */
 const EV = {
-  channelChanged: 'channel:changed',   // 切台完成（{name, url, group}）
+  channelChanged: 'channel:changed',   // 切台开始（{name, url, group}）→ 一起看/AI 跟随
+  channelSwitched: 'channel:switched', // 切台后界面收尾（{name, url, group}）→ 节目单刷新/锁屏信息/收抽屉
+  playRequested: 'play:requested',     // 非播放层请求播放（{ch, src}）→ 播放层执行
   playbackStarted: 'playback:started', // 首帧出现
-  playbackFailed: 'playback:failed',   // 拉流失败
+  playbackFailed: 'playback:failed',   // 拉流失败（{detail}）
   playbackStopped: 'playback:stopped',
   sourcesReloaded: 'sources:reloaded', // 清单重载完成（{reason}）→ 界面重画分类/频道/源列表
   prefsChanged: 'prefs:changed',       // 收藏或历史变化（{from}）→ 界面重画分类/频道
-  settingsChanged: 'settings:changed', // 任意设置项变化
+  settingsChanged: 'settings:changed', // 设置项变化（patch）→ 启动/界面层应用主题·画质·菜单勾选
   uiToast: 'ui:toast',                 // 下层请求一条轻提示（{text}）
 };
+
+/* ===== 命令注册表 =====
+   原生菜单、画中画窗口、快捷键都要能触发「别的模块的动作」。
+   原先这些入口是直接调函数（`case 'watch': openWatchDrawer()`），结果入口文件
+   跟每个功能都连成了双向依赖——10-mpv-pip.js 一度同时被 5 个文件引用又反向引用它们。
+   改成名字登记：功能文件自己 `cmds.on('watch', openWatchDrawer)`，
+   入口只管 `cmds.run('watch')`，入口不再认识任何具体模块。
+
+   约束：
+   - 命令名全局唯一，重复登记直接抛错。宁可加载就炸，也不要静默覆盖成别人的行为。
+   - run 未登记返回 false，由调用方决定怎么吵（菜单入口会写日志，不静默）。
+   - 只用于「无返回值的用户动作」。要结果的数据请求走函数调用，别塞进命令表。 */
+const cmds = (() => {
+  const map = new Map();
+
+  function on(name, fn) {
+    if (!name || typeof name !== 'string') throw new TypeError('cmds.on: 命令名必须是非空字符串');
+    if (typeof fn !== 'function') throw new TypeError('cmds.on(' + name + '): 需要函数');
+    if (map.has(name)) throw new Error('命令重复登记：' + name);
+    map.set(name, fn);
+  }
+
+  function run(name, ...args) {
+    const fn = map.get(name);
+    if (!fn) return false;
+    fn(...args);
+    return true;
+  }
+
+  function has(name) { return map.has(name); }
+  function names() { return Array.from(map.keys()).sort(); }
+  /** 诊断用：已登记数量 */
+  function size() { return map.size; }
+
+  return { on, run, has, names, size };
+})();

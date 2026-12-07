@@ -1154,3 +1154,8 @@ function setupRecording() {
     nativeBridge && nativeBridge.postMessage({ action: 'jslog', msg: 'setupRecording: ' + e.message });
   }
 }
+
+/* ---------- 本模块对外暴露的菜单命令（录制 / AI 管家 / 预约） ---------- */
+cmds.on('rec', openRecDrawer);
+cmds.on('ai', openAiDrawer);
+cmds.on('book', openBookDrawer);

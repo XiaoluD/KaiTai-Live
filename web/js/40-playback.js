@@ -52,16 +52,17 @@ function playChannel(ch, src, auto) {
   // 记录观看历史（分组取聚合条目的 cat，保证与收藏/列表的键一致）
   const aggEntry = state.aggregated.find((a) => a.items.some((it) => it.ch.url === ch.url));
   recordHistory(aggEntry ? aggEntry.cat : (ch.group || ''), ch.name, ch.url);
-  if (state.activeCat === HIS_CAT) { renderGroups(); renderList(); }
+  // 重画是界面层的事：只广播「收藏/历史变了」，由 31-sources-ui.js 订阅后重画
+  if (state.activeCat === HIS_CAT) bus.emit(EV.prefsChanged, { from: 'playback' });
   document.querySelectorAll('.chan').forEach((el) => {
     el.classList.toggle('on', el.dataset.url === ch.url);
   });
 
   $('now').textContent = ch.name + (ch.group ? ' · ' + ch.group : '');
   renderSrcSwitch();
-  renderEpg();                // 节目单跟随当前频道刷新（面板关闭时内部直接 return）
-  updateNowPlaying(ch);       // iPhone/iPad 锁屏与灵动岛显示正在播的频道
-  closeRailOnNarrow();        // 手机窄屏：选完频道自动收起抽屉
+  // 界面收尾交给界面层：节目单跟随刷新 / 锁屏信息 / 窄屏收抽屉。
+  // 播放链路不再认识 renderEpg、updateNowPlaying、closeRailOnNarrow 是谁。
+  bus.emit(EV.channelSwitched, { name: ch.name, url: ch.url, group: ch.group || '' });
   // iOS 外部播放器按钮：选了频道才出现
   if (IS_IOS) {
     $('openVlc').hidden = !ch.url;
@@ -318,126 +319,12 @@ function destroyHls() {
   }
 }
 
-/* ---------- 覆盖层 ---------- */
 
-function setOverlay(title, sub, bad, link) {
-  const ov = $('overlay');
-  if (!title) {
-    ov.classList.add('hide');
-    return;
-  }
-  ov.classList.remove('hide');
-  ov.classList.toggle('bad', !!bad);
-  ov.innerHTML = '';
+/* ---------- 对下层/同层事实事件的订阅（播放层的收口） ---------- */
 
-  const t = document.createElement('div');
-  t.className = 'ov-title';
-  t.textContent = title;
+/* 非播放层请求播放（如源域「恢复上次频道」只在聚合表里查到条目，不该自己开播）。
+   播放层只管执行，谁请求、为什么请求都不需要知道。 */
+bus.on(EV.playRequested, (p) => { if (p && p.ch) playChannel(p.ch, p.src); });
 
-  const s = document.createElement('div');
-  s.className = 'ov-sub';
-  s.textContent = sub || '';
-
-  ov.append(t, s);
-  if (link) {
-    const a = document.createElement('a');
-    a.href = link.href;
-    a.textContent = link.text;
-    a.className = 'ov-link';
-    ov.append(a);
-  }
-}
-
-/* ---------- m3u 解析 ---------- */
-
-function parseM3U(text, meta) {
-  const out = [];
-  const lines = text.split(/\r?\n/);
-  let pending = null;
-
-  // 同频道同地址的重复行只留第一条（2026-12-02）：
-  // 上游清单常把同一条线路写进两个分组（如 广东体育 体育组 + 广东组，URL 完全一致），
-  // 按频道名聚合后会变成两个「换线路」按钮，点哪个都是同一条流。
-  // 去重键 = normName(name) + url —— 只用 url 会误删「不同频道共用一路流」的条目，
-  // 只用频道名会误删真实的多上游线路（浙江/江苏/深圳卫视各 3 条），两者都不能单用。
-  // 只做读取时过滤，落盘原文不动：上游清单可回溯，更新源后同样生效。
-  const seen = new Set();
-
-  // 清单头元数据：#EXTM3U x-tvg-url="…" catchup="append" catchup-source="…"
-  if (meta) {
-    const head = lines.find((l) => l.trim().startsWith('#EXTM3U'));
-    if (head) {
-      const tv = /x-tvg-url="([^"]*)"/i.exec(head);
-      if (tv) meta.tvgUrl = tv[1];
-      const cs = /catchup-source="([^"]*)"/i.exec(head);
-      if (cs) meta.catchupSource = cs[1];
-      const cu = /catchup="([^"]*)"/i.exec(head);
-      if (cu) meta.catchup = cu[1];
-    }
-  }
-
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line) continue;
-
-    if (line.startsWith('#EXTINF')) {
-      pending = parseInfo(line);
-      continue;
-    }
-    if (line.startsWith('#EXTGRP')) {
-      if (pending) {
-        const g = line.slice(line.indexOf(':') + 1).trim();
-        if (g) pending.group = g;
-      }
-      continue;
-    }
-    if (line.startsWith('#')) continue;
-
-    // 接受两种地址：绝对 URL（scheme://…）与站内相对路径（/ysp/…，App 内置中继的
-    // 内置清单写法；web 版同样能解析，只是播放需要 /ysp/* 网关）。其余行视为坏行丢弃
-    if (pending && (/^[a-z][a-z0-9+.-]*:\/\//i.test(line) || /^\/[^/]/.test(line))) {
-      const dupKey = normName(pending.name) + '|' + line;
-      if (seen.has(dupKey)) { pending = null; continue; }   // 同频道同地址的重复行，丢弃
-      seen.add(dupKey);
-      pending.url = line;
-      out.push(pending);
-      pending = null;
-    }
-  }
-  return out;
-}
-
-function parseInfo(line) {
-  const info = { name: '', logo: '', group: '', url: '', tvgId: '', catchup: '' };
-
-  const logo = /tvg-logo="([^"]*)"/i.exec(line);
-  if (logo) info.logo = logo[1];
-
-  const grp = /group-title="([^"]*)"/i.exec(line);
-  if (grp) info.group = grp[1];
-
-  const nm = /tvg-name="([^"]*)"/i.exec(line);
-  if (nm) info.name = nm[1];
-
-  // 节目单匹配键（akira 的 tvg-id 就是频道名）与频道级回看开关（"none" 表示不回看）
-  const id = /tvg-id="([^"]*)"/i.exec(line);
-  if (id) info.tvgId = id[1];
-  const cu = /catchup="([^"]*)"/i.exec(line);
-  if (cu) info.catchup = cu[1];
-
-  const comma = line.lastIndexOf(',');
-  if (comma > -1) {
-    const disp = line.slice(comma + 1).trim();
-    if (disp) info.name = disp;
-  }
-
-  if (!info.group) info.group = '未分组';
-  if (!info.name) info.name = '未命名频道';
-  return info;
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (m) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[m]));
-}
+/* 内嵌内核解码失败：10-mpv-pip 只报「失败了」，怎么补救（换线路/给提示）在这里 */
+bus.on(EV.playbackFailed, (p) => { failPlayback(p && p.detail); });

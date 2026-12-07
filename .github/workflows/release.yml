@@ -16,6 +16,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 单测放在最前面：秒级跑完，不通过就别浪费后面几分钟装 mpv、编 Swift。
+      # 覆盖纯函数（EPG 匹配/清单解析/存储/总线）与分层契约（domain 不许碰界面）。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 单测（node --test）
+        run: bash tools/test/run.sh
+
       - name: 安装 libmpv 与工具
         run: brew install mpv dylibbundler
 

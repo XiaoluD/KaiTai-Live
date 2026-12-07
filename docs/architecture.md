@@ -40,13 +40,26 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 
 新增 action 的三件事：JSBridge switch 加 case / 本表登记 / 前端调用处写 `.catch(()=>{})`。
 
-## 三、快捷键注册三步法（缺一即静默失效）
+## 三、菜单 / 快捷键接线（缺一即静默失效）
 
-1. `web/app.js` 的 `window.__kaitaiMenu` switch 加 case（原生菜单 action 同名）
-2. `mac-app/main.swift` 的 `buildMenu` 加 `menuItem("…", action: "同名")`
-3. 需要全局快捷键时 `cmdShortcut` 表加 `(keyCode, shift)` 映射
+两步（2026-12-07 起；原先是「入口 switch 加 case + main.swift 加 menuItem」三步法）：
 
-三处漏任何一边的症状：菜单能点但什么都不发生，sendAction 返回 true、evaluateJavaScript 不报错。改完跑 `IPTV_MENU_ACT=1 /Applications/开台直播.app/Contents/MacOS/KaiTai` 自检，判定标准是**网页状态真的变了**。
+1. `mac-app/main.swift` 的 `buildMenu` 加 `menuItem("…", action: "命令名")`
+2. 实现该动作的功能文件里 `cmds.on('命令名', 处理函数)`
+
+第 3 步只在实际要绑定全局快捷键时才需要：`cmdShortcut` 表加 `(keyCode, shift)` 映射。
+
+入口文件 `web/js/15-menu.js` 只有一个 `cmds.run(action)`，**不认识任何具体模块**，
+所以加菜单项不再需要改入口。命令表在 `web/js/05-bus.js` 的 `cmds`：
+
+- 命令名全局唯一，重复登记直接抛错（宁可加载就炸，不要静默覆盖别人的行为）
+- 未登记的命令会写一条 `jslog` 到原生日志，不会变成无声的空点击
+
+漏掉第 2 步的症状：菜单能点但什么都不发生，`sendAction` 返回 true、`evaluateJavaScript` 也不报错。
+两道防线：
+
+- `node tools/test/menu-wiring.js`：静态比对 `main.swift` 的 action 与 `cmds.on` 登记（当前 34 ↔ 34 一一对应）
+- `IPTV_MENU_ACT=1 ./mac-app/build/开台直播.app/Contents/MacOS/KaiTai`：真的按菜单路径触发音量+/收藏/设置，判定标准是**网页状态真的变了**
 
 ## 四、构建与发布
 
@@ -63,7 +76,17 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 |---|---|---|
 | 存储 | `web/js/00-store.js` | 18 个 localStorage 键的唯一来源；业务代码不写裸键名，一律走 `STORE_KEYS` + `store.*` |
 | 事件 | `web/js/05-bus.js` | 只允许「下层 → 上层」的事实广播（`EV.*`），不拿它做请求-响应 |
+| 命令 | `web/js/05-bus.js` 的 `cmds` | 用户动作按名字登记（`cmds.on`），入口只 `cmds.run(name)`；命令名唯一，重复登记抛错 |
 | 状态写 | `web/js/00-core.js` 的 `stateW` | `state.x = v` 只允许状态所有者写；跨层一律走 `stateW.x(v)` |
+
+**`00-core.js` 是最底层**，放三类东西：全局 `state`/`stateW`、纯函数（`normName`/`qualTag`/
+`parseM3U`/`cctvRank`）、UI 原语（`$`/`escapeHtml`/`toast`/`setOverlay`）、全局配置 `settings`。
+后者原先散在 `20-pwa-boot`（settings）、`31-sources-ui`（toast）、`40-playback`（parseM3U/escapeHtml/setOverlay），
+谁用谁就得引用那个"主人"文件——一句话的功能牵出一整条依赖，这是 15 对双向依赖的主要来源。
+
+`settings` 写入统一走 `saveSettings()`：它只「存盘 + 广播 `settings:changed`」，
+应用副作用（主题/密度/画质/原生菜单勾选）由 `20-pwa-boot` 订阅后执行。
+总线是同步派发，所以时序与原先「存完立即 applySettings」一致。
 
 源/EPG 拆成两层，方向单向：
 
@@ -71,13 +94,21 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
   **不含 `$()`、不含 `document`（唯一例外：`probeOne()` 的离屏 `<video>` 探活）、不调 `render*` / `toast`。**
 - `web/js/31-sources-ui.js` —— 只做 DOM 渲染与交互，可以调下层任何函数。
 
-下层要让界面变化时 emit 事实事件，由 `31-sources-ui.js` 末尾的订阅块统一重画：
+下层要让界面变化时 emit 事实事件，由订阅方统一处理（不再直接调 render*）：
 
-- `sources:reloaded` → `renderGroups + renderList + renderSourceList`
-- `prefs:changed` → `renderGroups + renderList`（收藏/历史变化）
-- `ui:toast` → `toast(text)`（下层要提示用户时用，不直接调 UI 函数）
+| 事件 | 订阅方 | 动作 |
+|---|---|---|
+| `sources:reloaded` | 31-sources-ui | `renderGroups + renderList + renderSourceList` |
+| `prefs:changed` | 31-sources-ui | `renderGroups + renderList`（收藏/历史变化） |
+| `settings:changed` | 20-pwa-boot | `applySettings()`（主题/密度/画质/菜单勾选） |
+| `channel:switched` | 31-sources-ui、20-pwa-boot | `renderEpg()`、锁屏信息、窄屏收抽屉 |
+| `play:requested` | 40-playback | 源域恢复上次频道时请求开播 |
+| `playback:failed` | 40-playback | 内嵌内核解码失败后的补救（换线路/提示） |
+| `ui:toast` | 31-sources-ui | `toast(text)`（下层要提示用户时用，不直接调 UI 函数） |
 
-约束由 `tools/test/layers.test.js` 静态守住（越层、重名、`epgListFor` 重复定义都会红）。
+约束由 `tools/test/layers.test.js` 静态守住（越层、重名、`epgListFor` 重复定义都会红），
+**文件级双向依赖由 `tools/test/coupling.js` 统计并设上限**（当前只允许 `60-rec-book ↔ 70-epg-ai` 这一对，
+它靠 27 个引用点互相咬合，单独一轮拆）。
 运行期链路由 `tools/smoke/layer-probe.js` 验证。
 
 ## 六、文档索引

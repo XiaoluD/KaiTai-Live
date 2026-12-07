@@ -445,3 +445,6 @@ function setupWatch() {
   }
 }
 setupWatch();
+
+/* ---------- 本模块对外暴露的菜单命令 ---------- */
+cmds.on('watch', openWatchDrawer);

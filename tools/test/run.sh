@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
-# 单测入口：node --test 跑 tools/test 下所有 *.test.js
+# 单测入口：node --test 跑 tools/test 下所有 *.test.js，再跑静态接线检查。
 # 不依赖任何 npm 包，node >= 22 直接可用。发版前与 smoke 一起跑。
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-node --test tools/test/*.test.js
+
+FAIL=0
+
+# 1) 纯函数与分层契约
+node --test tools/test/*.test.js || FAIL=1
+
+# 2) 菜单接线：main.swift 的每个菜单动作都要有 cmds.on 登记。
+#    漏了不会报错，只会「菜单能点、什么都不发生」，只能靠静态比对发现。
+echo
+echo "== 菜单接线（main.swift ↔ web/js 命令登记）"
+node tools/test/menu-wiring.js || FAIL=1
+
+exit $FAIL

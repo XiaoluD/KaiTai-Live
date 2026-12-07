@@ -13,6 +13,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # web/ 是 macOS 与 Windows 共享的前端，单测在两端都要跑。
+      # run.sh 是 bash 脚本，Windows 上明确指定 shell: bash（runner 自带 Git Bash）。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 单测（node --test）
+        shell: bash
+        run: bash tools/test/run.sh
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x

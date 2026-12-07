@@ -227,21 +227,6 @@ function setupUpdateButton() {
   $('updSourcesBtn').addEventListener('click', run);
 }
 
-/* 轻提示：右下角浮出，4 秒淡出 */
-function toast(text) {
-  let el = document.getElementById('toast');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'toast';
-    el.className = 'toast';
-    document.body.appendChild(el);
-  }
-  el.textContent = text;
-  el.classList.add('on');
-  clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.remove('on'), 4000);
-}
-
 /* 探测本机装了哪个外部播放器，有才显示按钮，并把名字写进文案 */
 async function setupExternalButton() {
   const btn = $('player');
@@ -714,3 +699,6 @@ bus.on(EV.prefsChanged, () => {
 bus.on(EV.uiToast, (p) => {
   if (p && p.text) toast(p.text);
 });
+
+/* 切台后节目单跟着刷新（面板关闭时 renderEpg 内部直接 return，代价可忽略） */
+bus.on(EV.channelSwitched, () => { renderEpg(); });

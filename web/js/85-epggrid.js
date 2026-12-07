@@ -253,3 +253,6 @@ function setupEpgGrid() {
   }
 }
 setupEpgGrid();
+
+/* ---------- 本模块对外暴露的菜单命令 ---------- */
+cmds.on('epggrid', openEpgGrid);

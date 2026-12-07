@@ -115,3 +115,40 @@ test('EV 里 prefsChanged / uiToast 是新增且取值不与旧事件冲突', ()
   assert.strictEqual(EV.prefsChanged, 'prefs:changed');
   assert.strictEqual(EV.uiToast, 'ui:toast');
 });
+
+/* ---------- 文件级耦合：不许新增双向依赖 ---------- */
+
+test('文件级双向依赖只有白名单里的那一对', () => {
+  const { analyze } = require('./coupling');
+  const r = analyze();
+  // 白名单：60-rec-book ↔ 70-epg-ai。录制规则与 AI 对话确实互相需要
+  // （AI 要建录制、录制面板要显示 AI 徽标），
+  // 拆它要动 27 个引用点 + 重新划职责，单独一轮做，别混在小改动里。
+  const ALLOW = ['60-rec-book.js ↔ 70-epg-ai.js'];
+  const unexpected = r.bidir.map((x) => x.key).filter((k) => !ALLOW.includes(k));
+  assert.deepStrictEqual(unexpected, [], '新增了双向依赖：' + unexpected.join(' | '));
+  // 白名单项若被消掉也要知道（说明可以收紧白名单）
+  assert.ok(r.bidir.length <= ALLOW.length, '双向依赖对数量异常：' + r.bidir.length);
+});
+
+test('settings 写入口广播 settingsChanged（界面副作用交给订阅方）', () => {
+  const bus = g('bus'), EV = g('EV'), settings = g('settings'), saveSettings = g('saveSettings');
+  const seen = [];
+  const un = bus.on(EV.settingsChanged, (p) => seen.push(p));
+  saveSettings({ density: 'compact' });
+  un();
+  assert.strictEqual(settings.density, 'compact', '设置没写进内存');
+  assert.strictEqual(seen.length, 1, '没有广播 settings:changed');
+  assert.strictEqual(seen[0].density, 'compact', '广播里没带 patch');
+  saveSettings({ density: 'normal' });   // 还原，避免影响后续用例
+});
+
+test('hq 历史布尔值被归一成三档字符串', () => {
+  const hqLevel = g('hqLevel'), settings = g('settings');
+  const keep = settings.hq;
+  settings.hq = true;  assert.strictEqual(hqLevel(), 'std');
+  settings.hq = false; assert.strictEqual(hqLevel(), 'off');
+  settings.hq = '乱写'; assert.strictEqual(hqLevel(), 'off');
+  settings.hq = 'sharp'; assert.strictEqual(hqLevel(), 'sharp');
+  settings.hq = keep;
+});

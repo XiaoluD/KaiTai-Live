@@ -353,3 +353,13 @@ $('volico').addEventListener('keydown', (e) => {
 });
 $('vol').value = curVol();
 applyVolume(curVol(), false); // 启动即渲染音量图标与初始状态
+
+/* ---------- 本模块对外暴露的菜单命令（频道切换与睡眠定时） ---------- */
+cmds.on('fav', favCurrent);
+cmds.on('prev', () => stepChannel(-1));
+cmds.on('next', () => stepChannel(1));
+cmds.on('search', focusSearch);
+cmds.on('sleep-off', () => setSleep(0));
+cmds.on('sleep-30', () => setSleep(30));
+cmds.on('sleep-60', () => setSleep(60));
+cmds.on('sleep-90', () => setSleep(90));

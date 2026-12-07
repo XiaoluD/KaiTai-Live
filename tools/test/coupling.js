@@ -1,0 +1,173 @@
+'use strict';
+/* 文件级耦合分析：算出 web/js 下每个文件引用了哪些「别的文件定义的名字」，
+   再找 A→B 且 B→A 的双向依赖对。
+
+   口径说明（重要，决定了数字的意义）：
+   - 只统计顶层声明（function / const / let / var），这些才是跨文件契约。
+   - 引用点排除注释、字符串字面量，避免误报。
+   - 同名声明只算最早定义的那份（项目里函数名唯一，const 有个别重名会报出来）。
+*/
+const fs = require('fs');
+const path = require('path');
+
+const JS_DIR = path.resolve(process.argv[2] || path.join(__dirname, '../../web/js'));
+const files = fs.readdirSync(JS_DIR).filter((f) => f.endsWith('.js')).sort();
+
+/** 去掉注释与字符串/模板字面量，留下可安全做标识符扫描的代码骨架 */
+function strip(src) {
+  let out = '';
+  let mode = 'code';
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i], n = src[i + 1];
+    if (mode === 'code') {
+      if (c === '/' && n === '/') { mode = 'line'; continue; }
+      if (c === '/' && n === '*') { mode = 'block'; i++; continue; }
+      if (c === "'") { mode = 'sq'; continue; }
+      if (c === '"') { mode = 'dq'; continue; }
+      if (c === '`') { mode = 'tpl'; continue; }
+      out += c;
+    } else if (mode === 'line') {
+      if (c === '\n') { mode = 'code'; out += c; }
+    } else if (mode === 'block') {
+      if (c === '*' && n === '/') { mode = 'code'; i++; }
+      else if (c === '\n') out += c;              // 保留行数
+    } else if (mode === 'sq') {
+      if (c === '\\') { i++; } else if (c === "'") mode = 'code';
+    } else if (mode === 'dq') {
+      if (c === '\\') { i++; } else if (c === '"') mode = 'code';
+    } else if (mode === 'tpl') {
+      if (c === '\\') { i++; } else if (c === '`') mode = 'code';
+    }
+  }
+  return out;
+}
+
+/** 顶层声明名 + 每个名字所在的行号（1-based） */
+function topLevelDecls(code) {
+  const out = new Map();
+  const lines = code.split('\n');
+  let depth = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (depth === 0) {
+      let m = /^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/.exec(l);
+      if (m) out.set(m[1], i + 1);
+      else if ((m = /^(?:const|let|var)\s+([A-Za-z_$][\w$]*)/.exec(l))) out.set(m[1], i + 1);
+      else if ((m = /^const\s*\{([^}]*)\}\s*=/.exec(l))) {
+        for (const part of m[1].split(',')) {
+          const name = part.split(':').pop().trim();
+          if (name) out.set(name, i + 1);
+        }
+      }
+    }
+    for (const c of l) { if (c === '{') depth++; else if (c === '}') depth--; }
+    if (depth < 0) depth = 0;
+  }
+  return out;
+}
+
+const info = new Map();   // file -> { decls: Map(name->line), code }
+const dupNames = new Map(); // name -> [files]
+for (const f of files) {
+  const code = strip(fs.readFileSync(path.join(JS_DIR, f), 'utf8'));
+  const decls = topLevelDecls(code);
+  for (const name of decls.keys()) {
+    if (!dupNames.has(name)) dupNames.set(name, []);
+    dupNames.get(name).push(f);
+  }
+  info.set(f, { decls, code });
+}
+
+// 名字 -> 定义它的文件（同名取最先定义者，重名单独报告）
+const owner = new Map();
+const dup = [];
+for (const [name, fsWith] of dupNames) {
+  owner.set(name, fsWith[0]);
+  if (fsWith.length > 1) dup.push(name + ' → ' + fsWith.join(', '));
+}
+
+/* 标识符出现即算引用，但要排除两类误报：
+   1. 属性访问 a.name —— 前面是 `.`
+   2. 对象字面量的键 { name: 1, 'x': 2 } —— 后面紧跟 `:` 且前面是 `{` 或 `,`
+      （不做这条排除，00-store.js 的 STORE_KEYS 键名会让它跟每个用到该键的文件都连成"双向"） */
+function refsName(code, name) {
+  const esc = name.replace(/[$]/g, '\\$');
+  const re = new RegExp('(?<![.\\w$])' + esc + '(?![\\w$])', 'g');
+  let m;
+  while ((m = re.exec(code))) {
+    const i = m.index;
+    // 后面第一个非空白字符
+    let j = i + name.length;
+    while (j < code.length && /\s/.test(code[j])) j++;
+    const next = code[j];
+    // 前面第一个非空白字符
+    let k = i - 1;
+    while (k >= 0 && /\s/.test(code[k])) k--;
+    const prev = code[k];
+    if (next === ':' && code[j + 1] !== ':' && (prev === '{' || prev === ',')) continue;
+    return true;
+  }
+  return false;
+}
+
+// 计算边：file A 引用 名字 n 且 owner(n) = B ≠ A
+const edges = new Map(); // "A|B" -> Set(names)
+for (const [f, { code }] of info) {
+  const self = info.get(f).decls;
+  for (const name of owner.keys()) {
+    const b = owner.get(name);
+    if (b === f) continue;
+    if (self.has(name)) continue;            // 自己也有同名（重名，另报）
+    if (refsName(code, name)) {
+      const k = f + '|' + b;
+      if (!edges.has(k)) edges.set(k, new Set());
+      edges.get(k).add(name);
+    }
+  }
+}
+
+/** 找出 A→B 且 B→A 的文件对 */
+function computeBidir() {
+  const bidir = [];
+  for (const k of [...edges.keys()].sort()) {
+    const [a, b] = k.split('|');
+    if (!edges.has(b + '|' + a)) continue;
+    const key = [a, b].sort().join(' ↔ ');
+    if (bidir.some((x) => x.key === key)) continue;
+    bidir.push({
+      key, a, b,
+      ab: [...(edges.get(a + '|' + b) || [])],
+      ba: [...(edges.get(b + '|' + a) || [])],
+    });
+  }
+  return bidir;
+}
+
+function analyze() {
+  return {
+    files,
+    edgeCount: edges.size,
+    bidir: computeBidir(),
+    dup,
+    edges: Object.fromEntries([...edges].map(([k, v]) => [k, [...v]])),
+  };
+}
+
+function report() {
+  const r = analyze();
+  console.log('=== 文件数 ' + r.files.length + '，单向引用边 ' + r.edgeCount + '，双向依赖对 ' + r.bidir.length);
+  if (r.dup.length) {
+    console.log('\n=== 同名声明（跨文件重名，需要合并或改名）');
+    r.dup.forEach((d) => console.log('  ' + d));
+  }
+  console.log('\n=== 双向依赖明细');
+  for (const { key, a, b, ab, ba } of r.bidir) {
+    console.log('\n' + key);
+    console.log('  ' + a + ' → ' + b + ' (' + ab.length + '): ' + ab.join(', '));
+    console.log('  ' + b + ' → ' + a + ' (' + ba.length + '): ' + ba.join(', '));
+  }
+}
+
+module.exports = { analyze, JS_DIR };
+
+if (require.main === module) report();

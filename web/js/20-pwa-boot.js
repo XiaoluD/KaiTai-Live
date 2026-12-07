@@ -266,82 +266,6 @@ function setupAppUpdate() {
   });
 }
 
-/* ---------- 设置（localStorage 持久化） ---------- */
-
-const SET_KEY = STORE_KEYS.settings;
-let savedSettings = {};
-savedSettings = store.json(SET_KEY, {});
-const settings = Object.assign(
-  { theme: 'light', density: 'normal', resume: true, hwdec: true, hq: 'off',
-    hotkeys: true, autoCheck: true, autoInstall: true, favOnly: false },
-  savedSettings
-);
-// hq 早期是布尔开关（true=标准、false=关），归一成三档的字符串，兼容已存的旧值
-if (settings.hq === true) settings.hq = 'std';
-if (settings.hq === false || settings.hq == null) settings.hq = 'off';
-if (['off', 'std', 'sharp'].indexOf(settings.hq) < 0) settings.hq = 'off';
-
-function saveSettings(patch) {
-  Object.assign(settings, patch);
-  store.setJson(SET_KEY, settings);
-  applySettings();
-}
-
-/* ---------- 画质增强（mpv 渲染参数，三档） ----------
- * off   ：全部还原 mpv 默认值
- * std   ：高质量缩放 + 去色带，不加锐化。画面干净，副作用最小
- * sharp ：在 std 基础上加明显边缘锐化（sharpen=2.0，mpv 官方建议的可见范围）。
- *         低码率源观感更利落，但块效应和暗部噪点会被一起放大——这是"锐化档"的代价
- * 三档都不开 interpolation：会增加 1 帧以上延迟，直播不能接受。
- * 全部走 setopt 桥（Swift 侧是 mpv_set_property_string），播放中即时生效。
- */
-const HQ_BASE = {
-  scale: 'ewa_lanczossharp',      // 上采样最锐，1080p → Retina 全屏收益最大
-  cscale: 'ewa_lanczossoft',      // 色度单独用软一点的，减少彩边
-  dscale: 'mitchell',
-  'sigmoid-upscaling': 'yes',     // 抑制振铃
-  'correct-downscaling': 'yes',   // 缩小画面时不丢细节
-  deband: 'yes',                  // 去色带：低码率直播最直观的一项
-  'deband-iterations': '4',
-  'deband-threshold': '64',
-  'deband-grain': '24'            // 保留少量颗粒，避免「涂抹感」
-};
-// 还原 mpv 默认：scale=lanczos、cscale=bilinear、deband=no、sharpen=0
-const HQ_OFF = {
-  scale: 'lanczos',
-  cscale: 'bilinear',
-  dscale: 'mitchell',
-  'sigmoid-upscaling': 'no',
-  'correct-downscaling': 'no',
-  deband: 'no',
-  sharpen: '0'
-};
-
-const HQ_LEVELS = ['off', 'std', 'sharp'];
-
-function hqLevel() {
-  const v = settings.hq;
-  if (v === true) return 'std';
-  if (!v || v === false) return 'off';
-  return HQ_LEVELS.indexOf(v) >= 0 ? v : 'off';
-}
-
-function applyVideoQuality() {
-  if (!mpvOn) return;   // 网页版没有内嵌内核，跳过
-  const lv = hqLevel();
-  let map;
-  if (lv === 'off') {
-    map = HQ_OFF;
-  } else {
-    map = Object.assign({}, HQ_BASE);
-    // 锐化：mpv 官方建议可见范围是 2–4。之前 0.35 低了近 10 倍，
-    // 实测同帧 PSNR 48.5dB（几乎无差异）；提到 2.0 后 30.1dB，肉眼可见。
-    // std 档不锐化（保持"干净"），sharp 档才上 2.0。
-    map.sharpen = lv === 'sharp' ? '2.0' : '0';
-  }
-  Object.keys(map).forEach((k) => mpvCall('setopt', { key: k, value: map[k] }));
-}
-
 /* 控制条按钮跟随档位：关闭时显示「画质」，标准「标准」，锐化「锐化」 */
 function syncHqButton() {
   const b = $('hqBtn');
@@ -532,3 +456,35 @@ function syncSettingsUI() {
   const list = window.__settingsSyncers || [];
   for (const fn of list) { try { fn(); } catch (e) {} }
 }
+
+/* ---------- 本模块对外暴露的菜单命令（设置项与更新入口） ----------
+   设置项也接到菜单（2026-11-30）：面板保留为完整入口，常用项在菜单里直接勾选。
+   走 saveSettings → applySettings，菜单里的勾/单选跟着回推。 */
+cmds.on('sources', openSourcePanel);
+cmds.on('checkupd', () => { const b = $('checkupd'); if (b && !b.hidden) b.click(); });
+cmds.on('update', () => { const b = $('update'); if (b && !b.hidden) b.click(); });
+// 画质三档（菜单「播放 → 画质增强」）
+cmds.on('hq-off', () => saveSettings({ hq: 'off' }));
+cmds.on('hq-std', () => saveSettings({ hq: 'std' }));
+cmds.on('hq-sharp', () => saveSettings({ hq: 'sharp' }));
+cmds.on('theme-light', () => saveSettings({ theme: 'light' }));
+cmds.on('theme-dark', () => saveSettings({ theme: 'dark' }));
+cmds.on('theme-system', () => saveSettings({ theme: 'system' }));
+cmds.on('density-normal', () => saveSettings({ density: 'normal' }));
+cmds.on('density-compact', () => saveSettings({ density: 'compact' }));
+cmds.on('favonly', () => saveSettings({ favOnly: !settings.favOnly }));
+cmds.on('resume', () => saveSettings({ resume: !settings.resume }));
+cmds.on('hwdec', () => saveSettings({ hwdec: !settings.hwdec }));
+
+/* ---------- 对事实事件的订阅 ---------- */
+
+/* 设置变了就把界面/内核/原生菜单勾选重新应用一次。
+   saveSettings 在 00-core 只负责存盘与广播，真正"应用"的副作用留在本文件。 */
+bus.on(EV.settingsChanged, () => { applySettings(); });
+
+/* 切台后的界面收尾：iPhone 锁屏信息与窄屏收起抽屉（这两件属于壳层，不属于播放） */
+bus.on(EV.channelSwitched, (ch) => {
+  if (!ch) return;
+  updateNowPlaying(ch);
+  closeRailOnNarrow();
+});
