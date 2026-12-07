@@ -78,6 +78,9 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 | 事件 | `web/js/05-bus.js` | 只允许「下层 → 上层」的事实广播（`EV.*`），不拿它做请求-响应 |
 | 命令 | `web/js/05-bus.js` 的 `cmds` | 用户动作按名字登记（`cmds.on`），入口只 `cmds.run(name)`；命令名唯一，重复登记抛错 |
 | 状态写 | `web/js/00-core.js` 的 `stateW` | `state.x = v` 只允许状态所有者写；跨层一律走 `stateW.x(v)` |
+| EPG 选择器 | `web/js/55-epg-picker.js` | 「选频道 + 列今日节目供点选」，录制抽屉与预约抽屉共用；不属于任何一方，两边往下拿 |
+| 录制 | `web/js/60-rec.js` | 录制任务引擎 + EPG 定时规则 + 完成提醒 + 录制抽屉 |
+| 预约 | `web/js/62-book.js` | 预约时间线引擎 + 甘特图 + 预约抽屉；与录制唯一共享的是 55 |
 
 **`00-core.js` 是最底层**，放三类东西：全局 `state`/`stateW`、纯函数（`normName`/`qualTag`/
 `parseM3U`/`cctvRank`）、UI 原语（`$`/`escapeHtml`/`toast`/`setOverlay`）、全局配置 `settings`。
@@ -129,8 +132,21 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
   于是最底层反过来依赖另一个底层。改成上游注入：core 定义完 `nativeBridge` 后调
   `bus.setLogger(...)`，总线保持零依赖。
 
+**文件级无环还不够**：同一个文件里 A 调 B、B 又调 A，文件级永远看不见。
+`tools/test/fn-coupling.js` 用函数调用图找 2~6 节点的环，`layers.test.js` 里的白名单
+当前只允许 4 条，且每条都必须是「业务上真实的回流」而不是文件边界画错：
+
+| 位置 | 环 | 为什么留 |
+|---|---|---|
+| 40-playback | `playChannel → startBrowserPlay → nativeFallback → failPlayback → tryNextItemOnFail → playChannel` | 播放失败重试链。重试要拿返回值判断「还有没有下一条线路」，包成事件就把同步变隐式且丢返回值；属播放核心，风险 >> 收益 |
+| 62-book | `renderBookGantt → openBookPop → renderBookList → renderBookGantt` | 甘特块点开详情 → 确认后重画列表 → 列表重建甘特。UI 回流，同文件内 |
+
+已修掉的两条：`refreshRecDrawer ↔ renderRecList`（实为三节点环
+`renderRecList → deleteRuleById → refreshRecDrawer → renderRecList`，改 `rec:tasksChanged`
+事件广播后单向）、`playChannel ↔ renderSrcSwitch`（改订阅 `channel:switched`）。
+
 运行期链路由 `tools/smoke/layer-probe.js`（分层事件）与 `tools/smoke/drawer-probe.js`
-（抽屉开关 + 规则引擎 tick）验证。
+（抽屉开关 + 规则 tick + 55 选择器填充 + 62 预约写盘）验证。
 
 ## 六、文档索引
 

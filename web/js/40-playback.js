@@ -59,7 +59,8 @@ function playChannel(ch, src, auto) {
   });
 
   $('now').textContent = ch.name + (ch.group ? ' · ' + ch.group : '');
-  renderSrcSwitch();
+  // 线路切换按钮的重画挂到下面的 channel:switched 订阅上（原先在这里直调
+  // renderSrcSwitch，而它的按钮回调又调 playChannel，函数级成了环）
   // 界面收尾交给界面层：节目单跟随刷新 / 锁屏信息 / 窄屏收抽屉。
   // 播放链路不再认识 renderEpg、updateNowPlaying、closeRailOnNarrow 是谁。
   bus.emit(EV.channelSwitched, { name: ch.name, url: ch.url, group: ch.group || '' });
@@ -328,3 +329,8 @@ bus.on(EV.playRequested, (p) => { if (p && p.ch) playChannel(p.ch, p.src); });
 
 /* 内嵌内核解码失败：10-mpv-pip 只报「失败了」，怎么补救（换线路/给提示）在这里 */
 bus.on(EV.playbackFailed, (p) => { failPlayback(p && p.detail); });
+
+/* 切台完成后重画线路切换按钮（同频道可能有多条线路，来自不同源）。
+   原先在 playChannel 里直调 renderSrcSwitch，而它的按钮回调又调 playChannel，
+   函数级形成 playChannel ↔ renderSrcSwitch 的环；改成订阅事实事件后方向单向。 */
+bus.on(EV.channelSwitched, () => { renderSrcSwitch(); });

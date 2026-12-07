@@ -37,6 +37,12 @@ function makeElement(tag) {
     style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
     children: [], childNodes: [], attributes: {},
     appendChild(c) { this.children.push(c); return c; },
+    append(...cs) { this.children.push(...cs); },
+    prepend(...cs) { this.children.unshift(...cs); },
+    after() {}, before() {}, replaceWith() {}, replaceChildren() {},
+    insertAdjacentHTML() {}, insertAdjacentElement() {},
+    closest: () => null, matches: () => false, contains: () => false,
+    scrollIntoView() {}, scrollTo() {}, setPointerCapture() {},
     removeChild(c) { this.children = this.children.filter((x) => x !== c); return c; },
     insertBefore(c) { this.children.push(c); return c; },
     remove() {}, setAttribute() {}, getAttribute: () => null, removeAttribute() {},
@@ -53,52 +59,120 @@ function makeElement(tag) {
 function makeDocument() {
   const body = makeElement('body');
   const head = makeElement('head');
+  /* 按 id 复用一个壳：50-bindings / 20-pwa-boot 在**顶层**就 $('x').addEventListener(...)，
+   * 返回 null 会直接炸在加载阶段。给壳而不是 null，让「注册事件」这类顶层动作能通过，
+   * 至于元素到底存不存在，那是冒烟（真 DOM）该管的事，不是单测。 */
+  const byId = new Map();
   const doc = {
     body, head,
     documentElement: makeElement('html'),
-    getElementById: () => null,          // 单测不测 DOM 渲染
+    getElementById: (id) => {
+      const k = String(id);
+      if (!byId.has(k)) { const el = makeElement('div'); el.id = k; byId.set(k, el); }
+      return byId.get(k);
+    },
     querySelector: () => null,
     querySelectorAll: () => [],
     createElement: (tag) => makeElement(tag),
     createTextNode: (t) => ({ textContent: t }),
     addEventListener() {}, removeEventListener() {},
     readyState: 'complete',
-    cookie: '',
-    hidden: false,
-    visibilityState: 'visible',
+    cookie: '', hidden: false, visibilityState: 'visible',
   };
   return doc;
 }
 
-/** 默认加载顺序与 index.html 一致（只列无顶层副作用的） */
-const DEFAULT_FILES = [
-  '00-store.js', '05-bus.js', '00-core.js',
-  '30-sources-domain.js', '31-sources-ui.js',
-  '40-playback.js',
-];
+/* 加载顺序的唯一真相来源是 web/index.html（2026-12-08 改）
+ *
+ * 原先是手写死的 DEFAULT_FILES 数组，只有 6 个文件，且顺序抄在测试里。
+ * 后果有两层：
+ *   1) 60/70/80/85 等 9 个文件根本不在单测覆盖里，改了它们「37/37 全绿」毫无意义；
+ *   2) index.html 的 script 顺序是硬约束（00-core 顶层就调 store.json，必须排在 00-store 之后），
+ *      但顺序抄在测试里、真值在 html 里，两边一改就脱钩，顺序错了也没人红。
+ * 现在直接解析 index.html：改错顺序 = 单测炸，而不是线上白屏。
+ */
+function readIndexOrder() {
+  const html = fs.readFileSync(path.join(ROOT, 'web/index.html'), 'utf8');
+  return [...html.matchAll(/<script[^>]*src="\.\/js\/([0-9a-z.-]+\.js)"/g)].map((m) => m[1]);
+}
 
-function load(files = DEFAULT_FILES) {
+const INDEX_FILES = readIndexOrder();
+
+/** 兼容旧用法：等于 index.html 的顺序 */
+const DEFAULT_FILES = INDEX_FILES;
+
+/** web/js 下实际存在的脚本（用于断言 index.html 没漏/没多） */
+function onDiskFiles() {
+  return fs.readdirSync(JS_DIR).filter((f) => f.endsWith('.js')).sort();
+}
+
+/** 假定时器：只登记不执行。加载 99-boot 会真的调 boot()，
+ *  用真 setInterval 会把 node 进程挂住，也会跑出测试不想要的副作用。 */
+function makeTimers() {
+  const pending = new Map();
+  let seq = 0;
+  return {
+    pending,
+    api: {
+      setTimeout: (fn, ms) => { const id = ++seq; pending.set(id, { fn, ms, kind: 'timeout' }); return id; },
+      clearTimeout: (id) => pending.delete(id),
+      setInterval: (fn, ms) => { const id = ++seq; pending.set(id, { fn, ms, kind: 'interval' }); return id; },
+      clearInterval: (id) => pending.delete(id),
+      requestAnimationFrame: (fn) => { const id = ++seq; pending.set(id, { fn, ms: 16, kind: 'raf' }); return id; },
+      cancelAnimationFrame: (id) => pending.delete(id),
+    },
+  };
+}
+
+/** matchMedia 桩：20-pwa-boot 顶层就用它读系统深色偏好 */
+function makeMatchMedia() {
+  return (query) => ({
+    media: String(query || ''),
+    matches: false,
+    addEventListener() {}, removeEventListener() {},
+    addListener() {}, removeListener() {},
+    onchange: null,
+  });
+}
+
+function load(files = DEFAULT_FILES, opts = {}) {
+  /* 99-boot.js 顶层就一句 boot()，加载它 = 跑完整启动流程（initApp 会操作真 DOM、
+   * 发网络请求、起定时器）。它是启动器，不含可测逻辑，默认跳过。
+   * 完整性由「index.html 顺序」那条断言守，不靠执行它。 */
+  const list = opts.includeBoot ? files : files.filter((f) => f !== '99-boot.js');
   const storage = makeStorage();
+  const timers = makeTimers();
   const sandbox = {
     console,
-    setTimeout, clearTimeout, setInterval, clearInterval,
-    Date, Math, JSON, Promise, Map, Set, Array, Object, String, Number, Boolean,
-    RegExp, Error, TypeError, parseInt, parseFloat, isNaN, isFinite,
+    ...timers.api,
+    Date, Math, JSON, Promise, Map, Set, WeakMap, Array, Object, String, Number, Boolean,
+    RegExp, Error, TypeError, RangeError, parseInt, parseFloat, isNaN, isFinite,
     TextEncoder, TextDecoder, URL, URLSearchParams, Buffer,
     document: makeDocument(),
     localStorage: storage,
     navigator: { userAgent: 'node-test', mediaDevices: {}, language: 'zh-CN', onLine: true },
     location: { origin: 'http://127.0.0.1:39107', href: 'http://127.0.0.1:39107/', protocol: 'http:', host: '127.0.0.1:39107' },
     fetch: async () => { throw new Error('net disabled in unit test'); },
+    matchMedia: makeMatchMedia(),
     nativeBridge: null,
     IS_IOS: false, IS_TOUCH: false,
   };
+  /* 浏览器里 alert/confirm 是 window 的方法；20-pwa-boot 里有过 confirm 兜底 */
+  sandbox.alert = () => {};
+  sandbox.confirm = () => false;
+  sandbox.performance = { now: () => Date.now() };
+  sandbox.devicePixelRatio = 2;
+  sandbox.innerWidth = 1280;
+  sandbox.innerHeight = 800;
+  sandbox.addEventListener = () => {};
+  sandbox.removeEventListener = () => {};
+  sandbox.requestAnimationFrame = timers.api.requestAnimationFrame;
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
   sandbox.self = sandbox;
   vm.createContext(sandbox);
 
-  for (const f of files) {
+  for (const f of list) {
     const p = path.join(JS_DIR, f);
     if (!fs.existsSync(p)) throw new Error('脚本不存在: ' + f);
     const code = fs.readFileSync(p, 'utf8');
@@ -113,7 +187,10 @@ function load(files = DEFAULT_FILES) {
   const get = (name) => vm.runInContext(name, sandbox);
   const evalIn = (code) => vm.runInContext(code, sandbox);
   sandbox.__get = get;
-  return { sandbox, get, evalIn };
+  return { sandbox, get, evalIn, timers };
 }
 
-module.exports = { load, makeStorage, makeDocument, makeElement, ROOT, JS_DIR, DEFAULT_FILES };
+module.exports = {
+  load, makeStorage, makeDocument, makeElement,
+  ROOT, JS_DIR, DEFAULT_FILES, INDEX_FILES, onDiskFiles,
+};

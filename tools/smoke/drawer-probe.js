@@ -1,10 +1,10 @@
-// 60 ↔ 70 职责归位的运行时验证（2026-12-07）
+// 抽屉 / 录制 / 预约 的运行时验证（2026-12-07 起，2026-12-08 扩到拆分后）
 //
-// 谁动了谁的窝：
-//   60-rec-book.js   ← 收下「EPG 定时录制规则引擎」（原先在 70）
-//   70-epg-ai.js     ← 收下「AI 抽屉开关 + AI 会话持久化 + AI 配置键」（原先在 60）
-//   00-core.js       ← 收下 closeDrawer（原在 60，但 UI 文件不该管 mpv 覆盖层）
-//   10-mpv-pip.js    ← 新增订阅 ui:drawerClosed，负责恢复画面覆盖层
+// 这几次改动都动到「谁拥有哪个函数」：
+//   60-rec-book.js 拆成 60-rec.js（录制）+ 62-book.js（预约）+ 55-epg-picker.js（共用选择器）
+//   共用件 esc / REC_DAYS_LABEL / ruleDayMatch / hideAllDrawers 下沉 00-core.js
+//   EPG 定时规则引擎从 70 搬到 60；AI 抽屉开关与会话从 60 搬到 70
+//   closeDrawer 下沉 core，覆盖层恢复改由 10-mpv-pip 订阅 ui:drawerClosed
 //
 // 所以这里要证明三件事，而不是只看「文件能加载」：
 //   1. 五个抽屉的开关按钮还都能开、都能关（closeDrawer 换了主人）
@@ -25,10 +25,13 @@ const ok = (cond, label, extra) => {
 
 const BRIDGE = `
 window.__D = {
-  bus, EV, store, $,
-  closeDrawer, openRecDrawer, closeRecDrawer, openBookDrawer, closeBookDrawer,
+  bus, EV, store, $, state,
+  closeDrawer, hideAllDrawers,
+  fillChannelSelect, renderChannelEpgPreview,
+  openRecDrawer, closeRecDrawer, openBookDrawer, closeBookDrawer,
   openAiDrawer, closeAiDrawer,
   recRuleTick, bookTick, loadRecRules, saveRecRules, recAddRule,
+  bookQuick, loadBook, saveBook, dayLabel, renderBookList, BOOK_SEQ,
   aiChatRender, loadAiModels,
   getAiMsgs: () => aiMsgs,
   setAiMsgs: (v) => { aiMsgs = v; },
@@ -66,10 +69,13 @@ window.__D.ok = true;
     recAddRule: typeof D.recAddRule,
     aiChatRender: typeof D.aiChatRender,
     loadAiModels: typeof D.loadAiModels,
+    fillChannelSelect: typeof D.fillChannelSelect,
+    renderChannelEpgPreview: typeof D.renderChannelEpgPreview,
+    hideAllDrawers: typeof D.hideAllDrawers,
   }`);
   const missing = Object.keys(syms).filter((k) => syms[k] !== 'function');
-  ok(missing.length === 0, '搬迁的 7 个函数都在（60↔70 双向搬家）',
-    missing.length ? '缺失: ' + missing.join(', ') : '7/7');
+  ok(missing.length === 0, '搬迁与拆分后的 10 个函数都在（60/62/55/core 四方）',
+    missing.length ? '缺失: ' + missing.join(', ') : Object.keys(syms).length + '/' + Object.keys(syms).length);
 
   // 1) 抽屉事件接线：closeDrawer 现在靠 ui:drawerClosed 让播放器层恢复覆盖层
   const wires = await L(`{
@@ -135,6 +141,34 @@ window.__D.ok = true;
   ok(rule.added === rule.before + 1 && rule.stored === 1 && rule.cleaned === rule.before,
     'recAddRule 写盘 → 读回 → 清理（规则存储键未串味）',
     rule.before + ' → ' + rule.added + ' → ' + rule.cleaned);
+
+  // 6) 55-epg-picker：真的把频道塞进下拉（不只是函数存在）
+  const picker = await L(`(() => {
+    const sel = document.getElementById('ruleChannel');
+    sel.innerHTML = '';
+    window.__D.fillChannelSelect('ruleChannel');
+    return { options: sel.querySelectorAll('option').length,
+             chans: (sel._chans || []).length,
+             first: sel.querySelector('option') && sel.querySelector('option').textContent };
+  })()`);
+  ok(picker.options > 0, '55-epg-picker 填充了频道下拉（录制抽屉的定时规则用它）',
+    picker.options + ' 个 option，_' + 'chans=' + picker.chans + '，首个「' + (picker.first || '') + '」');
+
+  // 7) 62-book：预约写入 / 读回 / 清理（BOOK_SEQ 与 loadBook/saveBook 跨文件工作）
+  const booking = await L(`(() => {
+    const before = D.loadBook().length;
+    const agg = D.state.aggregated[0];
+    if (!agg) return { err: 'no channel' };
+    const now = Date.now();
+    D.bookQuick(agg, { start: now + 3600000, stop: now + 5400000, title: '__探针节目' });
+    const list = D.loadBook();
+    const got = list.filter((b) => b.title === '__探针节目');
+    D.saveBook(list.filter((b) => b.title !== '__探针节目'));
+    return { before, added: list.length, got: got.length, seq: got[0] && got[0].seq, after: D.loadBook().length };
+  })()`);
+  ok(booking.got === 1 && booking.after === booking.before,
+    '62-book 预约写盘 → 读回 → 清理（BOOK_SEQ 正常递增）',
+    booking.err ? booking.err : booking.before + ' → ' + booking.added + ' → ' + booking.after + '，seq=' + booking.seq);
 
   ok(errors.length === 0, 'pageerror 为 0', errors.length ? errors.join(' | ') : '0');
   await browser.close();

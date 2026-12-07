@@ -19,6 +19,10 @@ function escapeHtml(s) {
   }[m]));
 }
 
+/* esc 是 escapeHtml 的「空值安全」快捷版：录制/预约两张列表里有大量可能为 null 的字段，
+ * 两边都在用，所以放底层（原先定义在 60-rec-book.js，谁用谁就得引用录制模块） */
+function esc(s) { return escapeHtml(String(s == null ? '' : s)); }
+
 /* 轻提示：右下角浮出，4 秒淡出 */
 function toast(text) {
   let el = document.getElementById('toast');
@@ -70,6 +74,13 @@ function closeDrawer(id) {
   const el = $(id);
   if (el) el.hidden = true;
   bus.emit(EV.drawerClosed, id);
+}
+
+/* 关掉全部抽屉：订阅/预约/录制/AI/节目单五个抽屉同构，原先散在 60-rec-book.js，
+ * 而 80-watch、85-epggrid 只想关自己的那一个，用不到这个批处理；
+ * 真正需要「全关」的是预约到点切台（62-book），放底层谁都能用。 */
+function hideAllDrawers() {
+  ['recScrim', 'bookScrim', 'aiScrim', 'watchScrim', 'epgGridScrim'].forEach(closeDrawer);
 }
 
 const state = {
@@ -303,6 +314,17 @@ function qualTag(name) {
 }
 
 /* 频道名归一化：同一台在不同源里写法略有差异（CCTV-1 / CCTV1(720p) / CCTV1高清） */
+/* 重复周期的三档标签 + 「今天该不该跑」。录制定时规则和预约都按同一套
+ * once/all/weekday/weekend 判断，所以放底层（原名 REC_DAYS_LABEL 是历史遗留，
+ * 它其实是通用字典，不专属录制；改名会牵动 70-epg-ai，暂不动）。 */
+const REC_DAYS_LABEL = { once: '仅一次', all: '每天', weekday: '仅工作日', weekend: '仅周末' };
+function ruleDayMatch(days, date) {
+  const dow = date.getDay();
+  if (days === 'weekday') return dow >= 1 && dow <= 5;
+  if (days === 'weekend') return dow === 0 || dow === 6;
+  return true;   // once / all：不限星期（once 的一次性由 done 标记保证）
+}
+
 function normName(name) {
   return String(name || '')
     .toLowerCase()

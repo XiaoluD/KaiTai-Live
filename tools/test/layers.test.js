@@ -154,3 +154,84 @@ test('hq 历史布尔值被归一成三档字符串', () => {
   settings.hq = 'sharp'; assert.strictEqual(hqLevel(), 'sharp');
   settings.hq = keep;
 });
+
+/* ---------- 加载顺序：index.html 是唯一真相来源 ---------- */
+
+test('index.html 恰好引入 web/js 下的全部脚本，不多不少', () => {
+  const { INDEX_FILES, onDiskFiles } = require('./harness');
+  const disk = onDiskFiles();
+  const missing = disk.filter((f) => !INDEX_FILES.includes(f));
+  const extra = INDEX_FILES.filter((f) => !disk.includes(f));
+  assert.deepStrictEqual(missing, [], '这些脚本没被 index.html 引入（写了但不会加载）：' + missing.join(', '));
+  assert.deepStrictEqual(extra, [], 'index.html 引入了不存在的脚本：' + extra.join(', '));
+  assert.strictEqual(new Set(INDEX_FILES).size, INDEX_FILES.length, 'index.html 有重复引入的脚本');
+});
+
+test('加载顺序满足硬约束：谁在顶层用了总线，就必须排在总线之后', () => {
+  const { INDEX_FILES } = require('./harness');
+  const at = (f) => {
+    const i = INDEX_FILES.indexOf(f);
+    assert.ok(i >= 0, f + ' 不在 index.html 里');
+    return i;
+  };
+  // 00-core 顶层就调 store.json(...) 和 bus.setLogger(...)，必须等它们先定义
+  assert.ok(at('00-store.js') < at('00-core.js'), '00-store 必须排在 00-core 之前（core 顶层读设置）');
+  assert.ok(at('05-bus.js') < at('00-core.js'), '05-bus 必须排在 00-core 之前（core 顶层注入 logger）');
+
+  // 不拍脑袋列举，按源码判断：文件里出现顶层 cmds.on / bus.on / bus.setLogger 的，
+  // 就一定要求 05-bus 在它前面。新增文件若这么写，这条会自动为它生效。
+  const busIdx = at('05-bus.js');
+  const offenders = [];
+  for (const f of INDEX_FILES) {
+    if (f === '05-bus.js') continue;
+    const src = read(f);
+    const usesAtTop = /^(?:cmds\.on|bus\.(?:on|once|setLogger))\(/m.test(src);
+    if (usesAtTop && at(f) < busIdx) offenders.push(f);
+  }
+  assert.deepStrictEqual(offenders, [], '这些文件在顶层用了总线却排在 05-bus 之前：' + offenders.join(', '));
+
+  // 99-boot 是启动器，永远最后
+  assert.strictEqual(at('99-boot.js'), INDEX_FILES.length - 1, '99-boot 必须是最后一个脚本');
+});
+
+test('全量加载后命令登记数与 main.swift 菜单动作一致（运行期口径）', () => {
+  // 这条与 menu-wiring.js 的静态比对互补：静态比的是源码文本，
+  // 这里比的是「真的都执行到了」——某文件加载失败会让它的命令整体缺失。
+  const cmdNames = g('cmds').names();
+  assert.ok(cmdNames.length >= 30, '命令登记过少（' + cmdNames.length + '），疑似某个文件没加载成功');
+  assert.ok(cmdNames.includes('rec') && cmdNames.includes('ai') && cmdNames.includes('book'),
+    '录制 / AI / 预约三个命令缺失：' + cmdNames.join(','));
+});
+
+/* ---------- 函数级调用环：只允许白名单 ---------- */
+
+test('函数级调用环只在白名单里（文件级看不见的那一类）', () => {
+  const { analyzeFn } = require('./fn-coupling');
+  const r = analyzeFn();
+  /* 白名单（2026-12-08）：这些都是**业务上真实的回流**，不是文件边界画错。
+     1) 40-playback 的播放失败重试链：
+        playChannel → startBrowserPlay → nativeFallback → failPlayback
+        → tryNextItemOnFail → playChannel
+        重试需要返回值决定「还有没有下一条线路」，包成事件就把同步变隐式、
+        还丢掉返回值；而这是播放核心路径，改动风险远大于收益。留。
+     2) 62-book 的预约弹层：
+        renderBookGantt → openBookPop → renderBookList → renderBookGantt
+        甘特块点开详情 → 确认后重画列表 → 列表重画又重建甘特。UI 回流，同文件内。留。
+     新增任何一条都必须在这里写明原因，写不出原因就说明是设计错了。 */
+  const ALLOW = [
+    ['40-playback.js', 'armTimeout → failPlayback → tryNextItemOnFail → playChannel → startBrowserPlay → nativeFallback'],
+    ['40-playback.js', 'armTimeout → failPlayback → tryNextItemOnFail → playChannel → startBrowserPlay'],
+    ['40-playback.js', 'failPlayback → tryNextItemOnFail → playChannel → startBrowserPlay → nativeFallback'],
+    ['62-book.js', 'openBookPop → renderBookList → renderBookGantt'],
+  ];
+  const allowed = new Set(ALLOW.map(([f, c]) => f + '||' + c));
+  const unexpected = [];
+  for (const { file, cycles } of r.result) {
+    for (const c of cycles) {
+      const key = file + '||' + c.join(' → ');
+      if (!allowed.has(key)) unexpected.push(key.replace('||', ' :: '));
+    }
+  }
+  assert.deepStrictEqual(unexpected, [], '新增了函数级调用环：\n  ' + unexpected.join('\n  '));
+  assert.ok(r.total <= ALLOW.length, '环数超出白名单（' + r.total + ' > ' + ALLOW.length + '）');
+});

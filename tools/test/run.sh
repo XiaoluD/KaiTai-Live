@@ -12,6 +12,12 @@ node --test tools/test/*.test.js || FAIL=1
 # 2) 菜单接线：main.swift 的每个菜单动作都要有 cmds.on 登记。
 #    漏了不会报错，只会「菜单能点、什么都不发生」，只能靠静态比对发现。
 echo
+echo "== 文件级耦合（双向依赖应为 0 对）"
+node tools/test/coupling.js || FAIL=1
+echo
+echo "== 函数级调用环（只允许白名单）"
+node tools/test/fn-coupling.js || FAIL=1
+echo
 echo "== 菜单接线（main.swift ↔ web/js 命令登记）"
 node tools/test/menu-wiring.js || FAIL=1
 
