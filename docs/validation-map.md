@@ -73,7 +73,9 @@ bash tools/test/run.sh
 ```
 
 `tools/test/harness.js` 用 `vm` 造最小浏览器环境，**加载 web/js 下的真实源码**（不是另抄一份副本），
-因此测的就是 App 实际跑的那份代码。当前 43 例：频道名归一化 / EPG 别名 / 清单解析与回写 /
+因此测的就是 App 实际跑的那份代码。当前 53 例：频道名归一化 / EPG 别名 / 清单解析与回写 /
+token 签发契约（`livekit-token.test.js` 直接加载 `server/livekit-token/src/worker.mjs`，
+签名用 `node:crypto` 独立复算，房主凭证伪造、房间不存在、未配密钥各有断言）/
 回看 URL / 存储层 / 事件总线 / 设置写入口 / 分层契约 / 文件级零环 / 加载顺序 / 函数级环白名单 /
 命令登记数（运行期口径）/ 底层组不引用上层。
 
@@ -93,7 +95,7 @@ bash tools/test/run.sh
 耦合统计可以单独跑，看谁在跟谁互相引用：
 
 ```bash
-node tools/test/coupling.js      # 文件级：31 个文件 / 169 条边 / 0 对双向 / 0 个环
+node tools/test/coupling.js      # 文件级：32 个文件 / 172 条边 / 0 对双向 / 0 个环
 node tools/test/fn-coupling.js   # 函数级：找 2~6 节点的调用环（白名单外的会红）
 ```
 

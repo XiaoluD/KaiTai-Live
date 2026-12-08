@@ -7,6 +7,7 @@ cd "$(dirname "$0")/../.."
 FAIL=0
 
 # 1) 纯函数与分层契约
+#    其中 livekit-token.test.js 会动态 import server 侧的 ESM（worker.mjs）跑签发契约
 node --test tools/test/*.test.js || FAIL=1
 
 # 2) 菜单接线：main.swift 的每个菜单动作都要有 cmds.on 登记。

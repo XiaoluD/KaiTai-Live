@@ -10,7 +10,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     headless: true, args: ['--no-first-run'],
   });
-  const page = await (await browser.newContext()).newPage();
+  /* 2026-12-08：一起看的端点已从源码移出（见 web/js/00-config.js）。
+   * 未配置时点「一起看」只会提示、不开面板，所以这里先注入一个假端点，
+   * 让本用例继续覆盖「已配置 → 面板打开」那条正常路径。
+   * 假地址不会真发请求：本用例只点开抽屉，不点创建/加入。 */
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(() => {
+    try {
+      localStorage.setItem('kaitai-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' }));
+    } catch (_) { /* 隐私模式拒写：退化成未配置场景，下面的断言会如实失败 */ }
+  });
+  const page = await ctx.newPage();
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await sleep(2000);
 
@@ -25,9 +35,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.evaluate(() => document.getElementById('watchBtn').click());
   await sleep(300);
   const watchOk = await page.evaluate(() => document.getElementById('watchScrim').hidden === false);
-  console.log(`${watchOk ? 'OK  ' : 'FAIL'} watchBtn → watchScrim 打开`);
+  console.log(`${watchOk ? 'OK  ' : 'FAIL'} watchBtn → watchScrim 打开（已配端点）`);
+
+  /* 反过来验一次：未配端点时不许打开一个「按了必然失败」的空面板。
+     这条是 2026-12-08 新增的行为，没有它就无法区分「忘了配」和「打开坏了」。 */
+  const bareCtx = await browser.newContext();   // 不注入 ENDPOINTS
+  const bare = await bareCtx.newPage();
+  await bare.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await sleep(1800);
+  await bare.evaluate(() => document.getElementById('watchBtn').click());
+  await sleep(300);
+  const bareClosed = await bare.evaluate(() => document.getElementById('watchScrim').hidden === true);
+  console.log(`${bareClosed ? 'OK  ' : 'FAIL'} 未配端点 → 不开面板（提示而非空抽屉）`);
 
   await browser.close();
-  if (bookOk && watchOk) console.log('SMOKE OK');
+  if (bookOk && watchOk && bareClosed) console.log('SMOKE OK');
   else { console.log('SMOKE FAIL'); process.exit(1); }
 })().catch((e) => { console.error('FAIL:', e.message); process.exit(1); });

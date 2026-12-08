@@ -1,0 +1,24 @@
+# 一起看 · token 签发服务（Cloudflare Worker）
+#
+# 部署前把 LIVEKIT_URL 和 KV 的 id 换成自己的，密钥用 wrangler secret put 存，别写在这里。
+name = "kaitai-livekit-token"
+main = "src/worker.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+# LiveKit Cloud 项目地址（Project Settings → Keys 里能看到），形如：
+#   wss://abcdefghijkl.livekit.cloud
+LIVEKIT_URL = "wss://REPLACE-ME.livekit.cloud"
+# 允许跨域的来源，逗号分隔。App 内页面是 http://127.0.0.1:39107；
+# 网页版域名按需追加，别图省事写 *（否则任何站点都能拿你额度签票）。
+ALLOWED_ORIGINS = "http://127.0.0.1:39107"
+
+[[kv_namespaces]]
+# 存「房间码 → 房主身份」，同时用来判断房间是否还存在。
+# 建法见 README 第 2 步，把输出的 id 填到这里。
+binding = "ROOMS"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# LIVEKIT_API_KEY / LIVEKIT_API_SECRET 走 secret，不要写进本文件：
+#   npx wrangler secret put LIVEKIT_API_KEY
+#   npx wrangler secret put LIVEKIT_API_SECRET

@@ -46,9 +46,11 @@ setupHeaderHitTest();
    语音：房主/成员都用 LiveKit 的 audio track。此前只调了 setMicrophoneEnabled，
    从没监听 trackSubscribed / 把远端音频轨 attach 到 <audio>——所以「麦克风开了
    也没声音」。这条监听在本文件里补齐。
-   服务端只签 token（watch-svc @101.132.78.110:7882），同步全走 LiveKit DataChannel。 */
+   服务端只签 token，同步全走 LiveKit DataChannel。
+   端点不再写死在源码里（2026-12-08）：改由 00-config.js 的 ENDPOINTS.watchApi 注入，
+   源码内零 IP、零域名。换 SFU / 换 token 服务只改配置，本文件不动。 */
 const WATCH = {
-  api: 'http://101.132.78.110:7882',
+  api: ENDPOINTS.watchApi,          // '' = 未配置 → 入口禁用并提示，不回落硬编码地址
   joined: false, isHost: false, room: null,
   code: '', identity: '', micOn: false,
   mode: 'sync', sharing: false, remoteShare: false,
@@ -57,6 +59,7 @@ const WATCH = {
 };
 
 async function watchApi(path, body) {
+  if (!WATCH.api) throw new Error(ENDPOINTS.missingHint('watchApi'));
   const r = await fetch(WATCH.api + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -357,6 +360,9 @@ async function watchConnect(info) {
 }
 
 function openWatchDrawer() {
+  /* 未配端点就别打开一个「按了必然失败」的面板：直接说缺什么、怎么配。
+     比让用户点完「创建房间」再吃一个网络错误清楚得多。 */
+  if (!WATCH.api) { toast('一起看未启用：' + ENDPOINTS.missingHint('watchApi')); return; }
   try {
     $('watchScrim').hidden = false;
     mpvCall('overlay', { hidden: true });   // 收 mpv 画面层，否则盖住抽屉（与其他抽屉同款处理）

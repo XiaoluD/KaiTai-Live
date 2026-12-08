@@ -171,7 +171,7 @@ test('底层组不引用任何上层文件（拆完 00-core 后的封口）', ()
   // 2026-12-08：00-core 拆成 6 个（+ store/bus 共 8 个底层文件），互相之间有单向依赖，
   // 但**一条指向上层的边都不能有**。这条守住了，“底层”才是真的底层——
   // 而不是“目前恰好没人反过来引用它”。
-  const BASE = ['00-store.js', '05-bus.js', '00-core.js', '01-settings.js',
+  const BASE = ['00-config.js', '00-store.js', '05-bus.js', '00-core.js', '01-settings.js',
     '02-channels.js', '03-bridge.js', '04-playurl.js', '06-sources.js'];
   const leaks = [];
   for (const [k, names] of Object.entries(r.edges)) {

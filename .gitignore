@@ -15,3 +15,9 @@ dist/
 .backups/
 icon-proposals/
 *.bak-*
+
+# 部署配置：服务端点因机而异，不入库（模板见 server/livekit-token/README.md）
+web/config.js
+# Cloudflare Worker 的本地密钥与缓存
+server/livekit-token/.dev.vars
+server/livekit-token/.wrangler/

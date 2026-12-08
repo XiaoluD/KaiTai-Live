@@ -11,15 +11,18 @@ html[data-theme='light'] {
   --line-strong: #D2D5DC;
   --ink: #1D1D1F;
   --ink-2: #6E6E73;
-  --ink-3: #AEAEB2;
-  --accent: #E8590C;
+  --ink-3: #737378;            /* 原 #AEAEB2：白底仅 2.21，提亮到 4.72 */
+  --accent: #C94A08;            /* 原 #E8590C：白字仅 3.58，降到 4.70 才达 AA（2026-12-08） */
+  --on-accent: #FFFFFF;         /* accent 实心底上的文字色：亮色主题用白 */
   --accent-from: #FF9F45;
   --accent-to: #FF4E6B;
   --accent-soft: rgba(232,89,12,0.09);
   --ok: #34A853;
   --danger: #E5484D;
+  --on-danger: #FFFFFF;         /* danger 实心底上的文字色 */
   --sidebar: #EEEFF2;
-  --logo-bg: #101216;          /* 浅色主题：台标垫深底（透明底白字台标可见） */
+  --logo-bg: #101216;          /* 台标实测是「白色图案+透明底」，两套主题都得垫深底；
+                                  原暗色垫 #E8EAEE 浅底 → 白底白字，台标消失（2026-12-08 实测） */
   --card-shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.05);
   --card-shadow-hover: 0 2px 6px rgba(0,0,0,.08), 0 10px 26px rgba(0,0,0,.09);
   --player-shadow: 0 24px 60px rgba(30,34,45,.18), 0 4px 14px rgba(30,34,45,.10);
@@ -33,13 +36,14 @@ html[data-theme='dark'] {
   --line-strong: rgba(255,255,255,0.18);
   --ink: #E9ECF0;
   --ink-2: #98A2B3;
-  --ink-3: #5D6676;
-  --accent: #FF7A54;
+  --ink-3: #7E8798;            /* 原 #5D6676：暗底仅 2.98，提亮到 4.77 */
+  --accent: #FF7A54;            /* 作文字色够亮；作背景时配 --on-accent 深字 */
+  --on-accent: #0E1014;         /* 亮橙底上白字仅 2.57，深字 7.40（2026-12-08） */
   --accent-soft: rgba(255,122,84,0.15);
   --ok: #3DD68C;
   --danger: #FF5C5C;
+  --on-danger: #0E1014;         /* 亮红底上白字仅 3.03，深字 6.29 */
   --sidebar: #12151B;
-  --logo-bg: #E8EAEE;          /* 深色主题：台标垫浅底（深色字台标可见） */
   --card-shadow: none;
   --card-shadow-hover: 0 2px 6px rgba(0,0,0,.4), 0 10px 26px rgba(0,0,0,.35);
   --player-shadow: 0 24px 60px rgba(0,0,0,.5);
@@ -107,7 +111,7 @@ body {
   box-shadow: 0 1px 1px rgba(0,0,0,.03);
 }
 .btn:hover { border-color: var(--accent); color: var(--accent); }
-.btn.ok { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.ok { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn:disabled { opacity: .4; cursor: not-allowed; }
 
 /* ---------- 布局 ---------- */
@@ -128,7 +132,7 @@ body {
   height: 32px;
   margin: 0 4px 14px;
   padding: 0 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 8px;
   background: var(--surface);
   color: var(--ink);
@@ -298,7 +302,7 @@ html[data-theme='dark'] .brand-logo {
 .watch-share-tag {
   position: absolute; top: 12px; left: 12px; z-index: 5;
   padding: 5px 11px; border-radius: 8px; font-size: 12px; font-weight: 600;
-  color: #fff; background: rgba(220, 53, 69, .9); box-shadow: 0 2px 12px rgba(0,0,0,.25);
+  color: var(--on-danger); background: var(--danger); box-shadow: 0 2px 12px rgba(0,0,0,.25);
   pointer-events: none;
 }
 .watch-share-tag[hidden] { display: none; }
@@ -443,9 +447,9 @@ body.fs-mode .stage { position: relative; }
 .ctl.on.hq-sharp {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
-.ctl.on.hq-sharp .ctl-ico { color: #fff; }
+.ctl.on.hq-sharp .ctl-ico { color: var(--on-accent); }
 .ctl-ico { font-size: 13px; }
 
 .volwrap {
@@ -496,7 +500,7 @@ html[data-theme='dark'] .chan:hover { background: var(--surface-2); }
   border-radius: 5px;
   /* 台标垫底随主题切换：浅色主题深底、深色主题浅底 */
   background: var(--logo-bg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
 }
 body.compact .chan img { width: 30px; height: 20px; }
 .chan .nm {
@@ -571,7 +575,7 @@ html[data-theme='dark'] .settings { background: var(--surface); border: 1px soli
 
 .settings-section {
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 12px;
   overflow: hidden;
   transition: border-color .3s, box-shadow .3s;
@@ -648,7 +652,7 @@ html[data-theme='dark'] .settings { background: var(--surface); border: 1px soli
 .src-tag {
   font-size: 10px; font-weight: 600;
   padding: 1px 6px; border-radius: 5px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   background: var(--surface-2); color: var(--ink-3);
   white-space: nowrap;
 }
@@ -680,7 +684,7 @@ html[data-theme='dark'] .settings { background: var(--surface); border: 1px soli
   transition: all .12s;
 }
 .src-del:hover { border-color: var(--danger); color: var(--danger); }
-.src-del.armed { border-color: var(--danger); background: var(--danger); color: #fff; }
+.src-del.armed { border-color: var(--danger); background: var(--danger); color: var(--on-danger); }
 .src-add-row { border-top: 1px solid var(--line); }
 
 .src-form {
@@ -884,7 +888,7 @@ body.ios .volwrap { display: none; }
   padding: 9px 18px;
   border-radius: 999px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
@@ -910,7 +914,7 @@ body.ios .volwrap { display: none; }
   align-items: center;
   gap: 10px;
   padding: 28px 24px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 16px;
   background: var(--surface);
   box-shadow: var(--player-shadow);
@@ -980,7 +984,7 @@ body.ios .volwrap { display: none; }
   margin-top: 10px;
   margin-bottom: 14px;             /* 面板底部与窗口底缘留出呼吸空间 */
   padding: 10px 12px 16px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 12px;
   background: var(--surface);
   box-shadow: var(--card-shadow);
@@ -1002,7 +1006,6 @@ body.ios .volwrap { display: none; }
 }
 .epg-sub { font-weight: 400; font-size: 11px; color: var(--ink-3); }
 .epg-empty { font-size: 12px; color: var(--ink-3); padding: 6px 2px; }
-.epg-list { display: flex; flex-direction: column; gap: 4px; }
 
 /* 日期导航（‹ 今天 ›，XMLTV 预载窗口 6 天） */
 .epg-days {
@@ -1025,7 +1028,7 @@ body.ios .volwrap { display: none; }
   overflow-x: auto; overflow-y: hidden;
   margin-top: 8px;
   border-radius: 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   background: var(--surface);
   -webkit-overflow-scrolling: touch;
 }
@@ -1057,7 +1060,7 @@ body.ios .volwrap { display: none; }
   background: rgba(229,72,77,.15); overflow: hidden;
   border-radius: 0 0 8px 8px;
 }
-.tl-bar i { display: block; height: 100%; background: #e5484d; }
+.tl-bar i { display: block; height: 100%; background: var(--danger); }
 .tl-nowline { top: 0; bottom: 0; }
 .tl-ops {
   position: absolute; left: 4px; top: 50%;
@@ -1075,9 +1078,9 @@ body.ios .volwrap { display: none; }
   box-shadow: 0 1px 4px rgba(0,0,0,.18);
   transition: background .12s, color .12s, transform .12s;
 }
-.tl-ic:hover, .eg-ic:hover { background: var(--accent); color: #fff; transform: scale(1.08); }
+.tl-ic:hover, .eg-ic:hover { background: var(--accent); color: var(--on-accent); transform: scale(1.08); }
 .tl-ic[data-act='book']:hover, .eg-ic[data-act='book']:hover { background: var(--accent); }
-.tl-ic[data-act='rec']:hover, .eg-ic[data-act='rec']:hover { background: #e5484d; }
+.tl-ic[data-act='rec']:hover, .eg-ic[data-act='rec']:hover { background: var(--danger); color: var(--on-danger); }
 .ec-btn {
   border: none; cursor: pointer;
   font-size: 11px; line-height: 1;
@@ -1088,12 +1091,12 @@ body.ios .volwrap { display: none; }
 }
 html[data-theme='dark'] .ec-btn { background: var(--surface-2, rgba(127,127,127,.2)); }
 .ec-btn:hover { background: var(--accent-soft); color: var(--accent); }
-.ec-btn.book { background: var(--accent); color: #fff; }
-.ec-btn.book:hover { opacity: .85; background: var(--accent); color: #fff; }
+.ec-btn.book { background: var(--accent); color: var(--on-accent); }
+.ec-btn.book:hover { opacity: .85; background: var(--accent); color: var(--on-accent); }
 .ec-btn:disabled { opacity: .35; cursor: default; }
 .ec-btn.day-nav { padding: 3px 8px; }
 .epg-tag { flex: 0 0 auto; font-size: 10px; padding: 1px 6px; border-radius: 999px; margin-left: 6px; vertical-align: 1px; }
-.epg-tag.live { background: #e5484d; color: #fff; }
+.epg-tag.live { background: var(--danger); color: var(--on-danger); }
 .epg-tag.re { background: var(--accent-soft); color: var(--accent); }
 
 /* ===== 节目指南（多频道时间轴，三件套3） =====
@@ -1180,7 +1183,7 @@ html[data-theme='dark'] .ec-btn { background: var(--surface-2, rgba(127,127,127,
   cursor: pointer;
   background: var(--surface-2, rgba(127,127,127,.1));
   color: var(--ink-2);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   transition: transform .12s, box-shadow .12s, border-color .12s, background .12s;
 }
 .eg-bt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1216,7 +1219,7 @@ html[data-theme='dark'] .eg-block.now {
 .eg-block:hover .eg-ops { opacity: 1; }
 .eg-live {
   position: absolute; top: 1px; right: 5px;
-  font-size: 9px; font-weight: 600; color: #e5484d;
+  font-size: 9px; font-weight: 600; color: var(--danger);
   background: var(--surface);
   border-radius: 4px; padding: 0 3px;
   line-height: 1.5;
@@ -1224,7 +1227,7 @@ html[data-theme='dark'] .eg-block.now {
 .eg-block:hover .eg-live, .tl-block:hover .eg-live { opacity: 0; }
 .eg-nowline {
   position: absolute; top: 30px; bottom: 0; width: 2px;
-  background: #e5484d; z-index: 2;
+  background: var(--danger); z-index: 2;
   pointer-events: none;
 }
 .eg-nowline::before {
@@ -1286,7 +1289,7 @@ html[data-theme='dark'] .eg-block.now {
   padding: 0 5px;
   border-radius: 9px;
   background: var(--accent-to);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 11px; font-weight: 700;
   line-height: 18px;
   text-align: center;
@@ -1299,7 +1302,7 @@ html[data-theme='dark'] .eg-block.now {
 .rec-list { display: flex; flex-direction: column; gap: 8px; }
 .rec-empty { color: var(--ink-3); font-size: 12px; line-height: 1.7; padding: 6px 0; }
 .rec-item {
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 10px;
   padding: 10px 12px;
   background: var(--surface-2);
@@ -1355,7 +1358,7 @@ html[data-theme='dark'] .eg-block.now {
   word-break: break-word;
   cursor: text;
 }
-.ai-msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 3px; }
+.ai-msg.user { align-self: flex-end; background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 3px; }
 .ai-msg.bot { align-self: flex-start; background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-bottom-left-radius: 3px; }
 .ai-msg.dim { color: var(--ink-3); }
 .ai-rec-btn {
@@ -1373,7 +1376,7 @@ html[data-theme='dark'] .eg-block.now {
   cursor: pointer;
   transition: all .12s;
 }
-.ai-rec-btn:hover { background: var(--accent); color: #fff; }
+.ai-rec-btn:hover { background: var(--accent); color: var(--on-accent); }
 .ai-rec-btn:disabled { opacity: .6; cursor: default; }
 .ai-quick { display: flex; flex-wrap: wrap; gap: 8px; }
 .ai-quick button {
@@ -1429,7 +1432,7 @@ html[data-theme='dark'] .eg-block.now {
   transition: all .12s;
 }
 .ai-presets button:hover { border-color: var(--accent); color: var(--accent); }
-.ai-presets button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ai-presets button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .ai-test-row { display: flex; gap: 8px; }
 .ai-test-row .btn { height: 28px; padding: 0 14px; font-size: 12px; }
 .ai-test-status {
@@ -1584,7 +1587,7 @@ html[data-theme='dark'] .eg-block.now {
 .rec-acts .btn { height: 30px; }
 .rule-epg {
   margin-top: 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 10px;
   max-height: 200px;
   overflow-y: auto;

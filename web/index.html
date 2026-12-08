@@ -25,7 +25,7 @@
     <img class="auth-logo" src="./icons/icon-192.png" alt="开台直播">
     <div class="auth-title">开台直播</div>
     <div class="auth-sub">私人频道站 · 请输入访问密码</div>
-    <input id="authInput" type="password" inputmode="numeric" autocomplete="off" placeholder="访问密码">
+    <input id="authInput" aria-label="访问密码" type="password" inputmode="numeric" autocomplete="off" placeholder="访问密码">
     <button id="authBtn" class="btn">进 入</button>
     <div class="auth-err" id="authErr"></div>
   </div>
@@ -59,7 +59,7 @@
 <div class="layout">
 
   <aside class="rail">
-    <input id="q" class="rail-search" type="search" placeholder="搜索频道…" autocomplete="off">
+    <input id="q" aria-label="搜索频道或节目" class="rail-search" type="search" placeholder="搜索频道…" autocomplete="off">
 
     <div class="rail-title rail-title-sub" id="catTitle">分类</div>
     <nav class="groups" id="groups"></nav>
@@ -255,9 +255,9 @@
           <button class="btn" id="srcAddToggle">＋ 添加自定义源</button>
         </div>
         <div class="src-form" id="srcForm" hidden>
-          <input id="srcName" class="src-input" type="text" maxlength="24" autocomplete="off"
+          <input id="srcName" aria-label="源名称" class="src-input" type="text" maxlength="24" autocomplete="off"
                  placeholder="源名称，例如「我的地方台」">
-          <input id="srcUrl" class="src-input" type="url" autocomplete="off" spellcheck="false"
+          <input id="srcUrl" aria-label="m3u 链接地址" class="src-input" type="url" autocomplete="off" spellcheck="false"
                  placeholder="m3u 链接，http:// 或 https:// 开头">
           <div class="src-form-foot">
             <span class="src-msg" id="srcMsg"></span>
@@ -291,17 +291,17 @@
         </div>
         <div class="row">
           <div class="row-label">接口地址<em>OpenAI 兼容接口，如 https://api.example.com/v1</em></div>
-          <input id="aiUrl" class="src-input" type="url" autocomplete="off" spellcheck="false"
+          <input id="aiUrl" aria-label="AI 接口地址" class="src-input" type="url" autocomplete="off" spellcheck="false"
                  placeholder="https://…/v1" style="max-width:220px">
         </div>
         <div class="row">
           <div class="row-label">API Key</div>
-          <input id="aiKey" class="src-input" type="password" autocomplete="off"
+          <input id="aiKey" aria-label="AI 接口密钥" class="src-input" type="password" autocomplete="off"
                  placeholder="sk-…" style="max-width:220px">
         </div>
         <div class="row">
           <div class="row-label">模型名<em>会结合全量节目单回答，并可一键创建录制任务</em></div>
-          <input id="aiModel" class="src-input" type="text" autocomplete="off"
+          <input id="aiModel" aria-label="AI 模型名称" class="src-input" type="text" autocomplete="off"
                  placeholder="如 deepseek-chat / glm-4-flash" style="max-width:220px">
         </div>
         <div class="row">
@@ -344,7 +344,7 @@
       <div class="settings-section">
         <div class="section-label">任务列表</div>
         <div class="rec-empty" id="notifBanner" hidden style="text-align:left;line-height:1.7"></div>
-        <input id="recSearch" class="src-input" type="text" autocomplete="off"
+        <input id="recSearch" aria-label="搜索录制任务" class="src-input" type="text" autocomplete="off"
                placeholder="搜索历史录制（节目标题 / 频道名）" style="width:100%">
         <div class="rec-list" id="recList" style="margin-top:8px"></div>
         <div class="rec-empty" id="recEmpty">还没有录制任务。<br>在节目单里点「录」即可创建，或点下方立即录制。</div>
@@ -352,7 +352,7 @@
       <div class="settings-section">
         <div class="section-label">立即录制</div>
         <div class="rec-quick">
-          <input type="range" id="recDurRange" min="0" max="11" step="1" value="0">
+          <input type="range" id="recDurRange" aria-label="录制时长档位" min="0" max="11" step="1" value="0">
           <div class="rec-dur-row">
             <span class="rec-dur-label" id="recDurLabel">当前台 · 不限时长（点「停止」结束）</span>
             <button class="btn ok" id="recDurGo">开始录制</button>
@@ -370,8 +370,8 @@
             <option value="weekday">仅工作日</option>
             <option value="weekend">仅周末</option>
           </select>
-          <input id="ruleTime" type="time" class="src-input" value="20:00">
-          <input id="ruleDur" type="number" class="src-input" min="5" max="600" value="30" title="录制时长（分钟）">
+          <input id="ruleTime" aria-label="定时录制开始时间" type="time" class="src-input" value="20:00">
+          <input id="ruleDur" aria-label="录制时长（分钟）" type="number" class="src-input" min="5" max="600" value="30" title="录制时长（分钟）">
           <span class="rec-rule-unit">分钟</span>
           <button class="btn" id="ruleAddBtn">添加</button>
         </div>
@@ -429,7 +429,7 @@
             <option value="weekday">仅工作日</option>
             <option value="weekend">仅周末</option>
           </select>
-          <input id="bookTime" type="time" class="src-input" value="20:00">
+          <input id="bookTime" aria-label="预约播放时间" type="time" class="src-input" value="20:00">
           <button class="btn" id="bookAddBtn">添加</button>
         </div>
         <div class="rule-epg" id="bookEpg" hidden></div>
@@ -522,12 +522,12 @@
         </div>
         <div class="watch-sec" style="margin-top:14px">创建房间（自动成为房主）</div>
         <div class="watch-row">
-          <input id="watchNick" class="src-input" placeholder="你的昵称" maxlength="16" autocomplete="off">
+          <input id="watchNick" aria-label="昵称" class="src-input" placeholder="你的昵称" maxlength="16" autocomplete="off">
           <button class="btn ok" id="watchCreate">创建房间</button>
         </div>
         <div class="watch-sec" style="margin-top:14px">加入房间（输入 6 位房间码）</div>
         <div class="watch-row">
-          <input id="watchCode" class="src-input" placeholder="房间码，如 CAAT8S" maxlength="6" autocomplete="off" style="text-transform:uppercase">
+          <input id="watchCode" aria-label="房间码" class="src-input" placeholder="房间码，如 CAAT8S" maxlength="6" autocomplete="off" style="text-transform:uppercase">
           <button class="btn ok" id="watchJoin">加入</button>
         </div>
         <div class="ai-hint" id="watchHint"></div>
@@ -548,7 +548,7 @@
         <div class="watch-sec">聊天</div>
         <div class="watch-chat" id="watchChat"></div>
         <div class="watch-row" style="margin-top:8px">
-          <input id="watchMsg" class="src-input" placeholder="说点什么…" maxlength="200" autocomplete="off">
+          <input id="watchMsg" aria-label="聊天消息" class="src-input" placeholder="说点什么…" maxlength="200" autocomplete="off">
           <button class="btn ok" id="watchSend">发送</button>
         </div>
       </div>
@@ -560,6 +560,7 @@
 <!-- 加载顺序以此处为准，文件名的数字只是粗排序提示。
      00-core 那一组按依赖分层：core(状态/UI原语) → settings → channels → bridge → playurl → sources，
      组间单向，谁在下面谁先加载。改顺序前先看 tools/test/layers.test.js 的三条顺序断言。 -->
+<script src="./js/00-config.js"></script>
 <script src="./js/00-store.js"></script>
 <script src="./js/05-bus.js"></script>
 <script src="./js/00-core.js"></script>

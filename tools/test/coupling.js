@@ -214,14 +214,16 @@ function computeScc() {
  *  MAX_CYCLES 是防御，正常项目不会有这么多。 */
 const CYCLE_MAX_LEN = 6;
 const CYCLE_LIMIT = 200;
+let cyclesTruncated = false;     // 触到 CYCLE_LIMIT 后置位，由 report 明确告知（别再静默截断）
 function computeCycles() {
   const g = buildGraph();
   const found = new Map();
+  cyclesTruncated = false;
   for (const start of files) {
     const path = [start];
     const inPath = new Set([start]);
     (function walk(cur) {
-      if (found.size >= CYCLE_LIMIT) return;
+      if (found.size >= CYCLE_LIMIT) { cyclesTruncated = true; return; }
       for (const w of g.get(cur)) {
         if (w === start && path.length >= 2) {
           const key = [...path].sort().join('|');
@@ -238,12 +240,15 @@ function computeCycles() {
 }
 
 function analyze() {
+  const sccs = computeScc();
+  const cycles = computeCycles();          // 顺带设置 cyclesTruncated，故先求值
   return {
     files,
     edgeCount: edges.size,
     bidir: computeBidir(),
-    sccs: computeScc(),
-    cycles: computeCycles(),
+    sccs,
+    cycles,
+    cyclesTruncated,
     dup,
     edges: Object.fromEntries([...edges].map(([k, v]) => [k, [...v]])),
   };
@@ -254,8 +259,10 @@ function report() {
   console.log('=== 文件数 ' + r.files.length + '，单向引用边 ' + r.edgeCount + '，双向依赖对 ' + r.bidir.length);
   console.log('=== 强连通分量（>1 节点 = 真环，含 3+ 节点）：' + r.sccs.length + ' 个');
   r.sccs.forEach((c) => console.log('  [' + c.length + '] ' + c.join(' ↔ ')));
-  console.log('=== 简单环（2~' + CYCLE_MAX_LEN + ' 节点）：' + r.cycles.length + ' 个');
-  r.cycles.forEach((c) => console.log('  ' + c.join(' → ')));
+  console.log('=== 简单环（2~' + CYCLE_MAX_LEN + ' 节点）：' + r.cycles.length + ' 个'
+    + (r.cyclesTruncated ? '（已触及上限 ' + CYCLE_LIMIT + '，可能还有未列出）' : ''));
+  // 补回落点箭头：只写 01 → 02 → 03 时读者要靠常识补全，报告本身看不出是环
+  r.cycles.forEach((c) => console.log('  ' + c.join(' → ') + ' → ' + c[0]));
   if (r.dup.length) {
     console.log('\n=== 同名声明（跨文件重名，需要合并或改名）');
     r.dup.forEach((d) => console.log('  ' + d));
