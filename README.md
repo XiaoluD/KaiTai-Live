@@ -1,6 +1,6 @@
 # 开台直播 · KaiTai Live
 
-![version](https://img.shields.io/badge/version-1.7.0-blue) ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey) ![license](https://img.shields.io/badge/license-GPL--2.0-green)
+![version](https://img.shields.io/github/v/release/XiaoluD/KaiTai-Live) ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey) ![license](https://img.shields.io/badge/license-GPL--2.0-green)
 
 内置 libmpv 播放内核的网络电视直播客户端。点开频道就出画面——无广告、无依赖、关窗即释放资源。
 
@@ -15,8 +15,8 @@
 | ⏺ **定时录制** | 按节目单对齐（±2 分钟掐头去尾），四种重复模式；字节级流拷贝零转码，可选 HEVC 硬压；已开播自动补录 |
 | ⏰ **预约播放** | 甘特时间线预约节目，到点自动切台；冲突最新优先，已完结自动清理 |
 | 🔍 **节目搜索** | 同时搜频道名与节目名，命中标注「正在播 / 即将播」 |
-| 🖥 **一起看** | 房间码邀请好友连麦同看，进房自动跟上房主的画面进度；多线路频道成员可自选线路（2/3 号线同样能看） |
-| 🚀 **播放体验** | 同名线路聚合一键换线、央视台号自然排序、收藏置顶、画质增强、应用内自动更新 |
+| 🖥 **一起看** | 房间码邀请好友同看：跟随切台（房主换台全员自动跟上，可关自动跟随手动跟）、视频通话与连麦、屏幕共享（桌面 / 窗口 / 应用），可弹出独立会议窗；多线路频道成员可自选线路（2/3 号线同样能看） |
+| 🚀 **播放体验** | 同名线路聚合一键换线、央视台号自然排序、收藏置顶、画质增强、应用内自动更新；央视频线路瞬时故障自动换票重连，失败时透出中继真实原因 |
 
 ## 📺 节目单（EPG）
 
@@ -54,24 +54,47 @@
 
 到 [Releases](https://github.com/XiaoluD/KaiTai-Live/releases/latest) 下载对应平台压缩包，解压即用。应用内「设置 → 关于」支持检查更新与静默升级。
 
-## 🛠 构建
+## 🛠 构建与发版
 
 ```bash
-# macOS（arm64，产出 dist/kaitai-full-arm64.zip）
-./scripts/release.sh
+# 正常发版：打 tag 推送即触发 GitHub Actions 自动构建并发布 Release
+git tag v1.9.1 && git push origin v1.9.1          # macOS → kaitai-full-arm64.zip
+git tag windows-1.9.1 && git push origin windows-1.9.1   # Windows 用独立 tag
 
-# 打 tag 推送即触发 GitHub Actions 自动构建双平台 Release
-git tag v1.6.7 && git push origin v1.6.7
+# 本地构建（产出 mac-app/build/开台直播.app）
+./mac-app/build.sh
+APP_VERSION=9.9.9 ./mac-app/build.sh   # 本地验证用：版本压过线上，防 App 自更新回滚旧包
+
+# 离线手工出包（CI 不可用时备用）：./scripts/release.sh
 ```
+
+测试：
+
+```bash
+bash tools/test/run.sh        # 单测 + 分层耦合闸门（已固定 TZ=Asia/Shanghai）
+bash tools/smoke/run-all.sh   # 页面冒烟：health / buttons / perf
+```
+
+## 📚 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/HANDBOOK.html](docs/HANDBOOK.html) | **完整手册**：架构 + UI 契约 + 验证地图 + 代码说明四合一 |
+| [docs/CODEMAP.html](docs/CODEMAP.html) | 代码说明：32 个脚本逐文件批注、关键机制、二次开发注意事项 |
+| [docs/architecture.md](docs/architecture.md) | 架构契约：前端分层、JSBridge、构建与版本 |
+| [docs/ui-contract.md](docs/ui-contract.md) | UI 契约：抽屉、主题、对比度基线 |
+| [docs/validation-map.md](docs/validation-map.md) | 验证地图：测试清单、发版清单、已知坑位 |
 
 ## 🗂 数据与更新
 
 - 用户数据：macOS `~/Library/Application Support/IPTVWeb/playlists/`，Windows 在程序目录 `web/playlists/`；收藏 / 最近观看存 `user-prefs.json`，升级不受影响
 - 频道清单走服务端静默同步（启动或菜单「更新播放源」按频道集合 diff 落盘）
+- 「一起看」服务地址在 设置 › 服务端点 填写（源码零硬编码，留空则该功能停用；也支持部署时注入）
 
 ## ⚠️ 已知限制
 
 - 频道可播性依赖上游，失效属 IPTV 固有属性；「更新播放源」可重新拉取清单
+- Windows 版基于 WebView2，连麦麦克风权限暂未开放
 - 合规：清单为公开网络收集，仅供个人自用，不得商用或对外分发
 
 ## License
