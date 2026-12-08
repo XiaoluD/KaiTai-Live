@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+/* 词汇表静态闸门（UI 审计步4，2026-12-09，仿 menu-wiring.js 的纯静态比对思路）。
+ *
+ * 治什么病：规范（DESIGN.md）写在纸上没人执行——字号 14 档（规范 6 档）、圆角 19 档
+ * （规范 4 档）、styles.css 区外 40 处裸 hex、未定义 token 渲染 unset、动效超 180ms。
+ * 这些都不报错、只是"不像一个 app"，测试网兜不住，只能靠静态比对。
+ *
+ * Ratchet（棘轮）模式：每类违规数与内嵌 BASELINE 比，**只许少、不许多**——
+ * 步3 逐处归位后把基线数字改小（清零后本文件可收紧为硬卡 0）。
+ * 新增一处违规 → FAIL 并列出行号；减少 → OK 并提示可下调基线。
+ *
+ * 用法: node tools/test/tokens.lint.js     （挂 tools/test/run.sh 第 5 段）
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..', '..');
+const CSS = fs.readFileSync(path.join(ROOT, 'web', 'styles.css'), 'utf8');
+
+/* DESIGN.md 规范档位（步2 扩 token 后引用应逐步换成 var，数字档位是最后防线） */
+const FS_OK = new Set([11, 12, 13, 14, 15, 17]);          // typography 六档
+const RADIUS_OK = new Set([10, 14, 16]);                   // button/card/player（pill=999/50% 另行豁免）
+const DUR_MAX_MS = 180;                                    // 组件规则 6：120–180ms
+
+/* 当前基线（2026-12-09 步4 上线时的实测存量）。只许下降：归位一处就把对应数字改小。 */
+const BASELINE = {
+  undefinedVar: 0,   // P0 类：var(--x) 无定义（步1 已清零，硬卡）
+  rawHex: 34,        // 步3 归位后调小
+  offScaleFont: 19,  // 步3 收敛后调小
+  offScaleRadius: 55,// 步3 收敛后调小
+  overlongDur: 10,   // 步3 收敛后调小
+};
+
+const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+const lines = stripComments(CSS).split('\n');
+
+/* ---- 1) 未定义 token：var(--x) 必须有 --x: 定义（fallback 不算定义） ---- */
+const defined = new Set();
+for (const l of lines) {
+  for (const m of l.matchAll(/(--[\w-]+)\s*:/g)) defined.add(m[1]);
+}
+const undefVar = [];
+lines.forEach((l, i) => {
+  for (const m of l.matchAll(/var\(\s*(--[\w-]+)/g)) {
+    if (!defined.has(m[1])) undefVar.push({ line: i + 1, tok: m[1], src: l.trim().slice(0, 90) });
+  }
+});
+
+/* ---- 2) 区外裸 hex：`值: #hex` 形态且该行不是 token 定义行 ---- */
+const rawHex = [];
+lines.forEach((l, i) => {
+  if (/--[\w-]+\s*:/.test(l)) return;                 // token 定义行（:root/dark 色板）豁免
+  for (const m of l.matchAll(/:\s*(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})(?![0-9a-zA-Z])/g)) {
+    rawHex.push({ line: i + 1, val: m[1], src: l.trim().slice(0, 90) });
+  }
+});
+
+/* ---- 3) 档外 font-size ---- */
+const offFont = [];
+lines.forEach((l, i) => {
+  for (const m of l.matchAll(/font-size:\s*(\d+)px/g)) {
+    if (!FS_OK.has(+m[1])) offFont.push({ line: i + 1, val: m[1] + 'px', src: l.trim().slice(0, 90) });
+  }
+});
+
+/* ---- 4) 档外 border-radius（999px/50%/0 豁免） ---- */
+const offRadius = [];
+lines.forEach((l, i) => {
+  if (!/border-radius\s*:/.test(l)) return;
+  for (const m of l.matchAll(/border-radius\s*:([^;]+)/g)) {
+    for (const n of m[1].matchAll(/(\d+)px/g)) {
+      const v = +n[1];
+      if (v !== 0 && v !== 999 && !RADIUS_OK.has(v)) offRadius.push({ line: i + 1, val: v + 'px', src: l.trim().slice(0, 90) });
+    }
+  }
+});
+
+/* ---- 5) 超限动效时长（ms 与 s 都换算；只查 transition/animation 声明行） ---- */
+const overDur = [];
+lines.forEach((l, i) => {
+  if (!/(transition|animation)\s*:/.test(l)) return;
+  for (const m of l.matchAll(/(\d*\.?\d+)(ms|s)\b/g)) {
+    const ms = m[2] === 'ms' ? +m[1] : +m[1] * 1000;
+    if (ms > DUR_MAX_MS + 0.001) overDur.push({ line: i + 1, val: m[1] + m[2], src: l.trim().slice(0, 90) });
+  }
+});
+
+/* ---- 汇总比对 ---- */
+const checks = [
+  ['undefinedVar', '未定义 var(--x)（P0 硬卡）', undefVar],
+  ['rawHex', '区外裸 hex', rawHex],
+  ['offScaleFont', '档外 font-size（规范 11/12/13/14/15/17）', offFont],
+  ['offScaleRadius', '档外 border-radius（规范 10/14/16）', offRadius],
+  ['overlongDur', '超限动效（>180ms）', overDur],
+];
+
+console.log('== 词汇表静态闸门（ratchet：每类只许少、不许多）');
+let fail = 0;
+for (const [key, label, hits] of checks) {
+  const base = BASELINE[key];
+  const over = hits.length > base;
+  if (over) fail = 1;
+  console.log(`${over ? 'FAIL' : 'OK  '} ${label}: ${hits.length}（基线 ${base}）${hits.length < base ? '  ← 可下调基线' : ''}`);
+  if (over || process.env.TOKENS_LINT_VERBOSE) {
+    for (const h of hits.slice(0, 12)) console.log(`       L${h.line}: ${h.val || h.tok}  ${h.src}`);
+    if (hits.length > 12) console.log(`       … 其余 ${hits.length - 12} 条`);
+  }
+}
+console.log(fail ? 'TOKENS-LINT: FAIL（新增违规，归位后再提交）' : 'TOKENS-LINT: OK');
+process.exit(fail);
