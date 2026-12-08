@@ -87,7 +87,9 @@
   <main class="stage">
     <div class="screen" id="screen">
       <video id="video" playsinline></video>
-      <!-- 一起看·共享画面：成员端在此渲染房主的播放器画面 -->
+      <!-- 视频通话 PiP 小窗：开摄像头的人浮在节目画面上（原型第 3 屏），可拖拽 -->
+      <div id="watchFloat" hidden></div>
+      <!-- 一起看·共享画面：成员端在此渲染房主的播放器画面（解耦路线，保留兼容） -->
       <video id="watchShareVideo" playsinline hidden></video>
       <div class="watch-share-tag" id="watchShareTag" hidden>一起看 · 房主画面</div>
       <div class="play-state" id="playState"><div class="badge" id="playStateBadge"></div></div>
@@ -95,6 +97,20 @@
         <div class="ov-title">选一个频道开始</div>
         <div class="ov-sub">视频流由本机直连源站，不经任何中转</div>
       </div>
+    </div>
+
+    <div id="watchBar" hidden>
+      <button id="watchBarMic" class="wb-btn" title="麦克风">🎙 开麦</button>
+      <button id="watchBarCam" class="wb-btn" title="摄像头">📷</button>
+      <button id="watchBarShare" class="wb-btn" title="共享屏幕：先尝试直接抓本应用画面，抓不了会弹系统选择器">🖥 共享</button>
+      <span class="wb-members" id="watchBarMembers" title="点击打开面板看成员列表"></span>
+      <span style="flex:1"></span>
+      <label class="wb-duck" title="说话降背景音：有人说话时节目音量降到该比例，0%=关闭避让">
+        背景音<input type="range" id="watchDuckPct" min="0" max="100" step="5"><span id="watchDuckPctV">30%</span>
+      </label>
+      <button id="watchBarLink" class="wb-btn" title="复制邀请链接">🔗</button>
+      <button id="watchBarPanel" class="wb-btn" title="打开一起看面板（成员/聊天/跟随/设备测试）">☰ 面板</button>
+      <button id="watchBarLeave" class="wb-btn danger" title="离开房间">离开</button>
     </div>
 
     <div class="nowbar">
@@ -531,23 +547,22 @@
       </button>
     </div>
     <div class="settings-body">
-      <!-- 未加入态：创建或加入 -->
+      <!-- 未加入态：原型第 2 屏——两种模式二选一（默认跟随） -->
       <div id="watchLobby">
-        <div class="watch-sec">观看模式</div>
-        <div class="watch-modes" id="watchModes">
-          <button class="watch-mode on" data-mode="sync" id="watchModeSync">
-            <b>同步播放</b><span>各自拉源，房主切台跟随</span>
-          </button>
-          <button class="watch-mode" data-mode="share" id="watchModeShare">
-            <b>共享画面</b><span>看房主本机播放器画面</span>
-          </button>
+        <div class="watch-sec">发起一起看</div>
+        <div class="watch-mode-card sel" id="watchModeFollow">
+          <b>① 一起跟随看 <span class="tag-g">好友装了开台 App 时推荐</span></b>
+          <p>朋友各自用自己的开台拉流，你换台他自动跟随，可语音聊天。朋友需要装有开台 App。</p>
         </div>
-        <div class="watch-sec" style="margin-top:14px">创建房间（自动成为房主）</div>
-        <div class="watch-row">
+        <div class="watch-mode-card" id="watchModeShare">
+          <b>② 共享我的屏幕 <span class="tag-o">好友没装 App / 用 iPad 时推荐</span></b>
+          <p>把你的画面（开台窗口 / 其他窗口 / 桌面）直接推给朋友，朋友用浏览器链接就能看，无需装 App。</p>
+        </div>
+        <div class="watch-row" style="margin-top:10px">
           <input id="watchNick" aria-label="昵称" class="src-input" placeholder="你的昵称" maxlength="16" autocomplete="off">
-          <button class="btn ok" id="watchCreate">创建房间</button>
+          <button class="btn ok" id="watchCreate">创建房间并邀请</button>
         </div>
-        <div class="watch-sec" style="margin-top:14px">加入房间（输入 6 位房间码）</div>
+        <div class="watch-sec" style="margin-top:16px">或加入房间（输入 6 位房间码）</div>
         <div class="watch-row">
           <input id="watchCode" aria-label="房间码" class="src-input" placeholder="房间码，如 CAAT8S" maxlength="6" autocomplete="off" style="text-transform:uppercase">
           <button class="btn ok" id="watchJoin">加入</button>
@@ -555,24 +570,44 @@
         <div class="ai-hint" id="watchHint"></div>
         <div class="ai-test-status" style="margin-top:10px">房间最多 8 人。语音连麦建议戴耳机，避免回声。文字聊天与切台同步走服务器中继。</div>
       </div>
-      <!-- 已加入态 -->
+      <!-- 已加入态（原型第 3 屏）：控制全在底部通话条，抽屉只留信息区——
+          房间码小字 + 撤销链接 / 成员 / 跟随 / 聊天；摄像头在 PiP 小窗、共享在通话条 -->
       <div id="watchRoom" hidden>
-        <div class="watch-room-head">
-          <div class="watch-code" id="watchCodeBig">—</div>
-          <button class="btn" id="watchCopy">复制邀请</button>
-          <button class="btn ok" id="watchMic">开麦克风</button>
-          <button class="btn" id="watchShare" hidden>共享画面</button>
-          <button class="btn danger" id="watchLeave">离开</button>
+        <div class="watch-room-sub">
+          房间 <b id="watchCodeBig">—</b>
+          <button class="btn" id="watchRotate" title="撤销旧邀请链接（已发出去的链接会失效）" hidden>撤销链接</button>
+          <button class="btn danger" id="watchLeave">离开房间</button>
         </div>
-        <div class="watch-sec" id="watchModeSec">观看模式：同步播放（各自拉源，房主切台跟随）</div>
-        <div class="watch-sec">成员</div>
+        <!-- 屏幕共享画面区（整宽，点它放大到主屏）；摄像头画面浮在主界面 PiP 小窗 -->
+        <div class="watch-stage" id="watchStage" hidden></div>
+        <div class="watch-sec" id="watchModeSub">成员（房主切台，全员跟随）</div>
         <div class="watch-members" id="watchMembers"></div>
-        <div class="watch-sec">聊天</div>
+        <!-- 跟随区：成员可见。显示房主在看什么、可手动跟上、可关自动跟随、同台多线路自选 -->
+        <div class="watch-sec" id="watchFollowSec" hidden style="margin-top:12px">跟随房主</div>
+        <div class="watch-follow" id="watchFollow" hidden>
+          <div class="watch-follow-name" id="watchFollowName">—</div>
+          <button class="btn ok" id="watchFollowGo">跟上</button>
+          <button class="btn" id="watchFollowAuto">自动跟随：开</button>
+        </div>
+        <div class="watch-routes" id="watchRoutes" hidden></div>
+        <div class="watch-sec" style="margin-top:12px">聊天</div>
         <div class="watch-chat" id="watchChat"></div>
         <div class="watch-row" style="margin-top:8px">
-          <input id="watchMsg" aria-label="聊天消息" class="src-input" placeholder="说点什么…" maxlength="200" autocomplete="off">
+          <textarea id="watchMsg" aria-label="聊天消息" class="src-input" rows="3" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）" maxlength="200"></textarea>
           <button class="btn ok" id="watchSend">发送</button>
         </div>
+      </div>
+      <!-- 设备测试：进房前先验麦克风和摄像头，两种状态（大厅/已进房）下都可用 -->
+      <div id="watchTest">
+        <div class="watch-sec" style="margin-top:14px">设备测试</div>
+        <div class="watch-test-row">
+          <button class="btn" id="watchTestMic">测试麦克风</button>
+          <div class="watch-meter"><div class="watch-meter-fill" id="watchTestLevel"></div></div>
+        </div>
+        <div class="watch-test-row" style="margin-top:8px">
+          <button class="btn" id="watchTestCam">测试摄像头</button>
+        </div>
+        <video id="watchTestPreview" class="watch-test-preview" hidden playsinline muted></video>
       </div>
     </div>
   </div>

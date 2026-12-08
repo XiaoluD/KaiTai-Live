@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开台 · 一起看</title>
+<script src="./vendor/livekit-client.umd.js"></script>
+<style>
+  :root{
+    --win:#f6f7f9; --line:#e3e6eb; --txt:#1d2330; --sub:#8a93a5;
+    --blue:#2f6bff; --blue-d:#1f53d6; --red:#e5484d; --green:#18a058;
+    --btn:#eef0f4; --btn-txt:#3c4356;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--win); color:var(--txt); display:flex; flex-direction:column; overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font-family:inherit;}
+  /* ===== 顶栏：开台 · 一起看 — 房间 A8K2（3 人） ===== */
+  header{flex:none; display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); background:#fff;}
+  header .dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:none;}
+  header .t{font-weight:600;}
+  header .code{font-family:ui-monospace,monospace; background:var(--win); border:1px solid var(--line); border-radius:6px; padding:1px 8px; cursor:pointer;}
+  header .code:hover{border-color:var(--blue); color:var(--blue);}
+  header .n{margin-left:auto; color:var(--sub); font-size:12px;}
+  .hbtn{border:1px solid var(--line); background:#fff; border-radius:6px; padding:3px 10px; cursor:pointer; font-size:12px; color:var(--btn-txt);}
+  .hbtn:hover{border-color:var(--blue); color:var(--blue);}
+  /* ===== 主体 ===== */
+  main{flex:1; display:flex; min-height:0;}
+  .stage-wrap{flex:1; display:flex; flex-direction:column; min-width:0; background:#11151d;}
+  .stage{flex:1; position:relative; min-height:0; overflow:hidden; background:#11151d;}
+  /* 舞台单元容器：所有 .cell 永远挂在这里，布局只用 CSS class/行内样式切换，
+     绝不把 <video> 在 DOM 间移动——WKWebView 对移出/重挂/游离 DOM 的 video 会停画 */
+  #cells{position:absolute; inset:0; z-index:1;}
+  .cell{position:absolute; right:12px; bottom:12px; width:168px; aspect-ratio:16/9; background:#000; border-radius:8px; overflow:hidden; border:1px solid rgba(255,255,255,.16); box-shadow:0 4px 16px rgba(0,0,0,.35); z-index:3;}
+  .cell video{width:100%; height:100%; object-fit:cover; display:block; background:#000;}
+  .cell .who{position:absolute; left:8px; bottom:6px; color:#fff; font-size:11px; text-shadow:0 1px 2px rgba(0,0,0,.7); z-index:2;}
+  .cell .who i{font-style:normal; opacity:.85;}
+  /* 谁在说话：tile 亮边（三处联动：tile / 参会者列表 / 胶片条同一数据源） */
+  .cell.speaking{border-color:#4c8dff; box-shadow:0 0 0 2px rgba(76,141,255,.65), 0 4px 16px rgba(0,0,0,.35);}
+  /* 主画面：填充舞台 */
+  .cell.is-main{position:absolute; inset:0; width:auto; aspect-ratio:auto; right:auto; bottom:auto; left:auto; top:auto; border-radius:0; border:none; box-shadow:none; z-index:1;}
+  .cell.is-main video{object-fit:contain;}
+  .cell.is-main .who{top:8px; bottom:auto;}
+  /* 本地预览小窗（房主自己）：右上角，永远可见（除非它自己就是主画面） */
+  .cell.is-self{box-shadow:0 0 0 2px rgba(47,107,255,.7), 0 4px 16px rgba(0,0,0,.4);}
+  /* 全宫格：容器转 flex，单元格静态流 */
+  .stage.grid #cells{position:absolute; inset:0; display:flex; flex-wrap:wrap; gap:6px; padding:6px; align-content:center; justify-content:center; z-index:2;}
+  .stage.grid .cell{position:static; width:calc(50% - 3px); aspect-ratio:16/9; border:1px solid rgba(255,255,255,.16); box-shadow:none;}
+  .stage.grid .cell.speaking{border-color:#4c8dff; box-shadow:0 0 0 2px rgba(76,141,255,.65);}
+  /* 空态 / 角标 / 布局切换 */
+  .empty{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#5b6474; gap:6px; z-index:2;}
+  .empty .ic{font-size:44px; opacity:.8;}
+  .empty .sub{font-size:12px; color:#4a5262;}
+  /* 共享信息条：● 共享中 · 共享内容：整个桌面  更换 › */
+  .sharebar{position:absolute; left:12px; bottom:12px; z-index:4; display:none; align-items:center; gap:8px; background:rgba(0,0,0,.62); color:#fff; font-size:12px; border-radius:8px; padding:5px 12px;}
+  .sharebar.on{display:flex;}
+  .sharebar .live{color:#ff5b5b; animation:blink 1.6s infinite;}
+  .sharebar .chg{color:#bcd2ff; cursor:pointer; user-select:none; padding:1px 6px; border-radius:5px;}
+  .sharebar .chg:hover{background:rgba(76,141,255,.4); color:#fff;}
+  @keyframes blink{50%{opacity:.35;}}
+  .swap{position:absolute; top:12px; right:12px; z-index:5; background:rgba(0,0,0,.6); color:#fff; font-size:12px; border-radius:6px; padding:4px 12px; cursor:pointer; user-select:none; display:flex; align-items:center; gap:6px;}
+  .swap:hover{background:rgba(47,107,255,.85);}
+  .swap svg{width:14px;height:14px;}
+  .fsbtn{position:absolute; top:12px; right:96px; z-index:5; background:rgba(0,0,0,.6); color:#fff; border:none; font-size:12px; border-radius:6px; padding:5px 10px; cursor:pointer; display:flex; align-items:center; gap:4px;}
+  .fsbtn:hover{background:rgba(47,107,255,.85);}
+  .fsbtn svg{width:14px;height:14px;}
+  /* 布局菜单（▾ 胶片条/右侧栏/全宫格） */
+  .lay-pop{position:fixed; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px rgba(20,25,40,.18); padding:6px; display:none; z-index:20; min-width:140px;}
+  .lay-pop.on{display:block;}
+  .lay-pop div{padding:8px 14px; font-size:13px; border-radius:6px; cursor:pointer; white-space:nowrap; color:var(--txt); display:flex; align-items:center; gap:8px;}
+  .lay-pop div:hover{background:var(--win); color:var(--blue);}
+  .lay-pop div.on{color:var(--blue); font-weight:600;}
+  .lay-pop div .ck{width:14px; font-size:11px;}
+  /* 全屏悬浮层（屏幕12）：tile 可拖拽、可单个关 */
+  .stage.fs .cell{cursor:grab;}
+  .stage.fs .cell:active{cursor:grabbing;}
+  .cell .x{position:absolute; top:2px; right:2px; width:18px; height:18px; border-radius:50%; background:rgba(0,0,0,.55); color:#fff; font-size:11px; line-height:18px; text-align:center; cursor:pointer; display:none; z-index:3;}
+  .cell .x:hover{background:var(--red);}
+  .stage.fs .cell:not(.is-main) .x{display:block;}
+  /* pin 锁定标：手动点选了主画面时出现，提醒"新共享不会自动抢主画面" */
+  .cell .pin{position:absolute; top:6px; right:8px; z-index:2; font-size:12px; color:#fff; background:rgba(0,0,0,.55); border-radius:6px; padding:1px 6px; display:none;}
+  .cell .pin.on{display:block;}
+  .stage.fs .sharebar{bottom:64px;}
+  /* 收起态：视频收成右侧细条只露名字（共享全屏）。主画面不收。 */
+  .stage.fs-collapsed .cell:not(.is-main) video{display:none;}
+  .stage.fs-collapsed .cell:not(.is-main){width:44px !important; height:auto !important; min-height:44px; aspect-ratio:auto; border-radius:8px;}
+  .stage.fs-collapsed .cell:not(.is-main) .who{position:static; display:block; text-align:center; padding:14px 2px; font-size:10px; writing-mode:vertical-rl;}
+  .collapse-btn{position:absolute; top:44px; right:12px; z-index:5; background:rgba(0,0,0,.6); color:#fff; border:none; font-size:12px; border-radius:6px; padding:5px 10px; cursor:pointer; display:none;}
+  .stage.fs .collapse-btn{display:block;}
+  /* 胶片条里的「邀请开视频」占位 */
+  .invite-cam{position:absolute; z-index:3; border:1px dashed rgba(255,255,255,.35); color:rgba(255,255,255,.75); border-radius:8px; display:none; align-items:center; justify-content:center; font-size:12px; cursor:pointer; background:rgba(0,0,0,.25); user-select:none;}
+  .invite-cam:hover{border-color:#4c8dff; color:#fff;}
+  /* ===== 右栏 ===== */
+  aside{flex:none; width:250px; border-left:1px solid var(--line); background:#fff; display:flex; flex-direction:column; min-height:0;}
+  aside .tabs{display:flex; border-bottom:1px solid var(--line);}
+  aside .tabs div{flex:1; text-align:center; padding:8px 0; font-size:13px; color:var(--sub); cursor:pointer; user-select:none;}
+  aside .tabs div.on{color:var(--blue); font-weight:600; box-shadow:inset 0 -2px 0 var(--blue);}
+  aside .pane{flex:1; overflow-y:auto; padding:8px 10px; display:none;}
+  aside .pane.on{display:block;}
+  .p{display:flex; align-items:center; gap:8px; padding:6px 2px; font-size:13px; border-bottom:1px solid #f0f2f5; border-radius:6px;}
+  .p.speaking{background:#eef4ff;}
+  .p .av{width:26px;height:26px;border-radius:50%;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;flex:none;}
+  .p .st{margin-left:auto; color:var(--sub); font-size:12px; display:flex; gap:2px;}
+  .p .st svg{width:14px;height:14px;}
+  .chat-line{padding:4px 0; font-size:13px; word-break:break-word;}
+  .chat-line b{color:var(--blue); font-weight:600;}
+  .chat-line.sys{color:var(--sub); font-size:12px;}
+  .chat-input{flex:none; display:flex; gap:6px; padding:8px 10px; border-top:1px solid var(--line);}
+  .chat-input textarea{flex:1; border:1px solid var(--line); border-radius:6px; padding:5px 8px; font-size:13px; outline:none; resize:none; font-family:inherit; line-height:1.4;}
+  .chat-input textarea:focus{border-color:var(--blue);}
+  .chat-input button{border:none; background:var(--blue); color:#fff; border-radius:6px; padding:5px 12px; cursor:pointer; align-self:flex-end;}
+  /* ===== 底部控制条（扁平化圆形按钮） ===== */
+  footer{flex:none; display:flex; align-items:center; justify-content:center; gap:22px; padding:12px; border-top:1px solid var(--line); background:#fff;}
+  .cb{background:none; border:none; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:4px; color:var(--sub); min-width:56px;}
+  .cb .ci{width:44px; height:44px; border-radius:50%; background:var(--btn); color:var(--btn-txt); display:flex; align-items:center; justify-content:center; transition:background .15s,transform .1s;}
+  .cb .ci svg{width:20px; height:20px;}
+  .cb:hover .ci{background:#e2e6ee;}
+  .cb:active .ci{transform:scale(.94);}
+  .cb.on{color:var(--blue);}
+  .cb.on .ci{background:var(--blue); color:#fff;}
+  .cb.on:hover .ci{background:var(--blue-d);}
+  .cb.live{color:var(--red);}
+  .cb.live .ci{background:#fdecec; color:var(--red);}
+  .cb.live:hover .ci{background:#fbdcdc;}
+  .cb.leave{color:#fff;}
+  .cb.leave .ci{background:var(--red); color:#fff;}
+  .cb.leave:hover .ci{background:#d13a3f;}
+  .cb .lb{font-size:12px;}
+  .cb:disabled{opacity:.55; cursor:default;}
+  .cb:disabled .ci{transform:none;}
+  /* 共享选择气泡 */
+  .share-pop{position:fixed; bottom:86px; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px rgba(20,25,40,.18); padding:6px; display:none; z-index:20; min-width:240px;}
+  .share-pop.on{display:block;}
+  .share-pop div{padding:9px 14px; font-size:13px; border-radius:6px; cursor:pointer; white-space:nowrap; color:var(--txt);}
+  .share-pop div:hover{background:var(--win); color:var(--blue);}
+  #toast{position:fixed; top:52px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.72); color:#fff; padding:6px 16px; border-radius:8px; font-size:13px; display:none; z-index:99;}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot"></span>
+  <span class="t">开台 · 一起看</span>
+  <span class="code" id="mCode" title="点击复制邀请链接"></span>
+  <span class="n" id="mCount"></span>
+  <button class="hbtn" id="mSide">隐藏侧栏</button>
+</header>
+<main>
+  <div class="stage-wrap" id="stageWrap">
+    <div class="stage" id="mStage">
+      <div id="cells"></div>
+      <div class="empty" id="mEmpty"><span class="ic">🖥</span><div id="mEmptyText">等待共享画面…</div><div class="sub" id="mEmptySub">点下方「共享」把画面推给朋友</div></div>
+      <div class="sharebar" id="mShareBar"><span class="live">●</span><span id="mShareTxt">共享中</span><span class="chg" id="mShareChg">更换 ›</span></div>
+      <span class="swap" id="mSwap" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span id="mSwapT">宫格</span>
+      </span>
+      <button class="fsbtn" id="mFs" title="全屏">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        全屏
+      </button>
+      <button class="collapse-btn" id="mCollapse">⇤ 收起</button>
+      <div class="invite-cam" id="mInvCam">＋ 邀请开视频</div>
+    </div>
+  </div>
+  <aside id="mAside">
+    <div class="tabs"><div id="tabP" class="on">参会者</div><div id="tabC">聊天</div></div>
+    <div class="pane on" id="paneP"></div>
+    <div class="pane" id="paneC"></div>
+    <div class="chat-input" id="chatBox"><textarea id="mChatIn" rows="3" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"></textarea><button id="mChatSend">发送</button></div>
+  </aside>
+</main>
+<footer>
+  <button class="cb" id="bMic">
+    <span class="ci" id="bMicIco"></span><span class="lb" id="bMicT">开麦</span>
+  </button>
+  <button class="cb" id="bCam">
+    <span class="ci" id="bCamIco"></span><span class="lb" id="bCamT">摄像头</span>
+  </button>
+  <button class="cb" id="bShare">
+    <span class="ci" id="bShareIco"></span><span class="lb" id="bShareT">共享</span>
+  </button>
+  <button class="cb" id="bLink">
+    <span class="ci" id="bLinkIco"></span><span class="lb">邀请</span>
+  </button>
+  <button class="cb" id="bChat">
+    <span class="ci" id="bChatIco"></span><span class="lb">聊天</span>
+  </button>
+  <button class="cb leave" id="bLeave">
+    <span class="ci" id="bLeaveIco"></span><span class="lb">离开</span>
+  </button>
+</footer>
+<div class="share-pop" id="sharePop">
+  <div data-k="app">共享开台节目画面（免选择器，直接推当前频道）</div>
+  <div data-k="win">共享其他窗口…</div>
+  <div data-k="desk">共享整个桌面…</div>
+</div>
+<div class="lay-pop" id="layPop">
+  <div data-l="film"><span class="ck"></span>胶片条（默认）</div>
+  <div data-l="side"><span class="ck"></span>右侧栏</div>
+  <div data-l="grid"><span class="ck"></span>全宫格</div>
+</div>
+<div id="toast"></div>
+<script>
+/* 一起看 · 独立会议窗口（原型屏4/10/12）
+ * 渲染模型：一轨一元素、永不移动。track.attach() 只调一次，.cell 永久挂在 #cells，
+ * 布局（胶片条/右侧栏/全宫格）与主画面切换全靠 CSS class + 行内几何，绝不在 DOM 间移动
+ * <video>（WKWebView 对移动/游离 DOM 的 video 会停画）。
+ * 主画面优先级：手动点选(focus) > 屏幕共享（含本地预览）> 远端摄像头 > 本地摄像头。 */
+(function(){
+'use strict';
+const Q = new URLSearchParams(location.search);
+const CODE = (Q.get('code')||'').toUpperCase();
+const TOKEN = Q.get('token') || '';
+const WSURL = Q.get('ws') || '';
+const NICK = Q.get('nick') || '房主';
+const IS_HOST = Q.get('host') === '1';
+const KEY = Q.get('key') || '';
+const SVC = location.protocol === 'https:' ? '' : 'http://101.132.78.110:7882';
+const bridge = (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iptv) || null;
+
+const $ = id => document.getElementById(id);
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none',2500); }
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+/* ===== 扁平化 SVG 图标（stroke 风格） ===== */
+const IC = {
+  mic:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>',
+  micOff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/><line x1="2" y1="2" x2="22" y2="22"/></svg>',
+  cam:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>',
+  camOff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/><line x1="2" y1="2" x2="22" y2="22"/></svg>',
+  share:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 9v6"/><path d="M8 11l4-4 4 4"/><path d="M8 21h8"/></svg>',
+  shareStop:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><line x1="8" y1="8" x2="16" y2="13"/><line x1="16" y1="8" x2="8" y2="13"/><path d="M8 21h8"/></svg>',
+  link:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+  chat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 0 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+  hangup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="9"/><path d="M17.66 6.35a8 8 0 1 1-11.31 0"/></svg>',
+  micSm:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/></svg>',
+  camSm:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>',
+  shareSm:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 9v6"/><path d="M8 11l4-4 4 4"/></svg>',
+};
+
+/* ===== LiveKit 状态 ===== */
+let room = null, micOn = false, camOn = false, screenOn = false;
+const tracks = {};   // trackSid -> { track, who, isLocal, cell, source }
+let focusSid = '';   // 手动点选的主画面（点主画面取消，回到自动）
+let layout = 'film'; // film 胶片条(默认) / side 右侧栏 / grid 全宫格
+let shareLabel = ''; // 共享内容：开台节目画面 / 应用窗口 / 整个桌面
+const speakers = new Set();  // 正在说话的 participant identity
+const closed = {};   // 全屏时被单个关掉的 tile（sid -> true，退全屏/切布局清零）
+
+function setIcon(el, svg){ el.innerHTML = svg; }
+
+$('mCode').textContent = '房间 ' + CODE;
+$('mCode').onclick = copyInvite;
+$('bLink').onclick = copyInvite;
+setIcon($('bLinkIco'), IC.link);
+setIcon($('bChatIco'), IC.chat);
+setIcon($('bLeaveIco'), IC.hangup);
+setIcon($('bMicIco'), IC.mic);
+setIcon($('bCamIco'), IC.cam);
+setIcon($('bShareIco'), IC.share);
+/* 原型屏幕5/全局规则：访客权限最小——不能发起共享，图标不出现 */
+if (!IS_HOST) $('bShare').style.display = 'none';
+
+function copyInvite(){
+  const url = 'https://watch.wusi321.top/?watch=' + CODE + (KEY ? '&key=' + KEY : '');
+  (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject())
+    .then(()=>toast('邀请链接已复制，发给朋友即可'))
+    .catch(()=>{ prompt('复制邀请链接：', url); });
+}
+
+/* ===== 聊天 ===== */
+function chatLine(who, text, mine){
+  const d = document.createElement('div');
+  d.className = 'chat-line' + (who==='系统' ? ' sys' : '');
+  d.innerHTML = who==='系统' ? escapeHtml(text)
+    : '<b>' + escapeHtml(who) + (mine?'（我）':'') + '：</b>' + escapeHtml(text);
+  const p = $('paneC'); p.appendChild(d); p.scrollTop = p.scrollHeight;
+}
+
+function renderMembers(){
+  const n = room ? room.remoteParticipants.size + 1 : 0;
+  $('mCount').textContent = '（' + n + ' 人）';
+  const p = $('paneP'); p.innerHTML = '';
+  const row = (name, st, isSpk) => {
+    const d = document.createElement('div');
+    d.className = 'p' + (isSpk ? ' speaking' : '');
+    d.innerHTML = '<span class="av">' + escapeHtml(name.slice(0,1)) + '</span><span>' + escapeHtml(name) + '</span><span class="st">' + st + '</span>';
+    p.appendChild(d);
+  };
+  row(NICK + (IS_HOST ? '（房主）' : ''), (micOn?IC.micSm:'') + (camOn?IC.camSm:'') + (screenOn?IC.shareSm:''), micOn);
+  if (room) room.remoteParticipants.forEach(pt => {
+    let st = '';
+    if (pt.isMicrophoneEnabled) st += IC.micSm;
+    if (pt.isCameraEnabled) st += IC.camSm;
+    pt.trackPublications.forEach(pub => { if (pub.source === 'screen_share' && pub.track) st += IC.shareSm; });
+    row(pt.identity || '?', st, speakers.has(pt.identity));
+  });
+}
+
+/* ===== 视频渲染：一轨一元素、永不移动 ===== */
+function addTile(track, who, isLocal){
+  const sid = track.sid;
+  if (tracks[sid]) return;
+  if (track.kind !== 'video') return;
+  const cell = document.createElement('div');
+  cell.className = 'cell';
+  const v = track.attach();
+  v.setAttribute('playsinline', '');
+  cell.appendChild(v);
+  const w = document.createElement('span');
+  w.className = 'who'; w.textContent = who;
+  if (isLocal) { const tag = document.createElement('i'); tag.textContent = ' · 我'; w.appendChild(tag); cell.classList.add('is-self'); }
+  cell.appendChild(w);
+  /* 全屏悬浮层：单个关（屏幕12）。关掉只是隐藏 tile，退全屏/切布局自动恢复 */
+  const x = document.createElement('span');
+  x.className = 'x'; x.textContent = '✕'; x.title = '关闭这个小窗';
+  x.addEventListener('click', e => { e.stopPropagation(); closed[sid] = true; renderStage(); });
+  cell.appendChild(x);
+  const pin = document.createElement('span');
+  pin.className = 'pin'; pin.textContent = '🔒 已锁定';
+  cell.appendChild(pin);
+  /* 点 tile：与主画面互换（屏幕10）；再点主画面回到自动优先级 */
+  cell.addEventListener('click', () => {
+    if (layout === 'grid' || cell.dataset.dragged) return;
+    if (sid === currentMainSid()) { focusSid = ''; }
+    else { focusSid = sid; }
+    renderStage();
+  });
+  tracks[sid] = { track, who, isLocal, cell, source: track.source };
+  $('cells').appendChild(cell);
+  renderStage(); renderMembers();
+}
+function removeTile(sid){
+  const t = tracks[sid]; if (!t) return;
+  try { t.track.detach().forEach(el => el.remove()); } catch(e){}
+  t.cell.remove();
+  delete tracks[sid];
+  if (focusSid === sid) focusSid = '';
+  renderStage(); renderMembers();
+}
+function pickMainSid(){
+  const sids = Object.keys(tracks);
+  if (focusSid && tracks[focusSid] && !closed[focusSid]) return focusSid;
+  for (const sid of sids)
+    if (tracks[sid].source === 'screen_share' && !closed[sid]) return sid;
+  for (const sid of sids)
+    if (tracks[sid].source === 'camera' && !tracks[sid].isLocal && !closed[sid]) return sid;
+  for (const sid of sids)
+    if (tracks[sid].source === 'camera' && !closed[sid]) return sid;
+  return '';
+}
+function currentMainSid(){ return pickMainSid(); }
+function kickVideos(){
+  // WKWebView 兜底：布局变化后把暂停的视频踢醒
+  requestAnimationFrame(() => {
+    for (const sid in tracks) {
+      const v = tracks[sid].cell.querySelector('video');
+      if (v && v.paused) v.play().catch(() => {});
+    }
+  });
+}
+/* 胶片条几何：底部居中横排（160×90）；右侧栏：右缘竖排（200×112） */
+function placeStrip(cells, stageEl){
+  const r = stageEl.getBoundingClientRect();
+  const inv = $('mInvCam');
+  inv.style.display = 'none';
+  if (layout === 'film') {
+    const th = 96, tw = 160, gap = 8;
+    const total = cells.length * tw + (cells.length - 1) * gap;
+    let x = Math.max(12, (r.width - total) / 2);
+    const y = r.height - th - 12;
+    cells.forEach(c => {
+      c.style.left = x + 'px'; c.style.top = y + 'px';
+      c.style.right = 'auto'; c.style.bottom = 'auto';
+      c.style.width = tw + 'px'; c.style.height = th + 'px';
+      x += tw + gap;
+    });
+    if (IS_HOST && screenOn) {
+      inv.style.display = 'flex';
+      inv.style.left = x + 'px'; inv.style.top = y + 'px';
+      inv.style.width = tw + 'px'; inv.style.height = th + 'px';
+    }
+  } else { /* side 右侧栏 */
+    const tw = 200, th = 112, gap = 8;
+    const total = cells.length * th + (cells.length - 1) * gap;
+    let y = Math.max(12, (r.height - total) / 2);
+    const x = r.width - tw - 12;
+    cells.forEach(c => {
+      c.style.left = x + 'px'; c.style.top = y + 'px';
+      c.style.right = 'auto'; c.style.bottom = 'auto';
+      c.style.width = tw + 'px'; c.style.height = th + 'px';
+      y += th + gap;
+    });
+  }
+}
+function renderStage(){
+  const stage = $('mStage');
+  const sids = Object.keys(tracks);
+  const mainSid = pickMainSid();
+  const sharing = screenOn || sids.some(sid => tracks[sid].source === 'screen_share');
+  $('mShareBar').classList.toggle('on', sharing);
+  if (sharing) $('mShareTxt').textContent = screenOn
+    ? '我（' + (shareLabel || '共享中') + '）'
+    : '共享中';
+  $('mShareChg').style.display = screenOn ? '' : 'none';   // 「更换」只管自己的共享
+
+  /* 说话亮边 */
+  sids.forEach(sid => {
+    const t = tracks[sid];
+    const spk = t.isLocal ? (micOn && micActive) : speakers.has(t.who);
+    t.cell.classList.toggle('speaking', !!spk && !t.cell.classList.contains('is-main'));
+  });
+
+  /* 全屏时 .fs 由 fullscreenchange 维护；这里只负责非全屏/通用 */
+  if (layout === 'grid') {
+    stage.classList.add('grid');
+    $('mInvCam').style.display = 'none';
+    sids.forEach(sid => {
+      const c = tracks[sid].cell;
+      c.classList.remove('is-main');
+      c.style.left = c.style.top = c.style.right = c.style.bottom = '';
+      c.style.width = c.style.height = '';
+    });
+    $('mEmpty').style.display = 'none';
+    $('mSwap').hidden = sids.length === 0;
+    $('mSwapT').textContent = '退出宫格';
+    kickVideos();
+    return;
+  }
+  stage.classList.remove('grid');
+  sids.forEach(sid => {
+    const c = tracks[sid].cell;
+    c.classList.toggle('is-main', sid === mainSid);
+    c.style.display = closed[sid] ? 'none' : '';   // 全屏单个关掉的隐藏（退全屏时 closed 清零）
+    const pinEl = c.querySelector('.pin');
+    if (pinEl) pinEl.classList.toggle('on', sid === mainSid && focusSid === sid && !!focusSid);
+  });
+  if (mainSid) {
+    const mc = tracks[mainSid].cell;
+    mc.style.left = mc.style.top = mc.style.right = mc.style.bottom = '';
+    mc.style.width = mc.style.height = '';
+    $('mEmpty').style.display = 'none';
+  } else {
+    $('mEmpty').style.display = 'flex';
+    $('mEmptyText').textContent = '等待共享画面…';
+    $('mEmptySub').textContent = '点下方「共享」把画面推给朋友';
+  }
+  const others = sids.filter(sid => sid !== mainSid);
+  /* 本地预览（摄像头）置顶右上角：它是"我"的窗口，不属于胶片条 */
+  const stripCells = [];
+  let selfCell = null;
+  others.forEach(sid => {
+    const t = tracks[sid];
+    if (t.isLocal && t.source === 'camera') selfCell = t.cell;
+    else stripCells.push(t.cell);
+  });
+  placeStrip(stripCells, stage);
+  if (selfCell) {
+    const r = stage.getBoundingClientRect();
+    selfCell.style.width = '170px'; selfCell.style.height = '96px';
+    selfCell.style.right = '12px'; selfCell.style.top = '12px';
+    selfCell.style.left = 'auto'; selfCell.style.bottom = 'auto';
+  }
+  /* 布局菜单 / 宫格按钮的可见性 */
+  $('mSwap').hidden = sids.length < 2 && layout !== 'grid';
+  $('mSwapT').textContent = layout === 'grid' ? '退出宫格' : '宫格';
+  kickVideos();
+}
+
+/* ===== 全屏（屏幕12）：悬浮 overlay，可拖拽，可收成细条 ===== */
+function setupFullscreen(){
+  const wrap = $('stageWrap'), stage = $('mStage');
+  $('mFs').onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+    else if (wrap.requestFullscreen) wrap.requestFullscreen().catch(() => toast('此环境不支持全屏'));
+    else toast('此环境不支持全屏');
+  };
+  document.addEventListener('fullscreenchange', () => {
+    const fs = document.fullscreenElement === wrap;
+    stage.classList.toggle('fs', fs);
+    if (!fs) { stage.classList.remove('fs-collapsed'); for (const k in closed) delete closed[k]; }
+    renderStage();
+  });
+  $('mCollapse').onclick = () => {
+    const c = stage.classList.toggle('fs-collapsed');
+    $('mCollapse').textContent = c ? '⇥ 展开' : '⇤ 收起';
+  };
+  /* 拖拽：全屏态按住 tile 拖动（只改行内几何，不动 DOM） */
+  document.addEventListener('pointerdown', e => {
+    if (!stage.classList.contains('fs')) return;
+    if (stage.classList.contains('grid')) return;
+    const cell = e.target.closest && e.target.closest('.cell');
+    if (!cell || cell.classList.contains('is-main')) return;
+    e.preventDefault();
+    const r = cell.getBoundingClientRect();
+    const dx = e.clientX - r.left, dy = e.clientY - r.top;
+    let moved = false;
+    const move = ev => {
+      moved = true;
+      cell.style.left = (ev.clientX - dx) + 'px';
+      cell.style.top = (ev.clientY - dy) + 'px';
+      cell.style.right = 'auto'; cell.style.bottom = 'auto';
+    };
+    const up = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      if (moved) { cell.dataset.dragged = '1'; setTimeout(() => delete cell.dataset.dragged, 0); }
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+  });
+}
+
+/* ===== 说话检测：activeSpeakersChanged 三处联动 ===== */
+function onSpeakersChanged(sps){
+  speakers.clear();
+  (sps || []).forEach(p => { if (p && p.identity) speakers.add(p.identity); });
+  renderMembers();
+  renderStage();
+}
+
+async function connect(){
+  room = new LivekitClient.Room({ adaptiveStream:false, dynacast:false });
+  room.on('dataReceived', (payload, participant) => {
+    let m = null;
+    try { m = JSON.parse(new TextDecoder().decode(payload)); } catch(e){ return; }
+    const who = participant ? participant.identity : '对方';
+    if (m.t === 'chat') chatLine(who, m.text, false);
+    else if (m.t === 'bye' && !IS_HOST) { chatLine('系统','房主已离开，房间结束'); setTimeout(leaveRoom, 800); }
+    else if (m.t === 'reqcam' && !IS_HOST) { toast('房主邀请你开启摄像头'); mlog('收到 reqcam'); }
+  });
+  room.on('participantConnected', () => { renderMembers(); chatLine('系统','有朋友加入'); });
+  room.on('participantDisconnected', () => renderMembers());
+  room.on('activeSpeakersChanged', onSpeakersChanged);
+  room.on('trackSubscribed', (track, pub, participant) => {
+    if (track.kind === 'audio') { track.attach(); return; }
+    addTile(track, participant ? participant.identity : '对方', false);
+  });
+  room.on('trackUnsubscribed', (track) => { if (track.kind !== 'audio') removeTile(track.sid); });
+  room.on('localTrackPublished', (pub) => {
+    if (!pub || !pub.track) { mlog('localTrackPublished: track 为空，300ms 后重试'); setTimeout(() => {
+      if (pub && pub.track) { addTile(pub.track, NICK, true); mlog('重试成功 ' + pub.track.source); }
+    }, 300); return; }
+    addTile(pub.track, NICK, true);
+    mlog('本端发布 ' + pub.track.kind + '/' + pub.track.source);
+  });
+  room.on('localTrackUnpublished', (pub) => { if (pub && pub.track) removeTile(pub.track.sid); });
+  room.on('disconnected', () => { chatLine('系统','连接已断开'); });
+  let ws = WSURL;
+  if (location.protocol === 'https:' && ws.indexOf('ws://') === 0)
+    ws = ws.replace(/^ws:\/\/[^/]+/, 'wss://watch.wusi321.top/lk');
+  await room.connect(ws, TOKEN);
+  renderMembers();
+  chatLine('系统', IS_HOST ? '房间已创建：把邀请链接发给朋友即可加入' : '已加入房间');
+  room.startAudio().catch(()=>{});
+}
+
+/* ===== 控制 ===== */
+let micActive = false;
+$('bMic').onclick = async () => {
+  if (!room) return;
+  try {
+    await room.localParticipant.setMicrophoneEnabled(!micOn,
+      { echoCancellation:true, noiseSuppression:true, autoGainControl:true });
+    micOn = !micOn; micActive = micOn;
+    $('bMic').classList.toggle('on', micOn);
+    $('bMicT').textContent = micOn ? '静音' : '开麦';
+    setIcon($('bMicIco'), micOn ? IC.micOff : IC.mic);
+    renderMembers(); renderStage(); room.startAudio().catch(()=>{});
+  } catch(e){ toast('麦克风失败：' + e.message); }
+};
+$('bCam').onclick = async () => {
+  if (!room) return;
+  try {
+    await room.localParticipant.setCameraEnabled(!camOn);
+    camOn = !camOn;
+    $('bCam').classList.toggle('on', camOn);
+    $('bCamT').textContent = camOn ? '关摄像头' : '摄像头';
+    setIcon($('bCamIco'), camOn ? IC.camOff : IC.cam);
+    renderMembers();
+  } catch(e){ toast('摄像头失败：' + e.message); }
+};
+
+/* 屏幕共享 */
+let shareTrack = null;
+$('bShare').onclick = (e) => {
+  if (screenOn) { stopShare(); return; }
+  openSharePop();
+  e.stopPropagation();
+};
+$('mShareChg').onclick = (e) => { openSharePop(); e.stopPropagation(); };
+function openSharePop(){
+  const pop = $('sharePop');
+  const r = $('bShare').getBoundingClientRect();
+  pop.style.left = Math.max(8, r.left + r.width/2 - 130) + 'px';
+  pop.classList.add('on');
+}
+document.addEventListener('click', () => $('sharePop').classList.remove('on'));
+let shareEl = null;
+async function shareAppCapture() {
+  let cur = null;
+  try { cur = JSON.parse(localStorage.getItem('__kaitai_current') || 'null'); } catch (e) {}
+  if (!cur || !cur.url) { mlog('共享开台窗口：无当前频道'); return false; }
+  if (!document.createElement('video').captureStream) return false;
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true;
+  const u = String(cur.url);
+  v.src = /^\/[^/]/.test(u) ? location.origin + u : u;
+  const ok = await new Promise((resolve) => {
+    let done = false;
+    const finish = (yes) => { if (!done) { done = true; resolve(yes); } };
+    const timer = setTimeout(() => finish(false), 6000);
+    v.addEventListener('loadeddata', () => { clearTimeout(timer); finish(v.videoWidth > 0); });
+    v.addEventListener('error', () => finish(false));
+    v.play().then(() => {
+      setTimeout(() => { if (v.videoWidth > 0) { clearTimeout(timer); finish(true); } }, 1500);
+    }).catch(() => finish(false));
+  });
+  if (!ok) { v.removeAttribute('src'); mlog('共享开台窗口：拉流失败，回退窗口选择器'); return false; }
+  const mst = v.captureStream().getVideoTracks()[0];
+  if (!mst) { v.removeAttribute('src'); return false; }
+  shareEl = v;
+  await publishShare(mst, '开台节目画面');
+  return true;
+}
+async function publishShare(mst, label) {
+  shareTrack = mst; shareLabel = label || '';
+  mst.addEventListener('ended', stopShare);
+  await room.localParticipant.publishTrack(mst, { source: 'screen_share' });
+  screenOn = true;
+  $('bShare').classList.add('live');
+  $('bShareT').textContent = '停止共享';
+  setIcon($('bShareIco'), IC.shareStop);
+  renderStage(); renderMembers();
+  toast('共享已开始（' + shareLabel + '），朋友看到的是这一路画面');
+}
+$('sharePop').addEventListener('click', async (e) => {
+  const k = e.target.dataset && e.target.dataset.k;
+  $('sharePop').classList.remove('on');
+  if (!k || !room) return;
+  if (screenOn) await stopShare();   // 更换共享源：先停旧路
+  if (k === 'app' && await shareAppCapture()) return;
+  try {
+    const opt = { video: { displaySurface: k === 'desk' ? 'monitor' : 'window' } };
+    const stream = await navigator.mediaDevices.getDisplayMedia(opt);
+    await publishShare(stream.getVideoTracks()[0], k === 'desk' ? '整个桌面' : '应用窗口');
+  } catch(err) {
+    if (String(err.name) !== 'NotAllowedError' && String(err.name) !== 'AbortError')
+      toast('共享失败：' + err.message);
+  }
+});
+async function stopShare(){
+  if (!screenOn) return;
+  screenOn = false; shareLabel = '';
+  try { if (shareTrack) { shareTrack.stop(); await room.localParticipant.unpublishTrack(shareTrack); } } catch(e){}
+  shareTrack = null;
+  if (shareEl) { shareEl.pause(); shareEl.removeAttribute('src'); shareEl = null; }
+  $('bShare').classList.remove('live');
+  $('bShareT').textContent = '共享';
+  setIcon($('bShareIco'), IC.share);
+  renderStage(); renderMembers();
+}
+
+/* 布局菜单：胶片条 / 右侧栏 / 全宫格 */
+$('mSwap').onclick = (e) => {
+  if (layout === 'grid') { layout = 'film'; for (const k in closed) delete closed[k]; renderStage(); return; }
+  document.querySelectorAll('#layPop div').forEach(d => {
+    d.classList.toggle('on', d.dataset.l === layout);
+    d.querySelector('.ck').textContent = d.dataset.l === layout ? '✓' : '';
+  });
+  const pop = $('layPop');
+  const r = $('mSwap').getBoundingClientRect();
+  pop.style.left = r.left + 'px';
+  pop.style.top = (r.bottom + window.scrollY + 6) + 'px';
+  pop.classList.toggle('on');
+  e.stopPropagation();
+};
+document.addEventListener('click', () => $('layPop').classList.remove('on'));
+$('layPop').addEventListener('click', (e) => {
+  const l = e.target.dataset && e.target.dataset.l;
+  $('layPop').classList.remove('on');
+  if (!l) return;
+  layout = l;
+  for (const k in closed) delete closed[k];
+  renderStage();
+});
+/* 「邀请开视频」：房主点，广播 reqcam */
+$('mInvCam').onclick = (e) => {
+  e.stopPropagation();
+  if (!room) return;
+  room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ t:'reqcam' })), { reliable:true });
+  toast('已邀请朋友开启摄像头');
+};
+
+/* 侧栏 */
+$('tabP').onclick = () => { $('tabP').classList.add('on'); $('tabC').classList.remove('on'); $('paneP').classList.add('on'); $('paneC').classList.remove('on'); };
+$('tabC').onclick = () => { $('tabC').classList.add('on'); $('tabP').classList.remove('on'); $('paneC').classList.add('on'); $('paneP').classList.remove('on'); };
+$('bChat').onclick = () => { $('mAside').style.display=''; $('mSide').textContent='隐藏侧栏'; $('tabC').click(); };
+$('mSide').onclick = () => {
+  const a = $('mAside'); const hid = a.style.display === 'none';
+  a.style.display = hid ? '' : 'none';
+  $('mSide').textContent = hid ? '隐藏侧栏' : '显示侧栏';
+};
+
+/* 聊天：Enter 发送，Shift+Enter 换行（输入框固定 3 行高度） */
+function sendChat(){
+  const inp = $('mChatIn'); const text = (inp.value || '').trim();
+  if (!text || !room) return;
+  inp.value = '';
+  room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ t:'chat', text })), { reliable:true });
+  chatLine(NICK, text, true);
+}
+$('mChatSend').onclick = sendChat;
+$('mChatIn').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+});
+
+/* 离开：广播 bye → 断开 → 通知原生关窗 */
+async function leaveRoom(){
+  try { room && room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ t:'bye' })), { reliable:true }); } catch(e){}
+  try { room && room.disconnect(); } catch(e){}
+  heartbeat(false);
+  if (bridge) { try { await bridge.postMessage({ action:'watch-win', op:'close' }); } catch(e){} }
+  window.close();
+}
+$('bLeave').onclick = leaveRoom;
+
+/* 会议窗口心跳：主程序轮询 /api/room 据此判断窗口是否还活着 */
+function heartbeat(open){
+  try {
+    fetch(SVC + '/api/meeting', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ code: CODE, open, name: NICK }), keepalive: !open });
+  } catch(e){}
+}
+heartbeat(true);
+setInterval(() => heartbeat(true), 3000);
+window.addEventListener('pagehide', () => heartbeat(false));
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { $('sharePop').classList.remove('on'); $('layPop').classList.remove('on'); }
+});
+/* 窗口尺寸变化 → 重算胶片条/侧栏几何（不动 DOM，只改行内样式） */
+let rszT = null;
+window.addEventListener('resize', () => { clearTimeout(rszT); rszT = setTimeout(renderStage, 150); });
+
+/* 本地麦克风音量 → 自己的 tile 亮边（远端靠 activeSpeakersChanged） */
+setInterval(() => {
+  if (!room) return;
+  let active = false;
+  if (micOn) {
+    try {
+      const pubs = room.localParticipant.audioTrackPublications;
+      pubs.forEach(pub => {
+        if (pub.track && pub.audioLevel > 0.01) active = true;
+      });
+    } catch(e){}
+  }
+  if (active !== micActive) { micActive = active; renderStage(); }
+}, 400);
+
+/* 测试/诊断钩子：冒烟脚本用来观察渲染状态（不影响功能） */
+window.__meet = {
+  tracks: () => Object.keys(tracks).map(k => ({
+    sid: k, source: tracks[k].source, isLocal: tracks[k].isLocal,
+    main: tracks[k].cell.classList.contains('is-main'),
+    rect: (r => [r.x | 0, r.y | 0, r.width | 0, r.height | 0])(tracks[k].cell.getBoundingClientRect()),
+  })),
+  state: () => ({ micOn, camOn, screenOn, layout, focus: focusSid, shareLabel, appCapture: !!shareEl, speaking: Array.from(speakers) }),
+  setLayout: l => { layout = l; renderStage(); },
+  /* 冒烟脚本用：模拟访客发起共享（UI 已按原型隐藏访客共享按钮，协议能力保留） */
+  debugShare: async (label) => {
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    await publishShare(stream.getVideoTracks()[0], label || '应用窗口');
+  },
+  debugStop: () => stopShare(),
+};
+
+/* 错误与关键事件上报：真机问题靠 tick.log 定位 */
+function mlog(msg) {
+  try { bridge && bridge.postMessage({ action: 'jslog', msg: '[meet] ' + msg }); } catch (e) {}
+}
+window.addEventListener('error', e => mlog('error: ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno));
+window.addEventListener('unhandledrejection', e => mlog('rejection: ' + (e.reason && e.reason.message || e.reason)));
+
+setupFullscreen();
+if (!CODE || !TOKEN) {
+  $('mEmptyText').textContent = '缺少房间参数（code/token）';
+  $('mEmptySub').textContent = '';
+} else {
+  connect().catch(e => { toast('进房失败：' + e.message); $('mEmptyText').textContent = '进房失败：' + e.message; $('mEmptySub').textContent=''; });
+}
+})();
+</script>
+</body>
+</html>

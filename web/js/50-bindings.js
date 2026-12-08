@@ -245,8 +245,6 @@ function handleShortcut(key) {
   return false;
 }
 
-/* 原生兜底入口：输入法激活时 WebKit 可能把按键整个吞掉（连 keydown 都不发），
- * 这时只能由 App 层的 NSEvent 监视器把键位传进来。 */
 
 /* 暂停：内嵌走 mpv，网页版走 <video>，同一个按钮 */
 
@@ -340,6 +338,7 @@ function bindAll() {
     setOverlay('正在重试…', state.current.url, false);
     resetPlayer();
     enablePause(true);
+    state.yspRetried = null;   // 手动重试也给中继线路一次自动重连额度（与 playChannel 对齐）
     if (hasEmbeddedPlayer) mpvPlay(resolvePlayUrl(state.current.url));
     else startBrowserPlay(resolvePlayUrl(state.current.url));
   });

@@ -1,6 +1,6 @@
 # 开台直播 · KaiTai Live
 
-![version](https://img.shields.io/badge/version-1.6.7-blue) ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey) ![license](https://img.shields.io/badge/license-GPL--2.0-green)
+![version](https://img.shields.io/badge/version-1.7.0-blue) ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey) ![license](https://img.shields.io/badge/license-GPL--2.0-green)
 
 内置 libmpv 播放内核的网络电视直播客户端。点开频道就出画面——无广告、无依赖、关窗即释放资源。
 
@@ -15,7 +15,7 @@
 | ⏺ **定时录制** | 按节目单对齐（±2 分钟掐头去尾），四种重复模式；字节级流拷贝零转码，可选 HEVC 硬压；已开播自动补录 |
 | ⏰ **预约播放** | 甘特时间线预约节目，到点自动切台；冲突最新优先，已完结自动清理 |
 | 🔍 **节目搜索** | 同时搜频道名与节目名，命中标注「正在播 / 即将播」 |
-| 🖥 **一起看** | 房间码邀请好友连麦同看，画面进度自动跟随房主 |
+| 🖥 **一起看** | 房间码邀请好友连麦同看，进房自动跟上房主的画面进度；多线路频道成员可自选线路（2/3 号线同样能看） |
 | 🚀 **播放体验** | 同名线路聚合一键换线、央视台号自然排序、收藏置顶、画质增强、应用内自动更新 |
 
 ## 📺 节目单（EPG）
