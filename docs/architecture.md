@@ -91,11 +91,24 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 应用副作用（主题/密度/画质/原生菜单勾选）由 `20-pwa-boot` 订阅后执行。
 总线是同步派发，所以时序与原先「存完立即 applySettings」一致。
 
-源/EPG 拆成两层，方向单向：
+源/EPG 拆成两层，方向单向。两个原文件各 700+ 行、各自混着四类职责，
+2026-12-08 按「谁在用」再拆成 7 个（domain 4 / UI 3）：
 
-- `web/js/30-sources-domain.js` —— 数据与业务（清单解析、源增删改、EPG 抓取、收藏历史、回看探测）。
-  **不含 `$()`、不含 `document`（唯一例外：`probeOne()` 的离屏 `<video>` 探活）、不调 `render*` / `toast`。**
-- `web/js/31-sources-ui.js` —— 只做 DOM 渲染与交互，可以调下层任何函数。
+| 层 | 文件 | 职责 |
+|---|---|---|
+| domain | `30-sources-domain.js`（373） | 源管理：清单抓取/解析、源增删改查、`runUpdate`、探活 `probeChannels`、`buildM3U` |
+| domain | `32-prefs-domain.js`（175） | 收藏/历史/偏好：`FAV_KEY`/`HIS_KEY`/`toggleFav`/`recordHistory`/`categoryOrder`/`historyRows`、`prefs` 落盘 |
+| domain | `33-epg-domain.js`（166） | 节目单数据：`fetchEpgOne`/`loadEpg`/`epgAlias`/`epgListFor`/`nowProgram`、`EPG_TTL` |
+| domain | `34-catchup-domain.js`（66） | 回看：`catchupUrl` 模板、`catchupProbe` 探测与缓存、`catchupSupported` |
+| UI | `31-sources-ui.js`（249） | 分类栏 + 频道列表 + 当前节目条；**末尾是唯一重画入口（4 个订阅）** |
+| UI | `35-source-panel-ui.js`（251） | 源管理面板：`renderSourceList`/`bindSourceManager`/更新与外链按钮 |
+| UI | `36-epg-ui.js`（209） | 节目单面板与时间线：`renderEpg`/`epgTimelineHtml`/`setupEpgPanel`/`epgDay*` |
+
+domain 层的铁律没变：**不含 `$()`、不含 `document`（唯一例外：`probeOne()` 的离屏 `<video>` 探活）、
+不调 `render*` / `toast`。** UI 层可以调下层任何函数。
+
+工具函数归位：`pad2`/`hm`/`stamp`（三个时间格式化，30 与 60 都在用）下沉 `00-core`，
+domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，只认 core 与 store。
 
 下层要让界面变化时 emit 事实事件，由订阅方统一处理（不再直接调 render*）：
 
@@ -104,11 +117,12 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 | `sources:reloaded` | 31-sources-ui | `renderGroups + renderList + renderSourceList` |
 | `prefs:changed` | 31-sources-ui | `renderGroups + renderList`（收藏/历史变化） |
 | `settings:changed` | 20-pwa-boot | `applySettings()`（主题/密度/画质/菜单勾选） |
-| `channel:switched` | 31-sources-ui、20-pwa-boot | `renderEpg()`、锁屏信息、窄屏收抽屉 |
+| `channel:switched` | 31-sources-ui、20-pwa-boot、40-playback | `renderEpg()`、锁屏信息/窄屏收抽屉、`renderSrcSwitch()` |
 | `play:requested` | 40-playback | 源域恢复上次频道时请求开播 |
 | `playback:failed` | 40-playback | 内嵌内核解码失败后的补救（换线路/提示） |
 | `ui:toast` | 31-sources-ui | `toast(text)`（下层要提示用户时用，不直接调 UI 函数） |
 | `ui:drawerClosed` | 10-mpv-pip | 任一抽屉收起后恢复画面覆盖层（抽屉本身由 core 的 `closeDrawer` 收） |
+| `rec:tasksChanged` | 60-rec | `refreshRecDrawer()`（规则增删改后重画录制列表） |
 
 约束由 `tools/test/layers.test.js` 静态守住（越层、重名、`epgListFor` 重复定义都会红），
 **文件级双向依赖由 `tools/test/coupling.js` 统计，闸门是 0 对**（2026-12-07 清零）。

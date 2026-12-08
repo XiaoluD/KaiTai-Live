@@ -314,6 +314,18 @@ function qualTag(name) {
 }
 
 /* 频道名归一化：同一台在不同源里写法略有差异（CCTV-1 / CCTV1(720p) / CCTV1高清） */
+/* ---------- 时间格式化（四个领域共用） ----------
+   * 这三个纯函数原先散在 30-sources-domain.js 的 EPG 与回看两处，
+   * M3U 生成（源域）、节目表展示（EPG）、回看地址（回看域）都要用，放谁那儿都会让另一个反向借。 */
+const pad2 = (n) => (n < 10 ? '0' + n : '' + n);
+const hm = (ts) => { const d = new Date(ts); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+
+function stamp(ts) {
+  const d = new Date(ts);
+  return '' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) +
+    pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds());
+}
+
 /* 重复周期的三档标签 + 「今天该不该跑」。录制定时规则和预约都按同一套
  * once/all/weekday/weekend 判断，所以放底层（原名 REC_DAYS_LABEL 是历史遗留，
  * 它其实是通用字典，不专属录制；改名会牵动 70-epg-ai，暂不动）。 */

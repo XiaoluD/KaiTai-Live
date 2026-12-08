@@ -24,7 +24,7 @@ node --check web/app.js
 | 一起看 watch | §2.3 双端链路 6 断言 | 依赖 ECS LiveKit/watch-svc 存活（`curl http://101.132.78.110:7882/healthz`） |
 | 抽屉（新增/改动） | §2.2 + 手检：打开时 mpv 画面层收起、关闭恢复 | 抽屉同构见 docs/ui-contract.md |
 | 快捷键 / 菜单 | `IPTV_MENU_ACT=1` 自检（§2.4） | 三步法缺一即静默失效（docs/architecture.md §3） |
-| 源/收藏/EPG 逻辑（30-sources-domain.js） | §2.5 分层契约 + §2.6 事件链路 | 越层调用 `render*` 会被静态测试直接拦下 |
+| 源/收藏/EPG 逻辑（30/32/33/34 domain、31/35/36 UI） | §2.5 分层契约 + §2.6 事件链路 | 越层调用 `render*` 会被静态测试直接拦下 |
 | 新增/改菜单项 | §2.5 `menu-wiring.js` + `IPTV_MENU_ACT=1` 端到端 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
 | 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 闸门是「双向依赖 = 0 对」，出现任何一对都会红 |
 | 抽屉开关 / 录制规则 tick / 预约写盘 | §2.5 `drawer-probe.js` + 手检：开抽屉时画面层收起、关抽屉恢复 | 浏览器下无原生桥，覆盖层恢复要手检 |
@@ -73,8 +73,9 @@ bash tools/test/run.sh
 ```
 
 `tools/test/harness.js` 用 `vm` 造最小浏览器环境，**加载 web/js 下的真实源码**（不是另抄一份副本），
-因此测的就是 App 实际跑的那份代码。当前 37 例：频道名归一化 / EPG 别名 / 清单解析与回写 /
-回看 URL / 存储层 / 事件总线 / 设置写入口 / 分层契约 / 文件级零环 / 加载顺序 / 函数级环白名单。
+因此测的就是 App 实际跑的那份代码。当前 41 例：频道名归一化 / EPG 别名 / 清单解析与回写 /
+回看 URL / 存储层 / 事件总线 / 设置写入口 / 分层契约 / 文件级零环 / 加载顺序 / 函数级环白名单 /
+命令登记数（运行期口径）。
 
 **加载顺序的唯一真相来源是 `web/index.html`**：`harness.js` 解析 html 得到脚本顺序，
 原先那串手写的 `DEFAULT_FILES` 已经删掉。`00-core` 顶层就调 `store.json(...)` 和
@@ -92,7 +93,7 @@ bash tools/test/run.sh
 耦合统计可以单独跑，看谁在跟谁互相引用：
 
 ```bash
-node tools/test/coupling.js      # 文件级：17 个文件 / 72 条边 / 0 对双向
+node tools/test/coupling.js      # 文件级：22 个文件 / 97 条边 / 0 对双向
 node tools/test/fn-coupling.js   # 函数级：找 2~6 节点的调用环（白名单外的会红）
 ```
 
@@ -111,7 +112,7 @@ node tools/test/menu-wiring.js
 node tools/smoke/layer-probe.js
 ```
 
-断言 15 项，覆盖 `sources:reloaded` / `prefs:changed` / `ui:toast` 三条链路真的驱动了界面：
+断言 16 项，覆盖 `sources:reloaded` / `prefs:changed` / `ui:toast` 三条链路真的驱动了界面：
 收藏后分类行计数变化、停用源后聚合条目与列表 DOM 同步减少、轻提示真的弹出。
 
 **取全局符号的坑**：`state` / `bus` / `EV` / `store` 都是顶层 `const`，落在全局词法环境而不是
@@ -121,7 +122,7 @@ node tools/smoke/layer-probe.js
 ### 2.7 发版全量清单
 
 1. `bash tools/test/run.sh`（单测 + 分层契约 + 耦合上限 + 菜单接线，秒级）
-2. `node tools/smoke/health.js && node tools/smoke/buttons.js && node tools/smoke/layer-probe.js`
+2. `bash tools/smoke/run-all.sh`（健康 + 按钮 + 分层链路 + 抽屉/规则 tick，一次跑完）
 3. `node tools/smoke/watch-pair.js`（若动了 watch 或桥）
 4. 构建 + 核对产物 js 清单与 mtime + 装包人工冒烟（播放一个频道 / 开一次抽屉）
 5. 双 tag → CI 绿 → release 双资产齐全 → `gh release edit <tag> --latest` 确认

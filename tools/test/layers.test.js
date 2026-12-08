@@ -15,20 +15,35 @@ const { load, JS_DIR } = require('./harness');
 
 const read = (f) => fs.readFileSync(path.join(JS_DIR, f), 'utf8');
 
-const DOMAIN = '30-sources-domain.js';
-const UI = '31-sources-ui.js';
+/* 2026-12-08 起两层都拆成了多个文件，断言一律按「整组」扫，不盯单个文件。
+   这样再加分片时不用改测试；反过来谁把 UI 函数塞进 domain 组，立刻会被抓到。 */
+const DOMAIN_FILES = [
+  '30-sources-domain.js',    // 源管理 / 更新 / 探活
+  '32-prefs-domain.js',      // 收藏 / 历史 / 偏好
+  '33-epg-domain.js',        // EPG 抓取与匹配
+  '34-catchup-domain.js',    // 回看模板与探测
+];
+const UI_FILES = [
+  '31-sources-ui.js',        // 分类栏 / 频道列表 + 订阅编排
+  '35-source-panel-ui.js',   // 源管理界面
+  '36-epg-ui.js',            // EPG 面板
+  '55-epg-picker.js',        // 频道+节目选择器（录制与预约共用）
+];
+const DOMAIN = DOMAIN_FILES[0];
+const UI = UI_FILES[0];
+const readAll = (list) => list.map(read).join('\n');
 
 /* ---------- 静态：层内成分 ---------- */
 
 test('domain 层不含取元素助手 $()', () => {
-  const src = read(DOMAIN);
+  const src = readAll(DOMAIN_FILES);
   // $() 是 00-core.js 里的 getElementById 简写，出现在 domain 层意味着在操作界面
   const hits = src.match(/\$\(/g) || [];
   assert.deepStrictEqual(hits, [], 'domain 层出现了 $() 调用');
 });
 
 test('domain 层只有一处 document 用法，且是离屏 video 探活', () => {
-  const src = read(DOMAIN);
+  const src = readAll(DOMAIN_FILES);
   const hits = src.match(/document\.\w+/g) || [];
   // 唯一例外：probeOne() 用 document.createElement('video') 做流可用性探测，
   // 这个元素不进界面，属于「用 DOM API 的探测」而非 UI。改成 2 处就说明有人加了真界面代码。
@@ -37,7 +52,7 @@ test('domain 层只有一处 document 用法，且是离屏 video 探活', () =>
 });
 
 test('domain 层不直接调 UI 层的函数', () => {
-  const src = read(DOMAIN);
+  const src = readAll(DOMAIN_FILES);
   const uiFuncs = [
     'renderSourceList', 'bindSourceManager', 'setupUpdateButton', 'setupExternalButton',
     'renderGroups', 'renderList', 'renderChannelList',
@@ -50,8 +65,8 @@ test('domain 层不直接调 UI 层的函数', () => {
 });
 
 test('UI 层不定义 domain 层的函数（同一函数只能有一个家）', () => {
-  const uiSrc = read(UI);
-  const domSrc = read(DOMAIN);
+  const uiSrc = readAll(UI_FILES);
+  const domSrc = readAll(DOMAIN_FILES);
   const names = (s) => (s.match(/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm) || [])
     .map((l) => l.replace(/^async\s+/, '').replace(/^function\s+/, '').replace(/\s*\(.*$/, ''));
   const dup = names(uiSrc).filter((n) => names(domSrc).includes(n));
@@ -65,7 +80,9 @@ test('epgListFor 只定义一次（曾因重复定义让新实现被旧版覆盖
     const n = (read(f).match(/^function epgListFor\s*\(/gm) || []).length;
     if (n) hits.push(f + '×' + n);
   }
-  assert.deepStrictEqual(hits, [DOMAIN + '×1']);
+  // 不写死文件名（它在 33-epg-domain.js），只要求「全项目恰好一处、且只出现一次」
+  assert.strictEqual(hits.length, 1, 'epgListFor 出现在多个文件：' + hits.join(', '));
+  assert.ok(hits[0].endsWith('×1'), 'epgListFor 在同一文件里定义了多次：' + hits[0]);
 });
 
 test('index.html 按 30 → 31 顺序加载两层，且不再引用旧合并文件', () => {
