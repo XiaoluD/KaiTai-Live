@@ -76,8 +76,8 @@ window.addEventListener('focus', syncSystemTheme);
 setInterval(syncSystemTheme, 60 * 1000);
 
 /* 设置面板开关的唯一入口。
- * macOS App 里播放画面是原生 libmpv 图层，盖在 WKWebView 之上 —— 弹窗打开时
- * 必须让原生层暂时隐藏，否则面板被视频压住，表现为「设置弹不出来」。 */
+ * 层级翻转（播放器重设计）后网页盖在 mpv 图层之上，面板天然压住画面，
+ * 不再需要「打开就让原生层藏起来」的 overlay 指令（已整体退役）。 */
 function setSettingsOpen(open) {
   const sc = $('settingsScrim');
   if (!sc) return;
@@ -86,7 +86,7 @@ function setSettingsOpen(open) {
   // 菜单里也能改设置，面板每次打开都按最新 settings 重刷一次控件状态，
   // 否则会出现「菜单里切了深色，打开面板还显示浅色高亮」
   if (open && typeof syncSettingsUI === 'function') syncSettingsUI();
-  try { mpvCall('overlay', { hidden: open ? true : mpvPaused }); } catch (e) { /* 网页版无 mpv */ }
+  // （原 mpvCall('overlay') 已退役：层级翻转后网页盖在 mpv 之上，面板天然压住画面）
 }
 
 function bindSettingsUI() {

@@ -19,11 +19,11 @@
 ```
 
 **必须：**
-- 打开函数：`$('xxxScrim').hidden = false; mpvCall('overlay', { hidden: true });`——不收 mpv 画面层的症状：只见背景模糊、面板"弹不出来"（mpv 视图在网页之上）
-- 关闭一律走 `closeDrawer('xxxScrim')`（它负责恢复 mpv 层），不许手写 `hidden = true`
-- 新抽屉 id **必须加入 `hideAllDrawers` 数组**（预约到点等场景会统一收抽屉），漏加的症状：到点切台后抽屉还挂着
+- 打开函数：`$('xxxScrim').hidden = false;`——层级翻转后网页盖在 mpv 之上，抽屉天然可见，不再需要 `mpvCall('overlay')` 收画面层（该机制已整体退役）
+- 关闭一律走 `closeDrawer('xxxScrim')`（它负责 emit `ui:drawerClosed`），不许手写 `hidden = true`
+- 新抽屉 id **必须加入 `00-core` 的 `DRAWER_IDS` 数组**（`hideAllDrawers` / `closeTopDrawer` / `anyDrawerOpen` 共用同一清单），漏加的症状：到点切台后抽屉还挂着
 
-现有抽屉共 **6 个**，全部在 `hideAllDrawers` 数组里：`recScrim`（录制）/ `bookScrim`（预约）/
+现有抽屉共 **6 个**，全部在 `DRAWER_IDS` 里：`recScrim`（录制）/ `bookScrim`（预约）/
 `aiScrim`（AI 管家）/ `watchScrim`（一起看）/ `epgGridScrim`（节目单九宫格）/ `settingsScrim`（设置）。
 
 > 2026-12-08 订正：本节原清单漏了 `epgGridScrim`，且把设置面板写成无 id 的

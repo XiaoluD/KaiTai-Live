@@ -389,7 +389,7 @@ function renderBookList() {
 }
 
 
-/* 到点执行：切台播放。先收所有抽屉并恢复画面层（mpv 层在网页之上） */
+/* 到点执行：切台播放。先收所有抽屉（hideAllDrawers → DRAWER_IDS） */
 function bookPlay(b) {
   const a = state.aggregated.find((x) => normName(x.name) === normName(b.channel));
   if (!a || !a.items.length) { toast('频道不在当前清单里：' + b.channel); return false; }
@@ -554,11 +554,10 @@ function setupBooking() {
 }
 let bookEpgRenderer = null;
 
-/* 抽屉开/关（与录制抽屉同款：mpv 画面层收起/恢复） */
+/* 抽屉开/关（与录制抽屉同款；层级翻转后无需再收 mpv 画面层） */
 function openBookDrawer() {
   try {
     $('bookScrim').hidden = false;
-    mpvCall('overlay', { hidden: true });
     fillChannelSelect('bookChannel');
     if (typeof bookEpgRenderer === 'function') bookEpgRenderer();
     renderBookList();

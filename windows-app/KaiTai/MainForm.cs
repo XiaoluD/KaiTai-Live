@@ -30,6 +30,8 @@ namespace KaiTai
             Height = 760;
             StartPosition = FormStartPosition.CenterScreen;
             Icon = null;
+            // 网页层透明后由窗体黑底兜底（视频未起播时不会透出系统灰）
+            BackColor = Color.Black;
 
             _baseDir = AppDomain.CurrentDomain.BaseDirectory;
             _webRoot = Path.Combine(_baseDir, "web");
@@ -38,7 +40,7 @@ namespace KaiTai
             Controls.Add(_web);
 
             _mpvHost = new Panel { BackColor = Color.Black, Visible = false };
-            _mpvHost.BringToFront();
+            _mpvHost.SendToBack();
 
             Load += async (_, _) =>
             {
@@ -53,6 +55,8 @@ namespace KaiTai
                 }
                 Text = "开台直播 · 网络电视";
                 await _web.EnsureCoreWebView2Async();
+                // 层级翻转：WebView2 透明，露出下方 mpv 面板（配合网页 html.native 透明层）
+                _web.DefaultBackgroundColor = Color.FromArgb(0, 0, 0, 0);
                 _web.CoreWebView2.WebMessageReceived += OnWebMessage;
                 _web.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
                 _web.CoreWebView2.Settings.IsStatusBarEnabled = false;
@@ -64,12 +68,12 @@ namespace KaiTai
             Resize += (_, _) => RequestRectSync();
         }
 
-        // mpv host 面板盖在 WebView2 上，位置由网页 #screen 的 rect 驱动
+        // mpv host 面板垫在 WebView2 下方（网页层透明盖在其上），位置由网页 #screen 的 rect 驱动
         void PlaceMpvHost(double x, double y, double w, double h)
         {
             _mpvHost.Bounds = new Rectangle((int)x, (int)y, (int)w, (int)h);
             if (!_mpvHost.Visible) _mpvHost.Visible = true;
-            _mpvHost.BringToFront();
+            _mpvHost.SendToBack();
             if (!MpvControl.Ready)
                 MpvControl.Init(_mpvHost.Handle.ToInt64());
         }
@@ -168,12 +172,6 @@ namespace KaiTai
                             double x = GetNum(body, "x"), y = GetNum(body, "y");
                             double w = GetNum(body, "w"), h = GetNum(body, "h");
                             Invoke(() => PlaceMpvHost(x, y, w, h));
-                            return new Dictionary<string, object> { ["ok"] = true };
-                        }
-                        case "overlay":
-                        {
-                            var hidden = body.TryGetProperty("hidden", out var hv) && hv.GetBoolean();
-                            Invoke(() => { _mpvHost.Visible = !hidden; if (!hidden) _mpvHost.BringToFront(); });
                             return new Dictionary<string, object> { ["ok"] = true };
                         }
                         case "fullscreen":

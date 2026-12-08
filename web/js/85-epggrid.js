@@ -31,7 +31,6 @@ function egDayRange() {
 function openEpgGrid() {
   EG.open = true;
   $('epgGridScrim').hidden = false;
-  mpvCall('overlay', { hidden: true });   // 收画面层（抽屉同款处理）
   $('egCatName').textContent = state.activeCat || '全部频道';
   $('egDayLabel').textContent = EG.day === 0 ? '今天' : EG.day === 1 ? '明天' : epgDayLabel(EG.day);
   renderEpgGrid();

@@ -4,7 +4,7 @@
 //   60-rec-book.js 拆成 60-rec.js（录制）+ 62-book.js（预约）+ 55-epg-picker.js（共用选择器）
 //   共用件 esc / REC_DAYS_LABEL / ruleDayMatch / hideAllDrawers 下沉 00-core.js
 //   EPG 定时规则引擎从 70 搬到 60；AI 抽屉开关与会话从 60 搬到 70
-//   closeDrawer 下沉 core，覆盖层恢复改由 10-mpv-pip 订阅 ui:drawerClosed
+//   closeDrawer 下沉 core，emit ui:drawerClosed（原 10-mpv-pip 恢复覆盖层订阅已退役）
 //
 // 所以这里要证明三件事，而不是只看「文件能加载」：
 //   1. 五个抽屉的开关按钮还都能开、都能关（closeDrawer 换了主人）
@@ -77,12 +77,13 @@ window.__D.ok = true;
   ok(missing.length === 0, '搬迁与拆分后的 10 个函数都在（60/62/55/core 四方）',
     missing.length ? '缺失: ' + missing.join(', ') : Object.keys(syms).length + '/' + Object.keys(syms).length);
 
-  // 1) 抽屉事件接线：closeDrawer 现在靠 ui:drawerClosed 让播放器层恢复覆盖层
+  // 1) 抽屉事件接线：closeDrawer 仍 emit ui:drawerClosed；
+  //    原「恢复画面覆盖层」的 10-mpv-pip 订阅已随层级翻转退役 → 订阅者应为 0
   const wires = await L(`{
     listeners: D.bus.listeners(D.EV.drawerClosed),
     name: D.EV.drawerClosed,
   }`);
-  ok(wires.listeners === 1, 'ui:drawerClosed 恰好 1 个订阅者（10-mpv-pip 恢复覆盖层）',
+  ok(wires.listeners === 0, 'ui:drawerClosed 订阅者为 0（恢复覆盖层订阅已退役）',
     wires.listeners + ' @ ' + wires.name);
 
   // 2) 五个抽屉逐个开→关（关的动作走 core 的 closeDrawer）

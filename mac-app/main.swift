@@ -533,12 +533,6 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             DispatchQueue.main.async { view.setPaused(paused) }
             reply(["ok": true], nil)
 
-        case "overlay":
-            // 暂停时隐藏 mpv 层，露出网页里的暂停/播放状态图标
-            let hidden = body["hidden"] as? Bool ?? false
-            DispatchQueue.main.async { view.isHidden = hidden }
-            reply(["ok": true], nil)
-
         case "volume":
             let v = body["value"] as? Double ?? 100
             DispatchQueue.main.async { view.setVolume(v) }
@@ -809,6 +803,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let wv = EditingWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 840), configuration: config)
         wv.autoresizingMask = [.width, .height]
         wv.allowsBackForwardNavigationGestures = false
+        // 层级翻转：网页层透明化，盖在 mpv 视图上方（配合 web/styles.css 的 html.native 块）
+        wv.setValue(false, forKey: "drawsBackground")
         // 挂 UIDelegate：getUserMedia（一起看麦克风）的授权回调走这里，必须持有强引用
         let mediaDelegate = MediaPermissionUIDelegate()
         wv.uiDelegate = mediaDelegate
@@ -822,17 +818,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 + "本地服务启动失败，请检查 127.0.0.1 是否被占用。</body>", baseURL: nil)
         }
 
-        // 网页和播放视图放同一个容器里：播放视图叠在网页上方，位置由网页报上来的
-        // #screen 矩形决定。容器本身不设 wantsLayer，避免把整条层级带成 layer-backed。
+        // 网页和播放视图放同一个容器里，层级翻转：黑底幕 → mpv 播放视图 → 透明网页层，
+        // 播放视图垫在网页下方、位置仍由网页报上来的 #screen 矩形决定（网页层透明化
+        // 见 web/styles.css 的 html.native 块）。容器本身不设 wantsLayer，避免把整条
+        // 层级带成 layer-backed。
         let container = HostContainerView(frame: NSRect(x: 0, y: 0, width: 1280, height: 840))
         container.autoresizingMask = [.width, .height]
         container.addSubview(wv)
+        // 黑底幕：mpv 未起播/失败时画面区兜底纯黑，不会透出窗口底色
+        let backdrop = NSView(frame: container.bounds)
+        backdrop.autoresizingMask = [.width, .height]
+        backdrop.wantsLayer = true
+        backdrop.layer?.backgroundColor = NSColor.black.cgColor
+        container.addSubview(backdrop, positioned: .below, relativeTo: wv)
         self.contentHost = container
 
         #if EMBEDDED
         let player = MpvPlayerView(frame: NSRect(x: 0, y: 0, width: 960, height: 540))
         player.isHidden = true
-        container.addSubview(player, positioned: .above, relativeTo: wv)
+        container.addSubview(player, positioned: .below, relativeTo: wv)
         self.player = player
         if let bridge {
             bridge.mpvView = { [weak player] in player }

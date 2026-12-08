@@ -41,6 +41,8 @@ function toast(text) {
 /* 播放区状态浮层：title 为空即隐藏。bad=true 用红色失败样式 */
 function setOverlay(title, sub, bad, link) {
   const ov = $('overlay');
+  const chip = $('screenChip');
+  if (chip) chip.hidden = !!title;   // 有浮层（空状态/连接中/失败）时画面角标让位
   if (!title) {
     ov.classList.add('hide');
     return;
@@ -67,25 +69,41 @@ function setOverlay(title, sub, bad, link) {
   }
 }
 
-/* 抽屉通用关闭（录制/预约/AI/一起看/节目单五个抽屉同构）
- * 这里只做「收抽屉」这一件纯 DOM 事；「恢复播放画面覆盖层」是播放器的事，
- * 通过事件交给 10-mpv-pip 订阅——否则 core 就得反过来借上层的 mpvCall。 */
+/* 抽屉通用关闭（录制/预约/AI/一起看/节目单六个抽屉同构）
+ * 这里只做「收抽屉 + emit ui:drawerClosed」这一件纯 DOM 事，
+ * 不碰播放器——否则 core 就得反过来借上层的 mpvCall。
+ * （原「恢复画面覆盖层」的 10-mpv-pip 订阅已随层级翻转退役。） */
 function closeDrawer(id) {
   const el = $(id);
   if (el) el.hidden = true;
   bus.emit(EV.drawerClosed, id);
 }
 
+/* 六个抽屉的唯一清单：全关、Escape 关最上层、控制条常驻判断都从这里取，
+ * 新增抽屉只改这一处（契约 docs/ui-contract.md §1）。 */
+const DRAWER_IDS = ['recScrim', 'bookScrim', 'aiScrim', 'watchScrim', 'epgGridScrim', 'settingsScrim'];
+
+function anyDrawerOpen() {
+  return DRAWER_IDS.some((id) => { const el = $(id); return el && !el.hidden; });
+}
+
+/* Escape 关最上层抽屉（通用播放器/设置面板惯例）：抽屉开着时先关抽屉，
+ * 再轮到退全屏。原先 Escape 只会退全屏、一起看抽屉只能点 X 关——灰屏事故诱因之一。 */
+function closeTopDrawer() {
+  for (const id of DRAWER_IDS) {
+    const el = $(id);
+    if (el && !el.hidden) { closeDrawer(id); return true; }
+  }
+  return false;
+}
+
 /* 关掉全部抽屉：订阅/预约/录制/AI/节目单五个抽屉同构，原先散在 60-rec-book.js，
  * 而 80-watch、85-epggrid 只想关自己的那一个，用不到这个批处理；
  * 真正需要「全关」的是预约到点切台（62-book），放底层谁都能用。 */
 function hideAllDrawers() {
-  // 契约 docs/ui-contract.md §1：**每个** settings-scrim 抽屉都必须在这里，
+  // 契约 docs/ui-contract.md §1：**每个** settings-scrim 抽屉都必须在 DRAWER_IDS 里，
   // 漏加的症状是「预约到点自动切台后，那个抽屉还挂在画面上」。
-  // 2026-12-08 补 settingsScrim——它是第 6 个抽屉，之前唯一的漏网者；
-  // 关它走 closeDrawer 即可（setSettingsOpen 的关闭分支也只做「隐藏 + 恢复画面层」，
-  // 恢复那一半由 10-mpv-pip 订阅 ui:drawerClosed 完成，不会反向依赖 17）。
-  ['recScrim', 'bookScrim', 'aiScrim', 'watchScrim', 'epgGridScrim', 'settingsScrim'].forEach(closeDrawer);
+  DRAWER_IDS.forEach(closeDrawer);
 }
 
 const state = {

@@ -85,7 +85,7 @@ async function mpvPlay(url) {
   await mpvCall('play', { url });
   await mpvCall('setopt', { key: 'hwdec', value: settings.hwdec ? 'videotoolbox' : 'no' });
   applyVideoQuality();   // 每个新频道都重设一次（mpv 换流后部分属性会回落）
-  await mpvCall('overlay', { hidden: false }); // 确保画面层可见（暂停时会被隐藏）
+  // （原 mpvCall('overlay') 已退役：层级翻转后网页盖在 mpv 之上，画面层常显即可）
   // mpv 内核的音量跟随全局设置（新内核默认 100，得推一次）
   applyVolume(curVol(), false);
 }
@@ -116,6 +116,7 @@ function absChannelUrl(url) {
 window.__mpv = function (kind, text) {
   if (kind === 'firstframe') {
     setOverlay(null);
+    bus.emit(EV.firstFrame);   // 只报事实：控制条淡出计时由 50-bindings 订阅（分层约束，10 不能调上层函数）
     return;
   }
   if (kind === 'fail') {
@@ -314,11 +315,8 @@ function enablePause(on) {
   setPauseUI(mpvPaused);
 }
 
-/* 抽屉收起后恢复画面覆盖层（原先藏在 60-rec-book 的 closeDrawer 里，
-   那是 UI 文件调播放器的事；现在反过来由这里订阅事件，core 不认识 mpv） */
-bus.on(EV.drawerClosed, () => {
-  try { mpvCall('overlay', { hidden: mpvPaused }); } catch (e) {}
-});
+/* （原「抽屉收起后恢复 mpv 画面层」的 drawerClosed 订阅已退役：
+   层级翻转后网页常驻 mpv 之上，抽屉开关不再触碰画面层） */
 
 /* ---------- 本模块对外暴露的菜单命令 ----------
    原生菜单只给个名字，实现在这里。新增菜单项时在对应模块登记即可，

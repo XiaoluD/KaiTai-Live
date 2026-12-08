@@ -286,8 +286,8 @@ function watchApplyMode(mode, fromRemote) {
   }
 }
 
-/* 共享画面显示：成员看到房主的播放器画面时，原生 mpv 层必须藏起来——
-   它是 NSView，盖在 WKWebView 之上，不藏的话会把共享 <video> 整个压住。 */
+/* 共享画面显示：成员看到房主的播放器画面时，共享 <video>（#watchShareVideo，
+   z-index 4）直接盖住画面区——层级翻转后网页本就在 mpv 之上，无需再藏原生层。 */
 function watchShowRemoteShare(on) {
   WATCH.remoteShare = on;
   const v = $('watchShareVideo');
@@ -295,7 +295,6 @@ function watchShowRemoteShare(on) {
   if (!v || !tag) return;
   v.hidden = !on;
   tag.hidden = !on;
-  try { mpvCall('overlay', { hidden: on ? true : mpvPaused }); } catch (e) {}
   if (on) {
     v.play().catch(() => {});
     toast('正在看房主共享的播放器画面');
@@ -1037,7 +1036,7 @@ function openWatchDrawer() {
   if (!WATCH.api) { toast(ENDPOINTS.missingHint('一起看服务地址')); return; }
   try {
     $('watchScrim').hidden = false;
-    mpvCall('overlay', { hidden: true });   // 收 mpv 画面层，否则盖住抽屉（与其他抽屉同款处理）
+    // （原 mpvCall('overlay') 已退役：层级翻转后网页盖在 mpv 之上，抽屉天然可见）
     if (!WATCH.joined && !WATCH.delegated
         && (!WATCH.room || WATCH.room.state !== 'connected')) watchSetRoomUI(false);
   } catch (e) { toast('一起看面板打开失败：' + e.message); }
@@ -1315,6 +1314,11 @@ function setupWatch() {
   try {
     $('watchBtn').addEventListener('click', openWatchDrawer);
     $('watchClose').addEventListener('click', () => closeDrawer('watchScrim'));
+    // 点遮罩关闭（与其他抽屉同款；Escape 走 closeTopDrawer）：一起看抽屉原先只能点 X 关，
+    // 是「关闭一起看设置后界面灰掉」事故里那个关不掉的入口
+    $('watchScrim').addEventListener('click', (e) => {
+      if (e.target === $('watchScrim')) closeDrawer('watchScrim');
+    });
     $('watchCreate').addEventListener('click', () => watchCreateOrJoin('/create'));
     $('watchJoin').addEventListener('click', () => watchCreateOrJoin('/join'));
     $('watchCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') watchCreateOrJoin('/join'); });

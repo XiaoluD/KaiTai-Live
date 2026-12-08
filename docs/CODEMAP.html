@@ -122,7 +122,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <h2>0 · 一页速览</h2>
 <div class="cardgrid">
   <div class="card"><b>它是什么</b><p>内置 libmpv 的 IPTV 直播客户端。UI 全部是网页，原生壳只提供窗口、本地静态服务、JS 桥、播放器视图。点开频道即播，关窗即退出。</p></div>
-  <div class="card"><b>核心架构一句话</b><p><b>原生壳 + 回环静态服务 + 网页 UI + 桥 + 覆盖在网页上的 mpv 视图</b>。macOS 与 Windows 共用同一套 <code>web/</code> 资产。</p></div>
+  <div class="card"><b>核心架构一句话</b><p><b>原生壳 + 回环静态服务 + 网页 UI + 桥 + 垫在网页下方的 mpv 视图（网页透明盖在其上）</b>。macOS 与 Windows 共用同一套 <code>web/</code> 资产。</p></div>
   <div class="card"><b>最关键的边界</b><p>全局脚本共享作用域，靠「数字前缀 = 加载顺序 + domain 不碰 DOM + 单向事件/命令」维持可控。文件级双向依赖与环的闸门一律为 <b>0 对 / 0 个</b>。</p></div>
   <div class="card"><b>改动后的第一动作</b><p><code>bash tools/test/run.sh</code>（秒级），再按 <code>validation-map.md</code> 选冒烟。改 Swift 才需要构建。</p></div>
 </div>
@@ -194,7 +194,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
       <rect x="428" y="300" width="180" height="62" rx="7" fill="#eef1ff" stroke="#5566aa"/>
       <text x="442" y="324" fill="#1c2027">JSBridge (iptv)</text><text x="442" y="344" fill="#515a68">按 action 分发</text>
       <rect x="622" y="300" width="168" height="62" rx="7" fill="#eef1ff" stroke="#5566aa"/>
-      <text x="636" y="324" fill="#1c2027">mpv / Recording</text><text x="636" y="344" fill="#515a68">视图盖在网页之上</text>
+      <text x="636" y="324" fill="#1c2027">mpv / Recording</text><text x="636" y="344" fill="#515a68">视图垫在网页之下</text>
       <rect x="804" y="300" width="152" height="62" rx="7" fill="#eef1ff" stroke="#5566aa"/>
       <text x="814" y="324" fill="#1c2027">DragStripView</text><text x="814" y="344" fill="#515a68">顶栏命中穿透</text>
     </g>
@@ -237,7 +237,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <table>
 <thead><tr><th>事实</th><th>后果 / 对策</th></tr></thead>
 <tbody>
-<tr><td>mpv 视图在网页之上</td><td>抽屉打开必须 <code>mpvCall('overlay',{hidden:true})</code>；漏了的症状是「只见背景模糊、面板弹不出来」</td></tr>
+<tr><td>mpv 视图已垫在网页下方（层级翻转）</td><td>网页层透明盖在视频上（<code>html.native</code>），抽屉天然可见；原 <code>mpvCall('overlay',{hidden:true})</code> 收层机制已整体退役</td></tr>
 <tr><td>DragStripView 覆盖顶栏整条</td><td>网页控件必须经 <code>sendHeaderControls</code> 上报矩形（<code>headerrects</code>）；新增显隐方式后要手动调 <code>sendHeaderControlsSoon()</code></td></tr>
 <tr><td>WKScriptMessageHandlerWithReply 的 reply 必须异步</td><td>同步回会偶发 Promise 永挂；用 <code>DispatchQueue.main.async</code></td></tr>
 <tr><td>窗口恢复</td><td><code>setFrameUsingName</code> 先于 <code>setFrameAutosaveName</code>；<code>isRestorable=false</code> 关掉系统恢复（它会连全屏状态一起恢复）</td></tr>
@@ -257,7 +257,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <tr><td><b>状态写</b> <code>stateW</code></td><td><code>00-core.js</code></td><td><code>state.x = v</code> 只允许状态所有者写，跨层走 <code>stateW.x(v)</code></td><td>谁都能改＝竞态定位不了</td></tr>
 </tbody>
 </table>
-<p class="small">11 个事件：<code>channel:changed</code> / <code>channel:switched</code> / <code>play:requested</code> / <code>playback:failed</code> / <code>sources:reloaded</code> / <code>prefs:changed</code> / <code>settings:changed</code> / <code>ui:toast</code> / <code>ui:drawerClosed</code> / <code>rec:tasksChanged</code> / <code>book:changed</code>。当前菜单动作 34 ↔ 命令登记 34，一一对应。</p>
+<p class="small">12 个事件：<code>channel:changed</code> / <code>channel:switched</code> / <code>play:requested</code> / <code>playback:failed</code> / <code>play:firstframe</code> / <code>sources:reloaded</code> / <code>prefs:changed</code> / <code>settings:changed</code> / <code>ui:toast</code> / <code>ui:drawerClosed</code> / <code>rec:tasksChanged</code> / <code>book:changed</code>。当前菜单动作 34 ↔ 命令登记 34，一一对应。</p>
 
 <h3 id="s1-4">1.4 启动时序</h3>
 <pre><code>index.html 顺序加载 32 个脚本（00-config → 00-store → 05-bus → 00-core → … → 99-boot）
@@ -325,7 +325,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <tr><td><code>03-bridge.js</code></td><td>102</td><td>底层</td><td><code>nativeBridge/winPost</code>、外部播放器、平台检测</td><td>调桥必须 <code>.catch(()=&gt;{})</code>；浏览器端先判空</td></tr>
 <tr><td><code>04-playurl.js</code></td><td>90</td><td>底层</td><td><code>premiumLogo</code>、<code>pickDefaultItem</code>、<code>resolvePlayUrl</code></td><td>台标是「白色图案+透明底」，必须垫深底 <code>--logo-bg</code></td></tr>
 <tr><td><code>06-sources.js</code></td><td>176</td><td>底层</td><td><code>loadAllSources</code>、内置/本地源聚合</td><td>用「进行中的 promise」单飞，布尔守不住并发</td></tr>
-<tr><td><code>10-mpv-pip.js</code></td><td>273</td><td>播放</td><td>mpv 控制、视图矩形上报、<code>ui:drawerClosed</code> 恢复覆盖层</td><td>坐标是 AppKit 左下原点：<code>y = innerHeight - cssY - h</code></td></tr>
+<tr><td><code>10-mpv-pip.js</code></td><td>273</td><td>播放</td><td>mpv 控制、视图矩形上报（原 <code>ui:drawerClosed</code> 恢复覆盖层已退役）</td><td>坐标是 AppKit 左下原点：<code>y = innerHeight - cssY - h</code></td></tr>
 <tr><td><code>14-shell-mobile.js</code></td><td>88</td><td>壳层</td><td><code>openRail/closeRail</code>、<code>setupMobileUI</code>、锁屏信息</td><td>窄屏切台要收抽屉；失败必须 jslog</td></tr>
 <tr><td><code>15-menu.js</code></td><td>40</td><td>入口</td><td>只做 <code>cmds.run(action)</code></td><td>不认识任何具体模块——加菜单项不用改这里</td></tr>
 <tr><td><code>16-auth.js</code></td><td>100</td><td>壳层</td><td>SHA-256 密码门、<code>showAuthGate(onPass)</code></td><td>非安全上下文降级并 jslog；<code>entering</code> 必须在 await 前占位；App 内免密</td></tr>
@@ -388,7 +388,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <thead><tr><th>机制</th><th>为什么</th><th>代价 / 边界</th></tr></thead>
 <tbody>
 <tr><td><b>经典 script，非 module</b></td><td>零构建、双击即用；顶层 <code>const/function</code> 跨文件共享全局词法作用域</td><td>加载顺序成为硬约束。真相源是 <code>index.html</code>，测试解析它而不是手写清单</td></tr>
-<tr><td><b>mpv 视图覆盖网页</b></td><td>libmpv 画在原生 NSView 上，网页 <code>z-index</code> 盖不过</td><td>每个抽屉打开都要收画面层；关闭由 <code>ui:drawerClosed</code> 统一恢复</td></tr>
+<tr><td><b>层级已翻转（原 mpv 覆盖网页）</b></td><td>mpv 视图垫在网页下方，网页层透明盖在其上（<code>html.native</code>）</td><td>抽屉天然可见；原「打开收画面层」的 overlay 机制已整体退役</td></tr>
 <tr><td><b>页面留在 <code>http://127.0.0.1</code></b></td><td>localhost 是 secure context：<code>crypto.subtle</code> / Service Worker / PWA 都可用，<b>同时</b>明文 http 流可播</td><td>公网 <code>http://</code> 非安全上下文（装不了 PWA）；公网 <code>https://</code> 会拦明文流。<b>https 只能用在服务端点</b></td></tr>
 <tr><td><b>domain 层不碰 DOM</b></td><td>解析/抓取是纯逻辑；UI 重画集中到一个文件，才不会出现「加了 emit 忘了 render」</td><td>唯一例外是 <code>probeOne()</code> 的离屏 <code>&lt;video&gt;</code> 探活；测试静态守这项</td></tr>
 <tr><td><b>加载函数单飞</b></td><td>启动期 <code>renderView</code> 与 <code>restoreLastChannel</code> 两条路径会并发调 <code>loadAllSources</code></td><td>布尔守卫在末尾置位，挡不住同一帧并发；必须缓存进行中的 promise</td></tr>
@@ -411,7 +411,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <li><b>先定归属层</b>：纯逻辑 → <code>*domain.js</code>；画界面 → <code>*ui.js</code>；用户动作 → 命令；跨层通知 → 事实事件。</li>
 <li><b>新存储键</b>加进 <code>00-store.js</code> 的 <code>STORE_KEYS</code>，用 <code>store.*</code> 读写。</li>
 <li><b>新菜单动作</b>两处：<code>main.swift</code> 的 <code>buildMenu</code> + 功能文件 <code>cmds.on('名字', fn)</code>；要全局快捷键才加第三处 <code>cmdShortcut</code>。</li>
-<li><b>新抽屉</b>复用 <code>.settings-scrim</code> 结构，id <b>必须</b>加进 <code>hideAllDrawers</code>；打开收 mpv 层，关闭走 <code>closeDrawer</code>。</li>
+<li><b>新抽屉</b>复用 <code>.settings-scrim</code> 结构，id <b>必须</b>加进 <code>DRAWER_IDS</code>（00-core）；关闭走 <code>closeDrawer</code>，Escape 走 <code>closeTopDrawer</code>。</li>
 <li><b>新输入控件</b>补 <code>aria-label</code>；新实心底文字用 <code>--on-accent</code>/<code>--on-danger</code>，不许写死 <code>#fff</code>。</li>
 <li><b>新外部服务地址</b>走 <code>00-config.js</code> + 设置面板入口；空值要能优雅禁用并提示去哪配。</li>
 <li><b>新 setup*</b>自带 <code>try-catch</code> + <code>jslog</code>。</li>
@@ -450,8 +450,8 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <div class="pitrow"><b>对策：</b>禁止管道 grep；单独保存日志 + 核对产物 mtime/js 清单。<b>撞批量删除闸门时先 <code>mv</code> 旧包，别退化成覆盖同步。</b></div></div>
 
 <div class="pit"><div class="pith">③ 抽屉「弹不出来」，只有背景模糊</div>
-<div class="pitrow"><b>根因：</b>mpv 原生视图盖在 WKWebView 之上，打开抽屉没收画面层。</div>
-<div class="pitrow"><b>对策：</b>打开时 <code>mpvCall('overlay',{hidden:true})</code>；关闭交给 <code>closeDrawer</code> / <code>ui:drawerClosed</code>。</div></div>
+<div class="pitrow"><b>根因：</b>（历史坑，已随层级翻转根除）原 mpv 视图盖在 WKWebView 之上，打开抽屉没收画面层。</div>
+<div class="pitrow"><b>对策：</b>层级翻转后网页常驻视频上方，抽屉天然可见；overlay 收层机制已整体退役，关闭统一走 <code>closeDrawer</code> / <code>closeTopDrawer</code>。</div></div>
 
 <div class="pit"><div class="pith">④ 顶栏按钮点了没反应</div>
 <div class="pitrow"><b>根因：</b>DragStripView 覆盖顶栏 x≥80 整条，吃掉点击。</div>

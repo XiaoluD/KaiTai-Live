@@ -71,7 +71,11 @@ function playChannel(ch, src, auto) {
     el.classList.toggle('on', el.dataset.url === ch.url);
   });
 
-  $('now').textContent = ch.name + (ch.group ? ' · ' + ch.group : '');
+  const nowText = ch.name + (ch.group ? ' · ' + ch.group : '');
+  $('now').textContent = nowText;
+  // 画面内角标与 #now 同源：全屏时 nowbar 被隐藏，频道名靠它显示
+  const chip = $('screenChip');
+  if (chip) { chip.textContent = nowText; chip.hidden = false; }
   // 线路切换按钮的重画挂到下面的 channel:switched 订阅上（原先在这里直调
   // renderSrcSwitch，而它的按钮回调又调 playChannel，函数级成了环）
   // 界面收尾交给界面层：节目单跟随刷新 / 锁屏信息 / 窄屏收抽屉。

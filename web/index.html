@@ -15,6 +15,16 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="开台直播">
+<!-- 原生 App 壳探测：给 <html> 打 native 标记，样式层据此翻转 mpv/网页层级（网页透明盖在视频上） -->
+<script>
+(function () {
+  try {
+    var isNative = !!((window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iptv)
+      || (window.chrome && window.chrome.webview));
+    if (isNative) document.documentElement.className += ' native';
+  } catch (e) { /* 探测失败按网页端处理 */ }
+})();
+</script>
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -97,6 +107,32 @@
         <div class="ov-title">选一个频道开始</div>
         <div class="ov-sub">视频流由本机直连源站，不经任何中转</div>
       </div>
+      <!-- 频道名角标：全屏时 nowbar 隐藏，频道名改显示在画面右上角（与 #now 同源，见 40-playback） -->
+      <div class="screen-chip" id="screenChip" hidden></div>
+      <!-- 画面内控制条（通用播放器做法）：暂停/音量/重试/画质/画中画/全屏集成到画面底部。
+           按钮 id 与原先完全一致，50-bindings 的绑定不用改；自动隐藏逻辑见 pbWake。 -->
+      <div class="playbar" id="playbar">
+        <button id="pause" class="ctl" disabled>
+          <span class="ctl-ico">⏸</span><span class="ctl-label">暂停</span>
+        </button>
+        <div class="volwrap" id="volwrap">
+          <span id="volico" role="button" tabindex="0" title="静音（M）" aria-label="静音"></span>
+          <input id="vol" type="range" min="0" max="100" value="100" aria-label="音量">
+        </div>
+        <span class="pb-flex"></span>
+        <button id="retry" class="ctl" title="重试当前频道">
+          <span class="ctl-ico">↻</span><span class="ctl-label">重试</span>
+        </button>
+        <button id="hqBtn" class="ctl" title="画质增强：关 → 标准 → 锐化（点击切换）">
+          <span class="ctl-ico">✦</span><span class="ctl-label" id="hqLabel">画质</span>
+        </button>
+        <button id="pipBtn" class="ctl" title="画中画：悬浮小窗边看边干活（⇧⌘P）">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button id="fullscreen" class="ctl" title="全屏 / 退出全屏（F）">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        </button>
+      </div>
     </div>
 
     <div id="watchBar" hidden>
@@ -131,31 +167,12 @@
         <button id="epgBtn" class="ctl" title="节目单 / 回看（E）">
           <span class="ctl-ico">☰</span><span class="ctl-label">节目单</span>
         </button>
-        <button id="hqBtn" class="ctl" title="画质增强：关 → 标准 → 锐化（点击切换）">
-          <span class="ctl-ico">✦</span><span class="ctl-label" id="hqLabel">画质</span>
-        </button>
         <!-- iOS 外部播放器：VLC/Infuse 内核全格式强容错，网页点频道一键跳转（App Store 免签） -->
         <button id="openVlc" class="ctl" hidden title="用 VLC 播放">
           <span class="ctl-ico">▶</span><span class="ctl-label">VLC</span>
         </button>
         <button id="openInfuse" class="ctl" hidden title="用 Infuse 播放">
           <span class="ctl-ico">▶</span><span class="ctl-label">Infuse</span>
-        </button>
-        <button id="pause" class="ctl" disabled>
-          <span class="ctl-ico">⏸</span><span class="ctl-label">暂停</span>
-        </button>
-        <div class="volwrap" id="volwrap">
-          <span id="volico" role="button" tabindex="0" title="静音（M）" aria-label="静音"></span>
-          <input id="vol" type="range" min="0" max="100" value="100" aria-label="音量">
-        </div>
-        <button id="retry" class="ctl" title="重试当前频道">
-          <span class="ctl-ico">↻</span><span class="ctl-label">重试</span>
-        </button>
-        <button id="fullscreen" class="ctl" title="全屏 / 退出全屏（F）">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-        </button>
-        <button id="pipBtn" class="ctl" title="画中画：悬浮小窗边看边干活（⇧⌘P）">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
         </button>
         <button id="player" class="ctl primary" hidden>用 IINA 打开</button>
       </div>

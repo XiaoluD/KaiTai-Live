@@ -262,7 +262,6 @@ async function loadAiModels(manual) {
 function openAiDrawer() {
   try {
     $('aiScrim').hidden = false;
-    mpvCall('overlay', { hidden: true });
     if (!aiMsgs.length) {
       aiMsgs = loadAiChat();   // 恢复上次会话（含可点击的创建录制按钮）
       if (!aiMsgs.length) {

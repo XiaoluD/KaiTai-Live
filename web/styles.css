@@ -307,6 +307,80 @@ html[data-theme='dark'] .brand-logo {
 }
 .watch-share-tag[hidden] { display: none; }
 
+/* ---------- 原生 App 壳（html.native）：mpv 层级翻转 ----------
+   mpv 视图垫在网页下方，网页整体透明盖在其上（main.swift drawsBackground=false /
+   MainForm.cs DefaultBackgroundColor 透明）。画面区四周靠 .screen 的 spread 阴影
+   把 --bg 画回来，超出部分被 .stage 的 overflow:hidden 裁掉。
+   只在原生壳生效：网页端 .screen 仍是不透明黑底，无需这些规则。 */
+html.native body { background: transparent; }
+html.native .screen {
+  background: transparent;
+  box-shadow: var(--player-shadow), 0 0 0 100vmax var(--bg);
+}
+html.native #video { background: transparent; }
+/* .screen 是 position:relative（z-index auto 按定位层绘制），会把 spread 阴影
+   盖在 .stage 里靠后的静态兄弟（watchBar/nowbar）之上 → 给它们抬一层。 */
+html.native #watchBar,
+html.native .nowbar { position: relative; z-index: 1; }
+
+/* ---------- 画面内控制条（通用播放器做法：YouTube / IINA 同款） ----------
+   悬浮在画面底部的渐变 scrim 上，顶缘一条红色直播线（原型已批准）。
+   鼠标动/暂停时浮现，2.6s 无操作淡出（body.pb-idle，见 50-bindings pbWake）；
+   暂停、连接中、空状态、抽屉打开、焦点在条内时长驻。 */
+.playbar {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 30px 14px 12px;
+  background: linear-gradient(to top, rgba(0,0,0,.78), rgba(0,0,0,.32) 60%, rgba(0,0,0,0));
+  border-top: 2px solid var(--danger);
+  transition: opacity .25s ease;
+}
+/* 深色画面上的控件统一反白。不用玻璃拟态：网页层无法透过自己采样下方的原生视频，
+   backdrop-filter 只会糊成一块死色（DESIGN.md 玻璃拟态条款的原生壳例外）。 */
+.playbar .ctl,
+.playbar .volwrap {
+  background: rgba(255,255,255,.12);
+  border-color: rgba(255,255,255,.24);
+  color: #fff;
+}
+.playbar .ctl:hover,
+.playbar .volwrap:hover {
+  background: rgba(255,255,255,.22);
+  border-color: rgba(255,255,255,.5);
+  color: #fff;
+}
+.playbar .ctl:disabled { opacity: .45; }
+.playbar .pb-flex { flex: 1; }
+.playbar #volico { color: #fff; }
+.playbar .volwrap.muted #volico { color: var(--danger); }
+.playbar #vol { width: 72px; }
+body.pb-idle .playbar:not(:focus-within) { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .playbar { transition: none; } }
+
+/* 频道名角标：全屏时 nowbar 隐藏，频道名改走画面右上角（文本与 #now 同源） */
+.screen-chip {
+  position: absolute;
+  top: 12px; right: 12px;
+  z-index: 5;
+  display: none;
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(0,0,0,.55);
+  pointer-events: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.fs-mode .screen-chip:not([hidden]) { display: block; }
+
 /* ---------- 播放器全屏模式：画面铺满整个屏幕，UI 淡出 ---------- */
 body.fs-mode .topbar,
 body.fs-mode aside { display: none; }
@@ -316,21 +390,8 @@ body.fs-mode .screen {
   border-radius: 0;
   box-shadow: none;
 }
-/* 控制条悬浮在画面底部：鼠标动浮现，fs-idle 时隐藏 */
-body.fs-mode .nowbar {
-  position: absolute;
-  left: 0; right: 0; bottom: 0;
-  z-index: 5;
-  padding: 14px 20px;
-  background: linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,0));
-  transition: opacity .25s;
-  opacity: 1;
-}
-body.fs-mode .nowbar .now,
-body.fs-mode .nowbar .ctl-label,
-body.fs-mode .nowbar .ss-btn { color: #fff; }
-body.fs-mode .nowbar .ss-btn { border-color: rgba(255,255,255,.3); background: rgba(0,0,0,.3); }
-body.fs-mode.fs-idle .nowbar { opacity: 0; }
+/* 全屏时常规工具条让位：频道名走 .screen-chip，控制走画面内 .playbar */
+body.fs-mode .nowbar { display: none; }
 body.fs-mode .stage { position: relative; }
 
 .overlay {

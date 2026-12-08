@@ -477,13 +477,11 @@ async function recCurrentChannel(min) {
 }
 
 /* 抽屉开/关独立成函数：按钮点击与菜单（__kaitaiMenu 'rec'/'ai'）共用同一路径。
- * 打开时必须收起原生 mpv 画面层 —— mpv 视图在网页之上，不收会正好把居中的
- * 抽屉面板整个盖住（实测现象：只见背景模糊、面板「弹不出来」，与设置面板
- * 当年的坑同款，setSettingsOpen 里同款处理）。关闭时按暂停态恢复画面层。 */
+ * 层级翻转后网页盖在 mpv 之上，抽屉天然压住画面，不再需要「收画面层」的
+ * overlay 指令（原 mpvCall('overlay') 已于播放器重设计中整体退役）。 */
 function openRecDrawer() {
   try {
     $('recScrim').hidden = false;
-    mpvCall('overlay', { hidden: true });
     fillChannelSelect('ruleChannel');   // 定时规则下拉（当前台/收藏/最近/央视，幂等）
     if (ruleEpgRenderer) ruleEpgRenderer();   // 节目预览
     bus.emit(EV.recTasksChanged);

@@ -24,6 +24,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await sleep(2000);
 
+  /* 播放器重设计（方案 A）结构断言：6 个播放控件必须搬进 #screen 内的 .playbar，
+     nowbar 不得再持有它们——重复 id 会让 $() 抓错元素、绑定挂到看不见的副本上。 */
+  const playbarOk = await page.evaluate(() => {
+    const ids = ['pause', 'volwrap', 'retry', 'fullscreen', 'pipBtn', 'hqBtn'];
+    const inBar = ids.every((id) => { const el = document.getElementById(id); return el && el.closest('#playbar'); });
+    const dupes = ids.filter((id) => document.querySelectorAll('#' + id).length !== 1);
+    const inNowbar = ids.some((id) => { const el = document.getElementById(id); return el && el.closest('.nowbar'); });
+    const chip = document.getElementById('screenChip');
+    return inBar && dupes.length === 0 && !inNowbar && !!chip;
+  });
+  console.log(`${playbarOk ? 'OK  ' : 'FAIL'} playbar 承接 6 控件（无重复 id、nowbar 已让位、screenChip 就位）`);
+
   await page.evaluate(() => document.getElementById('bookBtn').click());
   await sleep(400);
   const bookOk = await page.evaluate(() => document.getElementById('bookScrim').hidden === false
@@ -76,6 +88,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log(`${clearedOk ? 'OK  ' : 'FAIL'} 清除地址 → 一起看重新不可用`);
 
   await browser.close();
-  if (bookOk && watchOk && bareClosed && uiCfgOk && clearedOk) console.log('SMOKE OK');
+  if (playbarOk && bookOk && watchOk && bareClosed && uiCfgOk && clearedOk) console.log('SMOKE OK');
   else { console.log('SMOKE FAIL'); process.exit(1); }
 })().catch((e) => { console.error('FAIL:', e.message); process.exit(1); });

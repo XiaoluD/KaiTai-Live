@@ -157,9 +157,28 @@ function fsWake() {
   fsIdleTimer = setTimeout(() => document.body.classList.add('fs-idle'), 2600);
 }
 
+/* ---------- 画面内控制条自动隐藏（.playbar → body.pb-idle，2.6s 同节奏） ----------
+   淡出必须同时满足：正在播 + 无状态浮层 + 无抽屉 + 焦点不在条内。
+   暂停/连接中/出错/空状态时控制条长驻——通用播放器惯例，暂停键永远点得到。 */
+let pbIdleTimer = null;
+
+function pbCanHide() {
+  if (!$('overlay').classList.contains('hide')) return false;      // 空状态 / 连接中 / 出错（浮层兜底）
+  if (anyDrawerOpen()) return false;                               // 抽屉开着：用户在操作
+  if ($('playbar').contains(document.activeElement)) return false; // 焦点在控制条内（键盘可达性）
+  return mpvOn ? !mpvPaused : (!$('video').paused && !$('video').ended);
+}
+
+function pbWake() {
+  document.body.classList.remove('pb-idle');
+  clearTimeout(pbIdleTimer);
+  pbIdleTimer = setTimeout(() => { if (pbCanHide()) document.body.classList.add('pb-idle'); }, 2600);
+}
+
 function enterFsMode() {
   document.body.classList.add('fs-mode');
   fsWake();
+  pbWake();
   if (mpvOn) {
     mpvCall('fullscreen');   // 系统全屏 + UI 隐藏后 #screen 铺满窗口 → 画面真全屏
   } else if (IS_IOS && $('video').webkitEnterFullscreen) {
@@ -286,10 +305,18 @@ function bindAll() {
     }
   });
 
-  document.addEventListener('mousemove', () => { if (isFsMode()) fsWake(); });
+  document.addEventListener('mousemove', () => { if (isFsMode()) fsWake(); pbWake(); });
+
+  // 首帧渲染完成 → 控制条开始 2.6s 淡出倒计时（起播即计时，不等第一次鼠标动；
+  // 事件由 10-mpv-pip 只报事实，这里订阅——分层约束禁止 10 反向调本文件的函数）
+  bus.on(EV.firstFrame, pbWake);
 
   document.addEventListener('keydown', (e) => {
-    if (normKey(e) === 'Escape' && isFsMode()) exitFsMode();
+    if (normKey(e) !== 'Escape') return;
+    // Escape 优先级：先关最上层抽屉，再退全屏（原先只退全屏，
+    // 一起看抽屉只能点 X 关——「关不掉的灰屏」事故诱因之一）
+    if (closeTopDrawer()) { e.preventDefault(); return; }
+    if (isFsMode()) exitFsMode();
   });
 
   document.addEventListener('keydown', (e) => {
@@ -311,6 +338,7 @@ function bindAll() {
   window.__kaitaiKey = function (key) {
     key = String(key || '');
     if (key === 'Escape') {
+      if (closeTopDrawer()) return true;   // 抽屉开着先关抽屉（与网页 keydown 路径同规则）
       if (isFsMode()) { exitFsMode(); return true; }
       return false;
     }
@@ -331,6 +359,7 @@ function bindAll() {
     if (window.__keylog.length > 20) window.__keylog.shift();
 
     if (handleShortcut(key)) e.preventDefault();
+    pbWake();   // 任何快捷键操作都视为「用户在场」，控制条重新计时
   });
 
   $('retry').addEventListener('click', () => {
@@ -344,12 +373,13 @@ function bindAll() {
   });
 
   $('pause').addEventListener('click', () => {
+    pbWake();
     if ($('pause').disabled) return;
     if (mpvOn) {
       mpvPaused = !mpvPaused;
       mpvCall('pause', { paused: mpvPaused });
-      // 暂停时隐藏 mpv 画面层，让网页的暂停图标露出来；恢复播放时再显示画面
-      mpvCall('overlay', { hidden: mpvPaused });
+      // 层级翻转后网页盖在 mpv 之上：暂停图标直接压在画面上，
+      // 不再需要「暂停就藏 mpv 层」的 overlay 指令（已整体退役）
       setPauseUI(mpvPaused);
       return;
     }
@@ -358,17 +388,27 @@ function bindAll() {
     else video.pause();
   });
 
-  $('screen').addEventListener('click', () => {
+  // 点画面 = 暂停/播放；控制条/角标/状态浮层的点击不算画面点击（防冒泡误触）。
+  // 双击 = 全屏：两次单击各自 toggle 暂停（净效果为零）+ dblclick 切全屏，
+  // 这是 YouTube/IINA 同款的无歧义解法，不需要引入点击延迟。
+  const screenClickTarget = (e) => e.target.closest && e.target.closest('.playbar, #screenChip, .overlay');
+  $('screen').addEventListener('click', (e) => {
+    pbWake();
+    if (screenClickTarget(e)) return;
     if ($('pause').disabled) return;
     if (!$('overlay').classList.contains('hide')) return;
     $('pause').click();
   });
+  $('screen').addEventListener('dblclick', (e) => {
+    if (screenClickTarget(e)) return;
+    toggleFullscreen();
+  });
 
-  $('video').addEventListener('pause', () => setPauseUI(true));
+  $('video').addEventListener('pause', () => { setPauseUI(true); pbWake(); });
 
-  $('video').addEventListener('play', () => setPauseUI(false));
+  $('video').addEventListener('play', () => { setPauseUI(false); pbWake(); });
 
-  $('vol').addEventListener('input', (e) => applyVolume(+e.target.value || 0, true));
+  $('vol').addEventListener('input', (e) => { applyVolume(+e.target.value || 0, true); pbWake(); });
 
   $('volico').addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); });
 

@@ -17,7 +17,7 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 
 **关键事实（都是踩过的坑）：**
 
-1. **mpv 视图在网页之上**：任何居中弹层（抽屉/设置面板）打开时必须 `mpvCall('overlay', {hidden:true})` 收画面层，关闭时 `closeDrawer` 按暂停态恢复。漏了的表现是"只见背景模糊、面板弹不出来"。
+1. **层级翻转（播放器重设计）**：mpv 视图垫在 WKWebView **下方**，网页层整体透明盖在其上（`drawsBackground=false` + `html.native` 块）。抽屉/弹层天然可见，原「打开必须 `mpvCall('overlay',{hidden:true})` 收画面层」的机制已整体退役。
 2. **DragStripView 覆盖顶栏整条**：网页按钮想可点，必须通过 `headerrects` 桥消息上报矩形（实现在 `web/js/80-watch.js` 的 `sendHeaderControls`，不是早期的 app.js），原生 `hitTest` 命中即穿透。改顶栏布局后要确认上报逻辑仍覆盖新按钮。
 3. **reply 异步回写**：WKScriptMessageHandlerWithReply 的 replyHandler 必须先退出调用栈再回调（`DispatchQueue.main.async`），同步回会偶发 Promise 永挂。
 4. **窗口 autosave**：`setFrameUsingName` 先于 `setFrameAutosaveName`；系统状态恢复 `isRestorable=false` 关闭（它会把全屏状态一起恢复）。
@@ -187,8 +187,9 @@ domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，
 | `channel:switched` | 31-sources-ui、20-pwa-boot、40-playback | `renderEpg()`、锁屏信息/窄屏收抽屉、`renderSrcSwitch()` |
 | `play:requested` | 40-playback | 源域恢复上次频道时请求开播 |
 | `playback:failed` | 40-playback | 内嵌内核解码失败后的补救（换线路/提示） |
+| `play:firstframe` | 10-mpv-pip → 50-bindings | 原生首帧渲染完成 → 画面内控制条开始 2.6s 淡出倒计时（`pbWake`） |
 | `ui:toast` | 31-sources-ui | `toast(text)`（下层要提示用户时用，不直接调 UI 函数） |
-| `ui:drawerClosed` | 10-mpv-pip | 任一抽屉收起后恢复画面覆盖层（抽屉本身由 core 的 `closeDrawer` 收） |
+| `ui:drawerClosed` | 10-mpv-pip | （订阅已退役）原「抽屉收起后恢复画面覆盖层」；层级翻转后 `closeDrawer` 仍 emit，暂无订阅者 |
 | `rec:tasksChanged` | 60-rec | `refreshRecDrawer()`（规则增删改后重画录制列表） |
 | `book:changed` | 62-book | `renderBookList()`（弹层里删掉一条预约后重画列表） |
 
@@ -231,8 +232,8 @@ catch 补上 jslog（原先只 toast 给用户看，排查时没有任何线索�
 同轮修掉两个底层互咬：
 
 - `closeDrawer` 从 60 下沉到 `00-core`。它原实现里调 `mpvCall`（播放器层的），
-  下沉后改成「收抽屉 + emit `ui:drawerClosed`」，覆盖层恢复交给 10 订阅——
-  否则 core 就得反向借上层的 `mpvCall`。
+  下沉后改成「收抽屉 + emit `ui:drawerClosed`」——否则 core 就得反向借上层的 `mpvCall`。
+  （原订阅者 10-mpv-pip 的「恢复画面覆盖层」已随层级翻转退役，事件保留、暂无订阅者。）
 - `bus` 的异常日志原写死 `nativeBridge.postMessage`，而 `nativeBridge` 定义在 `00-core`，
   于是最底层反过来依赖另一个底层。改成上游注入：core 定义完 `nativeBridge` 后调
   `bus.setLogger(...)`，总线保持零依赖。
