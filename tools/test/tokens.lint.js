@@ -23,13 +23,13 @@ const FS_OK = new Set([11, 12, 13, 14, 15, 17]);          // typography 六档
 const RADIUS_OK = new Set([10, 14, 16]);                   // button/card/player（pill=999/50% 另行豁免）
 const DUR_MAX_MS = 180;                                    // 组件规则 6：120–180ms
 
-/* 当前基线（2026-12-09 步4 上线时的实测存量）。只许下降：归位一处就把对应数字改小。 */
+/* 当前基线（2026-12-09 步3 归位后全部清零 → 硬卡模式：任何新增违规即 FAIL）。 */
 const BASELINE = {
-  undefinedVar: 0,   // P0 类：var(--x) 无定义（步1 已清零，硬卡）
-  rawHex: 34,        // 步3 归位后调小
-  offScaleFont: 19,  // 步3 收敛后调小
-  offScaleRadius: 55,// 步3 收敛后调小
-  overlongDur: 10,   // 步3 收敛后调小
+  undefinedVar: 0,   // P0 类：var(--x) 无定义（硬卡）
+  rawHex: 0,         // 步3 已清零：区外硬编码色一律走 token
+  offScaleFont: 0,   // 步3 已清零：字号只许 DESIGN.md 六档
+  offScaleRadius: 0, // 步3 已清零：圆角只许 10/14/16/999
+  overlongDur: 0,    // 步3 已清零：过渡 >180ms 违规（infinite 循环动画豁免）
 };
 
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
@@ -76,10 +76,12 @@ lines.forEach((l, i) => {
   }
 });
 
-/* ---- 5) 超限动效时长（ms 与 s 都换算；只查 transition/animation 声明行） ---- */
+/* ---- 5) 超限动效时长（ms 与 s 都换算；只查 transition/animation 声明行） ----
+   infinite 循环动画（呼吸灯/脉冲）豁免：规则6 的 120–180ms 针对过渡，不是循环节拍。 */
 const overDur = [];
 lines.forEach((l, i) => {
   if (!/(transition|animation)\s*:/.test(l)) return;
+  if (/\binfinite\b/.test(l)) return;
   for (const m of l.matchAll(/(\d*\.?\d+)(ms|s)\b/g)) {
     const ms = m[2] === 'ms' ? +m[1] : +m[1] * 1000;
     if (ms > DUR_MAX_MS + 0.001) overDur.push({ line: i + 1, val: m[1] + m[2], src: l.trim().slice(0, 90) });
