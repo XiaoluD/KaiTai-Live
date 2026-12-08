@@ -26,6 +26,16 @@ html[data-theme='light'] {
   --card-shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.05);
   --card-shadow-hover: 0 2px 6px rgba(0,0,0,.08), 0 10px 26px rgba(0,0,0,.09);
   --player-shadow: 0 24px 60px rgba(30,34,45,.18), 0 4px 14px rgba(30,34,45,.10);
+
+  /* —— 词汇表归一（UI 审计步1，2026-12-09）——
+     watch/epggrid 模块（第二套词汇表残留）引用的别名 token，此前未定义渲染
+     unset、或靠蓝色 fallback 遮丑。统一映射到主站 token，主题切换自动跟随。 */
+  --sub: var(--ink-2);                  /* 次要说明文字 */
+  --tx: var(--ink);                     /* 正文 */
+  --tx2: var(--ink-3);                  /* 三级文字 */
+  --bg2: var(--surface-2);              /* 次级面 */
+  --accent-weak: var(--accent-soft);    /* accent 弱化底（原蓝色 fallback rgba(64,132,255,·) 作废） */
+  --warn: #E8A33D;                      /* 警示橙（与原 fallback 同值，视觉零变化） */
 }
 
 html[data-theme='dark'] {
