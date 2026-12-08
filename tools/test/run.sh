@@ -6,6 +6,11 @@ cd "$(dirname "$0")/../.."
 
 FAIL=0
 
+# 时区固定为 Asia/Shanghai（2026-12-08）：产品面向中国用户，EPG XMLTV 时间戳常带 +0800，
+# catchup 回看参数也按北京时间拼。GitHub Actions runner 默认 UTC，不固定会让 epgTime/catchupUrl
+# 两例在 CI 上差 8 小时（本地 Asia/Shanghai 恰好过、CI 挂）——测试环境对齐产品环境。
+export TZ=Asia/Shanghai
+
 # 1) 纯函数与分层契约
 #    其中 livekit-token.test.js 会动态 import server 侧的 ESM（worker.mjs）跑签发契约
 node --test tools/test/*.test.js || FAIL=1
