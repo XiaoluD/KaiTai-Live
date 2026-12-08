@@ -80,7 +80,12 @@ function closeDrawer(id) {
  * 而 80-watch、85-epggrid 只想关自己的那一个，用不到这个批处理；
  * 真正需要「全关」的是预约到点切台（62-book），放底层谁都能用。 */
 function hideAllDrawers() {
-  ['recScrim', 'bookScrim', 'aiScrim', 'watchScrim', 'epgGridScrim'].forEach(closeDrawer);
+  // 契约 docs/ui-contract.md §1：**每个** settings-scrim 抽屉都必须在这里，
+  // 漏加的症状是「预约到点自动切台后，那个抽屉还挂在画面上」。
+  // 2026-12-08 补 settingsScrim——它是第 6 个抽屉，之前唯一的漏网者；
+  // 关它走 closeDrawer 即可（setSettingsOpen 的关闭分支也只做「隐藏 + 恢复画面层」，
+  // 恢复那一半由 10-mpv-pip 订阅 ui:drawerClosed 完成，不会反向依赖 17）。
+  ['recScrim', 'bookScrim', 'aiScrim', 'watchScrim', 'epgGridScrim', 'settingsScrim'].forEach(closeDrawer);
 }
 
 const state = {

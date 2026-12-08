@@ -65,8 +65,22 @@ async function saveLocalSources(list) {
 }
 
 /* 把所有源的 m3u 一次性拉下来聚合成频道列表（频道视图数据底座） */
-async function loadAllSources() {
-  if (aggLoaded) return;
+/* 单飞保护（2026-12-08 修）。
+ * 启动期 renderView() 里的 loadAllSources() 是**未 await** 的 fire-and-forget，
+ * 紧接着 initApp 又 `await restoreLastChannel()`，而后者看到 aggLoaded 还是 false
+ * 会再调一次。原先只有 aggLoaded 布尔守卫，可它在函数**末尾**才置位——
+ * 两次调用因此都能穿过守卫，首屏并发抓取全部源清单两遍（5k+ 行解析 ×2、
+ * 网络请求 ×2，还会互相覆盖 state）。改成缓存进行中的 promise。 */
+let aggLoading = null;
+
+function loadAllSources() {
+  if (aggLoaded) return Promise.resolve();
+  if (aggLoading) return aggLoading;
+  aggLoading = loadAllSourcesOnce().finally(() => { aggLoading = null; });
+  return aggLoading;
+}
+
+async function loadAllSourcesOnce() {
   $('count').textContent = '聚合所有源…';
   const results = await Promise.all(sourcesForAgg().map(async (s) => {
     const meta = { tvgUrl: '', catchup: '', catchupSource: '' };

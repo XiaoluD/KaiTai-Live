@@ -28,18 +28,28 @@ function closeRailOnNarrow() { if (isNarrow()) closeRail(); }
 
 function setupMobileUI() {
   if (!IS_TOUCH) return;
-  $('railToggle').addEventListener('click', () => {
-    document.body.classList.contains('rail-open') ? closeRail() : openRail();
-  });
-  $('railScrim').addEventListener('click', closeRail);
-  // 旋转/调窗口时从窄屏转宽屏，抽屉态复位
-  window.addEventListener('resize', () => { if (!isNarrow()) closeRail(); });
+  /* 契约 docs/ui-contract.md §6：setup* 必须自带 try-catch 与 jslog。
+     这里的失败后果很重——它跑在 initApp 途中，抛出去会连带后面
+     setupEpgPanel / bindSettingsUI / applySettings / renderView 全不执行，
+     表现为半死界面且没有任何日志线索。 */
+  try {
+    $('railToggle').addEventListener('click', () => {
+      document.body.classList.contains('rail-open') ? closeRail() : openRail();
+    });
+    $('railScrim').addEventListener('click', closeRail);
+    // 旋转/调窗口时从窄屏转宽屏，抽屉态复位
+    window.addEventListener('resize', () => { if (!isNarrow()) closeRail(); });
 
-  // iOS 外部播放器（VLC/Infuse，App Store 免签全格式内核）：
-  // Safari 的 <video> 对 IPTV 混合流天花板低，专业播放器 App 走 URL Scheme 直连播放
-  if (IS_IOS) {
-    $('openVlc').addEventListener('click', () => openExternalStream('vlc'));
-    $('openInfuse').addEventListener('click', () => openExternalStream('infuse'));
+    // iOS 外部播放器（VLC/Infuse，App Store 免签全格式内核）：
+    // Safari 的 <video> 对 IPTV 混合流天花板低，专业播放器 App 走 URL Scheme 直连播放
+    if (IS_IOS) {
+      $('openVlc').addEventListener('click', () => openExternalStream('vlc'));
+      $('openInfuse').addEventListener('click', () => openExternalStream('infuse'));
+    }
+  } catch (e) {
+    try {
+      if (nativeBridge) nativeBridge.postMessage({ action: 'jslog', msg: 'setupMobileUI: ' + e.message });
+    } catch (_) { /* 网页版无桥 */ }
   }
 }
 

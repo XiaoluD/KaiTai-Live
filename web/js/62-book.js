@@ -545,7 +545,12 @@ function setupBooking() {
     setTimeout(bookTick, 3000);
     renderBookList();
     bookEpgRenderer = renderBookEpg;
-  } catch (e) { toast('预约面板初始化失败：' + e.message); }
+  } catch (e) {
+    toast('预约面板初始化失败：' + e.message);
+    try {
+      if (nativeBridge) nativeBridge.postMessage({ action: 'jslog', msg: 'setupBooking: ' + e.message });
+    } catch (_) {}
+  }
 }
 let bookEpgRenderer = null;
 

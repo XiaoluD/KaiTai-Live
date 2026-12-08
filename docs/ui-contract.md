@@ -23,7 +23,15 @@
 - 关闭一律走 `closeDrawer('xxxScrim')`（它负责恢复 mpv 层），不许手写 `hidden = true`
 - 新抽屉 id **必须加入 `hideAllDrawers` 数组**（预约到点等场景会统一收抽屉），漏加的症状：到点切台后抽屉还挂着
 
-现有抽屉：`recScrim`（录制）/ `bookScrim`（预约）/ `aiScrim`（AI 管家）/ `watchScrim`（一起看）/ `settings`（设置面板，独立实现但同样收 mpv 层）。
+现有抽屉共 **6 个**，全部在 `hideAllDrawers` 数组里：`recScrim`（录制）/ `bookScrim`（预约）/
+`aiScrim`（AI 管家）/ `watchScrim`（一起看）/ `epgGridScrim`（节目单九宫格）/ `settingsScrim`（设置）。
+
+> 2026-12-08 订正：本节原清单漏了 `epgGridScrim`，且把设置面板写成无 id 的
+> `settings`「独立实现」——照着旧文案核对，会让 `settingsScrim` 看起来不归本条管，
+> 它就是这样漏出 `hideAllDrawers` 的（唯一的漏网者）。
+> 实际情况：6 个抽屉都是 `.settings-scrim` 结构；**打开**设置面板走 `setSettingsOpen(true)`
+> （额外同步按钮态与持久化），**关闭**走 `closeDrawer('settingsScrim')` 与之等价，
+> 因此统一收抽屉时可以把它当普通抽屉处理，不会反向依赖 `17-settings-ui.js`。
 
 ## 2. 选中态配方（全局唯一）
 
@@ -55,4 +63,8 @@
 ## 7. 状态指示与文案
 
 - toast 用于操作反馈（成功/失败都报），失败 toast 必须带原因（`e.message`）
-- 时间格式统一 `timeHM()`；台名规范化统一 `normName()`（数字切台前缀匹配依赖它）
+- 时间格式统一 `hm(ts)`（`02-channels.js`，输出 `HH:MM`；需要 `HHMMSS` 串用 `stamp(ts)`）；
+  台名规范化统一 `normName()`（数字切台前缀匹配依赖它）
+  > 2026-12-08 更正：本节原写作 `timeHM()`，项目里从来没有这个函数——
+  > `timeHM` 是录制/预约条目上的**数据字段**（`'19:30'` 这种字符串），不是格式化函数。
+  > 照着旧文案找函数会找不到。

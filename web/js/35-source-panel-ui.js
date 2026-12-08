@@ -204,6 +204,10 @@ function setupUpdateButton() {
       await refreshAfterSourceChange();
     } catch (e) {
       st.textContent = '更新失败：' + ((e && e.message) || e);
+      // 契约 §6：界面文案给用户看，jslog 给排查用——静默失败时这是唯一线索
+      try {
+        if (nativeBridge) nativeBridge.postMessage({ action: 'jslog', msg: 'setupUpdateButton: ' + ((e && e.message) || e) });
+      } catch (_) {}
     }
     if (btnEl) btnEl.disabled = false;
   };
@@ -218,34 +222,42 @@ function setupUpdateButton() {
 
 /* 探测本机装了哪个外部播放器，有才显示按钮，并把名字写进文案 */
 async function setupExternalButton() {
-  const btn = $('player');
-  externalPlayers = await probePlayers();
-  if (!externalPlayers.length) {
-    btn.hidden = true;
-    return;
-  }
-  btn.hidden = false;
-  btn.disabled = true;
-  btn.textContent = '用 ' + externalPlayers[0] + ' 打开';
-  btn.title =
-    '检测到：' + externalPlayers.join(' / ') + '。点一下把这个直链交给它播放，流量走你本机。';
-
-  btn.addEventListener('click', async () => {
-    const ch = state.current;
-    if (!ch) return;
-    btn.disabled = true;
-    const used = await openInExternal(ch.url);
-    btn.disabled = false;
-    if (used) {
-      setOverlay('已交给 ' + used, '播放器已在新窗口起播，本窗口可以留着或关掉。', false);
-    } else {
-      setOverlay(
-        '没有可用的外部播放器',
-        '装一个 IINA 或 VLC（brew install --cask iina），装好后重开本 app 即可。',
-        true
-      );
+  /* 契约 docs/ui-contract.md §6：setup* 必须自带 try-catch + jslog。
+     它跑在 initApp 中途，抛出去会连带后面几个 setup 与首屏渲染一起不执行。 */
+  try {
+    const btn = $('player');
+    externalPlayers = await probePlayers();
+    if (!externalPlayers.length) {
+      btn.hidden = true;
+      return;
     }
-  });
+    btn.hidden = false;
+    btn.disabled = true;
+    btn.textContent = '用 ' + externalPlayers[0] + ' 打开';
+    btn.title =
+      '检测到：' + externalPlayers.join(' / ') + '。点一下把这个直链交给它播放，流量走你本机。';
+
+    btn.addEventListener('click', async () => {
+      const ch = state.current;
+      if (!ch) return;
+      btn.disabled = true;
+      const used = await openInExternal(ch.url);
+      btn.disabled = false;
+      if (used) {
+        setOverlay('已交给 ' + used, '播放器已在新窗口起播，本窗口可以留着或关掉。', false);
+      } else {
+        setOverlay(
+          '没有可用的外部播放器',
+          '装一个 IINA 或 VLC（brew install --cask iina），装好后重开本 app 即可。',
+          true
+        );
+      }
+    });
+  } catch (e) {
+    try {
+      if (nativeBridge) nativeBridge.postMessage({ action: 'jslog', msg: 'setupExternalButton: ' + e.message });
+    } catch (_) { /* 网页版无桥 */ }
+  }
 }
 
 /* 注：菜单「设置 → 播放源」的打开入口 openSourcePanel 不在这里——

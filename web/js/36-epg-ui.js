@@ -193,17 +193,25 @@ async function renderEpg() {
 
 const EPG_OPEN_KEY = STORE_KEYS.epgOpen;
 function setupEpgPanel() {
-  const box = $('epg'), btn = $('epgBtn');
-  if (!box || !btn) return;
-  const apply = (open) => {
-    box.hidden = !open;
-    btn.classList.toggle('on', open);
-    store.setBool(EPG_OPEN_KEY, open);
-    if (open) renderEpg();
-  };
-  btn.addEventListener('click', () => apply(box.hidden));
-  let open = false;
-  open = store.bool(EPG_OPEN_KEY);
-  apply(open);
+  /* 契约 docs/ui-contract.md §6：setup* 必须自带 try-catch + jslog。
+     它跑在 initApp 中途，抛出去会连带后面几个 setup 与首屏渲染一起不执行。 */
+  try {
+    const box = $('epg'), btn = $('epgBtn');
+    if (!box || !btn) return;
+    const apply = (open) => {
+      box.hidden = !open;
+      btn.classList.toggle('on', open);
+      store.setBool(EPG_OPEN_KEY, open);
+      if (open) renderEpg();
+    };
+    btn.addEventListener('click', () => apply(box.hidden));
+    let open = false;
+    open = store.bool(EPG_OPEN_KEY);
+    apply(open);
+  } catch (e) {
+    try {
+      if (nativeBridge) nativeBridge.postMessage({ action: 'jslog', msg: 'setupEpgPanel: ' + e.message });
+    } catch (_) { /* 网页版无桥 */ }
+  }
 }
 

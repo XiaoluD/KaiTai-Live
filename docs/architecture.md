@@ -175,6 +175,29 @@ domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，
 | `rec:tasksChanged` | 60-rec | `refreshRecDrawer()`（规则增删改后重画录制列表） |
 | `book:changed` | 62-book | `renderBookList()`（弹层里删掉一条预约后重画列表） |
 
+### 启动期的两条加载路径：`loadAllSources` 必须单飞
+
+启动时源清单有**两条**触发路径，且都在 `initApp` 链路上：
+
+1. `renderView()` 里 `loadAllSources()` —— **不 await** 的 fire-and-forget；
+2. 紧接着 `await restoreLastChannel()`，它看到 `aggLoaded` 还是 false 会再调一次。
+
+原先只有 `aggLoaded` 布尔守卫，可它在函数**末尾**才置位——两次调用都能穿过守卫，
+首屏并发跑两轮全量抓取（多源并发 ×2、上千行解析 ×2，结果互相覆盖）。
+2026-12-08 改成缓存进行中的 promise（`aggLoading`），第二路直接复用第一路的 promise。
+
+> 通用规则：启动期可能被两条路径调用的加载函数，守卫必须是「进行中的 promise」而不是
+> 「完成后的布尔」。布尔只挡第二次**之后**的调用，挡不住同一帧里的并发。
+
+验证这类竞态要注意：**全新 profile 不算数**。没有「上次频道」时 `restoreLastChannel`
+会提前 return，竞态根本不触发；必须先写入 `localStorage['kaitai-last']` 再二次启动。
+
+另外，`setup*` 函数一律自带 `try-catch` + jslog（契约 `docs/ui-contract.md` §6）：
+它们跑在 `initApp` 中途，抛出去会连带后面几个 setup 与首屏渲染全不执行，
+表现为「半死界面 + 日志空白」。2026-12-08 已补齐 `setupMobileUI` / `setupExternalButton` /
+`setupEpgPanel` / `setupAppUpdate` 四处，并把 `setupUpdateButton` / `setupBooking` 的
+catch 补上 jslog（原先只 toast 给用户看，排查时没有任何线索）。
+
 约束由 `tools/test/layers.test.js` 静态守住（越层、重名、`epgListFor` 重复定义都会红），
 **文件级双向依赖由 `tools/test/coupling.js` 统计，闸门是 0 对**（2026-12-07 清零）。
 

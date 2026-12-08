@@ -84,7 +84,18 @@ function renderView() {
   $('catTitle').textContent = '分类';
   // 聚合完成后顺便把源列表也刷一遍：设置面板在 initApp 里就先绑定了，
   // 那时 channelCount 还没算出来，面板上会显示「待加载」
-  loadAllSources().then(() => { renderGroups(); renderList(); renderSourceList(); });
+  // 2026-12-08：不再直接调 renderGroups/renderList/renderSourceList——
+  // 那三个调用与 31-sources-ui.js 的 sources:reloaded 订阅完全重复，
+  // 等于给「唯一重画入口」开了第二个口子。改为只广播事实。
+  loadAllSources()
+    .then(() => bus.emit(EV.sourcesReloaded, { reason: 'boot' }))
+    .catch((e) => {
+      $('count').textContent = '聚合失败';
+      try {
+        if (nativeBridge) nativeBridge.postMessage({ action: 'jslog', msg: 'renderView/loadAllSources: ' + e.message });
+      } catch (_) { /* 网页版无桥 */ }
+      bus.emit(EV.uiToast, { text: '源清单加载失败：' + e.message });
+    });
 }
 
 /* 源管理入口：打开设置面板并滚到「播放源」区块高亮。
