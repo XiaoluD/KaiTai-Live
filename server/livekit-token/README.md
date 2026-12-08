@@ -57,9 +57,14 @@ npx wrangler deploy
 
 客户端源码里**没有任何硬编码地址**（`web/js/00-config.js` 是唯一入口，空值即禁用一起看）。
 
-两种填法，任选：
+三种填法，按优先级：
 
-**A. 部署时注入（推荐）** — 新建 `web/config.js`（已在 `.gitignore`，别提交）：
+**A. 设置面板（用户自用首选，2026-12-08 补）** — 打开 App → 设置 → **服务端点** →
+「一起看服务地址」→ 粘贴 Worker 地址 → 保存。立即生效，不用重启；面板会显示当前用的是
+「自己填的地址」还是「部署默认值」。点「清除」= 删掉自己填的，回落到部署默认值。
+没有这个入口时，第一版只留了改源码 / 改存储的口子——用户根本没地方填，功能等于不可用。
+
+**B. 部署时注入（多机统一下发时用）** — 新建 `web/config.js`（已在 `.gitignore`，别提交）：
 
 ```js
 window.KAITAI_ENDPOINTS = {
@@ -73,7 +78,7 @@ window.KAITAI_ENDPOINTS = {
 <script src="./config.js"></script>
 ```
 
-**B. 临时调试** — 浏览器控制台或 App 的 WebView 里：
+**C. 临时调试** — 浏览器控制台或 App 的 WebView 里：
 
 ```js
 localStorage.setItem('kaitai-endpoints', JSON.stringify({ watchApi: 'https://...workers.dev' }));
