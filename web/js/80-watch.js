@@ -47,10 +47,14 @@ setupHeaderHitTest();
    从没监听 trackSubscribed / 把远端音频轨 attach 到 <audio>——所以「麦克风开了
    也没声音」。这条监听在本文件里补齐。
    服务端只签 token，同步全走 LiveKit DataChannel。
-   端点不再写死在源码里（2026-12-08）：改由 00-config.js 的 ENDPOINTS.watchApi 注入，
-   源码内零 IP、零域名。换 SFU / 换 token 服务只改配置，本文件不动。 */
+   端点不再写死在源码里（2026-12-08）：改由 00-config.js 的 ENDPOINTS 提供，
+   源码内零 IP、零域名。换 SFU / 换 token 服务只改配置，本文件不动。
+   配置入口是「设置 › 服务端点」（界面可填），也可由部署注入 window.KAITAI_ENDPOINTS。 */
 const WATCH = {
-  api: ENDPOINTS.watchApi,          // '' = 未配置 → 入口禁用并提示，不回落硬编码地址
+  /* 每次现取，不在加载时快照（2026-12-08 二次改动）。
+   * 原来这里写 api: ENDPOINTS.watchApi —— 加载那一刻就把值钉死了，
+   * 用户在设置面板里改完地址，本对象还握着旧值，保存了等于没保存。 */
+  get api() { return ENDPOINTS.get('watchApi'); },
   joined: false, isHost: false, room: null,
   code: '', identity: '', micOn: false,
   mode: 'sync', sharing: false, remoteShare: false,
@@ -59,7 +63,7 @@ const WATCH = {
 };
 
 async function watchApi(path, body) {
-  if (!WATCH.api) throw new Error(ENDPOINTS.missingHint('watchApi'));
+  if (!WATCH.api) throw new Error(ENDPOINTS.missingHint('一起看服务地址'));
   const r = await fetch(WATCH.api + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -360,9 +364,10 @@ async function watchConnect(info) {
 }
 
 function openWatchDrawer() {
-  /* 未配端点就别打开一个「按了必然失败」的面板：直接说缺什么、怎么配。
-     比让用户点完「创建房间」再吃一个网络错误清楚得多。 */
-  if (!WATCH.api) { toast('一起看未启用：' + ENDPOINTS.missingHint('watchApi')); return; }
+  /* 未配端点就别打开一个「按了必然失败」的面板：直接说缺什么、去哪儿配。
+     比让用户点完「创建房间」再吃一个网络错误清楚得多。
+     文案由 ENDPOINTS.missingHint 统一给（含「设置 › 服务端点」的去处），这里不再拼。 */
+  if (!WATCH.api) { toast(ENDPOINTS.missingHint('一起看服务地址')); return; }
   try {
     $('watchScrim').hidden = false;
     mpvCall('overlay', { hidden: true });   // 收 mpv 画面层，否则盖住抽屉（与其他抽屉同款处理）

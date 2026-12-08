@@ -166,6 +166,9 @@ function bindSettingsUI() {
   // 「播放源」区块：列表 + 添加表单（内置源只能启用/停用，自定义源可增删）
   bindSourceManager(syncers);
 
+  // 「服务端点」区块：一起看服务地址（界面里的唯一配置入口，保存即生效）
+  bindEndpointSection(syncers);
+
   // 设置面板里的「更新播放源」：关面板后在侧边栏底部状态区看进度
   $('setUpdateSources').addEventListener('click', () => {
     const b = $('update');
@@ -188,6 +191,61 @@ function bindSettingsUI() {
     if (hqb2) hqb2.hidden = true;
   }
   } catch (e) { console.warn('设置项绑定部分失败：', e); }
+}
+
+/* ---------- 「服务端点」区块（2026-12-08 补） ----------
+ *
+ * 一起看服务地址的界面入口。上一版只在源码 / localStorage 层留了口子，
+ * 界面上无处可填 —— 用户点「一起看」只看到一句「未配置 watchApi 端点」，
+ * 等于功能不可用。桌面 App 里用户就是运维，必须有界面入口，且保存后立刻生效。
+ *
+ * 「清除」= 删掉本地覆盖，而不是存一个空串：删掉才会回落到部署默认值。
+ * 面板要如实区分三种状态（用户值 / 部署默认 / 全空），
+ * 否则用户清完不知道到底是停用了还是回落了。
+ */
+function bindEndpointSection(syncers) {
+  const input = $('epWatchApi');
+  if (!input) return;
+  const msg = $('epMsg');
+  const KEY = 'watchApi';
+  const LABEL = '一起看服务地址';   // 显示名在本层给，00-config 不认识具体业务
+
+  // 中性说明用 .hint（ink-3）而不是 .src-msg 的危险色：这不是错误，是状态
+  const say = (text, isHint) => {
+    msg.textContent = text || '';
+    msg.className = 'src-msg' + (isHint ? ' hint' : '');
+  };
+
+  const sync = () => {
+    input.value = ENDPOINTS.get(KEY);
+    say(ENDPOINTS.sourceOf(KEY) === 'injected' ? '当前用部署默认地址（填入新地址即覆盖）' : '', true);
+  };
+  sync();
+  syncers.push(sync);   // 面板每次打开都重刷：值可能来自用户，也可能来自部署注入
+
+  const apply = (raw) => {
+    const v = String(raw || '').trim();
+    if (v && !/^https?:\/\//i.test(v)) {
+      say('地址要以 http:// 或 https:// 开头，例如 http://192.168.1.10:7882');
+      input.focus();
+      return;
+    }
+    const r = ENDPOINTS.save(KEY, v);
+    sync();
+    // 系统拒写（Safari 无痕等）时本次会话有效、重启即失效 —— 如实说，别报「已保存」
+    if (!r.persisted) { toast('已生效，但系统拒绝保存设置（隐私模式），重启后会丢失'); return; }
+    if (r.value) { toast('已保存' + LABEL + '，下次加入一起看生效'); return; }
+    toast(ENDPOINTS.sourceOf(KEY) === 'injected'
+      ? '已清除，回落到部署默认地址' : '已清除，一起看功能已停用');
+  };
+
+  $('epSave').addEventListener('click', () => apply(input.value));
+  $('epClear').addEventListener('click', () => { input.value = ''; apply(''); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    apply(input.value);   // 回车保存（输地址时不会想去点按钮）
+  });
 }
 
 /* 按最新 settings 刷新面板控件（菜单里改了设置后，打开面板要看到正确状态） */

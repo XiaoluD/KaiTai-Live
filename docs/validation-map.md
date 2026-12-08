@@ -48,7 +48,11 @@ node tools/smoke/health.js
 node tools/smoke/buttons.js
 ```
 
-断言：bookBtn 点击 → bookScrim 打开。背景：DragStripView 曾吃掉整条顶栏点击（2026-12-02）。浏览器端只能验 JS 层；原生 hitTest 穿透靠 App 内人工点一下预约/录制确认。
+断言（5 条）：bookBtn 点击 → bookScrim 打开；watchBtn → watchScrim 打开（已配端点）；
+未配端点 → 不开面板（提示而非空抽屉）；**在设置面板填地址 → 保存 → 立即能开；
+清除 → 重新不可用**。后两条 2026-12-08 补：第一版只做了底层配置层，界面上无处可填，
+「底层能力有了、用户够不到」于是被这条断言钉住。背景：DragStripView 曾吃掉整条顶栏点击（2026-12-02）。
+浏览器端只能验 JS 层；原生 hitTest 穿透靠 App 内人工点一下预约/录制确认。
 
 ### 2.3 一起看双端链路
 
@@ -73,9 +77,11 @@ bash tools/test/run.sh
 ```
 
 `tools/test/harness.js` 用 `vm` 造最小浏览器环境，**加载 web/js 下的真实源码**（不是另抄一份副本），
-因此测的就是 App 实际跑的那份代码。当前 53 例：频道名归一化 / EPG 别名 / 清单解析与回写 /
+因此测的就是 App 实际跑的那份代码。当前 64 例：频道名归一化 / EPG 别名 / 清单解析与回写 /
 token 签发契约（`livekit-token.test.js` 直接加载 `server/livekit-token/src/worker.mjs`，
 签名用 `node:crypto` 独立复算，房主凭证伪造、房间不存在、未配密钥各有断言）/
+端点配置层契约（`endpoints.test.js` 单独跑 `00-config.js`：两层都空则禁用 / 脏值与坏 JSON 安全退化 /
+**用户显式设置压过部署注入** / `save` 立刻改内存值 / 清除回落注入 / 拒写时 `persisted=false`）/
 回看 URL / 存储层 / 事件总线 / 设置写入口 / 分层契约 / 文件级零环 / 加载顺序 / 函数级环白名单 /
 命令登记数（运行期口径）/ 底层组不引用上层。
 
@@ -95,7 +101,7 @@ token 签发契约（`livekit-token.test.js` 直接加载 `server/livekit-token/
 耦合统计可以单独跑，看谁在跟谁互相引用：
 
 ```bash
-node tools/test/coupling.js      # 文件级：32 个文件 / 172 条边 / 0 对双向 / 0 个环
+node tools/test/coupling.js      # 文件级：32 个文件 / 173 条边 / 0 对双向 / 0 个环
 node tools/test/fn-coupling.js   # 函数级：找 2~6 节点的调用环（白名单外的会红）
 ```
 

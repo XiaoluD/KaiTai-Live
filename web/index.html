@@ -267,6 +267,28 @@
         </div>
       </div>
 
+      <div class="settings-section" id="setEndpointSection">
+        <div class="section-label">服务端点</div>
+        <!-- 2026-12-08：这些地址因机而异，不能写进源码（也进不了 git）。
+             设置面板是唯一入口 —— 上一版只留了「改源码 / 改 localStorage」的口子，
+             界面无处可填，用户点「一起看」只看到一句「未配置」，等于功能不可用。
+             改完立即生效，不需要重启 App。 -->
+        <div class="row">
+          <div class="row-label">一起看服务地址
+            <em>token 签发 / 房间服务地址；可填自建 watch-svc（http://host:7882）或 LiveKit Cloud 的 Worker（https://…workers.dev）。留空＝该功能停用</em>
+          </div>
+        </div>
+        <div class="src-form" id="epForm">
+          <input id="epWatchApi" aria-label="一起看服务地址" class="src-input" type="url"
+                 autocomplete="off" spellcheck="false" placeholder="http://… 或 https://…">
+          <div class="src-form-foot">
+            <span class="src-msg" id="epMsg" role="status" aria-live="polite"></span>
+            <button class="btn" id="epClear">清除</button>
+            <button class="btn ok" id="epSave">保存</button>
+          </div>
+        </div>
+      </div>
+
       <div class="settings-section">
         <div class="section-label">更新</div>
         <div class="row">

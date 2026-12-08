@@ -48,7 +48,34 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const bareClosed = await bare.evaluate(() => document.getElementById('watchScrim').hidden === true);
   console.log(`${bareClosed ? 'OK  ' : 'FAIL'} 未配端点 → 不开面板（提示而非空抽屉）`);
 
+  /* 2026-12-08 补：从「设置面板界面」配一遍，走完整条链路。
+     上一版只做了 localStorage / 源码注入，界面上根本没地方填 —— 用户点了
+     一起看只看到一句「未配置」，等于功能不可用。这条断言防止
+     「底层能力有了、但用户够不到」再发生：填 → 保存 → 立即生效 → 能用。 */
+  await bare.evaluate(() => {
+    document.getElementById('epWatchApi').value = 'http://127.0.0.1:1/__smoke';
+    document.getElementById('epSave').click();
+  });
+  await sleep(250);
+  await bare.evaluate(() => document.getElementById('watchBtn').click());
+  await sleep(300);
+  const uiCfgOk = await bare.evaluate(() => document.getElementById('watchScrim').hidden === false
+    && ENDPOINTS.get('watchApi') === 'http://127.0.0.1:1/__smoke');
+  console.log(`${uiCfgOk ? 'OK  ' : 'FAIL'} 设置面板填地址 → 保存即生效 → 一起看可打开`);
+
+  /* 清除要回到「不可用」：只改存储、界面照开＝清除是假的 */
+  await bare.evaluate(() => {
+    document.getElementById('watchScrim').hidden = true;
+    document.getElementById('epClear').click();
+  });
+  await sleep(250);
+  await bare.evaluate(() => document.getElementById('watchBtn').click());
+  await sleep(300);
+  const clearedOk = await bare.evaluate(() => document.getElementById('watchScrim').hidden === true
+    && ENDPOINTS.get('watchApi') === '');
+  console.log(`${clearedOk ? 'OK  ' : 'FAIL'} 清除地址 → 一起看重新不可用`);
+
   await browser.close();
-  if (bookOk && watchOk && bareClosed) console.log('SMOKE OK');
+  if (bookOk && watchOk && bareClosed && uiCfgOk && clearedOk) console.log('SMOKE OK');
   else { console.log('SMOKE FAIL'); process.exit(1); }
 })().catch((e) => { console.error('FAIL:', e.message); process.exit(1); });

@@ -703,6 +703,8 @@ html[data-theme='dark'] .settings { background: var(--surface); border: 1px soli
 .src-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .src-form-foot { display: flex; align-items: center; gap: 8px; }
 .src-msg { flex: 1; min-width: 0; font-size: 11px; line-height: 1.4; color: var(--danger); }
+/* 中性状态说明（如「当前用部署默认地址」）不是错误，别用危险色吓人（2026-12-08） */
+.src-msg.hint { color: var(--ink-3); }
 
 /* 分段控件（macOS Segmented） */
 .seg {
