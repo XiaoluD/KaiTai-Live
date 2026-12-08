@@ -36,6 +36,45 @@ html[data-theme='light'] {
   --bg2: var(--surface-2);              /* 次级面 */
   --accent-weak: var(--accent-soft);    /* accent 弱化底（原蓝色 fallback rgba(64,132,255,·) 作废） */
   --warn: #E8A33D;                      /* 警示橙（与原 fallback 同值，视觉零变化） */
+
+  /* —— 步2 扩 token（UI 审计，2026-12-09）—— DESIGN.md 档位变量化，
+     主题无关（两套主题共用），引用替换从步3 开始逐处归位。 */
+  /* 字号六档 typography */
+  --fs-micro: 11px;
+  --fs-meta: 12px;
+  --fs-page: 13px;
+  --fs-body: 14px;
+  --fs-now: 15px;
+  --fs-brand: 17px;
+  /* 圆角四档 geometry.radius（pill=999） */
+  --r-btn: 10px;
+  --r-card: 14px;
+  --r-player: 16px;
+  --r-pill: 999px;
+  /* 间距六档 geometry.spacing */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 28px;
+  /* 层级：按现状 14 个散值收敛出的语义档（步3 归位引用） */
+  --z-raised: 1;
+  --z-sticky: 5;
+  --z-float: 20;
+  --z-panel: 30;
+  --z-pip: 60;
+  --z-scrim: 100;
+  --z-toast: 940;
+  --z-dev: 950;
+  --z-max: 10001;
+  /* 动效时长（组件规则6：120–180ms） */
+  --dur-fast: 120ms;
+  --dur-base: 150ms;
+  --dur-slow: 180ms;
+  /* 反色/纯底：区外 #fff/#000 归位的落点（视觉零变化） */
+  --ink-inv: #FFFFFF;
+  --bg-deep: #000000;
 }
 
 html[data-theme='dark'] {
