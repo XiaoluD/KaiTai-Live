@@ -1,0 +1,102 @@
+'use strict';
+/* ---------- 原生桥 / 外部播放器 / 平台检测 ----------
+ *
+ * 2026-12-08 从 00-core.js（667 行、58 个顶层声明、7 类职责）按「谁在用」拆出。
+ * 分组依据是组间引用关系，不是行数：
+ *   core-ui (state/UI原语) ← settings ← channels ← bridge ← playurl ← sources
+ * 组间共 6 条边、0 对双向，拆完文件级仍是 DAG。
+ *
+ * ⚠️ 加载顺序看 web/index.html，不以文件名的数字为准：
+ *   00-store → 05-bus → 00-core → 01-settings → 02-channels → 03-bridge → 04-playurl → 06-sources
+ * 原生桥 / 外部播放器 / 平台检测 这一层只依赖它前面的那些。
+ */
+/* ---------- 外部播放器（macOS app 有原生桥；Windows app 走 WebView2 桥） ---------- */
+
+// Windows 版（WebView2）桥：postMessage 无返回值，用 __winId + message 事件实现 promise
+const WIN_BRIDGE = window.chrome && window.chrome.webview && window.chrome.webview.postMessage
+  ? window.chrome.webview : null;
+let winBridgeSeq = 0;
+const winBridgePending = new Map();
+
+function winPost(msg) {
+  return new Promise((resolve) => {
+    if (!WIN_BRIDGE) return resolve(null);
+    const id = ++winBridgeSeq;
+    winBridgePending.set(id, resolve);
+    WIN_BRIDGE.postMessage(Object.assign({}, msg, { __winId: id }));
+    // 15 秒兜底超时，防止原生侧漏回
+    setTimeout(() => {
+      if (winBridgePending.has(id)) { winBridgePending.delete(id); resolve(null); }
+    }, 15000);
+  });
+}
+
+if (WIN_BRIDGE) {
+  WIN_BRIDGE.addEventListener('message', (e) => {
+    const d = e.data || {};
+    if (d.__winId && winBridgePending.has(d.__winId)) {
+      const resolve = winBridgePending.get(d.__winId);
+      winBridgePending.delete(d.__winId);
+      resolve(d.result);
+    }
+  });
+}
+
+// 浏览器版本（部署在 ECS 上访问）没有这个桥，按钮自动隐藏
+const nativeBridge =
+  (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iptv) ||
+  (WIN_BRIDGE ? { postMessage: winPost } : null);
+
+/* 把「内部异常写原生日志」这个能力推给事件总线（2026-12-07）
+ * 总线自己不该认识 nativeBridge——那是本文件的东西，它一引用就变成 core ↔ bus 的环。
+ * 现在是反向注入：底层总线零依赖，能力由上层递下来。 */
+bus.setLogger((msg) => {
+  try { if (nativeBridge && nativeBridge.postMessage) nativeBridge.postMessage({ action: 'jslog', msg }); } catch (e) {}
+});
+
+let externalPlayers = [];
+// 内嵌版（VARIANT=embedded）原生桥会回 embedded:true，表示本机自带 libmpv 内核，
+// 不需要装任何第三方播放器也能播 FLV / 组播。
+let hasEmbeddedPlayer = false;
+
+/* ---------- 平台检测：iOS / iPadOS PWA 与 macOS App 的差异化处理 ---------- */
+const IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+// iPadOS 13+ UA 伪装成 Mac（'Macintosh' + 多点触摸）——用触摸点数识别
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+  || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent));
+const IS_MAC = /Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints === 0;
+if (IS_MAC) document.body.classList.add('mac');
+if (IS_TOUCH) document.body.classList.add('touch');
+if (IS_IOS) document.body.classList.add('ios');
+
+async function probeNative() {
+  if (!nativeBridge) { window.__diag = 'no-bridge'; return { players: [], embedded: false }; }
+  try {
+    window.__diag = 'probe-sent';
+    const r = await nativeBridge.postMessage({ action: 'probe' });
+    window.__diag = 'probe-replied:' + JSON.stringify(r).slice(0, 100);
+    return { players: (r && r.players) || [], embedded: !!(r && r.embedded) };
+  } catch (e) {
+    window.__diag = 'probe-error:' + e;
+    return { players: [], embedded: false };
+  }
+}
+
+async function probePlayers() {
+  const r = await probeNative();
+  hasEmbeddedPlayer = r.embedded;
+  const pb = $('pipBtn');
+  if (pb) pb.hidden = !hasEmbeddedPlayer;   // 画中画是原生悬浮窗，网页/PWA 没有这个能力
+  if (r.version) window.__appVersion = r.version;
+  return r.players;
+}
+
+async function openInExternal(url) {
+  if (!nativeBridge || !url) return null;
+  try {
+    const r = await nativeBridge.postMessage({ action: 'open', url });
+    return (r && r.player) || null;
+  } catch (e) {
+    return null;
+  }
+}

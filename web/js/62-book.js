@@ -313,7 +313,10 @@ function openBookPop(b, dayLabel_, anchor) {
           saveBook(list2);
           toast('已删除预约：' + (b.title || b.channel));
           closeBookPop();
-          renderBookList();
+          // 不直接调 renderBookList：那会形成
+          // renderBookGantt → openBookPop → renderBookList → renderBookGantt 的函数级环。
+          // 广播事实，由本文件末尾的订阅重画（与录制模块的 rec:tasksChanged 同一套做法）。
+          bus.emit(EV.bookChanged);
         }
       }
     });
@@ -562,3 +565,7 @@ function closeBookDrawer() {
 
 /* ---------- 本模块对外暴露的菜单命令（预约） ---------- */
 cmds.on('book', openBookDrawer);
+
+/* 预约有变就把列表重画一次。广播与订阅都在本文件，但调用方向是单向的：
+   弹层只管「我改了数据」这件事，不认识 renderBookList。 */
+bus.on(EV.bookChanged, () => { renderBookList(); });

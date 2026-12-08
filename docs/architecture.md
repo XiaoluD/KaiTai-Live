@@ -82,13 +82,27 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 | 录制 | `web/js/60-rec.js` | 录制任务引擎 + EPG 定时规则 + 完成提醒 + 录制抽屉 |
 | 预约 | `web/js/62-book.js` | 预约时间线引擎 + 甘特图 + 预约抽屉；与录制唯一共享的是 55 |
 
-**`00-core.js` 是最底层**，放三类东西：全局 `state`/`stateW`、纯函数（`normName`/`qualTag`/
-`parseM3U`/`cctvRank`）、UI 原语（`$`/`escapeHtml`/`toast`/`setOverlay`）、全局配置 `settings`。
-后者原先散在 `20-pwa-boot`（settings）、`31-sources-ui`（toast）、`40-playback`（parseM3U/escapeHtml/setOverlay），
-谁用谁就得引用那个"主人"文件——一句话的功能牵出一整条依赖，这是 15 对双向依赖的主要来源。
+**底层不是一个文件，而是一组**（2026-12-08 二次拆分）。原先 `00-core.js` 667 行、
+58 个顶层声明、被 18 个文件依赖，装了三类东西：全局 `state`/`stateW`、纯函数
+（`normName`/`qualTag`/`parseM3U`/`cctvRank`）、UI 原语（`$`/`escapeHtml`/`toast`/`setOverlay`）、
+全局配置 `settings`、源加载、原生桥。它自己就是下一轮要拆的「四职责文件」。
+
+按**组间引用**（不是行数）分成 6 个，加载顺序 = 拓扑序：
+
+| 文件 | 行 | 职责 | 依赖谁 |
+|---|---|---|---|
+| `00-core.js` | 115 | `state`/`stateW` + UI 原语（`$`/`escapeHtml`/`esc`/`toast`/`setOverlay`/`closeDrawer`/`hideAllDrawers`） | 无（只认 `document`） |
+| `01-settings.js` | 49 | `settings` + `HQ_LEVELS` + `saveSettings` | `00-core`、`00-store`、`05-bus` |
+| `02-channels.js` | 206 | 清单解析 `parseM3U`/`parseInfo`、分类 `classifyChannel`/`qualTag`、`normName`、时间格式化 `pad2`/`hm`/`stamp` | 无 |
+| `03-bridge.js` | 102 | 原生桥 `nativeBridge`/`winPost`、外部播放器、平台检测 `IS_MAC`/`IS_TOUCH` | `00-core`、`05-bus` |
+| `04-playurl.js` | 90 | 台标 `premiumLogo`、默认线路 `pickDefaultItem`、`resolvePlayUrl`/`chanPlayUrl` | `03-bridge` |
+| `06-sources.js` | 162 | 源加载：内置源 / 本地源 / 跨源聚合 `loadAllSources` | `00-core`、`02-channels`、`03-bridge`、`04-playurl` |
+
+组间 **6 条边、0 对双向**，拆完文件级仍是 DAG（拆之前它们在同一个文件里，
+这些边根本不存在于耦合图上；拆分不会凭空造环是这个项目的老规矩）。
 
 `settings` 写入统一走 `saveSettings()`：它只「存盘 + 广播 `settings:changed`」，
-应用副作用（主题/密度/画质/原生菜单勾选）由 `20-pwa-boot` 订阅后执行。
+应用副作用（主题/密度/画质/原生菜单勾选）由 `17-settings-ui.js` 订阅后执行。
 总线是同步派发，所以时序与原先「存完立即 applySettings」一致。
 
 源/EPG 拆成两层，方向单向。两个原文件各 700+ 行、各自混着四类职责，
@@ -110,6 +124,42 @@ domain 层的铁律没变：**不含 `$()`、不含 `document`（唯一例外：
 工具函数归位：`pad2`/`hm`/`stamp`（三个时间格式化，30 与 60 都在用）下沉 `00-core`，
 domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，只认 core 与 store。
 
+### 壳层：`20-pwa-boot.js` 也拆了（490 行、5 类职责）
+
+它是扇出最高的文件（17 个依赖），里面装着移动壳、密码门、启动编排、自更新、设置界面五件事。
+2026-12-08 按依赖方向拆开，**数字前缀就是加载顺序**：
+
+| 文件 | 行 | 职责 |
+|---|---|---|
+| `14-shell-mobile.js` | 78 | 侧栏抽屉 `openRail`/`closeRail`、`setupMobileUI`、锁屏信息 `updateNowPlaying`、切台收抽屉订阅 |
+| `16-auth.js` | 57 | 访问密码门（网页/PWA）。**放行后做什么由调用方传入**（`showAuthGate(onPass)`） |
+| `17-settings-ui.js` | 212 | 设置面板绑定/应用、主题监听、画质回推、菜单设置项、`openSourcePanel` |
+| `18-app-update.js` | 67 | 检查 GitHub Releases + 升级按钮 |
+| `20-pwa-boot.js` | 91 | `boot` / `initApp` / `renderView`——把上面四件串起来的编排者 |
+
+两处值得记的搬迁：
+
+- **`showAuthGate` 改成回调注入**。原先它内部直接调 `initApp()`，而 `initApp` 又要问
+  `authPassed()`——启动编排与密码门互咬。改成 `showAuthGate(onPass)` 后，
+  密码门不认识启动流程，只管「密码对了就交还控制权」。
+- **`openSourcePanel` 归位到设置界面（17），不是源面板（35）**。它做的是
+  「打开设置面板 + 滚到播放源区块」，属于设置面板导航。第一版放进了 35，
+  当场被新闸门抓出 `35 ↔ 31 ↔ 17` 三节点环（`35 → 17` 是 `setSettingsOpen`，
+  `17 → 35` 是 `bindSourceManager`，`31 → 35` 是 `renderSourceList`）。
+  **这就是旧「双向依赖 0 对」查不出来的那一类**。
+
+### 加载期副作用：`bindAll()`
+
+`50-bindings.js` 原先有 28 个顶层执行块（18 个 `addEventListener`、DOM 写入、
+`window.__kaitaiKey` 桥），和 24 个函数声明交错排列。**加载期副作用比声明依赖更硬**：
+声明可以晚到，执行不能——文件在「被加载的那一刻」就必须跑，谁都拦不住。
+
+现在它只声明，全部绑定收进末尾的 `bindAll()`，由 `99-boot.js` 在 `boot()` 之前调用一次。
+
+一条边界要守住：**`cmds.on` 不进 `bindAll`**。它是「声明本模块支持哪些命令」，
+注册瞬间不求值、不碰 DOM，加载时登记才是对的；混进去会让菜单接线测试（运行期口径）
+误判成「命令没登记」。
+
 下层要让界面变化时 emit 事实事件，由订阅方统一处理（不再直接调 render*）：
 
 | 事件 | 订阅方 | 动作 |
@@ -123,6 +173,7 @@ domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，
 | `ui:toast` | 31-sources-ui | `toast(text)`（下层要提示用户时用，不直接调 UI 函数） |
 | `ui:drawerClosed` | 10-mpv-pip | 任一抽屉收起后恢复画面覆盖层（抽屉本身由 core 的 `closeDrawer` 收） |
 | `rec:tasksChanged` | 60-rec | `refreshRecDrawer()`（规则增删改后重画录制列表） |
+| `book:changed` | 62-book | `renderBookList()`（弹层里删掉一条预约后重画列表） |
 
 约束由 `tools/test/layers.test.js` 静态守住（越层、重名、`epgListFor` 重复定义都会红），
 **文件级双向依赖由 `tools/test/coupling.js` 统计，闸门是 0 对**（2026-12-07 清零）。
@@ -146,18 +197,36 @@ domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，
   于是最底层反过来依赖另一个底层。改成上游注入：core 定义完 `nativeBridge` 后调
   `bus.setLogger(...)`，总线保持零依赖。
 
-**文件级无环还不够**：同一个文件里 A 调 B、B 又调 A，文件级永远看不见。
-`tools/test/fn-coupling.js` 用函数调用图找 2~6 节点的环，`layers.test.js` 里的白名单
-当前只允许 4 条，且每条都必须是「业务上真实的回流」而不是文件边界画错：
+### ⚠️ 「双向依赖 0 对」不等于「零环」
+
+`computeBidir()` 只认 `A→B 且 B→A`，**等于只排除 2 节点环**。`A→B→C→A` 照样让
+「0 对双向」这个结论听起来很干净，实际是有环的。（2026-12-08 补：这跟
+「函数级环文件级看不见」是同一类盲点，同一类错误犯了第二次。）
+
+现在 `coupling.js` 里加了 Tarjan 强连通分量 + 3~6 节点简单环枚举，`layers.test.js`
+两条断言：`sccs` 必须为空、`cycles` 必须为空。**加了这条闸门之后第一次跑就抓到
+`35 ↔ 31 ↔ 17` 一个三节点环**（`openSourcePanel` 放错文件），当场修掉。
+
+**函数级还得单独看**：同一个文件里 A 调 B、B 又调 A，文件级永远看不见。
+`tools/test/fn-coupling.js` 用函数调用图找 2~6 节点的环，白名单当前只允许 3 条，
+且每条都必须是「业务上真实的回流」而不是文件边界画错：
 
 | 位置 | 环 | 为什么留 |
 |---|---|---|
 | 40-playback | `playChannel → startBrowserPlay → nativeFallback → failPlayback → tryNextItemOnFail → playChannel` | 播放失败重试链。重试要拿返回值判断「还有没有下一条线路」，包成事件就把同步变隐式且丢返回值；属播放核心，风险 >> 收益 |
-| 62-book | `renderBookGantt → openBookPop → renderBookList → renderBookGantt` | 甘特块点开详情 → 确认后重画列表 → 列表重建甘特。UI 回流，同文件内 |
 
-已修掉的两条：`refreshRecDrawer ↔ renderRecList`（实为三节点环
+已修掉的三条：`refreshRecDrawer ↔ renderRecList`（实为三节点环
 `renderRecList → deleteRuleById → refreshRecDrawer → renderRecList`，改 `rec:tasksChanged`
-事件广播后单向）、`playChannel ↔ renderSrcSwitch`（改订阅 `channel:switched`）。
+事件广播后单向）、`playChannel ↔ renderSrcSwitch`（改订阅 `channel:switched`）、
+`renderBookGantt → openBookPop → renderBookList → renderBookGantt`（弹层删预约后改
+emit `book:changed`，由本文件末尾订阅重画——与录制模块同一套做法）。
+
+### 底层封口
+
+`00-store` / `05-bus` / `00-core` / `01-settings` / `02-channels` / `03-bridge` /
+`04-playurl` / `06-sources` 这 8 个文件互相之间可以有单向依赖，
+但**一条指向上层的边都不许有**（`layers.test.js` 有专门断言）。
+没有这条，「底层」只是「目前恰好没人反过来引用它」。
 
 运行期链路由 `tools/smoke/layer-probe.js`（分层事件）与 `tools/smoke/drawer-probe.js`
 （抽屉开关 + 规则 tick + 55 选择器填充 + 62 预约写盘）验证。

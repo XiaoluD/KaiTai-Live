@@ -4,17 +4,9 @@
 /* 搜索输入节流：频道列表 600+ 行 innerHTML 全量重建（含节目搜索扫 EPG），
  * 连续按键时每键都重画既卡手又浪费；120ms 合并足够跟手（2026-12-02） */
 let qDebounce = null;
-$('q').addEventListener('input', () => {
-  clearTimeout(qDebounce);
-  qDebounce = setTimeout(() => {
-    renderList();
-    // 节目搜索依赖节目单（EPG，30 分钟内存缓存）：首次搜索时异步拉取，到位后重画一次。
-    // 拉取失败记 epgFail，避免每个按键都重试打爆源站。
-    if ($('q').value.trim() && !state.epg && !state.epgFail) {
-      loadEpg().then(() => { if ($('q').value.trim()) renderList(); }).catch(() => { state.epgFail = true; });
-    }
-  }, 120);
-});
+/* EPG 拉取失败过一次就不再重试（避免每键都打爆源站）。只有本文件用，
+ * 2026-12-08 从全局 state.epgFail 归位成模块局部。 */
+let epgLoadFailed = false;
 
 /* ---------- 键盘快捷键（播放器相关） ---------- */
 
@@ -197,46 +189,20 @@ function toggleFullscreen() {
 }
 
 // 全屏按钮：toggle（内嵌版走 mpv 原生全屏 + UI 隐藏，网页版走 Fullscreen API）
-$('fullscreen').addEventListener('click', toggleFullscreen);
-$('pipBtn').addEventListener('click', togglePip);
 
 // 网页版：浏览器 Esc 退出全屏时同步移除 UI 隐藏态
-document.addEventListener('fullscreenchange', () => {
-  if (!document.fullscreenElement && !mpvOn) {
-    document.body.classList.remove('fs-mode', 'fs-idle');
-    clearTimeout(fsIdleTimer);
-  }
-});
 
 // 全屏中鼠标动一下 → 控制条浮现，2.6s 无操作自动隐藏
-document.addEventListener('mousemove', () => { if (isFsMode()) fsWake(); });
 
 // Esc：任何时候都可退出播放器全屏（不受快捷键开关限制）
-document.addEventListener('keydown', (e) => {
-  if (normKey(e) === 'Escape' && isFsMode()) exitFsMode();
-});
 
 // ⌘F / Ctrl+F：聚焦搜索框（与菜单「频道 → 搜索频道」同效）。
 // 单独一条是因为下面那个全局处理器遇到 metaKey 会直接 return。
-document.addEventListener('keydown', (e) => {
-  if (!settings.hotkeys) return;
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-  if (normKey(e) !== 'f') return;
-  e.preventDefault();
-  focusSearch();
-});
 
 /* 告诉原生层「现在是不是在打字」：输入法候选阶段按的字母键
  * 必须放行给输入法，不能被快捷键兜底吞掉。
  * 2026-12-02 从只盯搜索框改为盯所有可编辑元素——源管理表单/设置项里
  * 打「tst」被当成快捷键、URL 里的数字触发切台，都是只豁免搜索框的漏网。 */
-(function bindEditingState() {
-  if (!nativeBridge) return;
-  const send = (on) => nativeBridge.postMessage({ action: 'editing', on: on }).catch(() => {});
-  const isEditable = (el) => !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
-  document.addEventListener('focusin', (e) => { if (isEditable(e.target)) send(true); });
-  document.addEventListener('focusout', (e) => { if (isEditable(e.target)) send(false); });
-})();
 
 /* 键盘归一化（2026-11-30 修「所有快捷键都不生效」）：
  * 中文/日文输入法处于激活状态时，macOS WebKit 会把单键的 e.key 变成
@@ -281,80 +247,150 @@ function handleShortcut(key) {
 
 /* 原生兜底入口：输入法激活时 WebKit 可能把按键整个吞掉（连 keydown 都不发），
  * 这时只能由 App 层的 NSEvent 监视器把键位传进来。 */
-window.__kaitaiKey = function (key) {
-  key = String(key || '');
-  if (key === 'Escape') {
-    if (isFsMode()) { exitFsMode(); return true; }
-    return false;
-  }
-  return handleShortcut(key);
-};
-
-document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const tag = (e.target.tagName || '').toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-
-  const key = normKey(e);
-
-  // 按键留痕：万一还有环境收不到键，可以读 window.__keylog 判断到底是
-  // 「事件没到」「被输入法吃了」还是「匹配不上」，比反复猜快得多
-  if (!window.__keylog) window.__keylog = [];
-  window.__keylog.push(key + '|' + (e.code || '') + '|' + (e.key || '') + '|' + (e.isComposing ? 'C' : ''));
-  if (window.__keylog.length > 20) window.__keylog.shift();
-
-  if (handleShortcut(key)) e.preventDefault();
-});
-
-$('retry').addEventListener('click', () => {
-  if (!state.current) return;
-  setOverlay('正在重试…', state.current.url, false);
-  resetPlayer();
-  enablePause(true);
-  if (hasEmbeddedPlayer) mpvPlay(resolvePlayUrl(state.current.url));
-  else startBrowserPlay(resolvePlayUrl(state.current.url));
-});
 
 /* 暂停：内嵌走 mpv，网页版走 <video>，同一个按钮 */
-$('pause').addEventListener('click', () => {
-  if ($('pause').disabled) return;
-  if (mpvOn) {
-    mpvPaused = !mpvPaused;
-    mpvCall('pause', { paused: mpvPaused });
-    // 暂停时隐藏 mpv 画面层，让网页的暂停图标露出来；恢复播放时再显示画面
-    mpvCall('overlay', { hidden: mpvPaused });
-    setPauseUI(mpvPaused);
-    return;
-  }
-  const video = $('video');
-  if (video.paused) video.play().catch(() => {});
-  else video.pause();
-});
 
 /* 点画面切换暂停/播放（连接中或出错时不响应） */
-$('screen').addEventListener('click', () => {
-  if ($('pause').disabled) return;
-  if (!$('overlay').classList.contains('hide')) return;
-  $('pause').click();
-});
-$('video').addEventListener('pause', () => setPauseUI(true));
-$('video').addEventListener('play', () => setPauseUI(false));
 
 /* 音量：内嵌走 mpv，网页版走 <video>；设置持久化 */
-$('vol').addEventListener('input', (e) => applyVolume(+e.target.value || 0, true));
 /* 点音量图标 = 静音开关，再点恢复；键盘 Enter/Space 同效。
    必须 stopPropagation：全局 keydown 把空格绑成了暂停，不拦会误触 */
-$('volico').addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); });
-$('volico').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  e.preventDefault();
-  e.stopPropagation();
-  toggleMute();
-});
-$('vol').value = curVol();
-applyVolume(curVol(), false); // 启动即渲染音量图标与初始状态
 
 /* ---------- 本模块对外暴露的菜单命令（频道切换与睡眠定时） ---------- */
+
+/* ---------- 全部交互绑定（2026-12-08 从加载期收敛到这里） ----------
+   原先这些 addEventListener / cmds.on 是散在文件各处的顶层语句，和函数声明交错排列。
+   后果：本文件在「加载的那一刻」就必须执行，谁都拦不住——加载期副作用是比
+   声明依赖更硬的耦合（声明可以晚到，执行不能），也是 22 个脚本顺序敏感的最后来源。
+   现在文件名只声明「有什么」，什么时候真的挂上去由 99-boot.js 调用 bindAll() 决定。
+   ⚠️ 新增绑定请一律写进本函数，不要再往文件顶层丢执行语句。 */
+function bindAll() {
+  $('q').addEventListener('input', () => {
+    clearTimeout(qDebounce);
+    qDebounce = setTimeout(() => {
+      renderList();
+      // 节目搜索依赖节目单（EPG，30 分钟内存缓存）：首次搜索时异步拉取，到位后重画一次。
+      // 拉取失败记 epgFail，避免每个按键都重试打爆源站。
+      if ($('q').value.trim() && !state.epg && !epgLoadFailed) {
+        loadEpg().then(() => { if ($('q').value.trim()) renderList(); }).catch(() => { epgLoadFailed = true; });
+      }
+    }, 120);
+  });
+
+  $('fullscreen').addEventListener('click', toggleFullscreen);
+
+  $('pipBtn').addEventListener('click', togglePip);
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && !mpvOn) {
+      document.body.classList.remove('fs-mode', 'fs-idle');
+      clearTimeout(fsIdleTimer);
+    }
+  });
+
+  document.addEventListener('mousemove', () => { if (isFsMode()) fsWake(); });
+
+  document.addEventListener('keydown', (e) => {
+    if (normKey(e) === 'Escape' && isFsMode()) exitFsMode();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!settings.hotkeys) return;
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+    if (normKey(e) !== 'f') return;
+    e.preventDefault();
+    focusSearch();
+  });
+
+  (function bindEditingState() {
+    if (!nativeBridge) return;
+    const send = (on) => nativeBridge.postMessage({ action: 'editing', on: on }).catch(() => {});
+    const isEditable = (el) => !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
+    document.addEventListener('focusin', (e) => { if (isEditable(e.target)) send(true); });
+    document.addEventListener('focusout', (e) => { if (isEditable(e.target)) send(false); });
+  })();
+
+  window.__kaitaiKey = function (key) {
+    key = String(key || '');
+    if (key === 'Escape') {
+      if (isFsMode()) { exitFsMode(); return true; }
+      return false;
+    }
+    return handleShortcut(key);
+  };
+
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+    const key = normKey(e);
+
+    // 按键留痕：万一还有环境收不到键，可以读 window.__keylog 判断到底是
+    // 「事件没到」「被输入法吃了」还是「匹配不上」，比反复猜快得多
+    if (!window.__keylog) window.__keylog = [];
+    window.__keylog.push(key + '|' + (e.code || '') + '|' + (e.key || '') + '|' + (e.isComposing ? 'C' : ''));
+    if (window.__keylog.length > 20) window.__keylog.shift();
+
+    if (handleShortcut(key)) e.preventDefault();
+  });
+
+  $('retry').addEventListener('click', () => {
+    if (!state.current) return;
+    setOverlay('正在重试…', state.current.url, false);
+    resetPlayer();
+    enablePause(true);
+    if (hasEmbeddedPlayer) mpvPlay(resolvePlayUrl(state.current.url));
+    else startBrowserPlay(resolvePlayUrl(state.current.url));
+  });
+
+  $('pause').addEventListener('click', () => {
+    if ($('pause').disabled) return;
+    if (mpvOn) {
+      mpvPaused = !mpvPaused;
+      mpvCall('pause', { paused: mpvPaused });
+      // 暂停时隐藏 mpv 画面层，让网页的暂停图标露出来；恢复播放时再显示画面
+      mpvCall('overlay', { hidden: mpvPaused });
+      setPauseUI(mpvPaused);
+      return;
+    }
+    const video = $('video');
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+  });
+
+  $('screen').addEventListener('click', () => {
+    if ($('pause').disabled) return;
+    if (!$('overlay').classList.contains('hide')) return;
+    $('pause').click();
+  });
+
+  $('video').addEventListener('pause', () => setPauseUI(true));
+
+  $('video').addEventListener('play', () => setPauseUI(false));
+
+  $('vol').addEventListener('input', (e) => applyVolume(+e.target.value || 0, true));
+
+  $('volico').addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); });
+
+  $('volico').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggleMute();
+  });
+
+  $('vol').value = curVol();
+
+  applyVolume(curVol(), false); // 启动即渲染音量图标与初始状态
+}
+
+
+/* ---------- 菜单命令登记（留在顶层，不进 bindAll） ----------
+   2026-12-08 区分清楚：`cmds.on` 是「声明本模块支持哪些命令」，
+   注册瞬间不求值、不碰 DOM，加载时登记才是对的；
+   只有 addEventListener / DOM 写入那种「必须此刻执行」的才归 bindAll。
+   两者混在一起会让菜单接线测试（运行期口径）误判。 */
 cmds.on('fav', favCurrent);
 cmds.on('prev', () => stepChannel(-1));
 cmds.on('next', () => stepChannel(1));

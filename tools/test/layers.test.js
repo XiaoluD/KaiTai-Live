@@ -150,6 +150,37 @@ test('文件级没有双向依赖（白名单已清空）', () => {
   // 卡死一个数字只会逼人在下次重构时顺手改断言，闸就废了。
 });
 
+test('文件级没有任意长环（SCC + 2~6 节点简单环）', () => {
+  const { analyze } = require('./coupling');
+  const r = analyze();
+  // ⚠️ 2026-12-08 补：上面那条只测「A→B 且 B→A」，**2 节点环以外全都漏**。
+  // A→B→C→A 照样让「双向依赖 0 对」这个结论听起来很干净，实际是有环的。
+  // 现在按强连通分量兜底：分量里只要有 2 个以上文件，就是真环，不看长度。
+  assert.deepStrictEqual(
+    r.sccs.map((c) => c.join(' ↔ ')),
+    [],
+    '存在强连通分量（文件级真环）：' + r.sccs.map((c) => c.join(' ↔ ')).join(' | ')
+  );
+  // 简单环枚举是冗余的一道：SCC 说「有环」但给不出路径，这边给路径方便定位。
+  assert.deepStrictEqual(r.cycles.map((c) => c.join(' → ')), [], '存在简单环');
+});
+
+test('底层组不引用任何上层文件（拆完 00-core 后的封口）', () => {
+  const { analyze } = require('./coupling');
+  const r = analyze();
+  // 2026-12-08：00-core 拆成 6 个（+ store/bus 共 8 个底层文件），互相之间有单向依赖，
+  // 但**一条指向上层的边都不能有**。这条守住了，“底层”才是真的底层——
+  // 而不是“目前恰好没人反过来引用它”。
+  const BASE = ['00-store.js', '05-bus.js', '00-core.js', '01-settings.js',
+    '02-channels.js', '03-bridge.js', '04-playurl.js', '06-sources.js'];
+  const leaks = [];
+  for (const [k, names] of Object.entries(r.edges)) {
+    const [a, b] = k.split('|');
+    if (BASE.includes(a) && !BASE.includes(b)) leaks.push(a + ' → ' + b + ' (' + names.join(', ') + ')');
+  }
+  assert.deepStrictEqual(leaks, [], '底层文件引用了上层：\n  ' + leaks.join('\n  '));
+});
+
 test('settings 写入口广播 settingsChanged（界面副作用交给订阅方）', () => {
   const bus = g('bus'), EV = g('EV'), settings = g('settings'), saveSettings = g('saveSettings');
   const seen = [];
@@ -226,20 +257,19 @@ test('函数级调用环只在白名单里（文件级看不见的那一类）',
   const { analyzeFn } = require('./fn-coupling');
   const r = analyzeFn();
   /* 白名单（2026-12-08）：这些都是**业务上真实的回流**，不是文件边界画错。
-     1) 40-playback 的播放失败重试链：
+     40-playback 的播放失败重试链：
         playChannel → startBrowserPlay → nativeFallback → failPlayback
         → tryNextItemOnFail → playChannel
         重试需要返回值决定「还有没有下一条线路」，包成事件就把同步变隐式、
         还丢掉返回值；而这是播放核心路径，改动风险远大于收益。留。
-     2) 62-book 的预约弹层：
-        renderBookGantt → openBookPop → renderBookList → renderBookGantt
-        甘特块点开详情 → 确认后重画列表 → 列表重画又重建甘特。UI 回流，同文件内。留。
+     62-book 那条（openBookPop → renderBookList → renderBookGantt）已解掉：
+        弹层里删掉一条预约后改 emit book:changed，由本文件末尾订阅重画，
+        与录制模块的 rec:tasksChanged 同一套做法。
      新增任何一条都必须在这里写明原因，写不出原因就说明是设计错了。 */
   const ALLOW = [
     ['40-playback.js', 'armTimeout → failPlayback → tryNextItemOnFail → playChannel → startBrowserPlay → nativeFallback'],
     ['40-playback.js', 'armTimeout → failPlayback → tryNextItemOnFail → playChannel → startBrowserPlay'],
     ['40-playback.js', 'failPlayback → tryNextItemOnFail → playChannel → startBrowserPlay → nativeFallback'],
-    ['62-book.js', 'openBookPop → renderBookList → renderBookGantt'],
   ];
   const allowed = new Set(ALLOW.map(([f, c]) => f + '||' + c));
   const unexpected = [];

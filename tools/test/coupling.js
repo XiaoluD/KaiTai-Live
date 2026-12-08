@@ -170,11 +170,80 @@ function computeBidir() {
   return bidir;
 }
 
+/** 文件级有向图：A 引用 B 的名字，则 A → B */
+function buildGraph() {
+  const g = new Map(files.map((f) => [f, new Set()]));
+  for (const k of edges.keys()) {
+    const [a, b] = k.split('|');
+    if (g.has(a) && g.has(b)) g.get(a).add(b);
+  }
+  return g;
+}
+
+/** Tarjan 强连通分量，只返回节点数 > 1 的分量。
+ *
+ *  2026-12-08 补：此前本工具只算「A→B 且 B→A」的双向对，**等于只排除 2 节点环**。
+ *  A→B→C→A 这类长环完全查不出来，却被「双向依赖 0 对」这句话盖过去了——
+ *  和「函数级环文件级看不见」是同一类盲点。现在按 SCC 兜底。 */
+function computeScc() {
+  const g = buildGraph();
+  let idx = 0;
+  const stack = [], onStack = new Set(), index = new Map(), low = new Map(), out = [];
+  function strong(v) {
+    index.set(v, idx); low.set(v, idx); idx += 1;
+    stack.push(v); onStack.add(v);
+    for (const w of g.get(v)) {
+      if (!index.has(w)) {
+        strong(w);
+        low.set(v, Math.min(low.get(v), low.get(w)));
+      } else if (onStack.has(w)) {
+        low.set(v, Math.min(low.get(v), index.get(w)));
+      }
+    }
+    if (low.get(v) === index.get(v)) {
+      const comp = []; let w;
+      do { w = stack.pop(); onStack.delete(w); comp.push(w); } while (w !== v);
+      out.push(comp);
+    }
+  }
+  for (const f of files) if (!index.has(f)) strong(f);
+  return out.filter((c) => c.length > 1);
+}
+
+/** 枚举简单环（含 2 节点），按节点集去重：同一组文件之间的多条路径只报一条。
+ *  MAX_CYCLES 是防御，正常项目不会有这么多。 */
+const CYCLE_MAX_LEN = 6;
+const CYCLE_LIMIT = 200;
+function computeCycles() {
+  const g = buildGraph();
+  const found = new Map();
+  for (const start of files) {
+    const path = [start];
+    const inPath = new Set([start]);
+    (function walk(cur) {
+      if (found.size >= CYCLE_LIMIT) return;
+      for (const w of g.get(cur)) {
+        if (w === start && path.length >= 2) {
+          const key = [...path].sort().join('|');
+          if (!found.has(key)) found.set(key, [...path]);
+        } else if (!inPath.has(w) && path.length < CYCLE_MAX_LEN) {
+          inPath.add(w); path.push(w);
+          walk(w);
+          path.pop(); inPath.delete(w);
+        }
+      }
+    })(start);
+  }
+  return [...found.values()];
+}
+
 function analyze() {
   return {
     files,
     edgeCount: edges.size,
     bidir: computeBidir(),
+    sccs: computeScc(),
+    cycles: computeCycles(),
     dup,
     edges: Object.fromEntries([...edges].map(([k, v]) => [k, [...v]])),
   };
@@ -183,6 +252,10 @@ function analyze() {
 function report() {
   const r = analyze();
   console.log('=== 文件数 ' + r.files.length + '，单向引用边 ' + r.edgeCount + '，双向依赖对 ' + r.bidir.length);
+  console.log('=== 强连通分量（>1 节点 = 真环，含 3+ 节点）：' + r.sccs.length + ' 个');
+  r.sccs.forEach((c) => console.log('  [' + c.length + '] ' + c.join(' ↔ ')));
+  console.log('=== 简单环（2~' + CYCLE_MAX_LEN + ' 节点）：' + r.cycles.length + ' 个');
+  r.cycles.forEach((c) => console.log('  ' + c.join(' → ')));
   if (r.dup.length) {
     console.log('\n=== 同名声明（跨文件重名，需要合并或改名）');
     r.dup.forEach((d) => console.log('  ' + d));

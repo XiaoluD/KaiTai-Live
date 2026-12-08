@@ -248,4 +248,6 @@ async function setupExternalButton() {
   });
 }
 
-
+/* 注：菜单「设置 → 播放源」的打开入口 openSourcePanel 不在这里——
+   它做的是「打开设置面板 + 滚到源区块」，属于设置面板的导航（17-settings-ui.js）。
+   放这里会形成 35 → 17（setSettingsOpen）与 17 → 35（bindSourceManager）互咬。 */

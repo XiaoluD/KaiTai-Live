@@ -1,6 +1,15 @@
 'use strict';
 /* ---------- 播放 ---------- */
 
+/* 播放器私有句柄（2026-12-08 从全局 state 归位）
+ *  hls/timer/failedUrls 只有本文件读写，放在 state 上等于对外宣称"人人可碰"，
+ *  实际连 stateW 的归属注释都写不出来。归成模块局部变量后，
+ *  想改它们只能改本文件——耦合从"约定"变成"语法"。
+ *  failedUrls：失败过的线路集合，试遍为止不循环；null 表示主动点击切台后重置 */
+let playerHls = null;
+let playerTimer = null;
+let playerFailedUrls = null;
+
 /* 播放信息条上的源切换：当前频道有多个源时显示，点一下换源接着播 */
 function renderSrcSwitch() {
   const box = $('srcSwitch');
@@ -34,7 +43,7 @@ function renderSrcSwitch() {
 }
 
 function playChannel(ch, src, auto) {
-  if (!auto) state.failedUrls = null;   // 主动点击清空失败线路记录；自动换线保留
+  if (!auto) playerFailedUrls = null;   // 主动点击清空失败线路记录；自动换线保留
   // 频道视图播放时带上了所属源：同步高亮 + 修复「上次频道」记录
   if (src) {
     stateW.activeSource(src);
@@ -126,7 +135,7 @@ function startBrowserPlay(url) {
         fragLoadingMaxRetry: 1,
         manifestLoadingTimeOut: 8000
       });
-      state.hls = hls;
+      playerHls = hls;
       let done = false;
 
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
@@ -206,8 +215,8 @@ function nativeFallback(url, hlsDetail) {
 }
 
 function armTimeout() {
-  clearTimeout(state.timer);
-  state.timer = setTimeout(() => {
+  clearTimeout(playerTimer);
+  playerTimer = setTimeout(() => {
     const video = $('video');
     if (video.readyState < 2) {
       const e = video.error;
@@ -257,14 +266,14 @@ function urlHint(url) {
 function tryNextItemOnFail() {
   if (!state.current) return false;
   const failed = state.current.url;
-  state.failedUrls = state.failedUrls || new Set();
-  state.failedUrls.add(failed);   // 记住失败过的线路，试遍为止不循环
+  playerFailedUrls = playerFailedUrls || new Set();
+  playerFailedUrls.add(failed);   // 记住失败过的线路，试遍为止不循环
   // 一比一聚合后同名线路分散在多个 entry，按 normName 跨 entry 收集候选
   const cands = state.aggregated
     .filter((a) => normName(a.name) === normName(state.current.name))
     .flatMap((a) => a.items)
     .filter(
-      (it) => !state.failedUrls.has(it.ch.url) && /\.(m3u8|mp4)(\?|$)/i.test(it.ch.url)
+      (it) => !playerFailedUrls.has(it.ch.url) && /\.(m3u8|mp4)(\?|$)/i.test(it.ch.url)
     );
   if (!cands.length) return false;
   const it = cands[0];
@@ -278,7 +287,7 @@ function tryNextItemOnFail() {
 }
 
 function failPlayback(detail) {
-  clearTimeout(state.timer);
+  clearTimeout(playerTimer);
   // 浏览器端自动换线路：同频道聚合了多条线路（如 FLV 失败切 HLS），试遍为止
   if (!hasEmbeddedPlayer && tryNextItemOnFail()) return;
   const hint = state.current ? urlHint(state.current.url) : '';
@@ -302,7 +311,7 @@ function failPlayback(detail) {
 }
 
 function resetPlayer() {
-  clearTimeout(state.timer);
+  clearTimeout(playerTimer);
   destroyHls();
   const video = $('video');
   video.pause();
@@ -314,9 +323,9 @@ function resetPlayer() {
 }
 
 function destroyHls() {
-  if (state.hls) {
-    try { state.hls.destroy(); } catch (e) {}
-    state.hls = null;
+  if (playerHls) {
+    try { playerHls.destroy(); } catch (e) {}
+    playerHls = null;
   }
 }
 

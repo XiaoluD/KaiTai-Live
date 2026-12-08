@@ -1,0 +1,49 @@
+'use strict';
+/* ---------- 全局设置：localStorage 持久化 + 广播 ----------
+ *
+ * 2026-12-08 从 00-core.js（667 行、58 个顶层声明、7 类职责）按「谁在用」拆出。
+ * 分组依据是组间引用关系，不是行数：
+ *   core-ui (state/UI原语) ← settings ← channels ← bridge ← playurl ← sources
+ * 组间共 6 条边、0 对双向，拆完文件级仍是 DAG。
+ *
+ * ⚠️ 加载顺序看 web/index.html，不以文件名的数字为准：
+ *   00-store → 05-bus → 00-core → 01-settings → 02-channels → 03-bridge → 04-playurl → 06-sources
+ * 全局设置：localStorage 持久化 + 广播 这一层只依赖它前面的那些。
+ */
+/* ---------- 全局设置（localStorage 持久化，最底层） ----------
+ *
+ * 设置项被所有层读：播放器读 hwdec / hq，源域读 resume / favOnly，
+ * 界面读 theme / density。原先是定义在 20-pwa-boot.js 里的，于是
+ * 源域、源界面、播放器全都要反过来引用启动文件 —— 4 对双向依赖的源头。
+ *
+ * 分工：这里只「存下来 + 广播 settingsChanged」，不认识界面。
+ * 真正应用（改主题、重设画质、回推原生菜单勾选）由 20-pwa-boot.js 订阅后做。
+ * 总线是同步派发，所以调用方拿到的时序与原先「存完立即 applySettings」完全一致。 */
+const SET_KEY = STORE_KEYS.settings;
+const settings = Object.assign(
+  { theme: 'light', density: 'normal', resume: true, hwdec: true, hq: 'off',
+    hotkeys: true, autoCheck: true, autoInstall: true, favOnly: false },
+  store.json(SET_KEY, {})
+);
+// hq 早期是布尔开关（true=标准、false=关），归一成三档的字符串，兼容已存的旧值
+if (settings.hq === true) settings.hq = 'std';
+if (settings.hq === false || settings.hq == null) settings.hq = 'off';
+if (['off', 'std', 'sharp'].indexOf(settings.hq) < 0) settings.hq = 'off';
+
+const HQ_LEVELS = ['off', 'std', 'sharp'];
+
+/** 画质档位归一：历史值（true/false）与非法值都收敛到三档之一 */
+function hqLevel() {
+  const v = settings.hq;
+  if (v === true) return 'std';
+  if (!v || v === false) return 'off';
+  return HQ_LEVELS.indexOf(v) >= 0 ? v : 'off';
+}
+
+/** 设置写入口：存 localStorage + 广播。应用界面的活儿交给订阅方 */
+function saveSettings(patch) {
+  Object.assign(settings, patch);
+  store.setJson(SET_KEY, settings);
+  bus.emit(EV.settingsChanged, patch || {});
+}
+

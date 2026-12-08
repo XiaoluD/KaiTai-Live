@@ -67,15 +67,14 @@ const EV = {
   channelChanged: 'channel:changed',   // 切台开始（{name, url, group}）→ 一起看/AI 跟随
   channelSwitched: 'channel:switched', // 切台后界面收尾（{name, url, group}）→ 节目单刷新/锁屏信息/收抽屉
   playRequested: 'play:requested',     // 非播放层请求播放（{ch, src}）→ 播放层执行
-  playbackStarted: 'playback:started', // 首帧出现
   playbackFailed: 'playback:failed',   // 拉流失败（{detail}）
-  playbackStopped: 'playback:stopped',
   sourcesReloaded: 'sources:reloaded', // 清单重载完成（{reason}）→ 界面重画分类/频道/源列表
   prefsChanged: 'prefs:changed',       // 收藏或历史变化（{from}）→ 界面重画分类/频道
   settingsChanged: 'settings:changed', // 设置项变化（patch）→ 启动/界面层应用主题·画质·菜单勾选
   uiToast: 'ui:toast',                 // 下层请求一条轻提示（{text}）
   drawerClosed: 'ui:drawerClosed',     // 任一抽屉收起（抽屉 id）→ 播放器层恢复画面覆盖层
   recTasksChanged: 'rec:tasksChanged', // 录制任务/定时规则有变（增删改、tick 派发后）→ 录制抽屉重画
+  bookChanged: 'book:changed',         // 预约有变（弹层里删掉一条）→ 预约列表重画
 };
 
 /* ===== 命令注册表 =====

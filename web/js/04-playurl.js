@@ -1,0 +1,90 @@
+'use strict';
+/* ---------- 台标 + 默认线路 + 播放地址解析 ----------
+ *
+ * 2026-12-08 从 00-core.js（667 行、58 个顶层声明、7 类职责）按「谁在用」拆出。
+ * 分组依据是组间引用关系，不是行数：
+ *   core-ui (state/UI原语) ← settings ← channels ← bridge ← playurl ← sources
+ * 组间共 6 条边、0 对双向，拆完文件级仍是 DAG。
+ *
+ * ⚠️ 加载顺序看 web/index.html，不以文件名的数字为准：
+ *   00-store → 05-bus → 00-core → 01-settings → 02-channels → 03-bridge → 04-playurl → 06-sources
+ * 台标 + 默认线路 + 播放地址解析 这一层只依赖它前面的那些。
+ */
+/* 高清台标映射：CCTV-1..17 / CCTV5+ / CGTN 系列（fanmingming/live 仓库，
+ * 经 fastly.jsdelivr 镜像出图；live.fanmingming.com 主站当前网络不可达） */
+const PREMIUM_LOGO_BASE = 'https://fastly.jsdelivr.net/gh/fanmingming/live@master/tv/';
+function premiumLogo(name) {
+  const n = String(name || '').toUpperCase().replace(/[\s-]/g, '');
+  const m = /^CCTV(\d{1,2})(\+?)(?![A-Za-z0-9])/.exec(n);   // 负向断言：CCTV4K超高清 不误配 CCTV4 台标
+  if (m) return PREMIUM_LOGO_BASE + 'CCTV' + m[1] + encodeURIComponent(m[2]) + '.png';
+  if (/^CGTN/.test(n)) {
+    if (/^CGTNDOC/.test(n)) return PREMIUM_LOGO_BASE + 'CGTNDOC.png';
+    return PREMIUM_LOGO_BASE + 'CGTN.png';
+  }
+  return '';
+}
+
+/* 聚合频道默认线路：优先「默认」源（sources.json 里 default:true 的那条，现在是央视源），
+   其次按 sources.json 顺序取第一个。
+   浏览器/PWA 没有播放内核，<video> 解不了 FLV 直播流——默认线路优先挑 HLS/MP4 */
+function pickDefaultItem(agg) {
+  const enabled = agg.items.filter((it) => it.src.enabled !== false);
+  const pool = enabled.length ? enabled : agg.items;
+  const def = pool.find((it) => it.src.default || it.src.name === '默认' || it.src.id === 'self-iptv-api');
+  if (def) return def;
+  if (!hasEmbeddedPlayer) {
+    const playable = pool.find((it) => /\.(m3u8|mp4)(\?|$)/i.test(it.ch.url));
+    if (playable) return playable;
+  }
+  return pool[0];
+}
+
+/* ---------- 央视频本地中继（仅 App 内生效） ----------
+ *
+ * 官方清单的分片地址绑着票，票一换目录就变，播放器拿旧地址去拉直接 403——
+ * 表现是每隔十几秒掉一次画。App 内置了一个本地中继（mac-app/YspRelay.swift），
+ * 把分片改写成 /seg/<台>/<sid>.ts 这类跨换票稳定的地址，并负责换票、换 CDN 边、
+ * 预取与剔除未就绪片。
+ *
+ * 这里只做一件事：把清单里央视频形状（…/ysp-<台号>.m3u8）的线路地址，
+ * 在本机改走内置中继。
+ * 网页/PWA 没有 window.__yspRelay（由 WKUserScript 注入），原样不动。
+ * 中继支持哪些台不在这里抄名单——启动时问一次 /ysp/index.json，两边永远对得上。
+ */
+let yspIds = null;
+
+async function loadYspChannels() {
+  if (!window.__yspRelay) return;
+  try {
+    const res = await fetch('/ysp/index.json', { cache: 'no-store' });
+    if (res.ok) yspIds = new Set(await res.json());
+  } catch (e) { /* 中继没起来就当作不支持，播放仍走原地址 */ }
+}
+
+/* …/ysp-cctv1.m3u8 → http://127.0.0.1:<端口>/ysp/cctv1.m3u8
+ * 按「ysp-<台号>.m3u8」结尾的形状匹配，不挑主机（历史自定义源里可能有旧写法）；
+ * 内置清单用的是相对地址 /ysp/<台号>.m3u8，静态服务原生路由，这里只负责补全成
+ * 绝对地址（mpv loadfile 不认相对路径）。两种形态都只接管 yspIds 里的台，
+ * 会员台（ysp-vip-*）中继不做，改了反而播不了 */
+function resolvePlayUrl(url) {
+  if (!window.__yspRelay || !yspIds) return url;
+  const path = String(url || '').split('?')[0];
+  let m = /^\/ysp\/([a-z0-9]+)\.m3u8$/.exec(path);
+  if (m && yspIds.has(m[1])) return location.origin + path;
+  m = /ysp-([a-z0-9]+)\.m3u8$/.exec(path);
+  if (!m || !yspIds.has(m[1])) return url;
+  return location.origin + '/ysp/' + m[1] + '.m3u8';
+}
+
+/* 聚合条目的可播地址：聚合结构本身没有 url，地址在 items[].ch 里。
+   手动添加规则/预约曾直接 resolvePlayUrl(ch.url) 拿到 undefined，
+   导致规则 url 为空、到点永远「该频道地址不支持录制」（2026-12-01 实锤）。 */
+function chanPlayUrl(a) {
+  if (!a) return '';
+  if (a.url) return resolvePlayUrl(a.url);
+  for (const it of a.items || []) {
+    if (it.ch && it.ch.url) return resolvePlayUrl(it.ch.url);
+  }
+  return '';
+}
+
