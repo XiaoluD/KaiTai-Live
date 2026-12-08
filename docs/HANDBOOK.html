@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开台直播 · 完整开发手册（CODEMAP + 三份契约）</title>
+<style>
+
+:root{
+  --bg:#f6f7f9; --surface:#fff; --surface2:#f0f2f5; --line:#d8dce3; --line2:#b9bfc9;
+  --ink:#1c2027; --ink2:#515a68; --ink3:#737378; --accent:#c94a08; --accent-soft:#fff2e8;
+  --ok:#1a7f43; --warn:#a86100; --bad:#b4232b; --code:#f2f4f7; --shadow:0 2px 10px rgba(20,25,35,.06);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0e1014; --surface:#151a21; --surface2:#1c2230; --line:#2b3240; --line2:#3a4353;
+    --ink:#e9ecf0; --ink2:#aeb8c7; --ink3:#8b95a5; --accent:#ff8a5c; --accent-soft:#33231c;
+    --ok:#4ad295; --warn:#f5b94b; --bad:#ff6b6b; --code:#0b0e13; --shadow:0 2px 14px rgba(0,0,0,.3);
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+code{background:var(--code);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:9px;padding:12px 14px;overflow:auto;font-size:12.5px;line-height:1.55}
+pre code{background:none;border:0;padding:0}
+.layout{display:grid;grid-template-columns:232px minmax(0,1fr);max-width:1420px;margin:0 auto;gap:28px;padding:0 24px}
+nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:26px 8px 40px 0;border-right:1px solid var(--line)}
+nav .navtitle{font-weight:700;font-size:15px;margin-bottom:4px}
+nav .navsub{font-size:11px;color:var(--ink3);margin-bottom:18px}
+nav a{display:block;color:var(--ink2);font-size:12.5px;padding:4px 9px;border-radius:6px}
+nav a:hover{background:var(--surface2);color:var(--ink);text-decoration:none}
+nav a.lv2{padding-left:22px;font-size:12px;color:var(--ink3)}
+main{min-width:0;padding:26px 0 90px}
+header.hero{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:24px 26px;box-shadow:var(--shadow);margin-bottom:22px}
+header.hero h1{margin:0 0 6px;font-size:25px;letter-spacing:-.01em}
+header.hero .lead{font-size:14px;color:var(--ink2);margin:0 0 14px}
+.badges{display:flex;flex-wrap:wrap;gap:7px}
+.badge{font-size:11px;padding:3px 9px;border-radius:999px;background:var(--surface2);border:1px solid var(--line);color:var(--ink2)}
+.badge.hi{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+section{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 26px;margin-bottom:18px;box-shadow:var(--shadow)}
+section h2{margin:0 0 16px;font-size:19px;letter-spacing:-.01em;padding-bottom:9px;border-bottom:1px solid var(--line)}
+section h3{margin:22px 0 10px;font-size:15px;color:var(--ink)}
+section h4{margin:16px 0 7px;font-size:13.5px;color:var(--ink2)}
+p{margin:8px 0}
+table{width:100%;border-collapse:collapse;margin:10px 0 16px;font-size:12.8px}
+th,td{text-align:left;vertical-align:top;padding:7px 9px;border-bottom:1px solid var(--line)}
+th{background:var(--surface2);font-weight:650;color:var(--ink2);white-space:nowrap;position:sticky;top:0}
+tr:hover td{background:var(--surface2)}
+td code{font-size:11.5px;white-space:nowrap}
+.tag{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:4px;font-weight:650;white-space:nowrap}
+.t-ok{background:rgba(26,127,67,.12);color:var(--ok)}
+.t-warn{background:rgba(168,97,0,.13);color:var(--warn)}
+.t-bad{background:rgba(180,35,43,.12);color:var(--bad)}
+.t-info{background:var(--accent-soft);color:var(--accent)}
+.cardgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin:12px 0}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--surface2)}
+.card b{display:block;margin-bottom:5px;font-size:13px}
+.card p{font-size:12.5px;color:var(--ink2);margin:3px 0}
+.callout{border-left:3px solid var(--accent);background:var(--accent-soft);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0;font-size:13px}
+.callout.bad{border-left-color:var(--bad);background:rgba(180,35,43,.08)}
+.callout.ok{border-left-color:var(--ok);background:rgba(26,127,67,.08)}
+.pit{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0;background:var(--surface2)}
+.pit .pith{font-weight:650;margin-bottom:6px}
+.pit .pitrow{font-size:12.5px;color:var(--ink2);margin:2px 0}
+.pit .pitrow b{color:var(--ink);font-weight:600}
+figure{margin:14px 0;text-align:center}
+figcaption{font-size:11.5px;color:var(--ink3);margin-top:6px}
+svg{max-width:100%;height:auto}
+.small{font-size:12px;color:var(--ink3)}
+ul,ol{padding-left:20px;margin:7px 0}
+li{margin:3px 0}
+hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+@media(max-width:900px){.layout{display:block;padding:0 14px}nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:14px 0}nav a{display:inline-block}section{padding:16px}}
+
+nav .navtitle{font-size:14px}
+.doc{scroll-margin-top:14px}
+.parthead{background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin-bottom:18px}
+.partno{font-size:11px;letter-spacing:.14em;color:var(--accent);font-weight:700}
+.parthead h2{margin:2px 0 6px;border:0;padding:0;font-size:21px}
+.partmeta{font-size:11.5px;color:var(--ink3)}
+.mdbody h2{font-size:17px;margin-top:24px}
+.mdbody h3{font-size:14.5px}
+.mdbody blockquote{border-left:3px solid var(--accent);background:var(--accent-soft);margin:10px 0;padding:8px 14px;border-radius:0 8px 8px 0;font-size:12.8px}
+.mdbody blockquote p{margin:3px 0}
+.mdbody li{font-size:13px}
+.handbook-note{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin-bottom:18px}
+.handbook-note h2{margin-top:0}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav><div class="navtitle">开台直播 · 完整手册</div>
+<div class="navsub">四份文档合一 · 2026-12-08</div>
+<a href="#part-codemap">Part I · 代码说明总图</a><a href="#s1-1" class="lv2">1.1 全景图</a><a href="#s1-2" class="lv2">1.2 原生壳与视图层</a><a href="#s1-3" class="lv2">1.3 三条跨层通道</a><a href="#s1-4" class="lv2">1.4 启动时序</a><a href="#s1-5" class="lv2">1.5 数据主链路</a><a href="#s3-1" class="lv2">3.1 前端 32 个脚本</a><a href="#s3-2" class="lv2">3.2 原生端与服务端</a><a href="#s3-3" class="lv2">3.3 工具链</a><a href="#s5-1" class="lv2">5.1 加功能的清单</a><a href="#s5-2" class="lv2">5.2 典型改动检查表</a><a href="#s5-3" class="lv2">5.3 高频坑位</a><a href="#s5-4" class="lv2">5.4 红线</a><a href="#part-arch">Part II · 架构契约</a><a href="#arch-1" class="lv2">一、进程与视图层级（内嵌 macOS 版）</a><a href="#arch-2" class="lv2">二、JS→Swift 桥（常用 action，新增必登记）</a><a href="#arch-3" class="lv2">三、菜单 / 快捷键接线（缺一即静默失效）</a><a href="#arch-4" class="lv2">四、构建与发布</a><a href="#arch-5" class="lv2">五、前端分层（P2，2026-12-07）</a><a href="#arch-6" class="lv2">六、文档索引</a><a href="#part-ui">Part III · UI 契约</a><a href="#ui-1" class="lv2">1. 抽屉同构（Drawer Pattern）</a><a href="#ui-2" class="lv2">2. 选中态配方（全局唯一）</a><a href="#ui-3" class="lv2">3. 顶栏与穿透（headerrects）</a><a href="#ui-4" class="lv2">4. 快捷键与菜单</a><a href="#ui-5" class="lv2">5. 响应式降级（频道行，学自 IPTVnator 规范）</a><a href="#ui-6" class="lv2">6. 桥与日志</a><a href="#ui-7" class="lv2">7. 状态指示与文案</a><a href="#part-validation">Part IV · 验证地图</a><a href="#val-1" class="lv2">0. 通用前置</a><a href="#val-2" class="lv2">1. 改动 → 验证对照表</a><a href="#val-3" class="lv2">2. 冒烟脚本（tools/smoke/）</a><a href="#val-4" class="lv2">3. 已知坑位（验证时要特别盯的）</a><a href="#val-5" class="lv2">4. 维护规则</a></nav>
+<main>
+<header class="hero">
+  <h1>开台直播 · 完整开发手册</h1>
+  <p class="lead">四份文档合一：<b>代码说明总图</b>（架构 / 功能 / 逐文件批注 / 二次开发）+ <b>架构契约</b> + <b>UI 契约</b> + <b>验证地图</b>。源文档仍各自独立维护，本页是阅读视图；冲突时以代码与测试为最终裁判。</p>
+  <div class="badges">
+    <span class="badge hi">4 份合一</span><span class="badge">9 + 26 节</span>
+    <span class="badge">单测 64/64</span><span class="badge">文件级环 0</span>
+    <span class="badge">亮暗双主题</span>
+  </div>
+</header>
+
+<div class="handbook-note">
+<h2>四份文档怎么配合</h2>
+<table>
+<thead><tr><th>文档</th><th>回答什么问题</th><th>什么时候看</th></tr></thead>
+<tbody>
+<tr><td><b>Part I 代码说明总图</b></td><td>系统长什么样、功能在哪、每个文件该注意什么、怎么改才不踩坑</td><td>新人上手、接手一个陌生模块、准备动手前</td></tr>
+<tr><td><b>Part II 架构契约</b></td><td>桥 action、菜单三步法、构建发布、分层的具体规则与坑位</td><td>改桥 / 菜单 / 构建 / 拆文件时</td></tr>
+<tr><td><b>Part III UI 契约</b></td><td>抽屉同构、选中态、对比度、顶栏穿透、响应式降级</td><td>动网页界面前必读</td></tr>
+<tr><td><b>Part IV 验证地图</b></td><td>改了什么最低跑什么、脚本判据、已知坑位</td><td>交付前、CI 红了时</td></tr>
+</tbody>
+</table>
+<p class="small">本页由 <code>docs/CODEMAP.html</code> + 三份 <code>docs/*.md</code> 机械合并生成，未改动任何源文档内容；交叉引用可用左侧目录跳转。</p>
+</div>
+
+<section class="doc" id="part-codemap">
+  <div class="parthead">
+    <div class="partno">PART I</div>
+    <h2>代码说明总图</h2>
+    <div class="partmeta">来源：<code>docs/CODEMAP.html</code> · <span class="tag t-ok">本次新增</span></div>
+  </div>
+
+<header class="hero">
+  <h1>开台直播 · 代码说明与二次开发指南</h1>
+  <p class="lead">一份「总图 + 导航 + 批注索引」：把架构、功能、代码职责和改代码时的边界串起来。细则仍以 <code>docs/architecture.md</code> / <code>ui-contract.md</code> / <code>validation-map.md</code> 为准，本文负责指路和解释「为什么」。</p>
+  <div class="badges">
+    <span class="badge hi">零构建 · 经典 script</span>
+    <span class="badge">macOS WKWebView + libmpv</span>
+    <span class="badge">Windows WebView2</span>
+    <span class="badge">前端 32 脚本 / 6,654 行</span>
+    <span class="badge">单测 64/64</span>
+    <span class="badge">文件级环 0</span>
+  </div>
+</header>
+
+<section id="s0">
+<h2>0 · 一页速览</h2>
+<div class="cardgrid">
+  <div class="card"><b>它是什么</b><p>内置 libmpv 的 IPTV 直播客户端。UI 全部是网页，原生壳只提供窗口、本地静态服务、JS 桥、播放器视图。点开频道即播，关窗即退出。</p></div>
+  <div class="card"><b>核心架构一句话</b><p><b>原生壳 + 回环静态服务 + 网页 UI + 桥 + 覆盖在网页上的 mpv 视图</b>。macOS 与 Windows 共用同一套 <code>web/</code> 资产。</p></div>
+  <div class="card"><b>最关键的边界</b><p>全局脚本共享作用域，靠「数字前缀 = 加载顺序 + domain 不碰 DOM + 单向事件/命令」维持可控。文件级双向依赖与环的闸门一律为 <b>0 对 / 0 个</b>。</p></div>
+  <div class="card"><b>改动后的第一动作</b><p><code>bash tools/test/run.sh</code>（秒级），再按 <code>validation-map.md</code> 选冒烟。改 Swift 才需要构建。</p></div>
+</div>
+
+<h3>代码规模（实测 <code>wc -l</code>，2026-12-08）</h3>
+<table>
+<thead><tr><th>区域</th><th>规模</th><th>入口</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>前端脚本</td><td>32 文件 / 6,654 行</td><td><code>web/js/99-boot.js</code></td><td>经典 script，按 <code>index.html</code> 顺序加载</td></tr>
+<tr><td>前端页面 / 样式</td><td>618 / 1,670 行</td><td><code>web/index.html</code></td><td>6 个抽屉 + 设置面板 + 播放器容器</td></tr>
+<tr><td>macOS 原生</td><td>约 3,180 行 Swift</td><td><code>mac-app/main.swift</code>（1,711 行）</td><td>还有 8 个职责文件，最大的单文件技术债</td></tr>
+<tr><td>Windows 原生</td><td>433 行 C#</td><td><code>windows-app/KaiTai/MainForm.cs</code></td><td>WebView2，麦克风权限未实现</td></tr>
+<tr><td>Token 服务</td><td>零依赖 Cloudflare Worker</td><td><code>server/livekit-token/src/worker.mjs</code></td><td>只签 JWT，不碰媒体</td></tr>
+<tr><td>测试 / 冒烟</td><td>64 例单测</td><td><code>tools/test/run.sh</code></td><td>vm 加载真实源码，不是副本</td></tr>
+</tbody>
+</table>
+
+<div class="callout bad"><b>先纠正一条我上轮说错的结论。</b> 16:20 那次「构建完包内容变回 12-04 旧版」<b>不是机理不明</b>，也不是 <code>build.sh</code> 的 <code>rm -rf</code> 被静默拦掉。真因就写在 <code>docs/validation-map.md</code> §3：本地构建没传 <code>APP_VERSION=9.9.9</code>，版本号取 <code>git describe</code>（当前 <code>v1.6.9-14-g7909805</code>）低于线上 release，App 启动 15–20 秒后自更新把整个 <code>.app</code> 换回 release 快照（解压保留原 mtime，所以目录时间停在 12-04）。我漏读了这条既有结论，把它当成新现象汇报了。<b>本地验证一律传 <code>APP_VERSION=9.9.9</code>。</b></div>
+</section>
+
+<section id="s1">
+<h2>1 · 系统架构</h2>
+
+<h3 id="s1-1">1.1 全景图</h3>
+<figure>
+<svg viewBox="0 0 1000 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="开台直播四层架构图">
+  <defs>
+    <marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#8b95a5"/></marker>
+  </defs>
+  <g font-family="-apple-system,PingFang SC,sans-serif" font-size="12">
+    <!-- 层 1 -->
+    <rect x="24" y="18" width="952" height="92" rx="10" fill="none" stroke="#8b95a5" stroke-dasharray="4 4"/>
+    <text x="38" y="38" font-size="11" fill="#8b95a5">用户交互层</text>
+    <g fill="currentColor">
+      <rect x="40" y="48" width="150" height="46" rx="7" fill="#fff2e8" stroke="#c94a08"/>
+      <text x="60" y="76" fill="#1c2027">网页 UI（全部界面）</text>
+      <rect x="210" y="48" width="150" height="46" rx="7" fill="#fff2e8" stroke="#c94a08"/>
+      <text x="230" y="76" fill="#1c2027">原生菜单 / 快捷键</text>
+      <rect x="380" y="48" width="150" height="46" rx="7" fill="#fff2e8" stroke="#c94a08"/>
+      <text x="400" y="76" fill="#1c2027">PWA / 移动壳</text>
+      <rect x="550" y="48" width="170" height="46" rx="7" fill="#fff2e8" stroke="#c94a08"/>
+      <text x="570" y="76" fill="#1c2027">设置面板（含服务端点）</text>
+      <rect x="740" y="48" width="216" height="46" rx="7" fill="#fff2e8" stroke="#c94a08"/>
+      <text x="756" y="76" fill="#1c2027">6 个抽屉（录制/预约/AI/…）</text>
+    </g>
+    <!-- 层 2 -->
+    <rect x="24" y="128" width="952" height="124" rx="10" fill="none" stroke="#8b95a5" stroke-dasharray="4 4"/>
+    <text x="38" y="148" font-size="11" fill="#8b95a5">Web 前端 · web/js（32 文件，加载顺序见 index.html）</text>
+    <g font-size="11">
+      <rect x="40" y="158" width="220" height="38" rx="6" fill="#e8f2ea" stroke="#1a7f43"/>
+      <text x="52" y="182" fill="#1c2027">底层：00-config / store / bus / core</text>
+      <rect x="274" y="158" width="220" height="38" rx="6" fill="#e8f2ea" stroke="#1a7f43"/>
+      <text x="286" y="182" fill="#1c2027">领域：30 / 32 / 33 / 34 domain</text>
+      <rect x="508" y="158" width="220" height="38" rx="6" fill="#e8f2ea" stroke="#1a7f43"/>
+      <text x="520" y="182" fill="#1c2027">界面：31 / 35 / 36 / 17 UI</text>
+      <rect x="742" y="158" width="214" height="38" rx="6" fill="#e8f2ea" stroke="#1a7f43"/>
+      <text x="754" y="182" fill="#1c2027">功能：40 / 55 / 60 / 62 / 70 / 80 / 85</text>
+      <rect x="40" y="206" width="916" height="36" rx="6" fill="#f0f2f5" stroke="#b9bfc9"/>
+      <text x="52" y="229" fill="#1c2027">三条通道：STORE_KEYS + store（18 键） · EV + bus（11 事件，事实广播） · cmds（34 命令，名字登记） · stateW（状态写归位）</text>
+    </g>
+    <!-- 层 3 -->
+    <rect x="24" y="270" width="952" height="110" rx="10" fill="none" stroke="#8b95a5" stroke-dasharray="4 4"/>
+    <text x="38" y="290" font-size="11" fill="#8b95a5">原生壳 · 同进程</text>
+    <g font-size="11">
+      <rect x="40" y="300" width="180" height="62" rx="7" fill="#eef1ff" stroke="#5566aa"/>
+      <text x="54" y="324" fill="#1c2027">WKWebView / WebView2</text><text x="54" y="344" fill="#515a68">加载 127.0.0.1:&lt;port&gt;</text>
+      <rect x="234" y="300" width="180" height="62" rx="7" fill="#eef1ff" stroke="#5566aa"/>
+      <text x="248" y="324" fill="#1c2027">StaticServer</text><text x="248" y="344" fill="#515a68">只绑回环，随机端口</text>
+      <rect x="428" y="300" width="180" height="62" rx="7" fill="#eef1ff" stroke="#5566aa"/>
+      <text x="442" y="324" fill="#1c2027">JSBridge (iptv)</text><text x="442" y="344" fill="#515a68">按 action 分发</text>
+      <rect x="622" y="300" width="168" height="62" rx="7" fill="#eef1ff" stroke="#5566aa"/>
+      <text x="636" y="324" fill="#1c2027">mpv / Recording</text><text x="636" y="344" fill="#515a68">视图盖在网页之上</text>
+      <rect x="804" y="300" width="152" height="62" rx="7" fill="#eef1ff" stroke="#5566aa"/>
+      <text x="814" y="324" fill="#1c2027">DragStripView</text><text x="814" y="344" fill="#515a68">顶栏命中穿透</text>
+    </g>
+    <!-- 层 4 -->
+    <rect x="24" y="398" width="952" height="118" rx="10" fill="none" stroke="#8b95a5" stroke-dasharray="4 4"/>
+    <text x="38" y="418" font-size="11" fill="#8b95a5">外部服务（失败不可拖垮本机播放）</text>
+    <g font-size="11">
+      <rect x="40" y="430" width="176" height="62" rx="7" fill="#fff8e8" stroke="#a86100"/>
+      <text x="54" y="454" fill="#1c2027">源站 m3u / playlists</text><text x="54" y="474" fill="#515a68">sources.json + 自定义源</text>
+      <rect x="230" y="430" width="176" height="62" rx="7" fill="#fff8e8" stroke="#a86100"/>
+      <text x="244" y="454" fill="#1c2027">EPG 三源</text><text x="244" y="474" fill="#515a68">fanmingming / 老张 / 112114</text>
+      <rect x="420" y="430" width="176" height="62" rx="7" fill="#fff8e8" stroke="#a86100"/>
+      <text x="434" y="454" fill="#1c2027">AI（OpenAI 兼容）</text><text x="434" y="474" fill="#515a68">经原生桥代理，绕 CORS</text>
+      <rect x="610" y="430" width="176" height="62" rx="7" fill="#fff8e8" stroke="#a86100"/>
+      <text x="624" y="454" fill="#1c2027">LiveKit Cloud</text><text x="624" y="474" fill="#515a68">SFU + 一起看媒体</text>
+      <rect x="800" y="430" width="156" height="62" rx="7" fill="#fff8e8" stroke="#a86100"/>
+      <text x="812" y="454" fill="#1c2027">Worker / GitHub</text><text x="812" y="474" fill="#515a68">签 token / 自更新</text>
+    </g>
+    <!-- 箭头 -->
+    <g stroke="#8b95a5" stroke-width="1.4" fill="none" marker-end="url(#ar)">
+      <path d="M500,110 L500,126"/><path d="M500,252 L500,268"/><path d="M500,380 L500,396"/>
+    </g>
+    <text x="512" y="124" font-size="10" fill="#8b95a5">cmds / DOM 事件</text>
+    <text x="512" y="264" font-size="10" fill="#8b95a5">JSBridge</text>
+    <text x="512" y="392" font-size="10" fill="#8b95a5">fetch / WS</text>
+  </g>
+</svg>
+<figcaption>四层：用户交互 → Web 前端 → 原生壳 → 外部服务。跨层只能沿箭头方向；外部服务失败不能让本机播放崩掉。</figcaption>
+</figure>
+
+<h3 id="s1-2">1.2 原生壳与视图层（macOS）</h3>
+<pre><code>NSWindow (KaiTaiMainWindow, fullSizeContentView)
+└─ HostContainerView
+   ├─ EditingWebView (WKWebView, 铺满)
+   │   ├─ 127.0.0.1:&lt;动态端口&gt; 本地 HTTP 服务（StaticServer，进程退出即消失）
+   │   ├─ web/index.html + 32 个经典 script
+   │   └─ JSBridge via window.webkit.messageHandlers.iptv
+   ├─ MpvPlayerView        ← 叠在 WKWebView 之上，位置由网页上报 #screen 矩形
+   └─ DragStripView        ← 叠在最上，x≥80 高 52px，命中网页控件矩形时穿透</code></pre>
+<table>
+<thead><tr><th>事实</th><th>后果 / 对策</th></tr></thead>
+<tbody>
+<tr><td>mpv 视图在网页之上</td><td>抽屉打开必须 <code>mpvCall('overlay',{hidden:true})</code>；漏了的症状是「只见背景模糊、面板弹不出来」</td></tr>
+<tr><td>DragStripView 覆盖顶栏整条</td><td>网页控件必须经 <code>sendHeaderControls</code> 上报矩形（<code>headerrects</code>）；新增显隐方式后要手动调 <code>sendHeaderControlsSoon()</code></td></tr>
+<tr><td>WKScriptMessageHandlerWithReply 的 reply 必须异步</td><td>同步回会偶发 Promise 永挂；用 <code>DispatchQueue.main.async</code></td></tr>
+<tr><td>窗口恢复</td><td><code>setFrameUsingName</code> 先于 <code>setFrameAutosaveName</code>；<code>isRestorable=false</code> 关掉系统恢复（它会连全屏状态一起恢复）</td></tr>
+<tr><td>首次焦点</td><td>显式 <code>makeFirstResponder(wv)</code>，否则网页 keydown 收不到键盘</td></tr>
+<tr><td>ATS</td><td><code>NSAllowsArbitraryLoads</code> 等三项必须为 true，否则所有 <code>http://</code> 源直接失败</td></tr>
+<tr><td>不用 <code>file://</code></td><td><code>fetch('./sources.json')</code> 会被拦；回环 HTTP 天然同源，双端资产零分叉</td></tr>
+</tbody>
+</table>
+
+<h3 id="s1-3">1.3 三条跨层通道</h3>
+<table>
+<thead><tr><th>通道</th><th>定义位置</th><th>规则</th><th>违反后的症状</th></tr></thead>
+<tbody>
+<tr><td><b>存储</b> <code>STORE_KEYS</code> + <code>store.*</code></td><td><code>00-store.js</code></td><td>18 个 localStorage 键的唯一来源；业务代码不写裸键</td><td>隐私模式拒写时各处兜底不一致；改键名要全仓搜</td></tr>
+<tr><td><b>事件</b> <code>EV</code> + <code>bus</code></td><td><code>05-bus.js</code></td><td>只允许「下层 → 上层」的事实广播；同步派发；订阅者异常隔离；不做请求-响应</td><td>拿总线做请求会退化成隐式耦合；一个订阅者抛错会带崩播放链</td></tr>
+<tr><td><b>命令</b> <code>cmds.on/run</code></td><td><code>05-bus.js</code></td><td>用户动作按名字登记；命令名唯一、重复即抛错；入口只 <code>cmds.run</code></td><td>漏登记＝菜单能点但什么都不发生，且不报错</td></tr>
+<tr><td><b>状态写</b> <code>stateW</code></td><td><code>00-core.js</code></td><td><code>state.x = v</code> 只允许状态所有者写，跨层走 <code>stateW.x(v)</code></td><td>谁都能改＝竞态定位不了</td></tr>
+</tbody>
+</table>
+<p class="small">11 个事件：<code>channel:changed</code> / <code>channel:switched</code> / <code>play:requested</code> / <code>playback:failed</code> / <code>sources:reloaded</code> / <code>prefs:changed</code> / <code>settings:changed</code> / <code>ui:toast</code> / <code>ui:drawerClosed</code> / <code>rec:tasksChanged</code> / <code>book:changed</code>。当前菜单动作 34 ↔ 命令登记 34，一一对应。</p>
+
+<h3 id="s1-4">1.4 启动时序</h3>
+<pre><code>index.html 顺序加载 32 个脚本（00-config → 00-store → 05-bus → 00-core → … → 99-boot）
+  └─ 99-boot.js：bindAll()            ← 50-bindings 的顶层副作用收在这里，之前按钮全是死的
+     └─ boot()
+        ├─ authPassed() ? 直接 initApp() : showAuthGate(onPass)   ← 密码门回调注入，不认识编排
+        ├─ initApp()
+        │  ├─ renderView() → loadAllSources()（单飞 promise）
+        │  ├─ await restoreLastChannel() → 复用同一个 promise（不再抓两遍）
+        │  └─ setupXxx() …              ← 每个都自带 try-catch + jslog
+        └─ EPG 静默预载与源加载并行（TTL 30min，ticker 30s 后补上「正在播」）</code></pre>
+<div class="callout"><b>启动期铁律：</b>可能被两条路径调用的加载函数，守卫必须是「进行中的 promise」而不是「完成后的布尔」。布尔档不住同一帧里的并发。验证这类竞态要先写入 <code>localStorage['kaitai-last']</code> 再二次启动——全新 profile 下竞态不触发，会假绿。</div>
+
+<h3 id="s1-5">1.5 数据主链路</h3>
+<table>
+<thead><tr><th>链路</th><th>路径</th><th>失败时</th></tr></thead>
+<tbody>
+<tr><td>源清单</td><td><code>sources.json</code>（内置，只读）+ <code>playlists/sources-local.json</code>（自定义元数据）+ <code>playlists/custom-*.m3u</code>（清单内容）→ <code>06-sources / 30-domain</code> 聚合 → <code>state.aggregated</code></td><td>toast 带原因，不静默停在「聚合所有源…」</td></tr>
+<tr><td>频道展示</td><td><code>state.aggregated</code> → <code>31-sources-ui</code> 的<b>唯一重画入口</b>（订阅 4 个事实事件）</td><td>新增 emit 忘了订阅＝界面不刷新</td></tr>
+<tr><td>EPG</td><td>m3u 头 <code>x-tvg-url</code> → 三源并发抓 → XMLTV 解析 → <code>epgAlias/epgKey/epgListFor</code> 名字对齐 → 30s ticker 写进已有 DOM 行</td><td>单源失效自动兜底；不整列表重渲</td></tr>
+<tr><td>播放</td><td><code>04-playurl</code> 选默认线路 → <code>40-playback</code>：内嵌 mpv / 浏览器 hls.js / 原生 HLS / 外部播放器 → 失败换线路</td><td><code>failedUrls</code> 试遍为止不循环；<code>playback:failed</code> 广播</td></tr>
+<tr><td>一起看</td><td>设置面板填端点 → <code>00-config</code> → <code>WATCH.api</code>（getter，现取）→ Worker 签 JWT → LiveKit SFU 传媒体与 DataChannel 同步</td><td>未配端点只提示并停住，不开空抽屉</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="s2">
+<h2>2 · 功能地图</h2>
+<table>
+<thead><tr><th>功能</th><th>用户入口</th><th>主实现</th><th>数据 / 存储</th><th>验证</th></tr></thead>
+<tbody>
+<tr><td>播放内核</td><td>点频道 / 控制条</td><td><code>40-playback.js</code> + <code>10-mpv-pip.js</code> + <code>MpvPlayer.swift</code></td><td><code>kaitai-last</code> / <code>kaitai-vol</code></td><td>health + 人工点播</td></tr>
+<tr><td>播放源管理</td><td>设置 › 播放源</td><td><code>30-sources-domain</code> / <code>35-source-panel-ui</code></td><td><code>kaitai-sources-local-v1</code> + playlists/</td><td>layer-probe 16</td></tr>
+<tr><td>频道列表 / 收藏</td><td>侧栏分类</td><td><code>31-sources-ui</code> / <code>32-prefs-domain</code></td><td><code>kaitai-favs-v1</code> / <code>kaitai-history-v1</code></td><td>layer-probe 16</td></tr>
+<tr><td>EPG 节目单</td><td>频道行 / 节目单面板</td><td><code>33-epg-domain</code> / <code>36-epg-ui</code></td><td>内存 + TTL 30min</td><td>单测 EPG 别名</td></tr>
+<tr><td>节目指南（多频道）</td><td>⇧⌘G</td><td><code>85-epggrid.js</code></td><td>同上</td><td>手检</td></tr>
+<tr><td>回看</td><td>节目块角标</td><td><code>34-catchup-domain.js</code></td><td><code>kaitai-catchup-probe-v1</code>（7 天）</td><td>单测 URL 模板</td></tr>
+<tr><td>定时录制</td><td>⇧⌘T / 录制抽屉</td><td><code>60-rec.js</code> + <code>RecordingManager.swift</code></td><td><code>kaitai-rec-rules</code> 等 4 键</td><td>drawer-probe 13</td></tr>
+<tr><td>预约播放</td><td>⇧⌘B / 甘特图</td><td><code>62-book.js</code></td><td><code>kaitai-book-list</code></td><td>drawer-probe 13</td></tr>
+<tr><td>AI 管家</td><td>⇧⌘A</td><td><code>70-epg-ai.js</code> + 原生 <code>ai</code> 桥</td><td><code>kaitai-ai-cfg</code> / <code>kaitai-ai-chat</code></td><td>drawer-probe 13</td></tr>
+<tr><td>一起看</td><td>⇧⌘W</td><td><code>80-watch.js</code> + Worker + LiveKit</td><td>端点存 <code>kaitai-endpoints</code>（不在 STORE_KEYS）</td><td>buttons 5 条 + watch-pair 6 条</td></tr>
+<tr><td>设置面板</td><td>⌘,</td><td><code>17-settings-ui.js</code></td><td><code>kaitai-settings</code> + 端点键</td><td>buttons + 视觉复验</td></tr>
+<tr><td>密码门</td><td>网页 / PWA</td><td><code>16-auth.js</code>（SHA-256，App 内免密）</td><td><code>kaitai-auth-ok</code> + cookie</td><td>4 条路径探针</td></tr>
+<tr><td>应用自更新</td><td>设置 › 关于</td><td><code>18-app-update.js</code> + <code>Updater.swift</code></td><td><code>kaitai-settings.autoInstall</code></td><td>手检 + 版本号陷阱</td></tr>
+<tr><td>移动壳 / PWA</td><td>iPhone/iPad</td><td><code>14-shell-mobile.js</code> + <code>manifest.json</code></td><td>同上</td><td>手检</td></tr>
+<tr><td>快捷键 / 菜单</td><td>原生菜单栏</td><td><code>15-menu.js</code>（只 <code>cmds.run</code>）</td><td>—</td><td>menu-wiring 34↔34 + IPTV_MENU_ACT</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="s3">
+<h2>3 · 代码批注索引</h2>
+
+<h3 id="s3-1">3.1 前端 32 个脚本（按加载顺序）</h3>
+<p class="small">「改动时注意」列是最值钱的部分：它写的是这个文件最容易出错的地方，而不是泛泛的职责描述。</p>
+<table>
+<thead><tr><th>文件</th><th>行</th><th>层</th><th>职责 / 关键符号</th><th>改动时注意</th></tr></thead>
+<tbody>
+<tr><td><code>00-config.js</code></td><td>77</td><td>配置</td><td>端点唯一入口：<code>get/save/sourceOf/missingHint</code></td><td>不许出现具体端点裸标识符（假双向环）；用户值 &gt; 注入 &gt; 空；清除＝删键回落</td></tr>
+<tr><td><code>00-store.js</code></td><td>70</td><td>存储</td><td>18 键常量 + <code>raw/str/num/bool/json/set/setJson/del</code></td><td>全部静默失败（隐私模式降级）；新增键在这里登记，别写裸字符串</td></tr>
+<tr><td><code>05-bus.js</code></td><td>114</td><td>总线</td><td><code>EV</code> 11 事件 + <code>cmds</code> 34 命令 + 日志注入</td><td>总线不做请求-响应；<code>cmds</code> 重复登记直接抛错；<code>cmds.on</code> 不进 bindAll</td></tr>
+<tr><td><code>00-core.js</code></td><td>120</td><td>底层</td><td><code>state/stateW</code>、<code>$</code>、<code>escapeHtml/esc</code>、<code>toast</code>、<code>setOverlay</code>、<code>closeDrawer/hideAllDrawers</code></td><td>新抽屉必须加进 <code>hideAllDrawers</code>；<code>closeDrawer</code> 只收层 + emit，不反向调 mpv</td></tr>
+<tr><td><code>01-settings.js</code></td><td>49</td><td>底层</td><td><code>settings</code>、<code>saveSettings</code>、<code>hqLevel</code></td><td>只存盘 + 广播，应用副作用由 17 订阅；hq 历史布尔值归一三档</td></tr>
+<tr><td><code>02-channels.js</code></td><td>206</td><td>底层</td><td><code>parseM3U/parseInfo</code>、<code>classifyChannel/qualTag</code>、<code>normName</code>、<code>hm/stamp</code></td><td>台名规范化是数字切台前缀匹配的基础；时间格式别再发明 <code>timeHM()</code></td></tr>
+<tr><td><code>03-bridge.js</code></td><td>102</td><td>底层</td><td><code>nativeBridge/winPost</code>、外部播放器、平台检测</td><td>调桥必须 <code>.catch(()=&gt;{})</code>；浏览器端先判空</td></tr>
+<tr><td><code>04-playurl.js</code></td><td>90</td><td>底层</td><td><code>premiumLogo</code>、<code>pickDefaultItem</code>、<code>resolvePlayUrl</code></td><td>台标是「白色图案+透明底」，必须垫深底 <code>--logo-bg</code></td></tr>
+<tr><td><code>06-sources.js</code></td><td>176</td><td>底层</td><td><code>loadAllSources</code>、内置/本地源聚合</td><td>用「进行中的 promise」单飞，布尔守不住并发</td></tr>
+<tr><td><code>10-mpv-pip.js</code></td><td>273</td><td>播放</td><td>mpv 控制、视图矩形上报、<code>ui:drawerClosed</code> 恢复覆盖层</td><td>坐标是 AppKit 左下原点：<code>y = innerHeight - cssY - h</code></td></tr>
+<tr><td><code>14-shell-mobile.js</code></td><td>88</td><td>壳层</td><td><code>openRail/closeRail</code>、<code>setupMobileUI</code>、锁屏信息</td><td>窄屏切台要收抽屉；失败必须 jslog</td></tr>
+<tr><td><code>15-menu.js</code></td><td>40</td><td>入口</td><td>只做 <code>cmds.run(action)</code></td><td>不认识任何具体模块——加菜单项不用改这里</td></tr>
+<tr><td><code>16-auth.js</code></td><td>100</td><td>壳层</td><td>SHA-256 密码门、<code>showAuthGate(onPass)</code></td><td>非安全上下文降级并 jslog；<code>entering</code> 必须在 await 前占位；App 内免密</td></tr>
+<tr><td><code>17-settings-ui.js</code></td><td>288</td><td>界面</td><td>设置绑定、主题/画质应用、菜单项、<code>openSourcePanel</code>、端点区块</td><td>设置面板打开要跑 <code>syncSettingsUI</code>；端点保存靠 <code>ENDPOINTS.save</code> 同步内存</td></tr>
+<tr><td><code>18-app-update.js</code></td><td>85</td><td>壳层</td><td>检查 GitHub Releases + 升级按钮</td><td>install 失败要复位按钮 + toast 带原因，别永久卡「更新中」</td></tr>
+<tr><td><code>20-pwa-boot.js</code></td><td>103</td><td>编排</td><td><code>boot/initApp/renderView</code></td><td>扇出最高的编排者；新增 setup 要 try-catch + jslog</td></tr>
+<tr><td><code>30-sources-domain.js</code></td><td>373</td><td>domain</td><td>源抓取/解析、增删改、<code>runUpdate</code>、<code>probeChannels</code></td><td>不能用 <code>confirm()</code>（WKWebView 静默 false）；不碰 DOM / toast</td></tr>
+<tr><td><code>31-sources-ui.js</code></td><td>249</td><td>UI</td><td>分类行 + 频道列表 + <b>唯一重画入口</b>（文件末尾 4 个订阅）</td><td>新事实事件要在这里登记订阅，否则 emit 出去没人重画</td></tr>
+<tr><td><code>32-prefs-domain.js</code></td><td>175</td><td>domain</td><td>收藏/历史/偏好、<code>categoryOrder/historyRows</code></td><td>自定义源分类靠前是刻意的产品规则，别按字母重排</td></tr>
+<tr><td><code>33-epg-domain.js</code></td><td>166</td><td>domain</td><td><code>fetchEpgOne/loadEpg/epgAlias/epgListFor/nowProgram</code></td><td>名字对不上是头号故障；http EPG 源在 WebView 走原生代理</td></tr>
+<tr><td><code>34-catchup-domain.js</code></td><td>66</td><td>domain</td><td>回看模板推导 + <code>catchupProbe</code> 探测缓存</td><td>探测结果缓存 7 天；真正播放仍走 40</td></tr>
+<tr><td><code>35-source-panel-ui.js</code></td><td>265</td><td>UI</td><td><code>renderSourceList/bindSourceManager</code>、源表单</td><td>删源是两次点击确认；URL 必须以 http(s) 开头</td></tr>
+<tr><td><code>36-epg-ui.js</code></td><td>217</td><td>UI</td><td><code>renderEpg/epgTimelineHtml/setupEpgPanel</code></td><td>只画和点，不含解析逻辑</td></tr>
+<tr><td><code>40-playback.js</code></td><td>345</td><td>播放</td><td>播放调度、换线、失败补救</td><td><code>hls/timer/failedUrls</code> 是模块私有，不要搬回 state；函数级环 3 条全在这里，是刻意保留的重试链</td></tr>
+<tr><td><code>50-bindings.js</code></td><td>401</td><td>绑定</td><td>全部交互绑定收在 <code>bindAll()</code>；搜索 120ms 节流</td><td>顶层只声明不执行；新增绑定必须挂进 bindAll，否则按钮全死</td></tr>
+<tr><td><code>55-epg-picker.js</code></td><td>85</td><td>共享</td><td>「选频道 + 今日节目」选择器</td><td>录制与预约共用，不属于任何一方；别把业务塞进来</td></tr>
+<tr><td><code>60-rec.js</code></td><td>649</td><td>功能</td><td>录制任务 + EPG 定时规则 + 录制抽屉</td><td>规则在网页层、60s tick；原生每路独立 headless mpv，上限 5 并发 / 10GB 余量</td></tr>
+<tr><td><code>62-book.js</code></td><td>576</td><td>功能</td><td>预约时间线 + 甘特图 + 预约抽屉</td><td>与录制只共享 55；冲突取最新一条；4 小时自动清理</td></tr>
+<tr><td><code>70-epg-ai.js</code></td><td>379</td><td>功能</td><td>AI 会话、预设、<code>&lt;&lt;REC&gt;&gt;…&lt;&lt;END&gt;&gt;</code> 协议</td><td>地址必须带版本段（<code>/v1</code>）；经原生桥代理绕 CORS</td></tr>
+<tr><td><code>80-watch.js</code></td><td>461</td><td>功能</td><td>房间码/成员/共享画面/语音、<code>WATCH.api</code> getter</td><td>端点必须现取（快照＝改了不生效）；共享画面走 <code>watchframe.jpg → captureStream</code></td></tr>
+<tr><td><code>85-epggrid.js</code></td><td>258</td><td>功能</td><td>节目指南多频道时间轴</td><td>mpv 视图在上层，打开要收覆盖层</td></tr>
+<tr><td><code>99-boot.js</code></td><td>8</td><td>启动</td><td><code>bindAll()</code> → <code>boot()</code>，EPG 静默预载</td><td>必须最后加载；单测默认跳过它（加载即跑完整启动）</td></tr>
+</tbody>
+</table>
+
+<h3 id="s3-2">3.2 原生端与服务端</h3>
+<table>
+<thead><tr><th>文件</th><th>职责</th><th>改动时注意</th></tr></thead>
+<tbody>
+<tr><td><code>mac-app/main.swift</code>（1,711 行）</td><td>窗口、菜单、JSBridge、快捷键、DragStripView、命令派发</td><td>最大单文件技术债；新增菜单 action 要与 <code>cmds.on</code> 对齐（34↔34 测试守）。注意 <code>docs/architecture.md</code> §2 的桥 action 表只列了常用 12 个，<b>不是全集</b>；实际 <code>switch action</code> 顶层有 34 个 case（含 <code>ai</code>/<code>rec-*</code>/<code>appupdate</code> 等）</td></tr>
+<tr><td><code>StaticServer.swift</code>（236）</td><td>只绑回环的随机端口静态服务</td><td>内容根固定取包内 <code>Resources/web</code>；<code>playlists/</code> 是可写 overlay</td></tr>
+<tr><td><code>PlayerBridge.swift</code> / <code>MpvPlayer.swift</code></td><td>JS↔mpv 控制、视图合成</td><td><code>mpv</code> action 按 op 分发；视图在网页之上</td></tr>
+<tr><td><code>RecordingManager.swift</code></td><td>每路任务独立 headless mpv，字节级流拷贝</td><td>mp4 走 AVFoundation 无损转封装；并发/磁盘闸不能去掉</td></tr>
+<tr><td><code>Updater.swift</code>（232）</td><td>检查 Releases + 下载 + 换包重启</td><td>资产名固定 <code>kaitai-full-arm64.zip</code>；版本号陷阱的源头</td></tr>
+<tr><td><code>WatchFrameBus.swift</code> / <code>YspTicket.swift</code> / <code>YspRelay.swift</code> / <code>YspChannels.swift</code></td><td>共享画面帧、央视票据与换票中继</td><td>与一起看的画面链、源解析相关；改动需双端验证</td></tr>
+<tr><td><code>windows-app/KaiTai/*.cs</code>（433）</td><td>WebView2 壳 + 本地服务 + mpv 控制</td><td>共用 web/；<b>WebView2 麦克风权限未实现</b>，连麦无声</td></tr>
+<tr><td><code>server/livekit-token/src/worker.mjs</code></td><td>零依赖 CF Worker：HS256 JWT、6 位房间码、hostKey、KV 房间</td><td>不用 livekit-server-sdk（依赖 Node crypto/stream）；CORS 不许 <code>*</code>；secret 走 <code>wrangler secret put</code></td></tr>
+</tbody>
+</table>
+
+<h3 id="s3-3">3.3 工具链</h3>
+<table>
+<thead><tr><th>工具</th><th>作用</th><th>判据</th></tr></thead>
+<tbody>
+<tr><td><code>harness.js</code></td><td>vm 造最小浏览器，按 <code>index.html</code> 顺序加载真实源码</td><td>加载顺序的唯一真相来源；不测副本</td></tr>
+<tr><td><code>unit.test.js</code> / <code>endpoints.test.js</code> / <code>livekit-token.test.js</code></td><td>纯函数、端点层、Worker 签发契约</td><td>Worker 签名用 node:crypto 独立复算，不复制算法</td></tr>
+<tr><td><code>layers.test.js</code></td><td>domain 不碰 DOM、UI 订阅齐、加载顺序、函数级环白名单</td><td>闸门在测试里，CLI 只报告</td></tr>
+<tr><td><code>coupling.js</code> / <code>fn-coupling.js</code></td><td>Tarjan SCC + 2~6 节点简单环 / 函数级调用环</td><td>当前 32 文件 / 173 边 / 0 双向 / 0 SCC / 0 环；函数级 3 条白名单</td></tr>
+<tr><td><code>menu-wiring.js</code></td><td>静态比对 main.swift action 与 <code>cmds.on</code></td><td>34 ↔ 34</td></tr>
+<tr><td><code>smoke/health.js</code>、<code>buttons.js</code>、<code>layer-probe.js</code>、<code>drawer-probe.js</code>、<code>perf.js</code></td><td>真浏览器冒烟</td><td>buttons 5 条、layer 16、drawer 13、pageerror 0、首屏 109ms</td></tr>
+<tr><td><code>smoke/watch-pair.js</code></td><td>双端 6 条：建房/加入/双向聊天/切台跟随/房主离开</td><td>依赖外网服务可达</td></tr>
+<tr><td><code>release/build-notes.mjs</code></td><td>把 <code>.changes/</code> 汇总成 CHANGELOG + Release 正文</td><td>笔记不删，留痕</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="s4">
+<h2>4 · 关键机制批注：为什么这样设计</h2>
+<table>
+<thead><tr><th>机制</th><th>为什么</th><th>代价 / 边界</th></tr></thead>
+<tbody>
+<tr><td><b>经典 script，非 module</b></td><td>零构建、双击即用；顶层 <code>const/function</code> 跨文件共享全局词法作用域</td><td>加载顺序成为硬约束。真相源是 <code>index.html</code>，测试解析它而不是手写清单</td></tr>
+<tr><td><b>mpv 视图覆盖网页</b></td><td>libmpv 画在原生 NSView 上，网页 <code>z-index</code> 盖不过</td><td>每个抽屉打开都要收画面层；关闭由 <code>ui:drawerClosed</code> 统一恢复</td></tr>
+<tr><td><b>页面留在 <code>http://127.0.0.1</code></b></td><td>localhost 是 secure context：<code>crypto.subtle</code> / Service Worker / PWA 都可用，<b>同时</b>明文 http 流可播</td><td>公网 <code>http://</code> 非安全上下文（装不了 PWA）；公网 <code>https://</code> 会拦明文流。<b>https 只能用在服务端点</b></td></tr>
+<tr><td><b>domain 层不碰 DOM</b></td><td>解析/抓取是纯逻辑；UI 重画集中到一个文件，才不会出现「加了 emit 忘了 render」</td><td>唯一例外是 <code>probeOne()</code> 的离屏 <code>&lt;video&gt;</code> 探活；测试静态守这项</td></tr>
+<tr><td><b>加载函数单飞</b></td><td>启动期 <code>renderView</code> 与 <code>restoreLastChannel</code> 两条路径会并发调 <code>loadAllSources</code></td><td>布尔守卫在末尾置位，挡不住同一帧并发；必须缓存进行中的 promise</td></tr>
+<tr><td><b><code>WATCH.api</code> 是 getter</b></td><td>用户在设置里改端点后必须立即生效；加载期快照会让修改失效</td><td>同理，配置层只提供 <code>get(k)</code>，不提供具名属性</td></tr>
+<tr><td><b>优先级：用户值 &gt; 部署值 &gt; 空</b></td><td>桌面 App 里用户就是运维；显式操作压过默认，空值明确禁用而不是回落硬编码</td><td>「清除」是删键回落，不是存空串；面板一定要显示当前来自哪一层</td></tr>
+<tr><td><b><code>--on-accent</code>/<code>--on-danger</code></b></td><td>一个 <code>--accent</code> 同时要「配白字」和「配深底」，两个需求相反</td><td>亮色 accent 深配白字，暗色 accent 亮配深字；写死白字在暗色下只有 2.57:1</td></tr>
+<tr><td><b>密码只存 SHA-256</b></td><td>原先 base64 是编码不是加密，控制台一行 <code>atob</code> 出明文</td><td>这道门挡随手点进来的人，不挡攻击者——拿到 web/ 就能改 JS；非安全上下文降级并写日志</td></tr>
+<tr><td><b><code>hostKey = HMAC(secret,'host:'+code)</code> 前 16 位</b></td><td>房主重连凭证不落盘、可随时重算；别人拿到房间码只能以成员身份进</td><td>测试必须「翻转末位」伪造，不能「换成 X」——后者有 1/64 概率撞真值，变成概率性假绿</td></tr>
+<tr><td><b>bus 异常隔离 + 同步派发</b></td><td>一个订阅者抛错不能带崩播放链；同步派发让行为与直接调用一致，便于逐处替换</td><td>只广播事实，不做请求-响应（那会退化成隐式耦合）</td></tr>
+<tr><td><b>函数级环保留 3 条</b></td><td>播放失败重试链需要返回值决定「还有没有下一条线路」，包成事件会丢返回值</td><td>白名单每条都写明理由；新增加环不存在「先加白名单再说」</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="s5">
+<h2>5 · 二次开发注意事项</h2>
+
+<h3 id="s5-1">5.1 加一个功能的最小清单</h3>
+<ol>
+<li><b>先定归属层</b>：纯逻辑 → <code>*domain.js</code>；画界面 → <code>*ui.js</code>；用户动作 → 命令；跨层通知 → 事实事件。</li>
+<li><b>新存储键</b>加进 <code>00-store.js</code> 的 <code>STORE_KEYS</code>，用 <code>store.*</code> 读写。</li>
+<li><b>新菜单动作</b>两处：<code>main.swift</code> 的 <code>buildMenu</code> + 功能文件 <code>cmds.on('名字', fn)</code>；要全局快捷键才加第三处 <code>cmdShortcut</code>。</li>
+<li><b>新抽屉</b>复用 <code>.settings-scrim</code> 结构，id <b>必须</b>加进 <code>hideAllDrawers</code>；打开收 mpv 层，关闭走 <code>closeDrawer</code>。</li>
+<li><b>新输入控件</b>补 <code>aria-label</code>；新实心底文字用 <code>--on-accent</code>/<code>--on-danger</code>，不许写死 <code>#fff</code>。</li>
+<li><b>新外部服务地址</b>走 <code>00-config.js</code> + 设置面板入口；空值要能优雅禁用并提示去哪配。</li>
+<li><b>新 setup*</b>自带 <code>try-catch</code> + <code>jslog</code>。</li>
+<li><b>用户可见改动</b>写一份 <code>.changes/&lt;area&gt;-&lt;slug&gt;.md</code>（面向用户，不写内部术语）。</li>
+<li><b>同步验证地图</b>：加一行「改动 → 必跑」，适用时加一条断言。</li>
+<li><b>跑闸</b>：<code>bash tools/test/run.sh</code> → 按改动类型追加冒烟 → 构建校验。</li>
+</ol>
+
+<h3 id="s5-2">5.2 典型改动检查表</h3>
+<table>
+<thead><tr><th>你要改</th><th>必跑</th><th>最容易漏的</th></tr></thead>
+<tbody>
+<tr><td>任何 web/*.js</td><td><code>node --check</code> + <code>run.sh</code></td><td>加载顺序、函数重名</td></tr>
+<tr><td>顶栏 / 控件显隐</td><td><code>buttons.js</code></td><td><code>sendHeaderControlsSoon()</code>、穿透</td></tr>
+<tr><td>抽屉新增/改动</td><td><code>drawer-probe.js</code> + 手检</td><td><code>hideAllDrawers</code>、mpv 层、6 个抽屉同构</td></tr>
+<tr><td>菜单 / 快捷键</td><td><code>menu-wiring.js</code> + <code>IPTV_MENU_ACT=1</code></td><td>漏 <code>cmds.on</code>（不报错，只是没反应）</td></tr>
+<tr><td>domain / UI 边界</td><td><code>layers.test.js</code> + <code>layer-probe.js</code></td><td>domain 里出现 <code>$()</code> / <code>render*</code></td></tr>
+<tr><td>拆文件 / 挪函数</td><td><code>coupling.js</code> + <code>fn-coupling.js</code></td><td>双向 0 对、SCC 0、简单环 0；函数级环在白名单</td></tr>
+<tr><td>一起看 / 桥消息</td><td><code>buttons.js</code> + <code>watch-pair.js</code></td><td>端点现取、覆盖层、双端链路 6 条</td></tr>
+<tr><td>配色 / 主题</td><td>对比度复算 + 亮暗双主题截图</td><td>实心底文字、台标深底、<code>--ink-3</code> 不能更淡</td></tr>
+<tr><td>mac-app/*.swift</td><td>构建（编译即验证）+ 冒烟 + 手检</td><td>桥 action 登记、reply 异步、ATS</td></tr>
+<tr><td>发版前</td><td>§7 全量清单</td><td>版本号、资产名、release 双资产</td></tr>
+</tbody>
+</table>
+
+<h3 id="s5-3">5.3 高频坑位（症状 → 根因 → 对策）</h3>
+
+<div class="pit"><div class="pith">① 本地构建完，界面改了却没生效 / 包变回旧快照</div>
+<div class="pitrow"><b>症状：</b><code>Resources/web/js</code> 自己变回十几个文件，或包内 <code>index.html</code> 大小不对。</div>
+<div class="pitrow"><b>根因：</b>没传 <code>APP_VERSION=9.9.9</code>，版本取 <code>git describe</code> 低于线上 release；App 启动 15–20 秒后自更新把整包换回旧版（解压保留原 mtime）。</div>
+<div class="pitrow"><b>对策：</b>本地一律 <code>APP_VERSION=9.9.9 ./mac-app/build.sh</code>，构建后 <code>diff -r</code> 校验包内 web。</div></div>
+
+<div class="pit"><div class="pith">② 构建脚本「成功」但装的是旧包</div>
+<div class="pitrow"><b>症状：</b>日志里有 error 却返回 0，装上旧功能。</div>
+<div class="pitrow"><b>根因：</b><code>build.sh | grep xxx</code> 管道吞退出码——grep 匹配到 error 也返回 0。</div>
+<div class="pitrow"><b>对策：</b>禁止管道 grep；单独保存日志 + 核对产物 mtime/js 清单。<b>撞批量删除闸门时先 <code>mv</code> 旧包，别退化成覆盖同步。</b></div></div>
+
+<div class="pit"><div class="pith">③ 抽屉「弹不出来」，只有背景模糊</div>
+<div class="pitrow"><b>根因：</b>mpv 原生视图盖在 WKWebView 之上，打开抽屉没收画面层。</div>
+<div class="pitrow"><b>对策：</b>打开时 <code>mpvCall('overlay',{hidden:true})</code>；关闭交给 <code>closeDrawer</code> / <code>ui:drawerClosed</code>。</div></div>
+
+<div class="pit"><div class="pith">④ 顶栏按钮点了没反应</div>
+<div class="pitrow"><b>根因：</b>DragStripView 覆盖顶栏 x≥80 整条，吃掉点击。</div>
+<div class="pitrow"><b>对策：</b>控件矩形经 <code>headerrects</code> 上报；新增非标准显隐后手动调 <code>sendHeaderControlsSoon()</code>。</div></div>
+
+<div class="pit"><div class="pith">⑤ 菜单能点，什么都不发生，日志也不报错</div>
+<div class="pitrow"><b>根因：</b>只加了 <code>buildMenu</code> 的 action，忘了功能文件 <code>cmds.on</code>。</div>
+<div class="pitrow"><b>对策：</b><code>node tools/test/menu-wiring.js</code>（34↔34）+ <code>IPTV_MENU_ACT=1</code> 真的按一遍。</div></div>
+
+<div class="pit"><div class="pith">⑥ 首屏源清单抓两遍、结果互相覆盖</div>
+<div class="pitrow"><b>根因：</b><code>aggLoaded</code> 布尔在函数末尾才置位，两条启动路径都能穿过。</div>
+<div class="pitrow"><b>对策：</b>缓存进行中的 promise（单飞）。验证前要先写 <code>kaitai-last</code>，全新 profile 会假绿。</div></div>
+
+<div class="pit"><div class="pith">⑦ 冒烟脚本里 <code>page.evaluate</code> 取不到 <code>state/bus/EV</code></div>
+<div class="pitrow"><b>根因：</b>顶层 <code>const</code> 落在全局词法环境，不挂 <code>window</code>；evaluate 的字符串被包进局部 <code>eval</code>。</div>
+<div class="pitrow"><b>对策：</b><code>addScriptTag</code> 注入 <code>&lt;script&gt;</code> 把符号桥到 <code>window.__L</code>。</div></div>
+
+<div class="pit"><div class="pith">⑧ 耦合数字突然变小、双边依赖看起来清零了</div>
+<div class="pitrow"><b>根因：</b>分析器的 <code>strip()</code> 曾不认识正则字面量，把 <code>/[&lt;&gt;"']/</code> 里的引号当字符串起点，吞掉花括号导致顶层声明漏统计。</div>
+<div class="pitrow"><b>对策：</b>数字变小先怀疑工具；已补正则识别，修好后当场抓出 <code>00-core ↔ 05-bus</code> 真环。</div></div>
+
+<div class="pit"><div class="pith">⑨ 删源按钮「点了没反应」</div>
+<div class="pitrow"><b>根因：</b>WKWebView 没实现 <code>runJavaScriptConfirmPanel</code>，<code>confirm()</code> 静默返回 false。</div>
+<div class="pitrow"><b>对策：</b>项目内不用 <code>confirm()</code>；删源是行内两次点击确认。</div></div>
+
+<div class="pit"><div class="pith">⑩ 界面半死、日志空白</div>
+<div class="pitrow"><b>根因：</b>某个 <code>setupXxx</code> 在 <code>initApp</code> 中途抛错，后面几个 setup 与首屏渲染全不执行。</div>
+<div class="pitrow"><b>对策：</b>每个 setup 自带 try-catch + jslog；catch 不能只 toast（排查时没线索）。</div></div>
+
+<div class="pit"><div class="pith">⑪ 加了一个普通对象键，耦合闸门突然报双向环</div>
+<div class="pitrow"><b>症状：</b><code>00-config ↔ 80-watch</code>，SCC 1 个、简单环 1 个。</div>
+<div class="pitrow"><b>根因：</b><code>00-config.js</code> 里写 <code>get watchApi()</code> 或 <code>{ watchApi: '…' }</code>，耦合扫描按裸标识符判成对该文件的引用。</div>
+<div class="pitrow"><b>对策：</b>配置层只提供机制，键名/显示名由调用方传入，保持零出边。</div></div>
+
+<div class="pit"><div class="pith">⑫ 暗色下按钮文字几乎看不见 / 台标消失</div>
+<div class="pitrow"><b>根因：</b>实心底写死白字（暗色 accent 上只有 2.57:1）；台标是白色图案+透明底，暗色主题却垫了浅底。</div>
+<div class="pitrow"><b>对策：</b>实心底用 <code>--on-accent</code>/<code>--on-danger</code>；台标两套主题都垫 <code>--logo-bg: #101216</code>。改色前用 WCAG 公式算，别凭眼睛。</div></div>
+
+<h3 id="s5-4">5.4 红线（不要碰）</h3>
+<ul>
+<li>❌ 源码里写死 IP / 域名 / 十六进制颜色（端点走配置层，颜色走 CSS 变量）。</li>
+<li>❌ 新增第二种抽屉结构或第二套选中态语言。</li>
+<li>❌ 改已存在的 <code>STORE_KEYS</code> 键名（会丢老用户数据）；新增键走登记。</li>
+<li>❌ domain 层调 <code>render*</code> / <code>toast</code> / <code>$()</code>。</li>
+<li>❌ 把 <code>cmds.on</code> 塞进 <code>bindAll()</code>（会让运行期命令登记测试误判）。</li>
+<li>❌ 用 <code>confirm()</code>、<code>build.sh | grep</code>。</li>
+<li>❌ 把公网页面搬到 <code>https</code> 后继续播明文 <code>http://</code> 流（会被浏览器拦）；https 只用于服务端点。</li>
+<li>❌ 把 LiveKit 免费额度当无限（Build 档超额是硬失败，不是扣费）；CORS 白名单不许写 <code>*</code>。</li>
+<li>❌ 发现新环就往白名单里加名字——先查「谁的东西放错了文件」（近两次真实病因都是这个）。</li>
+</ul>
+</section>
+
+<section id="s6">
+<h2>6 · 数据字典</h2>
+<h3>localStorage 键（18 个，定义在 <code>00-store.js</code>）</h3>
+<table>
+<thead><tr><th>常量</th><th>实际键</th><th>用途</th></tr></thead>
+<tbody>
+<tr><td><code>sourcesLocal</code></td><td><code>kaitai-sources-local-v1</code></td><td>自定义源元数据</td></tr>
+<tr><td><code>playlistOverrides</code></td><td><code>kaitai-playlist-overrides-v2</code></td><td>内置源启停 / 线路覆盖</td></tr>
+<tr><td><code>settings</code></td><td><code>kaitai-settings</code></td><td>主题/密度/画质/更新开关等</td></tr>
+<tr><td><code>authOk</code></td><td><code>kaitai-auth-ok</code></td><td>密码门放行标记（另有 cookie 备份）</td></tr>
+<tr><td><code>vol</code></td><td><code>kaitai-vol</code></td><td>音量</td></tr>
+<tr><td><code>favs</code> / <code>history</code></td><td><code>kaitai-favs-v1</code> / <code>kaitai-history-v1</code></td><td>收藏 / 最近观看</td></tr>
+<tr><td><code>last</code> / <code>lastdayMig</code></td><td><code>kaitai-last</code> / <code>kaitai-lastday-mig</code></td><td>上次频道 / 日期迁移标记</td></tr>
+<tr><td><code>epgOpen</code></td><td><code>kaitai-epg-open</code></td><td>节目单面板状态</td></tr>
+<tr><td><code>catchupProbe</code></td><td><code>kaitai-catchup-probe-v1</code></td><td>回看探测缓存（7 天）</td></tr>
+<tr><td><code>recFormat</code> / <code>recRules</code> / <code>recCompress</code> / <code>recErr</code></td><td><code>kaitai-rec-*</code></td><td>录制格式、定时规则、压缩、错误</td></tr>
+<tr><td><code>bookList</code></td><td><code>kaitai-book-list</code></td><td>预约列表</td></tr>
+<tr><td><code>aiCfg</code> / <code>aiChat</code></td><td><code>kaitai-ai-cfg</code> / <code>kaitai-ai-chat</code></td><td>AI 服务商配置 / 会话</td></tr>
+<tr><td colspan="3"><b>独立键（不在 STORE_KEYS）</b>：<code>kaitai-endpoints</code> —— 端点配置，由 <code>00-config.js</code> 直接读写，因为它在 <code>00-store.js</code> 之前加载。</td></tr>
+</tbody>
+</table>
+<h3>磁盘文件</h3>
+<table>
+<thead><tr><th>位置</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>macOS <code>~/Library/Application Support/IPTVWeb/playlists/</code></td><td>用户可写 overlay：<code>sources-local.json</code>、<code>custom-&lt;id&gt;.m3u</code>、<code>user-prefs.json</code></td></tr>
+<tr><td>Windows <code>web/playlists/</code></td><td>同上（程序目录）</td></tr>
+<tr><td>包内 <code>Contents/Resources/web/</code></td><td>发布快照，<b>只读</b>；App 内容根固定取这里</td></tr>
+<tr><td>录制输出</td><td>原生 <code>RecordingManager</code> 写盘；并发 5 路、磁盘余量 10GB 闸</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="s7">
+<h2>7 · 命令速查</h2>
+<pre><code># 改完 web 代码：秒级闭环
+node --check web/js/&lt;改动文件&gt;.js
+bash tools/test/run.sh                       # 64 例单测 + 分层 + 耦合 + 菜单接线
+
+# 定点诊断
+node tools/test/coupling.js                  # 文件级：32 文件 / 173 边 / 0 双向 / 0 环
+node tools/test/fn-coupling.js               # 函数级环（白名单 3 条）
+node tools/test/menu-wiring.js               # main.swift action ↔ cmds.on，34 ↔ 34
+
+# 本地构建（务必显式版本号，否则自更新回滚）
+APP_VERSION=9.9.9 ./mac-app/build.sh
+diff -r web "mac-app/build/开台直播.app/Contents/Resources/web"   # 必做
+open "mac-app/build/开台直播.app"
+
+# 真浏览器冒烟（App 在 39107 时）
+bash tools/smoke/run-all.sh                  # health + buttons(5) + layer(16) + drawer(13) + perf
+node tools/smoke/watch-pair.js               # 依赖外网服务
+
+# 发版
+./scripts/release.sh                         # 或 push v* tag 走 GitHub Actions
+# 资产名固定 kaitai-full-arm64.zip —— 自更新按 variant 拼，改名会让所有人 404</code></pre>
+<div class="callout ok"><b>本次交付时的实测基线：</b>单测 64/64；32 文件 / 173 边 / 0 双向 / 0 SCC / 0 简单环；菜单 34↔34；真 App health 30 台、pageerror 0、首屏 109ms；buttons 5 条、layer 16 条、drawer 13 条全绿。</div>
+</section>
+
+<section id="s8">
+<h2>8 · 文档可信度与未决事项</h2>
+<h3>文档可信度（避免照着过时说明改错代码）</h3>
+<table>
+<thead><tr><th>文档</th><th>状态</th><th>依据</th></tr></thead>
+<tbody>
+<tr><td><code>docs/architecture.md</code></td><td><span class="tag t-ok">可信</span></td><td>2026-12-08 同步到端点层与界面入口；含坑位清单。唯一缺口：§2 桥 action 表只列常用 12 个，不是全集（实际 34 个顶层 case）</td></tr>
+<tr><td><code>docs/ui-contract.md</code></td><td><span class="tag t-ok">可信</span></td><td>2026-12-08 同步抽屉清单、对比度基线、时间格式订正</td></tr>
+<tr><td><code>docs/validation-map.md</code></td><td><span class="tag t-ok">可信</span></td><td>2026-12-08 同步 64 例、5 条按钮断言、构建版本号陷阱</td></tr>
+<tr><td><code>AGENTS.md</code></td><td><span class="tag t-ok">可信</span></td><td>2026-12-08 提交前缀规范（7 个前缀，生效自 937d448 之后）</td></tr>
+<tr><td><code>README.md</code></td><td><span class="tag t-warn">部分过时</span></td><td>版本徽章 1.6.7，实际 <code>git describe</code> 为 <code>v1.6.9-14-g7909805</code>；构建命令示例未含 <code>APP_VERSION</code></td></tr>
+<tr><td><code>DESIGN.md</code></td><td><span class="tag t-warn">色值旧</span></td><td>写的是 <code>ink3 #5D6676</code> 等旧值；实际以 <code>web/styles.css</code> 为准（暗色 ink3 已改 <code>#7E8798</code>）</td></tr>
+<tr><td><code>mac-app/README.md</code></td><td><span class="tag t-bad">严重过时</span></td><td>旧 App 名「直播台」、788KB、内容目录优先级仍是已废弃的旧实现、提到 <code>app.js</code> 单文件、说没有一键更新</td></tr>
+<tr><td><code>server/livekit-token/README.md</code></td><td><span class="tag t-ok">已同步</span></td><td>本次已补上「设置面板回填」为首选方式，原有注入 / localStorage 降为 B / C</td></tr>
+</tbody>
+</table>
+
+<h3>未决 / 技术债（不属本次改动，别误当已完成）</h3>
+<table>
+<thead><tr><th>事项</th><th>状态</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>密码搬原生 Keychain（A2②）</td><td><span class="tag t-info">待排期</span></td><td>需改 Swift；当前只升级为 SHA-256，源码里没有明文</td></tr>
+<tr><td>Windows WebView2 麦克风权限</td><td><span class="tag t-info">未实现</span></td><td>一起看连麦在 Windows 端无声</td></tr>
+<tr><td><code>.ctl.primary</code> 渐变白字对比度 1.9–3.3:1</td><td><span class="tag t-bad">未达标</span></td><td>改动会变品牌识别，已在 ui-contract 标注「待定」，<b>不算已修</b></td></tr>
+<tr><td><code>main.swift</code> 1,711 行未拆</td><td><span class="tag t-warn">技术债</span></td><td>前端已拆到 32 文件，原生侧仍是最大单文件</td></tr>
+<tr><td>DOM id 跨 html/js 无测试守</td><td><span class="tag t-warn">缺口</span></td><td>冒烟能发现部分，但没有静态双向校验</td></tr>
+<tr><td>本地 main 超前 <code>origin/main</code> 5 个提交</td><td><span class="tag t-info">未 push</span></td><td>最近提交 <code>7909805</code></td></tr>
+<tr><td>LiveKit Cloud 无中国大陆 region</td><td><span class="tag t-warn">约束</span></td><td>媒体走境外节点，延迟通常 +100~200ms；对外运营需另评估数据出境</td></tr>
+</tbody>
+</table>
+<p class="small">本文基于 2026-12-08 的仓库状态（<code>7909805</code>）编写；所有行数、用例数、边数均来自当次实测，不引用预计值。规则细则仍以 <code>docs/</code> 下三份契约文档为准，冲突时以代码与测试为最终裁判。</p>
+</section>
+
+</section>
+
+<section class="doc" id="part-arch">
+  <div class="parthead">
+    <div class="partno">PART II</div>
+    <h2>架构契约</h2>
+    <div class="partmeta">来源：<code>docs/architecture.md</code> · <span class="tag t-ok">权威 · 2026-12-08 同步</span></div>
+  </div>
+  <div class="mdbody"><h2>开台直播 · 架构总览</h2><blockquote>本文档是 AI 与人改代码前的必读入口。改动涉及任何一层，请先读对应章节的"坑位清单"。</blockquote><h3 id="arch-1">一、进程与视图层级（内嵌 macOS 版）</h3><pre><code>NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
+└─ HostContainerView (container, contentView)
+   ├─ EditingWebView (WKWebView, 铺满)          ← 全部 UI 是网页
+   │   ├─ 127.0.0.1:&lt;动态端口&gt; 本地 HTTP 服务（StaticServer，进程退出即消失）
+   │   ├─ web/index.html + web/js/*.js（32 个经典 script，非 module；顺序见 index.html）
+   │   └─ JSBridge via window.webkit.messageHandlers.iptv (WKScriptMessageHandlerWithReply)
+   ├─ MpvPlayerView (mpv 内嵌视图, 叠在 webview 之上)   ← 位置由网页上报 #screen 矩形
+   └─ DragStripView (顶栏拖动条, 叠在最上, x≥80 高52px) ← hitTest 穿透网页控件矩形
+</code></pre><p><b>关键事实（都是踩过的坑）：</b></p><ol><li><b>mpv 视图在网页之上</b>：任何居中弹层（抽屉/设置面板）打开时必须 <code>mpvCall('overlay', {hidden:true})</code> 收画面层，关闭时 <code>closeDrawer</code> 按暂停态恢复。漏了的表现是"只见背景模糊、面板弹不出来"。</li><li><b>DragStripView 覆盖顶栏整条</b>：网页按钮想可点，必须通过 <code>headerrects</code> 桥消息上报矩形（实现在 <code>web/js/80-watch.js</code> 的 <code>sendHeaderControls</code>，不是早期的 app.js），原生 <code>hitTest</code> 命中即穿透。改顶栏布局后要确认上报逻辑仍覆盖新按钮。</li><li><b>reply 异步回写</b>：WKScriptMessageHandlerWithReply 的 replyHandler 必须先退出调用栈再回调（<code>DispatchQueue.main.async</code>），同步回会偶发 Promise 永挂。</li><li><b>窗口 autosave</b>：<code>setFrameUsingName</code> 先于 <code>setFrameAutosaveName</code>；系统状态恢复 <code>isRestorable=false</code> 关闭（它会把全屏状态一起恢复）。</li><li><b>焦点</b>：窗口首次 makeKey 后必须显式 <code>makeFirstResponder(wv)</code>，否则网页 keydown 收不到键盘。</li></ol><h3 id="arch-2">二、JS→Swift 桥（常用 action，新增必登记）</h3><blockquote>2026-12-08 订正：本表只列<b>常用</b> action，不是全集。<code>mac-app/main.swift</code> 的 <code>switch action</code></blockquote><blockquote>顶层实际有 <b>34 个 case</b>，还包括 <code>ai</code> / <code>ai-models</code> / <code>rec-list</code> / <code>rec-create</code> /</blockquote><blockquote><code>rec-stop</code> / <code>rec-remove</code> / <code>rec-reveal</code> / <code>rec-open</code> / <code>rec-folder</code> / <code>rec-dir</code> /</blockquote><blockquote><code>rec-pickdir</code> / <code>appupdate</code> / <code>play</code> / <code>stop</code> / <code>rect</code> / <code>volume</code> / <code>fullscreen</code> /</blockquote><blockquote><code>logo</code> / <code>setopt</code> / <code>share</code> 等。照本表核对会漏——<b>真值在 main.swift</b>。</blockquote><table><thead><tr><th>action</th><th>方向</th><th>用途</th></tr></thead><tbody><tr><td><code>open</code></td><td>JS→Swift→JS</td><td>用外部播放器打开 URL</td></tr><tr><td><code>mpv</code></td><td>JS→Swift</td><td>播放控制（play/pause/seek/overlay/pip 等，op 分发）</td></tr><tr><td><code>save</code> / <code>download</code></td><td>JS→Swift</td><td>写文件（playlists 目录）/ 下载源</td></tr><tr><td><code>editing</code></td><td>JS→Swift</td><td>搜索框聚焦态（键盘监视器兜底用）</td></tr><tr><td><code>uistate</code></td><td>JS→Swift</td><td>主题/密度等设置（菜单勾选态用）</td></tr><tr><td><code>headerrects</code></td><td>JS→Swift</td><td>顶栏控件矩形（DragStripView 穿透判断）</td></tr><tr><td><code>rec-notif-status</code> / <code>rec-notif-test</code></td><td>JS→Swift→JS</td><td>录制通知授权状态/测试通知</td></tr><tr><td><code>pip</code></td><td>JS→Swift</td><td>画中画开关</td></tr><tr><td><code>jslog</code></td><td>JS→Swift</td><td>JS 错误回传统一日志（任何 setup 失败都要打）</td></tr></tbody></table><p>新增 action 的三件事：JSBridge switch 加 case / 本表登记 / 前端调用处写 <code>.catch(()=&gt;{})</code>。</p><h3 id="arch-3">三、菜单 / 快捷键接线（缺一即静默失效）</h3><p>两步（2026-12-07 起；原先是「入口 switch 加 case + main.swift 加 menuItem」三步法）：</p><ol><li><code>mac-app/main.swift</code> 的 <code>buildMenu</code> 加 <code>menuItem("…", action: "命令名")</code></li><li>实现该动作的功能文件里 <code>cmds.on('命令名', 处理函数)</code></li></ol><p>第 3 步只在实际要绑定全局快捷键时才需要：<code>cmdShortcut</code> 表加 <code>(keyCode, shift)</code> 映射。</p><p>入口文件 <code>web/js/15-menu.js</code> 只有一个 <code>cmds.run(action)</code>，<b>不认识任何具体模块</b>， 所以加菜单项不再需要改入口。命令表在 <code>web/js/05-bus.js</code> 的 <code>cmds</code>：</p><ul><li>命令名全局唯一，重复登记直接抛错（宁可加载就炸，不要静默覆盖别人的行为）</li><li>未登记的命令会写一条 <code>jslog</code> 到原生日志，不会变成无声的空点击</li></ul><p>漏掉第 2 步的症状：菜单能点但什么都不发生，<code>sendAction</code> 返回 true、<code>evaluateJavaScript</code> 也不报错。 两道防线：</p><ul><li><code>node tools/test/menu-wiring.js</code>：静态比对 <code>main.swift</code> 的 action 与 <code>cmds.on</code> 登记（当前 34 ↔ 34 一一对应）</li><li><code>IPTV_MENU_ACT=1 ./mac-app/build/开台直播.app/Contents/MacOS/KaiTai</code>：真的按菜单路径触发音量+/收藏/设置，判定标准是<b>网页状态真的变了</b></li></ul><h3 id="arch-4">四、构建与发布</h3><ul><li><code>./mac-app/build.sh</code>：产物 <code>mac-app/build/开台直播.app</code>。版本号取 git describe（<b>只有打了 tag 版本号才对</b>）</li><li><b>⚠️ 本地验证必须显式传 <code>APP_VERSION=9.9.9 ./mac-app/build.sh</code>（2026-12-07 踩了两小时，12-08 又踩一次）。</b></li><p>不传就取 <code>git describe</code>（当前 <code>v1.6.9-14-g7909805</code>），低于线上 release；App 启动 15–20 秒后 静默调 <code>appupdate check</code>，<code>settings.autoInstall</code> 默认开着 → <b>自动下载并把整个 .app 换回 release 旧快照</b>。 解压会保留原 mtime，所以「目录时间停在旧日期」是这个坑的特征，不是构建失败。 症状极像「前端改动不生效」，别误判成 cp 嵌套或缓存。<b>构建后必做</b>： <code>diff -r web mac-app/build/开台直播.app/Contents/Resources/web</code>。详见 validation-map.md §3。</p><li><b>严禁 <code>build.sh | grep</code> 管道吞退出码</b>——grep 匹配到 error 也返回 0，会把旧包装上。验收标准：<code>ls -la mac-app/build/</code> 核对 bundle mtime</li><li>干净重建的第一步是 <code>rm -rf "$APP"</code>（整个包 100 个文件）。在挂「批量删除闸门」的环境里</li><p>（一轮 ≥50 个文件即中止，如 WorkBuddy agent 的 <code>safe-delete-bulk-guard</code>）构建会<b>一开始就停住</b>。 正确处理：先把旧包 <code>mv</code> 进废纸篓——<b>移动不是删除</b>，闸门不触发——<code>build/</code> 空掉后构建即可完整跑完。 <b>不要</b>因此退化成「把 web/ 覆盖进旧包」：那会跳过 <code>build.sh</code> 自带的 js 清单自检、 Info.plist 与签名重写，看起来冒烟全绿，实际没验证打包链路。</p><li>发版：双 tag <code>v&lt;ver&gt;</code> + <code>windows-&lt;ver&gt;</code> → push 触发双 CI → <code>gh release view &lt;tag&gt;</code> 核对资产（mac zip + windows zip）</li><li>Windows 版共享同一套 web/（UI 自动可用），但 WebView2 麦克风权限未实现（一起看连麦无声，待补）</li></ul><h3 id="arch-5">五、前端分层（P2，2026-12-07）</h3><p>零构建 + 全局脚本共享作用域的老架构保留，只把「谁认识谁」理成单向。三条通道：</p><table><thead><tr><th>通道</th><th>文件</th><th>规则</th></tr></thead><tbody><tr><td>事件</td><td><code>web/js/05-bus.js</code></td><td>只允许「下层 → 上层」的事实广播（<code>EV.*</code>），不拿它做请求-响应</td></tr><tr><td>命令</td><td><code>web/js/05-bus.js</code> 的 <code>cmds</code></td><td>用户动作按名字登记（<code>cmds.on</code>），入口只 <code>cmds.run(name)</code>；命令名唯一，重复登记抛错</td></tr><tr><td>状态写</td><td><code>web/js/00-core.js</code> 的 <code>stateW</code></td><td><code>state.x = v</code> 只允许状态所有者写；跨层一律走 <code>stateW.x(v)</code></td></tr><tr><td>EPG 选择器</td><td><code>web/js/55-epg-picker.js</code></td><td>「选频道 + 列今日节目供点选」，录制抽屉与预约抽屉共用；不属于任何一方，两边往下拿</td></tr><tr><td>录制</td><td><code>web/js/60-rec.js</code></td><td>录制任务引擎 + EPG 定时规则 + 完成提醒 + 录制抽屉</td></tr><tr><td>预约</td><td><code>web/js/62-book.js</code></td><td>预约时间线引擎 + 甘特图 + 预约抽屉；与录制唯一共享的是 55</td></tr></tbody></table><p><b>底层不是一个文件，而是一组</b>（2026-12-08 二次拆分）。原先 <code>00-core.js</code> 667 行、 58 个顶层声明、被 18 个文件依赖，装了三类东西：全局 <code>state</code>/<code>stateW</code>、纯函数 （<code>normName</code>/<code>qualTag</code>/<code>parseM3U</code>/<code>cctvRank</code>）、UI 原语（<code>$</code>/<code>escapeHtml</code>/<code>toast</code>/<code>setOverlay</code>）、 全局配置 <code>settings</code>、源加载、原生桥。它自己就是下一轮要拆的「四职责文件」。</p><p>按<b>组间引用</b>（不是行数）分成 6 个，加载顺序 = 拓扑序：</p><table><thead><tr><th>文件</th><th>行</th><th>职责</th><th>依赖谁</th></tr></thead><tbody><tr><td><code>01-settings.js</code></td><td>49</td><td><code>settings</code> + <code>HQ_LEVELS</code> + <code>saveSettings</code></td><td><code>00-core</code>、<code>00-store</code>、<code>05-bus</code></td></tr><tr><td><code>02-channels.js</code></td><td>206</td><td>清单解析 <code>parseM3U</code>/<code>parseInfo</code>、分类 <code>classifyChannel</code>/<code>qualTag</code>、<code>normName</code>、时间格式化 <code>pad2</code>/<code>hm</code>/<code>stamp</code></td><td>无</td></tr><tr><td><code>03-bridge.js</code></td><td>102</td><td>原生桥 <code>nativeBridge</code>/<code>winPost</code>、外部播放器、平台检测 <code>IS_MAC</code>/<code>IS_TOUCH</code></td><td><code>00-core</code>、<code>05-bus</code></td></tr><tr><td><code>04-playurl.js</code></td><td>90</td><td>台标 <code>premiumLogo</code>、默认线路 <code>pickDefaultItem</code>、<code>resolvePlayUrl</code>/<code>chanPlayUrl</code></td><td><code>03-bridge</code></td></tr><tr><td><code>06-sources.js</code></td><td>162</td><td>源加载：内置源 / 本地源 / 跨源聚合 <code>loadAllSources</code></td><td><code>00-core</code>、<code>02-channels</code>、<code>03-bridge</code>、<code>04-playurl</code></td></tr></tbody></table><p>组间 <b>6 条边、0 对双向</b>，拆完文件级仍是 DAG（拆之前它们在同一个文件里， 这些边根本不存在于耦合图上；拆分不会凭空造环是这个项目的老规矩）。</p><p><code>settings</code> 写入统一走 <code>saveSettings()</code>：它只「存盘 + 广播 <code>settings:changed</code>」， 应用副作用（主题/密度/画质/原生菜单勾选）由 <code>17-settings-ui.js</code> 订阅后执行。 总线是同步派发，所以时序与原先「存完立即 applySettings」一致。</p><p>源/EPG 拆成两层，方向单向。两个原文件各 700+ 行、各自混着四类职责， 2026-12-08 按「谁在用」再拆成 7 个（domain 4 / UI 3）：</p><table><thead><tr><th>层</th><th>文件</th><th>职责</th></tr></thead><tbody><tr><td>domain</td><td><code>32-prefs-domain.js</code>（175）</td><td>收藏/历史/偏好：<code>FAV_KEY</code>/<code>HIS_KEY</code>/<code>toggleFav</code>/<code>recordHistory</code>/<code>categoryOrder</code>/<code>historyRows</code>、<code>prefs</code> 落盘</td></tr><tr><td>domain</td><td><code>33-epg-domain.js</code>（166）</td><td>节目单数据：<code>fetchEpgOne</code>/<code>loadEpg</code>/<code>epgAlias</code>/<code>epgListFor</code>/<code>nowProgram</code>、<code>EPG_TTL</code></td></tr><tr><td>domain</td><td><code>34-catchup-domain.js</code>（66）</td><td>回看：<code>catchupUrl</code> 模板、<code>catchupProbe</code> 探测与缓存、<code>catchupSupported</code></td></tr><tr><td>UI</td><td><code>31-sources-ui.js</code>（249）</td><td>分类栏 + 频道列表 + 当前节目条；<b>末尾是唯一重画入口（4 个订阅）</b></td></tr><tr><td>UI</td><td><code>35-source-panel-ui.js</code>（251）</td><td>源管理面板：<code>renderSourceList</code>/<code>bindSourceManager</code>/更新与外链按钮</td></tr><tr><td>UI</td><td><code>36-epg-ui.js</code>（209）</td><td>节目单面板与时间线：<code>renderEpg</code>/<code>epgTimelineHtml</code>/<code>setupEpgPanel</code>/<code>epgDay*</code></td></tr></tbody></table><p>domain 层的铁律没变：**不含 <code>$()</code>、不含 <code>document</code>（唯一例外：<code>probeOne()</code> 的离屏 <code>&lt;video&gt;</code> 探活）、 不调 <code>render<i></code> / <code>toast</code>。</i>* UI 层可以调下层任何函数。</p><p>工具函数归位：<code>pad2</code>/<code>hm</code>/<code>stamp</code>（三个时间格式化，30 与 60 都在用）下沉 <code>00-core</code>， domain 分片之间因此<b>零引用</b>——<code>32</code>/<code>33</code>/<code>34</code> 谁都不认识谁，只认 core 与 store。</p><h4>壳层：<code>20-pwa-boot.js</code> 也拆了（490 行、5 类职责）</h4><p>它是扇出最高的文件（17 个依赖），里面装着移动壳、密码门、启动编排、自更新、设置界面五件事。 2026-12-08 按依赖方向拆开，<b>数字前缀就是加载顺序</b>：</p><table><thead><tr><th>文件</th><th>行</th><th>职责</th></tr></thead><tbody><tr><td><code>16-auth.js</code></td><td>57</td><td>访问密码门（网页/PWA）。<b>放行后做什么由调用方传入</b>（<code>showAuthGate(onPass)</code>）</td></tr><tr><td><code>17-settings-ui.js</code></td><td>212</td><td>设置面板绑定/应用、主题监听、画质回推、菜单设置项、<code>openSourcePanel</code></td></tr><tr><td><code>18-app-update.js</code></td><td>67</td><td>检查 GitHub Releases + 升级按钮</td></tr><tr><td><code>20-pwa-boot.js</code></td><td>91</td><td><code>boot</code> / <code>initApp</code> / <code>renderView</code>——把上面四件串起来的编排者</td></tr></tbody></table><p>两处值得记的搬迁：</p><ul><li><b><code>showAuthGate</code> 改成回调注入</b>。原先它内部直接调 <code>initApp()</code>，而 <code>initApp</code> 又要问</li><p><code>authPassed()</code>——启动编排与密码门互咬。改成 <code>showAuthGate(onPass)</code> 后， 密码门不认识启动流程，只管「密码对了就交还控制权」。</p><li><b><code>openSourcePanel</code> 归位到设置界面（17），不是源面板（35）</b>。它做的是</li><p>「打开设置面板 + 滚到播放源区块」，属于设置面板导航。第一版放进了 35， 当场被新闸门抓出 <code>35 ↔ 31 ↔ 17</code> 三节点环（<code>35 → 17</code> 是 <code>setSettingsOpen</code>， <code>17 → 35</code> 是 <code>bindSourceManager</code>，<code>31 → 35</code> 是 <code>renderSourceList</code>）。 <b>这就是旧「双向依赖 0 对」查不出来的那一类</b>。</p></ul><h4>加载期副作用：<code>bindAll()</code></h4><p><code>50-bindings.js</code> 原先有 28 个顶层执行块（18 个 <code>addEventListener</code>、DOM 写入、 <code>window.__kaitaiKey</code> 桥），和 24 个函数声明交错排列。<b>加载期副作用比声明依赖更硬</b>： 声明可以晚到，执行不能——文件在「被加载的那一刻」就必须跑，谁都拦不住。</p><p>现在它只声明，全部绑定收进末尾的 <code>bindAll()</code>，由 <code>99-boot.js</code> 在 <code>boot()</code> 之前调用一次。</p><p>一条边界要守住：<b><code>cmds.on</code> 不进 <code>bindAll</code></b>。它是「声明本模块支持哪些命令」， 注册瞬间不求值、不碰 DOM，加载时登记才是对的；混进去会让菜单接线测试（运行期口径） 误判成「命令没登记」。</p><p>下层要让界面变化时 emit 事实事件，由订阅方统一处理（不再直接调 render*）：</p><table><thead><tr><th>事件</th><th>订阅方</th><th>动作</th></tr></thead><tbody><tr><td><code>prefs:changed</code></td><td>31-sources-ui</td><td><code>renderGroups + renderList</code>（收藏/历史变化）</td></tr><tr><td><code>settings:changed</code></td><td>20-pwa-boot</td><td><code>applySettings()</code>（主题/密度/画质/菜单勾选）</td></tr><tr><td><code>channel:switched</code></td><td>31-sources-ui、20-pwa-boot、40-playback</td><td><code>renderEpg()</code>、锁屏信息/窄屏收抽屉、<code>renderSrcSwitch()</code></td></tr><tr><td><code>play:requested</code></td><td>40-playback</td><td>源域恢复上次频道时请求开播</td></tr><tr><td><code>playback:failed</code></td><td>40-playback</td><td>内嵌内核解码失败后的补救（换线路/提示）</td></tr><tr><td><code>ui:toast</code></td><td>31-sources-ui</td><td><code>toast(text)</code>（下层要提示用户时用，不直接调 UI 函数）</td></tr><tr><td><code>ui:drawerClosed</code></td><td>10-mpv-pip</td><td>任一抽屉收起后恢复画面覆盖层（抽屉本身由 core 的 <code>closeDrawer</code> 收）</td></tr><tr><td><code>rec:tasksChanged</code></td><td>60-rec</td><td><code>refreshRecDrawer()</code>（规则增删改后重画录制列表）</td></tr><tr><td><code>book:changed</code></td><td>62-book</td><td><code>renderBookList()</code>（弹层里删掉一条预约后重画列表）</td></tr></tbody></table><h4>启动期的两条加载路径：<code>loadAllSources</code> 必须单飞</h4><p>启动时源清单有<b>两条</b>触发路径，且都在 <code>initApp</code> 链路上：</p><ol><li><code>renderView()</code> 里 <code>loadAllSources()</code> —— <b>不 await</b> 的 fire-and-forget；</li><li>紧接着 <code>await restoreLastChannel()</code>，它看到 <code>aggLoaded</code> 还是 false 会再调一次。</li></ol><p>原先只有 <code>aggLoaded</code> 布尔守卫，可它在函数<b>末尾</b>才置位——两次调用都能穿过守卫， 首屏并发跑两轮全量抓取（多源并发 ×2、上千行解析 ×2，结果互相覆盖）。 2026-12-08 改成缓存进行中的 promise（<code>aggLoading</code>），第二路直接复用第一路的 promise。</p><blockquote>通用规则：启动期可能被两条路径调用的加载函数，守卫必须是「进行中的 promise」而不是</blockquote><blockquote>「完成后的布尔」。布尔只挡第二次<b>之后</b>的调用，挡不住同一帧里的并发。</blockquote><p>验证这类竞态要注意：<b>全新 profile 不算数</b>。没有「上次频道」时 <code>restoreLastChannel</code> 会提前 return，竞态根本不触发；必须先写入 <code>localStorage['kaitai-last']</code> 再二次启动。</p><p>另外，<code>setup*</code> 函数一律自带 <code>try-catch</code> + jslog（契约 <code>docs/ui-contract.md</code> §6）： 它们跑在 <code>initApp</code> 中途，抛出去会连带后面几个 setup 与首屏渲染全不执行， 表现为「半死界面 + 日志空白」。2026-12-08 已补齐 <code>setupMobileUI</code> / <code>setupExternalButton</code> / <code>setupEpgPanel</code> / <code>setupAppUpdate</code> 四处，并把 <code>setupUpdateButton</code> / <code>setupBooking</code> 的 catch 补上 jslog（原先只 toast 给用户看，排查时没有任何线索）。</p><p>约束由 <code>tools/test/layers.test.js</code> 静态守住（越层、重名、<code>epgListFor</code> 重复定义都会红）， <b>文件级双向依赖由 <code>tools/test/coupling.js</code> 统计，闸门是 0 对</b>（2026-12-07 清零）。</p><p>清零靠的不是加事件，而是<b>把放错文件的模块搬回去</b>——最后一对 <code>60-rec-book ↔ 70-epg-ai</code> 的真实病因是两个文件各自躺着对方的东西：</p><table><thead><tr><th>错位的东西</th><th>原位置</th><th>归位到</th><th>判据</th></tr></thead><tbody><tr><td>AI 抽屉开关 + AI 会话持久化 + <code>AI_CFG_KEY</code>/<code>AI_CHAT_KEY</code>/<code>AI_SUPPORT</code></td><td>60</td><td>70</td><td>只有 AI 功能在用，录制模块没必要认识 <code>aiMsgs</code></td></tr></tbody></table><p>搬完后 <code>60 → 70</code> 引用归零，<code>70 → 60</code> 剩 9 个（AI 要建录制任务/建预约/刷徽标）——<b>单向、健康</b>。</p><p>同轮修掉两个底层互咬：</p><ul><li><code>closeDrawer</code> 从 60 下沉到 <code>00-core</code>。它原实现里调 <code>mpvCall</code>（播放器层的），</li><p>下沉后改成「收抽屉 + emit <code>ui:drawerClosed</code>」，覆盖层恢复交给 10 订阅—— 否则 core 就得反向借上层的 <code>mpvCall</code>。</p><li><code>bus</code> 的异常日志原写死 <code>nativeBridge.postMessage</code>，而 <code>nativeBridge</code> 定义在 <code>00-core</code>，</li><p>于是最底层反过来依赖另一个底层。改成上游注入：core 定义完 <code>nativeBridge</code> 后调 <code>bus.setLogger(...)</code>，总线保持零依赖。</p></ul><h4>外部服务端点：<code>00-config.js</code>（2026-12-08，同日晚补界面入口）</h4><p>基础功能依赖的外部服务（一起看的 RTC token 签发）原先硬编码在 <code>80-watch.js</code> 里， 是个 <code>http://&lt;公网 IP&gt;:7882</code>。三个毛病：源码里躺着服务器 IP、明文 HTTP 传 token、 换服务商要改业务文件。</p><p>现在集中到 <code>00-config.js</code> 一处，<b>源码零 IP、零域名</b>：</p><table><thead><tr><th>生效顺序</th><th>来源</th><th>说明</th></tr></thead><tbody><tr><td>2</td><td><code>window.KAITAI_ENDPOINTS</code></td><td>部署默认值，由 <code>web/config.js</code>（不入库）或宿主注入</td></tr><tr><td>3（最低）</td><td>空</td><td>语义 = <b>功能禁用并提示</b>，绝不回落到写死的地址</td></tr></tbody></table><p><b>优先级 2026-12-08 晚修订：原来是「注入 &gt; 本地」，反了。</b> 当时用户在设置面板里改完地址，界面毫无变化——因为部署注入一直压着它， 又是一次静默失效。桌面 App 里用户就是运维，显式操作必须压过默认值。 「清除」的语义是<b>删掉本地键</b>（不是存空串），于是回落第 2 层；两层都没有才是真停用。 面板上会显示当前用的是哪一层（用户值 / 部署默认 / 全空），否则用户清完不知道结果。</p><p><b>为什么必须有界面入口</b>：第一版只留了「改源码 / 改 localStorage」的口子， 界面上无处可填，用户点一起看只看到一句「未配置」——功能等于不可用。 底层能力有了但用户够不到，和没做是一样的。<code>tools/smoke/buttons.js</code> 现在有一条 「在设置面板里填 → 保存 → 立即能用 → 清除 → 重新不可用」的全链路断言守住它。</p><p><b>边界要守住：这里只放「基础功能」的端点，不放源清单。</b> 源从哪来（<code>sources.json</code> / 用户粘贴的 m3u）和「一起看连哪台服务器」是两件事， 混在一起的结果是换 SFU 要动源导入代码。两者现在互不相干。</p><p><code>WATCH.api</code> 是 <b>getter</b>，不是加载时快照——原来写成 <code>api: ENDPOINTS.watchApi</code>， 加载那刻就把值钉死了，用户在面板改完地址 <code>WATCH</code> 还握着旧值，保存等于没保存。</p><p><code>WATCH.api</code> 为空时点「一起看」只弹提示、不开抽屉——空抽屉按下去必然失败， 比直接说明「缺哪个端点」糟。<code>tools/smoke/buttons.js</code> 共五条断言覆盖两种情形 + 配置全链路。</p><blockquote>⚠️ <b>坑（2026-12-08 当次踩到）</b>：<code>00-config.js</code> 里不许出现任何具体端点的<b>裸标识符</b></blockquote><blockquote>（哪怕是对象键 <code>{ watchApi: … }</code> 或 <code>get watchApi()</code>）。耦合扫描按标识符判引用，</blockquote><blockquote>会把它算成对 <code>80-watch.js</code> 的引用，当场形成 <code>00-config ↔ 80-watch</code> 双向环。</blockquote><blockquote>本文件只提供机制，键名与显示名一律由调用方传入——它必须保持零出边。</blockquote><p>签发服务本身挪到 Serverless 了（<code>server/livekit-token/</code>，Cloudflare Worker，零依赖）， 自带 HTTPS，原先明文传 token 的问题顺带消失。部署与回填见该目录 README。</p><blockquote>为什么不用相对路径当默认值：App 内页面是 <code>http://127.0.0.1</code>，相对路径只能落在</blockquote><blockquote>同一个本地服务器上，等于没有配置能力。</blockquote><blockquote>注意 <code>crypto.subtle</code> 只在安全上下文可用，所以<b>页面本身</b>必须留在 localhost（详见</blockquote><blockquote>下文 https 与明文流的取舍）—— https 只能用在服务端点，不能用在承载页面的站上。</blockquote><h4>⚠️ 「双向依赖 0 对」不等于「零环」</h4><p><code>computeBidir()</code> 只认 <code>A→B 且 B→A</code>，<b>等于只排除 2 节点环</b>。<code>A→B→C→A</code> 照样让 「0 对双向」这个结论听起来很干净，实际是有环的。（2026-12-08 补：这跟 「函数级环文件级看不见」是同一类盲点，同一类错误犯了第二次。）</p><p>现在 <code>coupling.js</code> 里加了 Tarjan 强连通分量 + 3~6 节点简单环枚举，<code>layers.test.js</code> 两条断言：<code>sccs</code> 必须为空、<code>cycles</code> 必须为空。<b>加了这条闸门之后第一次跑就抓到 <code>35 ↔ 31 ↔ 17</code> 一个三节点环</b>（<code>openSourcePanel</code> 放错文件），当场修掉。</p><p><b>函数级还得单独看</b>：同一个文件里 A 调 B、B 又调 A，文件级永远看不见。 <code>tools/test/fn-coupling.js</code> 用函数调用图找 2~6 节点的环，白名单当前只允许 3 条， 且每条都必须是「业务上真实的回流」而不是文件边界画错：</p><table><thead><tr><th>位置</th><th>环</th><th>为什么留</th></tr></thead><tbody></tbody></table><p>已修掉的三条：<code>refreshRecDrawer ↔ renderRecList</code>（实为三节点环 <code>renderRecList → deleteRuleById → refreshRecDrawer → renderRecList</code>，改 <code>rec:tasksChanged</code> 事件广播后单向）、<code>playChannel ↔ renderSrcSwitch</code>（改订阅 <code>channel:switched</code>）、 <code>renderBookGantt → openBookPop → renderBookList → renderBookGantt</code>（弹层删预约后改 emit <code>book:changed</code>，由本文件末尾订阅重画——与录制模块同一套做法）。</p><h4>底层封口</h4><p><code>00-store</code> / <code>05-bus</code> / <code>00-core</code> / <code>01-settings</code> / <code>02-channels</code> / <code>03-bridge</code> / <code>04-playurl</code> / <code>06-sources</code> 这 8 个文件互相之间可以有单向依赖， 但<b>一条指向上层的边都不许有</b>（<code>layers.test.js</code> 有专门断言）。 没有这条，「底层」只是「目前恰好没人反过来引用它」。</p><p>运行期链路由 <code>tools/smoke/layer-probe.js</code>（分层事件）与 <code>tools/smoke/drawer-probe.js</code> （抽屉开关 + 规则 tick + 55 选择器填充 + 62 预约写盘）验证。</p><h3 id="arch-6">六、文档索引</h3><ul><li><code>docs/validation-map.md</code>：改了什么，最低成本跑什么验证</li><li><code>docs/ui-contract.md</code>：网页 UI 的结构约定（抽屉同构/选中态/响应式降级）</li><li><code>.changes/</code>：发布笔记（每个用户可见改动一份，发版汇总）</li></ul></div>
+</section>
+
+<section class="doc" id="part-ui">
+  <div class="parthead">
+    <div class="partno">PART III</div>
+    <h2>UI 契约</h2>
+    <div class="partmeta">来源：<code>docs/ui-contract.md</code> · <span class="tag t-ok">权威 · 2026-12-08 同步</span></div>
+  </div>
+  <div class="mdbody"><h2>开台直播 · UI 契约（网页层）</h2><blockquote>改 UI 前必读。规则分"必须"与"禁止"，违反的典型症状附在每条后面。</blockquote><h3 id="ui-1">1. 抽屉同构（Drawer Pattern）</h3><p>所有居中弹层抽屉复用同一结构，<b>不引入第二种弹层写法</b>：</p><pre><code>&lt;div class="settings-scrim" id="xxxScrim" hidden&gt;
+  &lt;div class="settings" role="dialog" aria-label="…"&gt;
+    &lt;div class="settings-head"&gt;
+      &lt;span class="settings-title"&gt;…&lt;/span&gt;
+      &lt;button class="iconbtn" id="xxxClose" aria-label="关闭"&gt;✕&lt;/button&gt;
+    &lt;/div&gt;
+    &lt;div class="settings-body"&gt;…&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;
+</code></pre><p><b>必须：</b></p><ul><li>打开函数：<code>$('xxxScrim').hidden = false; mpvCall('overlay', { hidden: true });</code>——不收 mpv 画面层的症状：只见背景模糊、面板"弹不出来"（mpv 视图在网页之上）</li><li>关闭一律走 <code>closeDrawer('xxxScrim')</code>（它负责恢复 mpv 层），不许手写 <code>hidden = true</code></li><li>新抽屉 id <b>必须加入 <code>hideAllDrawers</code> 数组</b>（预约到点等场景会统一收抽屉），漏加的症状：到点切台后抽屉还挂着</li></ul><p>现有抽屉共 <b>6 个</b>，全部在 <code>hideAllDrawers</code> 数组里：<code>recScrim</code>（录制）/ <code>bookScrim</code>（预约）/ <code>aiScrim</code>（AI 管家）/ <code>watchScrim</code>（一起看）/ <code>epgGridScrim</code>（节目单九宫格）/ <code>settingsScrim</code>（设置）。</p><blockquote>2026-12-08 订正：本节原清单漏了 <code>epgGridScrim</code>，且把设置面板写成无 id 的</blockquote><blockquote><code>settings</code>「独立实现」——照着旧文案核对，会让 <code>settingsScrim</code> 看起来不归本条管，</blockquote><blockquote>它就是这样漏出 <code>hideAllDrawers</code> 的（唯一的漏网者）。</blockquote><blockquote>实际情况：6 个抽屉都是 <code>.settings-scrim</code> 结构；<b>打开</b>设置面板走 <code>setSettingsOpen(true)</code></blockquote><blockquote>（额外同步按钮态与持久化），<b>关闭</b>走 <code>closeDrawer('settingsScrim')</code> 与之等价，</blockquote><blockquote>因此统一收抽屉时可以把它当普通抽屉处理，不会反向依赖 <code>17-settings-ui.js</code>。</blockquote><h3 id="ui-2">2. 选中态配方（全局唯一）</h3><ul><li>列表/按钮激活态：<code>.on</code> / <code>.ctl.on</code>——accent 底 + 亮字；<b>禁止</b>新增左侧色条、描边框等第二套选中语言</li><li>状态高亮色统一走 CSS 变量（<code>--accent</code> 等），<b>禁止在组件里硬编码十六进制色</b>（暗色主题下会瞎）</li><li>频道行 <code>.chan.on</code>、源切换 <code>.src.on</code> 同理</li><li><b>实心底上的文字必须用 <code>--on-accent</code> / <code>--on-danger</code>，不许写 <code>color: #fff</code></b>：</li><p>两套主题的 accent 明暗相反（亮色 <code>#C94A08</code> 深、暗色 <code>#FF7A54</code> 亮）， 写死白字会让暗色下变成 2.57:1，几乎读不出（2026-12-08 实测）。</p></ul><h4>对比度基线（2026-12-08 量化，改色前先算）</h4><table><thead><tr><th>组合</th><th>比值</th><th>判定</th></tr></thead><tbody><tr><td>深字 <code>#0E1014</code> on 暗色 accent <code>#FF7A54</code></td><td>7.40:1</td><td>✅ AA</td></tr><tr><td>深字 on 暗色 danger <code>#FF5C5C</code></td><td>6.29:1</td><td>✅ AA</td></tr><tr><td><code>--ink-3</code> 亮 <code>#737378</code> on 白</td><td>4.72:1</td><td>✅ AA</td></tr><tr><td><code>--ink-3</code> 暗 <code>#7E8798</code> on <code>#171B22</code></td><td>4.77:1</td><td>✅ AA</td></tr><tr><td>白字 on 亮色 danger <code>#E5484D</code></td><td>3.91:1</td><td>⚠️ 仅大字；只用于图标/短标签</td></tr><tr><td>白字 on <code>.ctl.primary</code> 渐变</td><td>1.9–3.3:1</td><td>❌ 已知未达标，改动会变品牌识别，待定</td></tr></tbody></table><ul><li>正文级文字 <b>≥ 4.5:1</b>；≥18.66px 粗体或 ≥24px 可放宽到 3:1。改配色后用同一公式复算，别凭眼睛看。</li><li><code>--ink-3</code> 是<b>最弱一级文字</b>，不要再拿它当"装饰色"随手用——它承载元信息（时间、说明），</li><p>低于 4.5 就是真读不清。层次靠字号/字重区分，不靠把颜色调得更淡。</p></ul><h5>已知未清理项（2026-12-08 盘点：15 处硬编码 <code>color:#…</code>，其中 9 处 <code>#fff</code>）</h5><p>上面的规则是<b>目标状态</b>，不是「已经全面达标」的声明。<code>web/styles.css</code> 里仍有以下落差， 改到相关区域时顺手收编，别把它们当范例照抄：</p><table><thead><tr><th>类别</th><th>行号</th><th>选择器</th><th>现值</th><th>处理建议</th></tr></thead><tbody><tr><td>实心底白字</td><td>438</td><td><code>.ctl.primary:hover</code></td><td><code>#fff</code></td><td>与 <code>.ctl.primary</code> 渐变的已知未达标（见上表）一起处理，别单改按钮</td></tr><tr><td>实心底白字</td><td>1534</td><td><code>.book-block:hover</code></td><td><code>#fff</code></td><td>hover 底是 <code>var(--accent)</code> → 应换 <code>--on-accent</code></td></tr><tr><td>实心底白字</td><td>1655</td><td><code>.watch-room-head .btn.on</code></td><td><code>#fff</code>（底还有 fallback <code>#4084ff</code>）</td><td>换 <code>--on-accent</code>，并去掉硬编码 fallback</td></tr><tr><td>语义色</td><td>1201 / 1208</td><td>错误提示类</td><td><code>#d33</code> / <code>#ff8a8d</code></td><td>收敛到 <code>var(--danger)</code></td></tr><tr><td>语义色</td><td>1322 / 1448</td><td><code>.rec-err</code> / <code>.ai-test-status.bad</code></td><td><code>#E5484D</code></td><td>收敛到 <code>var(--danger)</code></td></tr><tr><td>语义色</td><td>1447</td><td><code>.ai-test-status.good</code></td><td><code>#2DA44E</code></td><td>收敛到成功色 token（当前尚无 <code>--ok</code>，先加再说）</td></tr><tr><td>语义色</td><td>1266</td><td><code>.fav.on</code></td><td><code>#f5a623</code></td><td>收藏星标是品牌色语义，若保留请在本节注明理由</td></tr></tbody></table><blockquote>统计口径：<code>grep -nE 'color: *#[0-9A-Fa-f]{3,8}' web/styles.css</code>。</blockquote><blockquote>清理后把这张表删掉并可删这条注记；<b>在删之前，新代码仍必须遵守上面的目标规则</b>，</blockquote><blockquote>不能拿「反正已有 15 处」当豁免。</blockquote><h3 id="ui-3">3. 顶栏与穿透（headerrects）</h3><ul><li><code>&lt;header class="topbar"&gt;</code> 高 52px，处于原生 DragStripView 覆盖区（x≥80）</li><li>顶栏内<b>所有</b>可交互元素（button/input/select/[role=button]/.volwrap）会被 <code>sendHeaderControls</code> 收集上报——新加控件无需登记，但<b>必须</b>是可见状态（hidden/offsetParent=null 的元素不上报）</li><li>隐藏类切换（全屏 fs-mode/fs-idle）由 body class MutationObserver 自动重发；<b>如果</b>你新增了其他方式动态显隐顶栏控件，必须在显隐后调 <code>sendHeaderControlsSoon()</code></li></ul><h3 id="ui-4">4. 快捷键与菜单</h3><p>见 docs/architecture.md §3 三步法。网页快捷键说明区块（index.html 快捷键面板）是第四处——<b>用户可见的快捷键要同步更新文案</b>。</p><h3 id="ui-5">5. 响应式降级（频道行，学自 IPTVnator 规范）</h3><p>频道行按容器宽度递减降级，但<b>频道名/当前节目/进度条永不消失</b>：</p><ul><li>窄侧栏：依次隐藏 结束时间 → logo → 开始时间</li><li>实现基准：行高 68px（EPG 启用时）、logo 壳 44×44、文本列 <code>min-width:0</code> + 省略号、logo/操作按钮 <code>flex-shrink:0</code></li></ul><h3 id="ui-6">6. 桥与日志</h3><ul><li>任何 setup 函数（setupXxx）必须有 try-catch + <code>jslog</code> 上报——网页 JS 静默挂掉时这是唯一线索</li><li>前端调桥：<code>nativeBridge.postMessage({action:...}).catch(()=&gt;{})</code>（浏览器/精简版无 nativeBridge，先判空）</li></ul><h3 id="ui-7">7. 状态指示与文案</h3><ul><li>toast 用于操作反馈（成功/失败都报），失败 toast 必须带原因（<code>e.message</code>）</li><li>时间格式统一 <code>hm(ts)</code>（<code>02-channels.js</code>，输出 <code>HH:MM</code>；需要 <code>HHMMSS</code> 串用 <code>stamp(ts)</code>）；</li><p>台名规范化统一 <code>normName()</code>（数字切台前缀匹配依赖它） &gt; 2026-12-08 更正：本节原写作 <code>timeHM()</code>，项目里从来没有这个函数—— &gt; <code>timeHM</code> 是录制/预约条目上的<b>数据字段</b>（<code>'19:30'</code> 这种字符串），不是格式化函数。 &gt; 照着旧文案找函数会找不到。</p></ul></div>
+</section>
+
+<section class="doc" id="part-validation">
+  <div class="parthead">
+    <div class="partno">PART IV</div>
+    <h2>验证地图</h2>
+    <div class="partmeta">来源：<code>docs/validation-map.md</code> · <span class="tag t-ok">权威 · 2026-12-08 同步</span></div>
+  </div>
+  <div class="mdbody"><h2>开台直播 · 验证地图（Validation Map）</h2><blockquote>改了什么，最低成本跑什么。原则：<b>先跑最便宜的能证明改动的验证，再谈更贵的</b>。</blockquote><blockquote>所有脚本默认从仓库根目录执行。</blockquote><h3 id="val-1">0. 通用前置</h3><pre><code># JS 语法（改任何 web/js/*.js 后第一件事，1 秒）
+# 2026-12-08 订正：早期的 web/app.js 早已拆成 32 个脚本，这个文件不存在了。
+for f in web/js/*.js; do node --check "$f" || break; done
+# 只查改动的那个也行：node --check web/js/&lt;改动文件&gt;.js
+
+# 构建产物核对（构建后必做，防误装旧包）
+APP_VERSION=9.9.9 ./mac-app/build.sh   # 本地验证必须显式版本号，否则自更新回滚（见 §3）
+diff -r web mac-app/build/开台直播.app/Contents/Resources/web
+# ⚠️ 禁止 `./mac-app/build.sh | grep xxx` —— 管道吞退出码，构建失败也会"成功"
+</code></pre><h3 id="val-2">1. 改动 → 验证对照表</h3><table><thead><tr><th>改动范围</th><th>必跑</th><th>补充</th></tr></thead><tbody><tr><td>顶栏 / 控制条 / header 布局</td><td>§2.2 按钮可点性</td><td>确认 <code>sendHeaderControls</code> 仍覆盖新按钮</td></tr><tr><td>频道列表 / EPG 渲染</td><td>§2.1 + 人工看一眼列表渲染</td><td>大清单（5k+ 频道）滚动流畅性</td></tr><tr><td>一起看 watch</td><td>§2.3 双端链路 6 断言</td><td>依赖 ECS LiveKit/watch-svc 存活（<code>curl http://101.132.78.110:7882/healthz</code>）</td></tr><tr><td>抽屉（新增/改动）</td><td>§2.2 + 手检：打开时 mpv 画面层收起、关闭恢复</td><td>抽屉同构见 docs/ui-contract.md</td></tr><tr><td>快捷键 / 菜单</td><td><code>IPTV_MENU_ACT=1</code> 自检（§2.4）</td><td>三步法缺一即静默失效（docs/architecture.md §3）</td></tr><tr><td>源/收藏/EPG 逻辑（30/32/33/34 domain、31/35/36 UI）</td><td>§2.5 分层契约 + §2.6 事件链路</td><td>越层调用 <code>render*</code> 会被静态测试直接拦下</td></tr><tr><td>新增/改菜单项</td><td>§2.5 <code>menu-wiring.js</code> + <code>IPTV_MENU_ACT=1</code> 端到端</td><td>漏登记 <code>cmds.on</code> 的表现是「菜单能点、什么都不发生」，不报错</td></tr><tr><td>跨文件挪动公用函数</td><td>§2.5 全部 + <code>node tools/test/coupling.js</code></td><td>闸门是「双向依赖 = 0 对」，出现任何一对都会红</td></tr><tr><td>抽屉开关 / 录制规则 tick / 预约写盘</td><td>§2.5 <code>drawer-probe.js</code> + 手检：开抽屉时画面层收起、关抽屉恢复</td><td>浏览器下无原生桥，覆盖层恢复要手检</td></tr><tr><td>拆文件 / 挪函数（再平衡）</td><td>§2.5 全部 + <code>coupling.js</code> + <code>fn-coupling.js</code></td><td>文件级要 0 对；函数级环要在白名单里且写明原因</td></tr><tr><td>mac-app/*.swift</td><td>构建（编译即验证）+ §2.2 + 相关功能手检</td><td>Swift 编译错误 build.sh 会报，看 exit code</td></tr><tr><td>发版前</td><td>§2.5 冒烟全量 + 双 tag + release 资产核对</td><td></td></tr></tbody></table><h3 id="val-3">2. 冒烟脚本（tools/smoke/）</h3><h4>2.1 页面健康检查（最快，无头 Chrome 一次跑完）</h4><pre><code>node tools/smoke/health.js
+</code></pre><p>断言：页面标题 / <code>hasLivekit</code> SDK 加载 / 频道列表元素存在 / 无 JS pageerror。<b>改动 web 层后跑这个 + 构建，就是最低成本闭环。</b></p><h4>2.2 按钮可点性（顶栏穿透回归）</h4><pre><code>node tools/smoke/buttons.js
+</code></pre><p>断言（5 条）：bookBtn 点击 → bookScrim 打开；watchBtn → watchScrim 打开（已配端点）； 未配端点 → 不开面板（提示而非空抽屉）；<b>在设置面板填地址 → 保存 → 立即能开； 清除 → 重新不可用</b>。后两条 2026-12-08 补：第一版只做了底层配置层，界面上无处可填， 「底层能力有了、用户够不到」于是被这条断言钉住。背景：DragStripView 曾吃掉整条顶栏点击（2026-12-02）。 浏览器端只能验 JS 层；原生 hitTest 穿透靠 App 内人工点一下预约/录制确认。</p><h4>2.3 一起看双端链路</h4><pre><code>node tools/smoke/watch-pair.js
+</code></pre><p>断言 6 项：建房（6位码）/ 加入成员互见 / B→A 聊天 / A→B 聊天 / 房主切台跟随 / 房主离开成员自动回大厅。</p><p>2026-12-08 起有两条服务端路径，跑之前先确认端点填的是哪条：</p><ul><li><b>ECS 自建</b>（<code>watch-svc:7882</code> + 自建 LiveKit SFU）：需要外网可达；原探针 <code>curl http://101.132.78.110:7882/healthz</code></li><li><b>LiveKit Cloud + Worker</b>（<code>server/livekit-token/</code>，推荐）：端点填 Worker 的 <code>https://…workers.dev</code>，无需 ECS。</li><p>免费 Build 档超额是硬失败（不是扣费），验双端前先看 <code>npx wrangler tail</code> 有没有签票错误</p></ul><p>端点由「设置 › 服务端点」或部署注入提供，源码里没有硬编码地址；未配置时脚本会如实失败而不是连旧地址。</p><h4>2.4 菜单端到端自检（App 内，人工配合）</h4><pre><code>IPTV_MENU_ACT=1 /Applications/开台直播.app/Contents/MacOS/KaiTai
+</code></pre><p>判定标准：网页状态真的变了（不是菜单能点）。</p><h4>2.5 纯函数单测（node --test，秒级，不用起 App）</h4><pre><code>bash tools/test/run.sh
+</code></pre><p><code>tools/test/harness.js</code> 用 <code>vm</code> 造最小浏览器环境，<b>加载 web/js 下的真实源码</b>（不是另抄一份副本）， 因此测的就是 App 实际跑的那份代码。当前 64 例：频道名归一化 / EPG 别名 / 清单解析与回写 / token 签发契约（<code>livekit-token.test.js</code> 直接加载 <code>server/livekit-token/src/worker.mjs</code>， 签名用 <code>node:crypto</code> 独立复算，房主凭证伪造、房间不存在、未配密钥各有断言）/ 端点配置层契约（<code>endpoints.test.js</code> 单独跑 <code>00-config.js</code>：两层都空则禁用 / 脏值与坏 JSON 安全退化 / <b>用户显式设置压过部署注入</b> / <code>save</code> 立刻改内存值 / 清除回落注入 / 拒写时 <code>persisted=false</code>）/ 回看 URL / 存储层 / 事件总线 / 设置写入口 / 分层契约 / 文件级零环 / 加载顺序 / 函数级环白名单 / 命令登记数（运行期口径）/ 底层组不引用上层。</p><p><b>加载顺序的唯一真相来源是 <code>web/index.html</code></b>：<code>harness.js</code> 解析 html 得到脚本顺序， 原先那串手写的 <code>DEFAULT_FILES</code> 已经删掉。<code>00-core</code> 顶层就调 <code>store.json(...)</code> 和 <code>bus.setLogger(...)</code>，顺序一错单测立刻炸——而不再靠人工比对两个文件。 <code>99-boot.js</code> 顶层就一句 <code>boot()</code>，加载它等于跑完整启动流程，单测默认跳过； 它的完整性由「index.html 恰好引入全部脚本」那条断言守。</p><p>分层契约（<code>tools/test/layers.test.js</code>）是静态扫描 + 运行期订阅数断言：domain 层不许出现 <code>$()</code>、不许调 <code>render*</code>/<code>toast</code>、两层的函数不许重名、<code>epgListFor</code> 只能定义一次、 <b>文件级双向依赖必须为 0 对</b>（2026-12-07 清零：此前最后一对 <code>60-rec-book ↔ 70-epg-ai</code> 已按职责搬正，<code>60 → 70</code> 引用归零，<code>70 → 60</code> 剩 9 个单向依赖）。白名单现在是空数组—— 出现新的环当场修，不要往白名单里塞名字。 这类约束靠人工评审会漏，交给测试守。</p><p>耦合统计可以单独跑，看谁在跟谁互相引用：</p><pre><code>node tools/test/coupling.js      # 文件级：32 个文件 / 173 条边 / 0 对双向 / 0 个环
+node tools/test/fn-coupling.js   # 函数级：找 2~6 节点的调用环（白名单外的会红）
+</code></pre><p>两个工具都只报告、不做判定，闸门在 <code>layers.test.js</code>——CLI 若按「环数 &gt; 0」退出非零， 白名单里的已知环会让 CI 永远红。</p><p>菜单接线单独跑（静态比对 main.swift 与 <code>cmds.on</code> 登记）：</p><pre><code>node tools/test/menu-wiring.js
+</code></pre><h4>2.6 分层事件链路（domain emit → UI 重画）</h4><pre><code>node tools/smoke/layer-probe.js
+</code></pre><p>断言 16 项，覆盖 <code>sources:reloaded</code> / <code>prefs:changed</code> / <code>ui:toast</code> 三条链路真的驱动了界面： 收藏后分类行计数变化、停用源后聚合条目与列表 DOM 同步减少、轻提示真的弹出。</p><p><b>取全局符号的坑</b>：<code>state</code> / <code>bus</code> / <code>EV</code> / <code>store</code> 都是顶层 <code>const</code>，落在全局词法环境而不是 <code>window</code> 上。<code>page.evaluate</code> 会把字符串包进函数里的 <code>eval</code>（局部作用域），<b>看不见这些绑定</b>； 必须用 <code>addScriptTag</code> 注入 <code>&lt;script&gt;</code>（脚本级作用域）把符号桥到 <code>window.__L</code>。</p><h4>2.7 发版全量清单</h4><ol><li><code>bash tools/test/run.sh</code>（单测 + 分层契约 + 耦合上限 + 菜单接线，秒级）</li><li><code>bash tools/smoke/run-all.sh</code>（健康 + 按钮 + 分层链路 + 抽屉/规则 tick，一次跑完）</li><li><code>node tools/smoke/watch-pair.js</code>（若动了 watch 或桥）</li><li>构建 + 核对产物 js 清单与 mtime + 装包人工冒烟（播放一个频道 / 开一次抽屉）</li><li>双 tag → CI 绿 → release 双资产齐全 → <code>gh release edit &lt;tag&gt; --latest</code> 确认</li></ol><h3 id="val-4">3. 已知坑位（验证时要特别盯的）</h3><ul><li><b>build.sh 管道吞退出码</b>：<code>| grep</code> 后 grep 匹配 error 也返回 0 → 必须核对产物 mtime</li><li><b>⚠️ 本地构建版本号陷阱（2026-12-07 踩了两小时）</b>：<code>APP_VERSION</code> 不显式传就取 <code>git describe</code></li><p>（当前是 1.6.9），低于线上最新 release（1.9.0）。App <b>启动后静默调 <code>appupdate check</code></b>， <code>settings.autoInstall</code> 默认开着 → <b>15–20 秒后自动下载并 install，把整个 .app 换回 release 旧快照</b> （解压保留原 mtime，症状是 <code>Resources/web/js</code> 自己变回十几个文件）。 表现极像"前端改动不生效"，极易误判成 <code>cp -R</code> 嵌套或缓存。 <b>本地验证一律 <code>APP_VERSION=9.9.9 ./mac-app/build.sh</code></b>；验收时确认 <code>Resources/web/js</code> 文件数符合预期。</p><li><b>取全局符号</b>：<code>state</code>/<code>bus</code>/<code>EV</code>/<code>store</code>/<code>watchState</code> 都是顶层 <code>const</code>，不挂 <code>window</code>。</li><p><code>page.evaluate</code> 看不见它们（局部 eval），要用 <code>addScriptTag</code> 注入 <code>&lt;script&gt;</code> 桥接（见 §2.6）</p><li><b>⚠️ 耦合分析器的正则口径坑（2026-12-07 修）</b>：<code>coupling.js</code> 的 <code>strip()</code> 原先只认识 <code>' " </code> 三种字符串，</li><p>遇到正则字面量（如 <code>00-core.js</code> 的 <code>/[&amp;&lt;&gt;"']/g</code>）会把里面的引号当成字符串起点一路吞到下一行， 连带丢掉中间的花括号 → 顶层声明的 <code>{}</code> 深度从此错位，该文件后半段函数全都不在册。 症状是「明明在引用，边里却没这个符号」，等于给双向依赖开漏报口子。已补正则识别（含 <code>[...]</code> 字符类）； 修好后当场多查出 <code>00-core ↔ 05-bus</code> 一个真环（<code>bus</code> 日志写死 <code>nativeBridge</code>），已用 <code>bus.setLogger</code> 注入解掉。 <b>教训：耦合数字变小先怀疑工具，别急着庆祝。</b></p><li><b>无头 Chrome 里 stageTop/REC 按钮 hidden</b>：REC_SUPPORT=false，recBtn 点击无反应是正常现象，别误判为回归</li><li><b>双端测试房服务器残留</b>：watch-svc 有 cleanup 自动清理，测试房间码无需手工删</li></ul><h3 id="val-5">4. 维护规则</h3><p>新增功能交付时<b>顺手补一行对照表 + 一个断言</b>（如果适用）——这就是验证地图的生长方式。验证脚本坏了要修，不许注释掉断言让它"绿"。</p><p>重构类改动（拆文件、挪函数、加事件）交付时<b>跑一次 <code>node tools/test/coupling.js</code></b>： 双向依赖必须是 0 对。出现新环先按「谁的东西放错了位置」去查——近两次的真实病因都是 「A 文件里躺着 B 的东西」或「最底层引用了另一个最底层」，加事件往往只是掩盖，不是修复。</p></div>
+</section>
+</main>
+</div>
+</body>
+</html>

@@ -9,7 +9,7 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 └─ HostContainerView (container, contentView)
    ├─ EditingWebView (WKWebView, 铺满)          ← 全部 UI 是网页
    │   ├─ 127.0.0.1:<动态端口> 本地 HTTP 服务（StaticServer，进程退出即消失）
-   │   ├─ web/index.html + web/app.js（经典 script，非 module）
+   │   ├─ web/index.html + web/js/*.js（32 个经典 script，非 module；顺序见 index.html）
    │   └─ JSBridge via window.webkit.messageHandlers.iptv (WKScriptMessageHandlerWithReply)
    ├─ MpvPlayerView (mpv 内嵌视图, 叠在 webview 之上)   ← 位置由网页上报 #screen 矩形
    └─ DragStripView (顶栏拖动条, 叠在最上, x≥80 高52px) ← hitTest 穿透网页控件矩形
@@ -18,12 +18,18 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 **关键事实（都是踩过的坑）：**
 
 1. **mpv 视图在网页之上**：任何居中弹层（抽屉/设置面板）打开时必须 `mpvCall('overlay', {hidden:true})` 收画面层，关闭时 `closeDrawer` 按暂停态恢复。漏了的表现是"只见背景模糊、面板弹不出来"。
-2. **DragStripView 覆盖顶栏整条**：网页按钮想可点，必须通过 `headerrects` 桥消息上报矩形（见 web/app.js `sendHeaderControls`），原生 `hitTest` 命中即穿透。改顶栏布局后要确认上报逻辑仍覆盖新按钮。
+2. **DragStripView 覆盖顶栏整条**：网页按钮想可点，必须通过 `headerrects` 桥消息上报矩形（实现在 `web/js/80-watch.js` 的 `sendHeaderControls`，不是早期的 app.js），原生 `hitTest` 命中即穿透。改顶栏布局后要确认上报逻辑仍覆盖新按钮。
 3. **reply 异步回写**：WKScriptMessageHandlerWithReply 的 replyHandler 必须先退出调用栈再回调（`DispatchQueue.main.async`），同步回会偶发 Promise 永挂。
 4. **窗口 autosave**：`setFrameUsingName` 先于 `setFrameAutosaveName`；系统状态恢复 `isRestorable=false` 关闭（它会把全屏状态一起恢复）。
 5. **焦点**：窗口首次 makeKey 后必须显式 `makeFirstResponder(wv)`，否则网页 keydown 收不到键盘。
 
-## 二、JS→Swift 桥（action 一览，新增必登记）
+## 二、JS→Swift 桥（常用 action，新增必登记）
+
+> 2026-12-08 订正：本表只列**常用** action，不是全集。`mac-app/main.swift` 的 `switch action`
+> 顶层实际有 **34 个 case**，还包括 `ai` / `ai-models` / `rec-list` / `rec-create` /
+> `rec-stop` / `rec-remove` / `rec-reveal` / `rec-open` / `rec-folder` / `rec-dir` /
+> `rec-pickdir` / `appupdate` / `play` / `stop` / `rect` / `volume` / `fullscreen` /
+> `logo` / `setopt` / `share` 等。照本表核对会漏——**真值在 main.swift**。
 
 | action | 方向 | 用途 |
 |---|---|---|
@@ -64,6 +70,12 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 ## 四、构建与发布
 
 - `./mac-app/build.sh`：产物 `mac-app/build/开台直播.app`。版本号取 git describe（**只有打了 tag 版本号才对**）
+- **⚠️ 本地验证必须显式传 `APP_VERSION=9.9.9 ./mac-app/build.sh`（2026-12-07 踩了两小时，12-08 又踩一次）。**
+  不传就取 `git describe`（当前 `v1.6.9-14-g7909805`），低于线上 release；App 启动 15–20 秒后
+  静默调 `appupdate check`，`settings.autoInstall` 默认开着 → **自动下载并把整个 .app 换回 release 旧快照**。
+  解压会保留原 mtime，所以「目录时间停在旧日期」是这个坑的特征，不是构建失败。
+  症状极像「前端改动不生效」，别误判成 cp 嵌套或缓存。**构建后必做**：
+  `diff -r web mac-app/build/开台直播.app/Contents/Resources/web`。详见 validation-map.md §3。
 - **严禁 `build.sh | grep` 管道吞退出码**——grep 匹配到 error 也返回 0，会把旧包装上。验收标准：`ls -la mac-app/build/` 核对 bundle mtime
 - 干净重建的第一步是 `rm -rf "$APP"`（整个包 100 个文件）。在挂「批量删除闸门」的环境里
   （一轮 ≥50 个文件即中止，如 WorkBuddy agent 的 `safe-delete-bulk-guard`）构建会**一开始就停住**。

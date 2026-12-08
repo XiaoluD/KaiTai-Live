@@ -15,7 +15,7 @@
 ## 改动后必跑
 
 ```bash
-node --check web/app.js          # JS 语法（1 秒）
+for f in web/js/*.js; do node --check "$f" || break; done   # JS 语法（1 秒；app.js 早已拆成 32 个脚本）
 bash tools/smoke/run-all.sh      # 冒烟（health + buttons + perf）
 node tools/smoke/watch-pair.js   # 动了 watch/桥消息时追加
 ```

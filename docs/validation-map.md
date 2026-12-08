@@ -6,11 +6,14 @@
 ## 0. 通用前置
 
 ```bash
-# JS 语法（改任何 web/*.js 后第一件事，1 秒）
-node --check web/app.js
+# JS 语法（改任何 web/js/*.js 后第一件事，1 秒）
+# 2026-12-08 订正：早期的 web/app.js 早已拆成 32 个脚本，这个文件不存在了。
+for f in web/js/*.js; do node --check "$f" || break; done
+# 只查改动的那个也行：node --check web/js/<改动文件>.js
 
 # 构建产物核对（构建后必做，防误装旧包）
-./mac-app/build.sh && ls -la mac-app/build/
+APP_VERSION=9.9.9 ./mac-app/build.sh   # 本地验证必须显式版本号，否则自更新回滚（见 §3）
+diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 # ⚠️ 禁止 `./mac-app/build.sh | grep xxx` —— 管道吞退出码，构建失败也会"成功"
 ```
 
@@ -60,7 +63,14 @@ node tools/smoke/buttons.js
 node tools/smoke/watch-pair.js
 ```
 
-断言 6 项：建房（6位码）/ 加入成员互见 / B→A 聊天 / A→B 聊天 / 房主切台跟随 / 房主离开成员自动回大厅。需要外网可达 ECS。
+断言 6 项：建房（6位码）/ 加入成员互见 / B→A 聊天 / A→B 聊天 / 房主切台跟随 / 房主离开成员自动回大厅。
+
+2026-12-08 起有两条服务端路径，跑之前先确认端点填的是哪条：
+- **ECS 自建**（`watch-svc:7882` + 自建 LiveKit SFU）：需要外网可达；原探针 `curl http://101.132.78.110:7882/healthz`
+- **LiveKit Cloud + Worker**（`server/livekit-token/`，推荐）：端点填 Worker 的 `https://…workers.dev`，无需 ECS。
+  免费 Build 档超额是硬失败（不是扣费），验双端前先看 `npx wrangler tail` 有没有签票错误
+
+端点由「设置 › 服务端点」或部署注入提供，源码里没有硬编码地址；未配置时脚本会如实失败而不是连旧地址。
 
 ### 2.4 菜单端到端自检（App 内，人工配合）
 
