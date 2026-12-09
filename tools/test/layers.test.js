@@ -112,6 +112,7 @@ test('index.html 引用的 vendor 产物都在仓库里（构建物必须提交�
   assert.ok(refs.includes('b-topbar.js'), 'index.html 没引入顶栏产物 b-topbar.js');
   assert.ok(refs.includes('b-sidebar.js'), 'index.html 没引入侧栏产物 b-sidebar.js');
   assert.ok(refs.includes('b-stage.js'), 'index.html 没引入画面区产物 b-stage.js');
+  assert.ok(refs.includes('b-drawers.js'), 'index.html 没引入抽屉产物 b-drawers.js');
   const vendorDir = path.join(JS_DIR, '..', 'vendor');
   const missing = refs.filter((f) => !fs.existsSync(path.join(vendorDir, f)));
   assert.deepStrictEqual(missing, [], '引用了不存在的 vendor 产物：' + missing.join(','));
@@ -123,15 +124,17 @@ test('index.html 引用的 vendor 产物都在仓库里（构建物必须提交�
   const atBar = at('vendor/b-topbar.js');
   const atSide = at('vendor/b-sidebar.js');
   const atStage = at('vendor/b-stage.js');
+  const atDrawers = at('vendor/b-drawers.js');
   const atBoot = at('js/99-boot.js');
   const firstJs = Math.min(...[...html.matchAll(/<script src="\.\/js\/[\w.-]+\.js"><\/script>/g)].map((m) => m.index));
-  assert.ok(atVue > 0 && atBar > 0 && atSide > 0 && atStage > 0 && atBoot > 0, '关键脚本标签没找全');
+  assert.ok(atVue > 0 && atBar > 0 && atSide > 0 && atStage > 0 && atDrawers > 0 && atBoot > 0, '关键脚本标签没找全');
   assert.ok(atVue < atBar, 'Vue 运行时必须排在 b-topbar.js 之前');
   assert.ok(atBar < atSide, '顶栏产物排在侧栏产物之前（先出顶栏，搜索框才先就位）');
   assert.ok(atBar < atStage, '画面区产物排在顶栏产物之后（顶栏先就位，搜索框不该等 5KB）');
   assert.ok(atSide < atStage, '画面区产物排在侧栏产物之后');
-  assert.ok(atStage < firstJs, '迁移产物必须排在所有 js/ 之前（顶层绑定的文件等不了 bindAll）');
-  assert.ok(atStage < atBoot, '产物必须排在 99-boot.js 之前');
+  assert.ok(atStage < atDrawers, '抽屉产物排在画面区产物之后（抽屉最大，别挤在前面挡首屏）');
+  assert.ok(atDrawers < firstJs, '迁移产物必须排在所有 js/ 之前（顶层绑定的文件等不了 bindAll）');
+  assert.ok(atDrawers < atBoot, '产物必须排在 99-boot.js 之前');
 });
 
 test('侧栏只有一处标记源：aside#rail 为空，旧容器 id 不许再出现', () => {
@@ -174,6 +177,32 @@ test('画面区只有一处标记源：screen / nowbar 为空挂载点，播放�
     'aiBtn', 'watchBtn', 'epgBtn', 'openVlc', 'openInfuse', 'player']
     .filter((id) => html.includes('id="' + id + '"'));
   assert.deepStrictEqual(leaked, [], 'index.html 里又出现了播放区的静态标记：' + leaked.join(','));
+});
+
+/* 抽屉（P4）：六个 scrim 只留空壳，标记全在 Vue。
+ * 这条闸门刻意**从组件源码反向扫 id**，不硬编码那 115 个——组件里加了新 id，
+ * 闸门自动覆盖它，不会因为「忘了同步常量」而漏。 */
+test('抽屉只有一处标记源：六个 scrim 为空挂载点，抽屉内 id 不许再出现在 index.html', () => {
+  const html = fs.readFileSync(path.join(JS_DIR, '..', 'index.html'), 'utf8');
+  const DRAWERS = ['settingsScrim', 'recScrim', 'bookScrim', 'aiScrim', 'epgGridScrim', 'watchScrim'];
+  for (const id of DRAWERS) {
+    // 外壳（class + hidden）刻意留给 HTML：openDrawer 那句 el.hidden=false 作用的就是它
+    assert.ok(new RegExp('<div class="settings-scrim" id="' + id + '" hidden></div>').test(html),
+      'div#' + id + ' 不是「空的 settings-scrim」——' + id + ' 的标记应当只存在于 components/drawers/*.vue');
+    const n = (html.match(new RegExp('<div[^>]*\\bid="' + id + '"', 'g')) || []).length;
+    assert.strictEqual(n, 1, '<div id="' + id + '"> 在 index.html 里出现了 ' + n + ' 次（entry 只挂第一个，多余的是死 DOM）');
+  }
+  const dir = path.join(JS_DIR, '..', '..', 'web-next', 'src', 'components', 'drawers');
+  const ids = [];
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.vue'))) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    for (const m of src.matchAll(/\bid="([^"]+)"/g)) ids.push(m[1]);
+  }
+  // 六个 scrim 的 id 本来就在 index.html 里（那是挂载点本身），不算泄漏
+  const inner = ids.filter((id) => !DRAWERS.includes(id));
+  assert.ok(inner.length > 100, '抽屉组件里只扫到 ' + inner.length + ' 个 id，看起来模板没读对');
+  const leaked = inner.filter((id) => html.includes('id="' + id + '"'));
+  assert.deepStrictEqual(leaked, [], 'index.html 里又出现了抽屉内部的静态标记：' + leaked.join(','));
 });
 
 /* ---------- 运行期：事件真的接上了 ---------- */

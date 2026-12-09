@@ -23,6 +23,8 @@ echo "== smoke/layer-probe.js（domain 层 emit → UI 层重画）"
 node tools/smoke/layer-probe.js "$BASE" || FAIL=1
 echo "== smoke/drawer-probe.js（抽屉开关 + 规则引擎 tick）"
 node tools/smoke/drawer-probe.js "$BASE" || FAIL=1
+echo "== smoke/drawers-shape.js（B 版 P4：六个抽屉归 Vue 后的结构快照 + 开关契约）"
+node tools/smoke/drawers-shape.js "$BASE" || FAIL=1
 echo "== smoke/perf.js"
 node tools/smoke/perf.js "$BASE" || true   # 只记录不卡门禁
 
