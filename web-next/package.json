@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:lib": "vite build --config vite.lib.config.js --mode topbar && vite build --config vite.lib.config.js --mode sidebar"
+    "build:lib": "vite build --config vite.lib.config.js --mode topbar && vite build --config vite.lib.config.js --mode sidebar && vite build --config vite.lib.config.js --mode stage"
   },
   "dependencies": {
     "@lucide/vue": "^1.89.0",

@@ -111,6 +111,7 @@ test('index.html 引用的 vendor 产物都在仓库里（构建物必须提交�
   const refs = [...html.matchAll(/<script src="\.\/vendor\/([\w.-]+\.js)"/g)].map((m) => m[1]);
   assert.ok(refs.includes('b-topbar.js'), 'index.html 没引入顶栏产物 b-topbar.js');
   assert.ok(refs.includes('b-sidebar.js'), 'index.html 没引入侧栏产物 b-sidebar.js');
+  assert.ok(refs.includes('b-stage.js'), 'index.html 没引入画面区产物 b-stage.js');
   const vendorDir = path.join(JS_DIR, '..', 'vendor');
   const missing = refs.filter((f) => !fs.existsSync(path.join(vendorDir, f)));
   assert.deepStrictEqual(missing, [], '引用了不存在的 vendor 产物：' + missing.join(','));
@@ -121,13 +122,16 @@ test('index.html 引用的 vendor 产物都在仓库里（构建物必须提交�
   const atVue = at('vendor/vue.runtime.global.prod.js');
   const atBar = at('vendor/b-topbar.js');
   const atSide = at('vendor/b-sidebar.js');
+  const atStage = at('vendor/b-stage.js');
   const atBoot = at('js/99-boot.js');
   const firstJs = Math.min(...[...html.matchAll(/<script src="\.\/js\/[\w.-]+\.js"><\/script>/g)].map((m) => m.index));
-  assert.ok(atVue > 0 && atBar > 0 && atSide > 0 && atBoot > 0, '关键脚本标签没找全');
+  assert.ok(atVue > 0 && atBar > 0 && atSide > 0 && atStage > 0 && atBoot > 0, '关键脚本标签没找全');
   assert.ok(atVue < atBar, 'Vue 运行时必须排在 b-topbar.js 之前');
   assert.ok(atBar < atSide, '顶栏产物排在侧栏产物之前（先出顶栏，搜索框才先就位）');
-  assert.ok(atSide < firstJs, '迁移产物必须排在所有 js/ 之前（顶层绑定的文件等不了 bindAll）');
-  assert.ok(atSide < atBoot, '产物必须排在 99-boot.js 之前');
+  assert.ok(atBar < atStage, '画面区产物排在顶栏产物之后（顶栏先就位，搜索框不该等 5KB）');
+  assert.ok(atSide < atStage, '画面区产物排在侧栏产物之后');
+  assert.ok(atStage < firstJs, '迁移产物必须排在所有 js/ 之前（顶层绑定的文件等不了 bindAll）');
+  assert.ok(atStage < atBoot, '产物必须排在 99-boot.js 之前');
 });
 
 test('侧栏只有一处标记源：aside#rail 为空，旧容器 id 不许再出现', () => {
@@ -146,6 +150,30 @@ test('顶栏只有一处标记源：index.html 里不许再出现顶栏控件的
   const leaked = ['q', 'railToggle', 'stageTop', 'bookBtn', 'recBtn', 'recBadge', 'gridBtn']
     .filter((id) => html.includes('id="' + id + '"'));
   assert.deepStrictEqual(leaked, [], 'index.html 里又出现了顶栏控件的静态标记：' + leaked.join(','));
+});
+
+test('画面区只有一处标记源：screen / nowbar 为空挂载点，播放区 id 不许再出现', () => {
+  const html = fs.readFileSync(path.join(JS_DIR, '..', 'index.html'), 'utf8');
+  // #screen 尤其不能留影子标记：它是 mpv 层位置的来源（10-mpv-pip 的 ResizeObserver 绑在它上面），
+  // 留一份静态标记 + Vue 再挂一次 = 两套 DOM，量到的 rect 不一定是谁的。
+  assert.ok(/<div class="screen" id="screen">\s*<\/div>/.test(html),
+    'div#screen 不是空的——画面标记应当只存在于 Screen.vue');
+  assert.ok(/<div class="nowbar" id="nowbar">\s*<\/div>/.test(html),
+    'div.nowbar 不是空的——信息条标记应当只存在于 NowBar.vue');
+  // 挂载点本身各只能有一个，否则 entry 里的 getElementById 只能拿到第一个，另一份是死 DOM
+  // 只数元素标签，不数裸文本：注释里也会写 id="nowbar"（P1 踩过同样的坑，
+  // 当时 indexOf 命中了说明文字，报了个纯假红）
+  for (const id of ['screen', 'nowbar']) {
+    const n = (html.match(new RegExp('<div[^>]*\\bid="' + id + '"', 'g')) || []).length;
+    assert.strictEqual(n, 1, '<div id="' + id + '"> 在 index.html 里出现了 ' + n + ' 次');
+  }
+  // 播放区控件与容器：这些 id 现在只该由 Vue 渲染出来
+  const leaked = ['video', 'watchFloat', 'watchShareVideo', 'watchShareTag', 'playState',
+    'playStateBadge', 'overlay', 'screenChip', 'playbar', 'pause', 'volwrap', 'vol', 'volico',
+    'retry', 'hqBtn', 'hqLabel', 'pipBtn', 'fullscreen', 'now', 'srcSwitch',
+    'aiBtn', 'watchBtn', 'epgBtn', 'openVlc', 'openInfuse', 'player']
+    .filter((id) => html.includes('id="' + id + '"'));
+  assert.deepStrictEqual(leaked, [], 'index.html 里又出现了播放区的静态标记：' + leaked.join(','));
 });
 
 /* ---------- 运行期：事件真的接上了 ---------- */

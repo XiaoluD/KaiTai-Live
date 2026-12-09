@@ -57,48 +57,9 @@
   <aside class="rail" id="rail"></aside>
 
   <main class="stage">
-    <div class="screen" id="screen">
-      <video id="video" playsinline></video>
-      <!-- 视频通话 PiP 小窗：开摄像头的人浮在节目画面上（原型第 3 屏），可拖拽 -->
-      <div id="watchFloat" hidden></div>
-      <!-- 一起看·共享画面：成员端在此渲染房主的播放器画面（解耦路线，保留兼容） -->
-      <video id="watchShareVideo" playsinline hidden></video>
-      <div class="watch-share-tag" id="watchShareTag" hidden>一起看 · 房主画面</div>
-      <div class="play-state" id="playState"><div class="badge" id="playStateBadge"></div></div>
-      <div class="overlay" id="overlay">
-        <div class="ov-ico">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="M10 9.6v4.8l4.4-2.4z" fill="currentColor" stroke="none"/></svg>
-        </div>
-        <div class="ov-title">选一个频道开始</div>
-        <div class="ov-sub">左侧挑选频道 · 视频流由本机直连源站</div>
-      </div>
-      <!-- 频道名角标：全屏时 nowbar 隐藏，频道名改显示在画面右上角（与 #now 同源，见 40-playback） -->
-      <div class="screen-chip" id="screenChip" hidden></div>
-      <!-- 画面内控制条（通用播放器做法）：暂停/音量/重试/画质/画中画/全屏集成到画面底部。
-           按钮 id 与原先完全一致，50-bindings 的绑定不用改；自动隐藏逻辑见 pbWake。 -->
-      <div class="playbar" id="playbar">
-        <button id="pause" class="ctl" disabled>
-          <span class="ctl-ico">⏸</span><span class="ctl-label">暂停</span>
-        </button>
-        <div class="volwrap" id="volwrap">
-          <span id="volico" role="button" tabindex="0" title="静音（M）" aria-label="静音"></span>
-          <input id="vol" type="range" min="0" max="100" value="100" aria-label="音量">
-        </div>
-        <span class="pb-flex"></span>
-        <button id="retry" class="ctl" title="重试当前频道">
-          <span class="ctl-ico">↻</span><span class="ctl-label">重试</span>
-        </button>
-        <button id="hqBtn" class="ctl" title="画质增强：关 → 标准 → 锐化（点击切换）">
-          <span class="ctl-ico">✦</span><span class="ctl-label" id="hqLabel">画质</span>
-        </button>
-        <button id="pipBtn" class="ctl" title="画中画：悬浮小窗边看边干活（⇧⌘P）">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
-        </button>
-        <button id="fullscreen" class="ctl" title="全屏 / 退出全屏（F）">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-        </button>
-      </div>
-    </div>
+    <!-- 画面区内容由 Vue 渲染（B 版迁移 P3，2026-12-09）。这里刻意**留空**：
+         #screen 是 mpv 层位置的来源，节点必须由 Vue 建一次、之后永不重建（见 Screen.vue 头注释） -->
+    <div class="screen" id="screen"></div>
 
     <div id="watchBar" hidden>
       <button id="watchBarMic" class="wb-btn" title="麦克风">🎙 开麦</button>
@@ -114,34 +75,8 @@
       <button id="watchBarLeave" class="wb-btn danger" title="离开房间">离开</button>
     </div>
 
-    <div class="nowbar">
-      <div class="now-main">
-        <div class="now" id="now">未播放</div>
-      </div>
-
-      <div class="src-switch" id="srcSwitch"></div>
-
-      <div class="controls">
-        <button id="aiBtn" class="ctl" hidden title="AI 节目管家（对话推荐 + 一键录）">
-          <span class="ctl-ico ai">✦</span><span class="ctl-label">AI 管家</span>
-        </button>
-        <button id="watchBtn" class="ctl" title="一起看：语音房间，房主切台全员跟随">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          <span class="ctl-label">一起看</span>
-        </button>
-        <button id="epgBtn" class="ctl" title="节目单 / 回看（E）">
-          <span class="ctl-ico">☰</span><span class="ctl-label">节目单</span>
-        </button>
-        <!-- iOS 外部播放器：VLC/Infuse 内核全格式强容错，网页点频道一键跳转（App Store 免签） -->
-        <button id="openVlc" class="ctl" hidden title="用 VLC 播放">
-          <span class="ctl-ico">▶</span><span class="ctl-label">VLC</span>
-        </button>
-        <button id="openInfuse" class="ctl" hidden title="用 Infuse 播放">
-          <span class="ctl-ico">▶</span><span class="ctl-label">Infuse</span>
-        </button>
-        <button id="player" class="ctl primary" hidden>用 IINA 打开</button>
-      </div>
-    </div>
+    <!-- 信息条内容由 Vue 渲染（B 版迁移 P3，2026-12-09）。id="nowbar" 是挂载点，别改名 -->
+    <div class="nowbar" id="nowbar"></div>
 
     <!-- 节目单面板：正在播 + 接下来 + 已播可回看（数据来自清单头 x-tvg-url） -->
     <div class="epg" id="epg" hidden></div>
@@ -603,6 +538,7 @@
 <script src="./vendor/vue.runtime.global.prod.js"></script>
 <script src="./vendor/b-topbar.js"></script>
 <script src="./vendor/b-sidebar.js"></script>
+<script src="./vendor/b-stage.js"></script>
 <!-- 加载顺序以此处为准，文件名的数字只是粗排序提示。
      00-core 那一组按依赖分层：core(状态/UI原语) → settings → channels → bridge → playurl → sources，
      组间单向，谁在下面谁先加载。改顺序前先看 tools/test/layers.test.js 的三条顺序断言。 -->

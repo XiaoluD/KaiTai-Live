@@ -156,6 +156,30 @@ node tools/smoke/sidebar-race.js
 **旧写法必挂、新写法必过**，不靠碰运气。断言 7 项：分类行仍渲染、pageerror 0、行数/选中态/
 计数行与模型一致。
 
+### 2.6c 画面区（B 版 P3 起）
+
+```bash
+node tools/smoke/stage.js
+```
+
+断言 24 项，覆盖「结构 / 控件 / 事件穿透 / mpv 生命线」四类。其中两条是这一片独有的：
+
+- **`#screen` 启动前后必须是同一个节点**。mpv 层的位置由它决定（`10-mpv-pip.js` 的
+  `ResizeObserver` 绑在它上面），节点被重建 = 画面不再跟窗口，现网表现是画面半截/错位。
+  这条靠 `addInitScript` 里的 `MutationObserver` 抢到首个 `#screen` 引用，2.5s 后比对身份。
+- **旧代码写入不被 Vue 抹掉**。`Screen.vue` / `NowBar.vue` 是全静态组件（不引 ref），
+  这条断言就是它的契约：写 `#now`、重造 `#srcSwitch` 内部、画 `#volico` 图标，再跑一遍全部
+  重算入口，内容必须还在。如果哪天有人给模板加了响应式数据，这里会立刻红。
+
+App 侧的画面验证不能靠 DOM（那是原生 mpv 层，DOM 里什么都没有），也不能靠像素 diff
+（直播每帧都在变），只能用**画面是否在动**：
+
+```bash
+python3 tools/smoke/measure_screen.py diff a.png b.png --rect 528,104,2892,1808 --rows 2
+```
+
+判据：在播时整体变化占比 0.7~0.9 且上下半接近；PiP 半截的指纹是「上半高、下半≈0」。
+
 ### 2.7 一起看音视频链路
 
 ```bash

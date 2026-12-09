@@ -10,11 +10,12 @@ import vue from '@vitejs/plugin-vue'
  * vue 走 external → 运行期读全局 Vue（web/vendor/vue.runtime.global.prod.js）。
  * 这样每加一个面只多几 KB，不用把 115KB 运行时复制一遍。
  *
- * 用法：cd web-next && npm run build:lib        （顶栏 + 侧栏各编一次）
+ * 用法：cd web-next && npm run build:lib        （每个面各编一次）
  *       npx vite build --config vite.lib.config.js --mode sidebar   （只编一面）
  * 产物（提交进仓库，和 livekit-client.umd.js 同样待遇）：
  *   web/vendor/b-topbar.js    ~3KB
  *   web/vendor/b-sidebar.js   ~6KB
+ *   web/vendor/b-stage.js     ~3KB（画面 + 信息条，纯静态骨架）
  */
 
 const HERE = import.meta.dirname
@@ -31,6 +32,11 @@ const FACES = {
     entry: 'src/entries/sidebar.js',
     out: 'b-sidebar.js',
     source: 'web-next/src/components/Sidebar.vue',
+  },
+  stage: {
+    entry: 'src/entries/stage.js',
+    out: 'b-stage.js',
+    source: 'web-next/src/components/Screen.vue + NowBar.vue',
   },
 }
 
@@ -66,7 +72,8 @@ export default defineConfig(({ mode }) => {
       target: 'es2020',
       lib: {
         entry: path.resolve(HERE, face.entry),
-        name: mode === 'sidebar' ? 'KaiTaiSidebar' : 'KaiTaiTopbar',
+        // IIFE 的全局名：本产物只自执行、不导出，名字只是给 rollup 交差
+        name: 'KaiTai' + mode.charAt(0).toUpperCase() + mode.slice(1),
         formats: ['iife'],
         fileName: () => face.out,
       },

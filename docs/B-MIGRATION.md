@@ -27,7 +27,7 @@
 | P0 ✅ | Vite 工程接通真数据：`/legacy/*` 只读中间件 + M3U 解析 + 分类计数 | 63 台/央视频 30/卫视 33，台标 59/63 加载，无 pageerror |
 | P1 ✅ | 顶栏（品牌 + 居中搜索 + 工具） | `onSearchInput()` 抽出；`sendHeaderControls` 仍能收集到 5 个控件；App 内点击/输入可用 |
 | P2 ✅ | 侧栏分类 + 频道卡片 | 卡片数/分类计数/收藏/键盘导航（↑↓ Enter）对齐 A 版 |
-| P3 | 画面 + 控制条 + 信息条 | mpv 层级（`html.native`）不破；PiP 返回半截的回归用例（`IPTV_PIP_AT`）仍通过 |
+| P3 ✅ | 画面 + 控制条 + 信息条 | mpv 层级（`html.native`）不破；PiP 返回半截的回归用例（`IPTV_PIP_AT`）仍通过 |
 | P4 | 抽屉（设置/录制/预约/EPG/AI/一起看） | 每个抽屉一条冒烟断言；`DRAWER_IDS` 仍由 00-core 单点维护 |
 | P5 | 收口 | 删除 `web/js/*` 中已无人调用的渲染函数；`web-next` 构建产物进 `web/`，`build.sh` 一并打包；A/B 双跑一周后下线 A |
 
@@ -45,6 +45,7 @@
 cd web-next && npm run build:lib
 #   web/vendor/b-topbar.js   2.95KB / gzip 1.26KB  顶栏
 #   web/vendor/b-sidebar.js  5.93KB / gzip 2.46KB  侧栏：分类 + 卡片 + 页脚计数
+#   web/vendor/b-stage.js    5.05KB / gzip 1.93KB  画面 + 信息条（纯静态骨架）
 ```
 
 一个 mode 一个面（`--mode topbar` / `--mode sidebar`），`vite.lib.config.js` 里 `FACES` 表登记
@@ -152,6 +153,55 @@ cd web-next && npm run build:lib
 回归断言 `tools/smoke/sidebar-race.js`：给 `31` / `32` 各加 300ms 网络延迟，把那个空档从毫秒级
 放大到百毫秒级 —— **旧写法在这个条件下必挂（实测 0 行 / 停在「加载中…」），新写法必过**。
 已并入 `run-all.sh`。
+
+## P3 记录（画面 + 控制条 + 信息条，2026-12-09）
+
+做了什么：`#screen` 的 8 个子节点（video / watchFloat / watchShareVideo / watchShareTag /
+playState / overlay / screenChip / playbar）搬进 `Screen.vue`，`.nowbar` 的三段（当前台名 /
+源切换 / 右侧 6 个控件）搬进 `NowBar.vue`，一个产物 `b-stage.js` 同时挂两个点。
+
+**这一版组件刻意做成「全静态」**：不引 ref、不绑响应式数据，Vue 挂载一次后永不 patch。
+不是省事，而是这片被旧代码命令式写得太深：`#now` 26 处、`#video` 27 处、`#pause` 17 处，
+`setOverlay()` 和 `renderSrcSwitch()` 还会 `innerHTML=''` 重造内部，`50-bindings.js` 甚至往
+`#screen` 里 `appendChild` 一个 OSD。模板里一旦出现响应式数据，任何一次 re-render 都会把这些
+写入抹掉，症状是「文案闪回初始值 / OSD 消失 / 按钮状态错乱」——最难查的一类回归。
+
+★ **最要命的一条：`#screen` 不能被重建**。mpv 层的位置由它决定——`10-mpv-pip.js` 的
+`startMpvRectWatch()` 把 `ResizeObserver` 绑在 `#screen` 上，节点一换，观察器就盯着一个已脱离
+文档的旧对象，画面从此不跟窗口（现网表现就是半截 / 错位）。静态组件天然满足「挂载一次、节点不变」。
+
+验收（`tools/smoke/stage.js`，24 条，全绿）：
+
+| 项 | 结果 |
+|---|---|
+| 画面区 8 个子节点 | 顺序与 A 版一致（video → … → playbar） |
+| `#screen` 节点身份 | 启动前后**同一节点**（mpv 观察器绑定的就是它） |
+| 首屏浮层 | ico / title / sub 三块齐全（空状态不再依赖静态标记） |
+| 控制条 | 8 个 id 各 1；`#pause` 初始 disabled；`#vol` 0–100；`#hqLabel` 由旧代码接管 |
+| 信息条 | 6 个控件各 1；`aiBtn`/`openVlc`/`openInfuse`/`player` 初始 hidden |
+| 事件穿透 | 点全屏 → `body.fs-mode`；音量滑条可交互；`setPauseUI(true/false)` 双向可写 |
+| 旧代码写入不被抹 | `#now` / `#srcSwitch` 内部 / `#volico` 图标写完后，跑一遍全部重算入口仍存活 |
+| pageerror | 0 |
+
+真机（App 9.9.9，`diff -r web` 与包内资源一致）：
+
+| 项 | 结果 |
+|---|---|
+| 起播后画面在动 | 画面区变化占比 **0.79**（上下半 0.76 / 0.82，说明 mpv 层完整覆盖 `#screen`） |
+| 未起播基线 | 0.0000（同一区域、同一指标） |
+| mpv 没溢出 | 顶栏条带 / 侧栏条带 / 信息条条带变化均为 **0.0000** |
+| PiP 进/出（`IPTV_PIP_AT=8`） | 进画中画时主窗 **0.0000**（画面已搬走）；返回后 **0.81**，上下半 0.83 / 0.80 —— **不半截** |
+| 返回后界面 | 侧栏 / 信息条 / 控件文字齐全，无错误浮层 |
+
+### 踩坑：两个指标都会骗人
+
+1. **「非黑像素占比」区分不出在播没播**：App 的空状态浮层本身就是浅色，没起播也是 0.99+。
+   真正能分辨的是**画面在动**——间隔 1.2s 两张截图做差分。PiP 半截的指纹也很明确：只有一半在变。
+   工具见 `tools/smoke/measure_screen.py`（`ratio` / `diff --rows 2`）。
+2. **首屏耗时的 120ms 基线是单次采样**，不是分布。P3 第一次量到 151ms 像是劣化 26%，
+   把 P2 的 `web/` 用 `git worktree` 单独拉出来跑 5 次，实测 140/122/128/131/134（中位 131），
+   P3 是 129/145/136/121/141（中位 136）——真实差异 **+3.8%**，在噪声内。
+   以后这类闸门统一按「同机 median-of-5 对比」，不要拿一次的数当基线。
 
 ## 视觉判定（P0.5，2026-12-09 第一轮）
 
