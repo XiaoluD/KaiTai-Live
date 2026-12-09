@@ -34,9 +34,14 @@
   --color-brand-to: #ff4e6b;
   --color-ok: #34a853;
   --color-sidebar: #eeeff2;
-  /* P5b 起补：三面用到的其余颜色。--danger / --on-danger 暂不纳入——A 版浅色里那两条是
-     自引用（`--danger: var(--danger)`，等于无效值），复刻没意义；等 P5c 定一个真值再进来。 */
+  /* P5b 起补：三面用到的其余颜色。
+     --color-danger 在 P5c 之前**故意不给浅色值**——A 版那里是 `--danger: var(--danger)`，
+     CSS 变量自引用 → 无效值，浅色下所有 var(--danger) 全部静默失效（进度条不红、录制角标
+     不红、报错文字不红、删除确认不红）。P5b 只求等价，所以照抄了这个"没有值"。
+     P5c 修掉它：白底上作文字/作底配白字都是 4.83:1，过 AA；深色仍用原来的 #ff5c5c。 */
+  --color-danger: #d93025;
   --color-logo-bg: #101216;
+  --color-logo-bg-from: #22262e;   /* 台标徽章渐变的高光端（A 版写死在 .auth-logo 里） */
   --color-warn: #e8a33d;
   --color-ink-inv: #ffffff;
   --color-on-danger: #ffffff;
@@ -1340,3 +1345,458 @@ body.touch .btn:active { transform: scale(.96); }
 .watch-follow .btn.on { background: var(--color-brand-soft); border-color: var(--color-brand); color: var(--color-brand); }
 .watch-test-row .btn { flex: none; height: 28px; padding: 0 12px; }
 .watch-test-row .btn.on { background: var(--color-brand); border-color: var(--color-brand); color: var(--color-ink-inv); }
+
+/* ---------- P5c：壳层浮层 + 画面状态 + EPG 面板 + 一起看（等价搬迁） ----------
+ * 这一节搬完之后，web/styles.css 只剩 reset / 布局 / 响应式，A 版词汇表（--bg / --accent /
+ * --fs-* / --r-* / --tx2 那些）全站零引用。
+ *
+ * 数值一字未改，只做两件事：
+ *   1. var(--old) → var(--color-* / --radius-* / --text-* / --shadow-*)
+ *   2. 逐条搬到这里，保留原有顺序（`.epg-tl .eg-block` 这类覆盖规则必须在 `.eg-block` 之后）
+ *
+ * 顺带修掉 A 版一个真 bug：`--danger: var(--danger)` 是自引用（变量环 → 无效值），
+ * 浅色下所有 `var(--danger)` 都静默失效（进度条 / 删除按钮 / 报错文字全都不红）。
+ * 这里给浅色一个真值——**这是 P5 唯一一处有意改变视觉的地方**，单独记在 .changes 里。
+ */
+
+
+.iconbtn {
+  width: 32px; height: 32px;
+  display: grid; place-items: center;
+  border: none; border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--color-ink-2);
+  cursor: pointer;
+  transition: background .12s, color .12s;
+}
+.iconbtn:hover { background: var(--color-surface-2); color: var(--color-ink); }
+
+/* ---------- 按钮 ---------- */
+.btn {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-btn);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 12px; font-weight: 600;
+  cursor: pointer;
+  transition: all .12s ease-out;
+  box-shadow: 0 1px 1px rgba(0,0,0,.03);
+}
+.btn:hover { border-color: var(--color-brand); color: var(--color-brand); }
+.btn.ok { background: var(--color-brand); border-color: var(--color-brand); color: var(--color-on-brand); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+/* 一起看·共享画面：盖在 mpv 画面层之上，显示房主推过来的播放器画面 */
+#watchShareVideo { z-index: 4; }
+#watchShareVideo[hidden] { display: none; }
+.watch-share-tag {
+  position: absolute; top: 12px; left: 12px; z-index: 5;
+  padding: 5px 11px; border-radius: var(--radius-btn); font-size: 12px; font-weight: 600;
+  color: var(--color-on-danger); background: var(--color-danger); box-shadow: 0 2px 12px rgba(0,0,0,.25);
+  pointer-events: none;
+}
+.watch-share-tag[hidden] { display: none; }
+
+/* 频道名角标：全屏时 nowbar 隐藏，频道名改走画面右上角（文本与 #now 同源） */
+.screen-chip {
+  position: absolute;
+  top: 12px; right: 12px;
+  z-index: 5;
+  display: none;
+  padding: 5px 11px;
+  border-radius: var(--radius-btn);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-inv);
+  background: rgba(0,0,0,.55);
+  pointer-events: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overlay {
+  position: absolute; inset: 0;
+  display: grid; place-content: center;
+  text-align: center;
+  background: linear-gradient(145deg, var(--color-logo-bg-from), var(--color-logo-bg));
+  transition: opacity .15s;
+}
+.overlay.hide { display: none; }
+.ov-ico {
+  width: 56px; height: 56px;
+  margin: 0 auto 14px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  color: var(--color-ink-2);
+  background: rgba(255,255,255,.06);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.10);
+}
+.ov-title { font-size: 17px; font-weight: 600; color: var(--color-ink-inv); }
+.ov-sub { margin-top: 6px; font-size: 12px; color: rgba(255,255,255,.65); }
+
+/* 暂停/播放状态指示：画面中央圆形徽标 */
+.play-state {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0;
+  transition: opacity var(--dur-slow) ease-out;
+}
+.play-state.show { opacity: 1; }
+.play-state .badge {
+  width: 76px; height: 76px;
+  border-radius: 50%;
+  background: rgba(16,18,22,.72);
+  display: grid; place-items: center;
+  color: var(--color-ink-inv);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 30px rgba(0,0,0,.35);
+}
+.play-state svg { width: 30px; height: 30px; }
+
+/* 失败提示里的切换链接（如 https→http 引导） */
+.ov-link {
+  display: inline-block;
+  margin-top: 14px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.ov-link:hover { opacity: .9; }
+
+/* ---------- 访问密码门 ---------- */
+#authGate {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: var(--color-bg);
+  padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+}
+/* 同 .ctl[hidden] 的坑：display:grid 会压过 hidden 属性的 UA 样式，必须显式兜底 */
+#authGate[hidden] { display: none; }
+.auth-card {
+  width: min(320px, 88vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 24px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 16px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-player);
+}
+.auth-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-card);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 2px 8px rgba(0,0,0,.25);
+}
+.auth-title { font-size: 17px; font-weight: 700; }
+.auth-sub { font-size: 12px; color: var(--color-ink-3); margin-bottom: 6px; }
+#authInput {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 10px;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-size: 15px;
+  letter-spacing: .2em;
+  text-align: center;
+  outline: none;
+  transition: border-color .15s;
+}
+#authInput:focus { border-color: var(--color-brand); }
+#authBtn { width: 100%; height: 38px; margin-top: 2px; }
+.auth-err { min-height: 16px; font-size: 12px; color: var(--color-danger); }
+#authGate.shake .auth-card { animation: authShake var(--dur-slow); }
+@keyframes authShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-8px); }
+  50% { transform: translateX(8px); }
+  75% { transform: translateX(-5px); }
+}
+
+/* ---------- 轻提示 toast（源同步结果等） ---------- */
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 90;
+  max-width: min(420px, 72vw);
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(24, 26, 32, 0.94);
+  color: var(--color-ink-inv);
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity var(--dur-slow) ease, transform var(--dur-slow) ease;
+  pointer-events: none;
+}
+.toast.on { opacity: 1; transform: translateY(0); }
+
+/* ---------- 节目单面板（EPG） ---------- */
+.epg {
+  flex: 0 0 auto;
+  position: relative;              /* 让 .epg-row 的 offsetTop 相对面板，滚动定位才准 */
+  max-height: min(48vh, 470px);
+  overflow-y: auto;
+  overscroll-behavior: contain;    /* 滚到底不带着整页一起滚 */
+  -webkit-overflow-scrolling: touch;
+  margin-top: 10px;
+  margin-bottom: 14px;             /* 面板底部与窗口底缘留出呼吸空间 */
+  margin-left: 20px; margin-right: 20px;   /* .stage 已无内边距，面板自己贴边留白 */
+  padding: 10px 12px 16px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+.epg-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-ink);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-line);
+  position: sticky;
+  top: -10px;
+  background: var(--color-surface);
+  z-index: 1;
+}
+.epg-sub { font-weight: 400; font-size: 11px; color: var(--color-ink-3); }
+.epg-empty { font-size: 12px; color: var(--color-ink-3); padding: 6px 2px; }
+
+/* 日期导航（‹ 今天 ›，XMLTV 预载窗口 6 天） */
+.epg-days {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--color-line);
+  position: sticky; top: 34px; background: var(--color-surface); z-index: 1;
+}
+/* .epg-day-label 已搬到主题层（web-next/src/theme/theme.css「P5b：六个抽屉」节）：
+   它虽然长在画面下方那块 #epg 面板的头部，但 EPG 网格抽屉的 #egDayLabel 复用了同一个
+   class——留在 A 版会让「抽屉的日期胶囊」在 P5c 删 #epg 词汇时跟着塌。 */
+
+/* 节目单主视图：全天横向时间轴（纯横轴，0–24h 一条轴，8px/分钟） */
+.epg-tl {
+  position: relative;
+  overflow-x: auto; overflow-y: hidden;
+  margin-top: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface);
+  -webkit-overflow-scrolling: touch;
+}
+.epg-tl-track { position: relative; }
+.epg-tl-scale {
+  position: relative; height: 26px;
+  background: var(--color-surface-2, rgba(127,127,127,.08));
+  border-bottom: 1px solid var(--color-line);
+}
+.epg-tl-row { position: relative; height: 58px; }
+.epg-tl .eg-tick { top: 0; bottom: 0; }
+.epg-tl .eg-tick span { line-height: 26px; }
+.epg-tl .eg-block { top: 6px; bottom: 6px; height: auto; padding: 6px 10px; }
+.tl-time {
+  font-size: var(--text-micro); color: var(--color-ink-3);
+  font-variant-numeric: tabular-nums; line-height: 1.4;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tl-title {
+  font-size: 12px; font-weight: 600; color: var(--color-ink);
+  line-height: 1.5; margin-top: 1px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding-right: 4px;
+}
+.epg-tl .tl-block.now { padding-right: 10px; }
+.tl-block .eg-live { top: 3px; right: 6px; }
+.tl-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: rgba(229,72,77,.15); overflow: hidden;
+  border-radius: 0 0 var(--radius-btn) var(--radius-btn);
+}
+.tl-bar i { display: block; height: 100%; background: var(--color-danger); }
+.tl-nowline { top: 0; bottom: 0; }
+.tl-ops {
+  position: absolute; left: 4px; top: 50%;
+  transform: translateY(-50%);
+  display: flex; gap: 2px;
+  opacity: 0; transition: opacity .12s;
+}
+.tl-block:hover .tl-ops { opacity: 1; }
+.tl-block.has-ops { padding-left: 36px; }
+.tl-ic, .eg-ic {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px; padding: 0;
+  border: none; border-radius: var(--radius-btn); cursor: pointer;
+  background: var(--color-surface); color: var(--color-ink-2);
+  box-shadow: 0 1px 4px rgba(0,0,0,.18);
+  transition: background .12s, color .12s, transform .12s;
+}
+.tl-ic:hover, .eg-ic:hover { background: var(--color-brand); color: var(--color-on-brand); transform: scale(1.08); }
+.tl-ic[data-act='book']:hover, .eg-ic[data-act='book']:hover { background: var(--color-brand); }
+.tl-ic[data-act='rec']:hover, .eg-ic[data-act='rec']:hover { background: var(--color-danger); color: var(--color-on-danger); }
+
+/* ---------- 频道行：收藏星标 ---------- */
+
+/* ---------- 顶栏右侧任务按钮（预约 / 录制，仅 App 显示） ----------
+   .screen-btn / .rec-badge 的外观已搬到 B 版主题层（web/vendor/b-theme.css，P5a）。
+   布局容器 .stage-top 仍在本文件（它管 flex 与 no-drag）。 */
+
+/* ---------- 录制任务抽屉 ---------- */
+
+@keyframes recPulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* ---------- 录制/预约抽屉对齐：内容与「任务列表」等标题文字左缘对齐 ----------
+   section-label 有 16px 内边距，但搜索框/列表/滑杆等内容无内边距、几乎顶到
+   卡片边缘 → 全部统一 margin 0 16px（行控件 .row 自带 16px 不受影响） */
+
+/* ---------- 预约节目抽屉 ---------- */
+
+/* ---------- 设置页加宽 / 立即录制滑杆 / 定时节目预览 ---------- */
+
+/* ---------- 录制抽屉对齐统一 ---------- */
+
+/* 数字键切台 OSD（右上角大台号，1.2s 无输入自动切台） */
+#chanOsd {
+  position: absolute; top: 14px; right: 18px; z-index: 30;
+  min-width: 56px; padding: 6px 14px; border-radius: 10px;
+  background: rgba(0,0,0,.62); color: var(--color-ink-inv);
+  font-size: var(--text-brand); font-weight: 700; line-height: 1.2;
+  text-align: center; letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0; transform: translateY(-6px); pointer-events: none;
+  transition: opacity .15s ease, transform .15s ease;
+}
+#chanOsd.show { opacity: 1; transform: none; }
+
+.watch-tile {
+  position: relative; width: calc(50% - 4px); min-width: 140px;
+  border: 1px solid var(--color-line); border-radius: 10px; overflow: hidden;
+  background: var(--color-bg);
+}
+.watch-tile video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: var(--color-bg-deep); }
+.watch-tile-label {
+  position: absolute; left: 6px; bottom: 6px; padding: 1px 7px;
+  font-size: 11px; line-height: 1.5; border-radius: var(--radius-btn);
+  background: rgba(0,0,0,.55); color: var(--color-ink-inv); max-width: calc(100% - 12px);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 屏幕共享是成员进房要看的主体：铺满抽屉整宽（摄像头保持半宽并排） */
+.watch-tile.screen { width: 100%; cursor: zoom-in; }
+.watch-tile.screen video { object-fit: contain; }
+
+/* 屏幕共享放大层（原型第 6 屏「共享=主屏」）：固定覆盖主播放区，
+   抽屉收起大窗仍在——共享内容不被面板层级埋没 */
+.watch-focus {
+  position: fixed; left: 0; right: 0; top: 52px; bottom: 46px; z-index: 940;
+  background: var(--color-bg-deep); display: flex; flex-direction: column;
+  border-top: 1px solid var(--color-line); border-bottom: 1px solid var(--color-line);
+}
+.watch-focus .watch-tile {
+  width: 100%; flex: 1; min-width: 0; border: none; border-radius: 0; cursor: zoom-out;
+}
+.watch-focus .watch-tile video { height: 100%; aspect-ratio: auto; }
+.watch-focus-bar {
+  flex: none; display: flex; align-items: center; gap: 6px;
+  padding: 4px 12px; font-size: 12px; color: var(--color-ink-inv);
+  background: rgba(0,0,0,.72);
+}
+.watch-focus-bar > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-focus-cb {
+  border: none; border-radius: var(--radius-btn); background: rgba(255,255,255,.14); color: var(--color-ink-inv);
+  font-size: 13px; cursor: pointer; padding: 3px 10px; flex: none;
+}
+.watch-focus-cb:hover { background: rgba(255,255,255,.3); }
+.watch-focus-cb.on { background: var(--color-ok); }
+.watch-focus-x {
+  border: none; background: transparent; color: var(--color-ink-inv); font-size: 14px;
+  cursor: pointer; padding: 2px 8px;
+}
+
+/* 可撤回提示条：共享自动切换时给 6 秒反悔窗口（返回跟随） */
+.watch-undo {
+  position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 950;
+  display: flex; align-items: center; gap: 10px; white-space: nowrap;
+  background: rgba(20,26,38,.94); border: 1px solid var(--color-brand);
+  color: var(--color-ink-inv); font-size: 12px; border-radius: var(--radius-player); padding: 6px 8px 6px 16px;
+}
+.watch-undo button {
+  border: none; border-radius: var(--radius-player); padding: 3px 12px; font-size: 12px;
+  background: var(--color-brand); color: var(--color-ink-inv); cursor: pointer;
+}
+
+/* 通话条（原型第 3 屏）：加入房间后主界面底部常驻，替代「通话必须开抽屉」 */
+#watchBar {
+  display: flex; align-items: center; gap: 8px;
+  margin: 8px 20px 0; padding: 6px 10px;
+  background: var(--color-bg); border: 1px solid var(--color-line); border-radius: 10px;
+  font-size: 12px; color: var(--color-ink-3);
+}
+.wb-btn {
+  border: 1px solid var(--color-line); background: var(--color-surface-2); color: var(--color-ink);
+  border-radius: var(--radius-btn); padding: 4px 10px; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.wb-btn.on { background: var(--color-ok); border-color: var(--color-ok); color: var(--color-ink-inv); }
+.wb-btn.danger { color: var(--color-danger); border-color: var(--color-danger); }
+.wb-btn:disabled { opacity: .45; cursor: default; }
+.wb-members { cursor: pointer; padding: 2px 6px; border-radius: var(--radius-btn); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-duck { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--color-ink-2); white-space: nowrap; }
+.wb-duck input[type=range] { width: 72px; accent-color: var(--color-ok); }
+.wb-members:hover { background: var(--color-surface-2); }
+
+/* 视频通话 PiP 小窗：浮在节目画面上（#screen 相对定位），可拖拽 */
+#watchFloat {
+  position: absolute; top: 10px; right: 10px; z-index: 60;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+  pointer-events: none;   /* 容器不挡画面点击，tile 自己接事件 */
+}
+#watchFloat .watch-tile {
+  width: 168px; pointer-events: auto; cursor: grab;
+  box-shadow: 0 4px 16px rgba(0,0,0,.45);
+}
+#watchFloat .watch-tile:active { cursor: grabbing; }
+/* 拖拽脱离列布局时定位到画面任意位置 */
+#watchFloat .watch-tile.dragging { position: absolute; margin: 0; }
+
+/* 网页端底部胶片条（原型屏11 FocusLayout）：1 大 + N 小，点小放大 */
+#watchFilm {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+  z-index: 60; display: flex; align-items: center; gap: 8px;
+  max-width: 92%; overflow-x: auto; padding: 4px;
+  background: rgba(10, 12, 18, .55); border-radius: 10px;
+}
+#watchFilm[hidden] { display: none; }
+#watchFilm .watch-tile {
+  width: 160px; flex: none; cursor: zoom-in;
+  border: 1px solid rgba(255,255,255,.18); box-shadow: 0 4px 14px rgba(0,0,0,.4);
+}
+#watchFilm .watch-tile-label { font-size: 11px; }
+.watch-film-fs {
+  flex: none; width: 30px; height: 30px; border-radius: var(--radius-btn); border: none;
+  background: rgba(255,255,255,.14); color: var(--color-ink-inv); font-size: 14px; cursor: pointer;
+}
+.watch-film-fs:hover { background: rgba(255,255,255,.28); }
+#watchFilm.collapsed .watch-tile video { display: none; }
+#watchFilm.collapsed .watch-tile { width: 52px; min-height: 40px; }
+#watchFilm.collapsed .watch-tile-label { font-size: var(--text-micro); writing-mode: vertical-rl; }
+

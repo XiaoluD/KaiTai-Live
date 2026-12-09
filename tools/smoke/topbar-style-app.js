@@ -185,10 +185,12 @@ const norm = (v) => String(v).replace(/\s+/g, ' ').trim()
   checkToks('深色', { ...THEME_LIGHT, ...THEME_DARK }, dev.tokMapDark);
   ok(badTok.length === 0, `颜色 token 在 WKWebView 里逐值正确（${TOKEN_COLORS.length} 个）`,
     badTok.length ? badTok.join('; ') : '0 处差异');
-  // A 版浅色里 `--danger: var(--danger)` 是自引用（变量环 → 无效值）。P5b 复刻了这个语义，
-  // 所以浅色下 `--color-danger` 必须**读不到值**——补一个真值会改变浅色下的实心红。
-  ok(!(dev.tokMapLight || {})['--color-danger'], '浅色下 --color-danger 仍未定义（复刻 A 版无效值语义）',
-    JSON.stringify((dev.tokMapLight || {})['--color-danger'] || '(空)'));
+  // A 版浅色里 `--danger: var(--danger)` 是自引用（变量环 → 无效值），P5b 曾照抄成「浅色不定义」。
+  // P5c 修掉：浅色必须有值，且与深色不同（白底要更暗、暗底要更亮）。
+  const dLight = (dev.tokMapLight || {})['--color-danger'];
+  const dDark = (dev.tokMapDark || {})['--color-danger'];
+  ok(!!dLight && !!dDark && colorKey(dLight) !== colorKey(dDark),
+    '浅色 / 深色 danger 都有值且不同（A 版自引用已修）', `${dLight || '(空)'} / ${dDark || '(空)'}`);
 
   let same = 0, diffs = 0, skipped = 0;
   for (const theme of ['light', 'dark']) {

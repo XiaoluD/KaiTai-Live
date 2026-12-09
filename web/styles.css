@@ -1,109 +1,26 @@
-/* 开台直播 —— macOS 设计规范风格：浅色默认、层次清晰、设置面板系统化 */
-/* 主题机制：html[data-theme="light"|"dark"]；"system" 由 JS 解析后写入 */
-
-/* ---------- Tokens ---------- */
-:root,
-html[data-theme='light'] {
-  --bg: #F5F5F7;
-  --surface: #FFFFFF;
-  --surface-2: #F0F0F3;
-  --line: #E3E5EA;
-  --line-strong: #D2D5DC;
-  --ink: #1D1D1F;
-  --ink-2: #6E6E73;
-  --ink-3: #737378;            /* 原 #AEAEB2：白底仅 2.21，提亮到 4.72 */
-  --accent: #C94A08;            /* 原 #E8590C：白字仅 3.58，降到 4.70 才达 AA（2026-12-08） */
-  --on-accent: #FFFFFF;         /* accent 实心底上的文字色：亮色主题用白 */
-  --accent-from: #FF9F45;
-  --accent-to: #FF4E6B;
-  --accent-soft: rgba(232,89,12,0.09);
-  --ok: #34A853;
-  --danger: var(--danger);
-  --on-danger: #FFFFFF;         /* danger 实心底上的文字色 */
-  --sidebar: #EEEFF2;
-  --logo-bg: #101216;          /* 台标实测是「白色图案+透明底」，两套主题都得垫深底；
-                                  原暗色垫 #E8EAEE 浅底 → 白底白字，台标消失（2026-12-08 实测） */
-  --card-shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.05);
-  --card-shadow-hover: 0 2px 6px rgba(0,0,0,.08), 0 10px 26px rgba(0,0,0,.09);
-  --player-shadow: 0 24px 60px rgba(30,34,45,.18), 0 4px 14px rgba(30,34,45,.10);
-
-  /* —— 词汇表归一（UI 审计步1，2026-12-09）——
-     watch/epggrid 模块（第二套词汇表残留）引用的别名 token，此前未定义渲染
-     unset、或靠蓝色 fallback 遮丑。统一映射到主站 token，主题切换自动跟随。 */
-  --sub: var(--ink-2);                  /* 次要说明文字 */
-  --tx: var(--ink);                     /* 正文 */
-  --tx2: var(--ink-3);                  /* 三级文字 */
-  --bg2: var(--surface-2);              /* 次级面 */
-  --accent-weak: var(--accent-soft);    /* accent 弱化底（原蓝色 fallback rgba(64,132,255,·) 作废） */
-  --warn: #E8A33D;                      /* 警示橙（与原 fallback 同值，视觉零变化） */
-
-  /* —— 步2 扩 token（UI 审计，2026-12-09）—— DESIGN.md 档位变量化，
-     主题无关（两套主题共用），引用替换从步3 开始逐处归位。 */
-  /* 字号六档 typography */
-  --fs-micro: 11px;
-  --fs-meta: 12px;
-  --fs-page: 13px;
-  --fs-body: 14px;
-  --fs-now: 15px;
-  --fs-brand: 17px;
-  /* 圆角四档 geometry.radius（pill=999） */
-  --r-btn: 10px;
-  --r-card: 14px;
-  --r-player: 16px;
-  --r-pill: 999px;
-  /* 间距六档 geometry.spacing */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 28px;
-  /* 层级：按现状 14 个散值收敛出的语义档（步3 归位引用） */
-  --z-raised: 1;
-  --z-sticky: 5;
-  --z-float: 20;
-  --z-panel: 30;
-  --z-pip: 60;
-  --z-scrim: 100;
-  --z-toast: 940;
-  --z-dev: 950;
-  --z-max: 10001;
-  /* 动效时长（组件规则6：120–180ms） */
-  --dur-fast: 120ms;
-  --dur-base: 150ms;
-  --dur-slow: 180ms;
-  /* 反色/纯底：区外 #fff/#000 归位的落点（视觉零变化） */
-  --ink-inv: #FFFFFF;
-  --bg-deep: #000000;
-}
-
-html[data-theme='dark'] {
-  --bg: #0E1014;
-  --surface: #171B22;
-  --surface-2: #1F2530;
-  --line: rgba(255,255,255,0.09);
-  --line-strong: rgba(255,255,255,0.18);
-  --ink: #E9ECF0;
-  --ink-2: #98A2B3;
-  --ink-3: #7E8798;            /* 原 #5D6676：暗底仅 2.98，提亮到 4.77 */
-  --accent: #FF7A54;            /* 作文字色够亮；作背景时配 --on-accent 深字 */
-  --on-accent: #0E1014;         /* 亮橙底上白字仅 2.57，深字 7.40（2026-12-08） */
-  --accent-soft: rgba(255,122,84,0.15);
-  --ok: #3DD68C;
-  --danger: #FF5C5C;
-  --on-danger: #0E1014;         /* 亮红底上白字仅 3.03，深字 6.29 */
-  --sidebar: #12151B;
-  --card-shadow: none;
-  --card-shadow-hover: 0 2px 6px rgba(0,0,0,.4), 0 10px 26px rgba(0,0,0,.35);
-  --player-shadow: 0 24px 60px rgba(0,0,0,.5);
-}
+/* 开台直播 —— A 版壳层（P5c 之后只剩这些）
+ *
+ * 这里只保留三类东西，其余（配色 / 字号 / 圆角 / 阴影 / 动效）全部在主题层：
+ *   1. reset：`*` 与 `html/body` 的盒模型和字体基线
+ *   2. 布局与窗口契约：`.topbar`（拖拽区 + 52px 高 + 红绿灯避让）、`.layout`、`.stage`、
+ *      `.screen`（mpv 层的定位基准，10-mpv-pip.js 的 ResizeObserver 绑在它上面）、
+ *      `html.native` 的层级翻转、`.stage-top` 的 no-drag
+ *   3. 响应式与触屏：@media（1080 / 960 / 640）、body.touch、safe-area、body.fs-mode
+ *
+ * 为什么布局留下：这些值直接影响原生侧（WKWebView 的 mpv 观察器、窗口拖拽区、safe-area），
+ * 和主题切换无关；搬进主题层反而会让「换皮」牵连到「画面位置」。
+ *
+ * 主题机制：html[data-theme="light"|"dark"]；"system" 由 JS 解析后写入。
+ * token 定义与全部外观规则见 web-next/src/theme/theme.css（构建产物 web/vendor/b-theme.css，
+ * 在 index.html 里排在本文档**之前**）。
+ */
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
 
 body {
-  background: var(--bg);
-  color: var(--ink);
+  background: var(--color-bg);
+  color: var(--color-ink);
   font: 14px/1.5 -apple-system, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
@@ -121,42 +38,14 @@ body {
   justify-content: space-between;
   gap: 16px;
   padding: 0 18px 0 84px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-line);
   -webkit-app-region: drag;
 }
 .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
 /* .brand-mark / .brand-name 的外观已搬到 B 版主题层（web/vendor/b-theme.css，P5a）。
    这里只留响应式与布局这类「和主题无关」的规则。 */
 @media (max-width: 1080px) { .brand-name { display: none; } }
-
-.iconbtn {
-  width: 32px; height: 32px;
-  display: grid; place-items: center;
-  border: none; border-radius: var(--r-btn);
-  background: transparent;
-  color: var(--ink-2);
-  cursor: pointer;
-  transition: background .12s, color .12s;
-}
-.iconbtn:hover { background: var(--surface-2); color: var(--ink); }
-
-/* ---------- 按钮 ---------- */
-.btn {
-  height: 32px;
-  padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-btn);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 12px; font-weight: 600;
-  cursor: pointer;
-  transition: all .12s ease-out;
-  box-shadow: 0 1px 1px rgba(0,0,0,.03);
-}
-.btn:hover { border-color: var(--accent); color: var(--accent); }
-.btn.ok { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.btn:disabled { opacity: .4; cursor: not-allowed; }
 
 /* ---------- 布局 ---------- */
 .layout { display: flex; height: calc(100% - 52px); }
@@ -180,22 +69,12 @@ body {
   min-height: 0;
   border-radius: 0;
   overflow: hidden;
-  background: var(--bg-deep);
+  background: var(--color-bg-deep);
   box-shadow: none;
 }
 .screen video,
 .screen .overlay { position: absolute; inset: 0; }
-.screen video { width: 100%; height: 100%; object-fit: contain; background: var(--bg-deep); }
-/* 一起看·共享画面：盖在 mpv 画面层之上，显示房主推过来的播放器画面 */
-#watchShareVideo { z-index: 4; }
-#watchShareVideo[hidden] { display: none; }
-.watch-share-tag {
-  position: absolute; top: 12px; left: 12px; z-index: 5;
-  padding: 5px 11px; border-radius: var(--r-btn); font-size: 12px; font-weight: 600;
-  color: var(--on-danger); background: var(--danger); box-shadow: 0 2px 12px rgba(0,0,0,.25);
-  pointer-events: none;
-}
-.watch-share-tag[hidden] { display: none; }
+.screen video { width: 100%; height: 100%; object-fit: contain; background: var(--color-bg-deep); }
 
 /* ---------- 原生 App 壳（html.native）：mpv 层级翻转 ----------
    mpv 视图垫在网页下方，网页整体透明盖在其上（main.swift drawsBackground=false /
@@ -206,7 +85,7 @@ html.native body { background: transparent; }
 /* 沉浸化后画面贴边：只要 spread 阴影把 --bg 画回周边（下方信息条区域），不再叠投影 */
 html.native .screen {
   background: transparent;
-  box-shadow: 0 0 0 100vmax var(--bg);
+  box-shadow: 0 0 0 100vmax var(--color-bg);
 }
 html.native #video { background: transparent; }
 
@@ -216,25 +95,6 @@ html.native #video { background: transparent; }
    暂停、连接中、空状态、抽屉打开、焦点在条内时长驻。 */
 
 @media (prefers-reduced-motion: reduce) { .playbar { transition: none; } }
-
-/* 频道名角标：全屏时 nowbar 隐藏，频道名改走画面右上角（文本与 #now 同源） */
-.screen-chip {
-  position: absolute;
-  top: 12px; right: 12px;
-  z-index: 5;
-  display: none;
-  padding: 5px 11px;
-  border-radius: var(--r-btn);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-inv);
-  background: rgba(0,0,0,.55);
-  pointer-events: none;
-  max-width: 60%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 body.fs-mode .screen-chip:not([hidden]) { display: block; }
 
 /* ---------- 播放器全屏模式：画面铺满整个屏幕，UI 淡出 ---------- */
@@ -248,47 +108,6 @@ body.fs-mode .screen {
 }
 
 body.fs-mode .stage { position: relative; }
-
-.overlay {
-  position: absolute; inset: 0;
-  display: grid; place-content: center;
-  text-align: center;
-  background: linear-gradient(145deg, #22262E, #101216);
-  transition: opacity .15s;
-}
-.overlay.hide { display: none; }
-.ov-ico {
-  width: 56px; height: 56px;
-  margin: 0 auto 14px;
-  display: grid; place-items: center;
-  border-radius: 50%;
-  color: var(--ink-2);
-  background: rgba(255,255,255,.06);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.10);
-}
-.ov-title { font-size: 17px; font-weight: 600; color: var(--ink-inv); }
-.ov-sub { margin-top: 6px; font-size: 12px; color: rgba(255,255,255,.65); }
-
-/* 暂停/播放状态指示：画面中央圆形徽标 */
-.play-state {
-  position: absolute; inset: 0;
-  display: grid; place-items: center;
-  pointer-events: none;
-  z-index: 5;
-  opacity: 0;
-  transition: opacity var(--dur-slow) ease-out;
-}
-.play-state.show { opacity: 1; }
-.play-state .badge {
-  width: 76px; height: 76px;
-  border-radius: 50%;
-  background: rgba(16,18,22,.72);
-  display: grid; place-items: center;
-  color: var(--ink-inv);
-  backdrop-filter: blur(8px);
-  box-shadow: 0 8px 30px rgba(0,0,0,.35);
-}
-.play-state svg { width: 30px; height: 30px; }
 
 /* ---------- 播放信息条 ---------- */
 
@@ -311,7 +130,7 @@ body.fs-mode .stage { position: relative; }
 body.touch * { -webkit-tap-highlight-color: transparent; }
 
 body.touch .iconbtn:hover { background: transparent; color: inherit; }
-body.touch .iconbtn:active { background: var(--surface-2); color: var(--ink); }
+body.touch .iconbtn:active { background: var(--color-surface-2); color: var(--color-ink); }
 
 /* 触屏目标 ≥44px（Apple HIG） */
 body.touch .iconbtn { width: 40px; height: 40px; }
@@ -347,8 +166,8 @@ body.mac.fs-mode .layout { height: 100%; }
   .topbar {
     height: calc(46px + env(safe-area-inset-top));
     padding: 0 12px;
-    border-bottom: 1px solid var(--line);
-    background: var(--surface);
+    border-bottom: 1px solid var(--color-line);
+    background: var(--color-surface);
   }
   .brand, .stage-top { display: none; }
   /* 绝对居中改回整行铺满（窄屏没有并排内容要避让） */
@@ -382,7 +201,7 @@ body.mac.fs-mode .layout { height: 100%; }
     flex: 1 1 auto;
     min-height: 0;
     border-right: none;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--color-line);
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     padding: 12px 12px 12px;
@@ -404,214 +223,6 @@ body.mac.fs-mode .layout { height: 100%; }
   /* 频道列表吃掉剩余高度（rail 本身已可滚，列表自然延展） */
   .chans { flex: 0 0 auto; overflow: visible; }
 }
-
-/* 失败提示里的切换链接（如 https→http 引导） */
-.ov-link {
-  display: inline-block;
-  margin-top: 14px;
-  padding: 9px 18px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-}
-.ov-link:hover { opacity: .9; }
-
-/* ---------- 访问密码门 ---------- */
-#authGate {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  background: var(--bg);
-  padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
-}
-/* 同 .ctl[hidden] 的坑：display:grid 会压过 hidden 属性的 UA 样式，必须显式兜底 */
-#authGate[hidden] { display: none; }
-.auth-card {
-  width: min(320px, 88vw);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 28px 24px;
-  border: 1px solid var(--line-strong);
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: var(--player-shadow);
-}
-.auth-logo {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--r-card);
-  box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 2px 8px rgba(0,0,0,.25);
-}
-.auth-title { font-size: 17px; font-weight: 700; }
-.auth-sub { font-size: 12px; color: var(--ink-3); margin-bottom: 6px; }
-#authInput {
-  width: 100%;
-  height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--bg);
-  color: var(--ink);
-  font-size: 15px;
-  letter-spacing: .2em;
-  text-align: center;
-  outline: none;
-  transition: border-color .15s;
-}
-#authInput:focus { border-color: var(--accent); }
-#authBtn { width: 100%; height: 38px; margin-top: 2px; }
-.auth-err { min-height: 16px; font-size: 12px; color: var(--danger); }
-#authGate.shake .auth-card { animation: authShake var(--dur-slow); }
-@keyframes authShake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-8px); }
-  50% { transform: translateX(8px); }
-  75% { transform: translateX(-5px); }
-}
-
-/* ---------- 轻提示 toast（源同步结果等） ---------- */
-.toast {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 90;
-  max-width: min(420px, 72vw);
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: rgba(24, 26, 32, 0.94);
-  color: var(--ink-inv);
-  font-size: 13px;
-  line-height: 1.5;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
-  opacity: 0;
-  transform: translateY(8px);
-  transition: opacity var(--dur-slow) ease, transform var(--dur-slow) ease;
-  pointer-events: none;
-}
-.toast.on { opacity: 1; transform: translateY(0); }
-
-/* ---------- 节目单面板（EPG） ---------- */
-.epg {
-  flex: 0 0 auto;
-  position: relative;              /* 让 .epg-row 的 offsetTop 相对面板，滚动定位才准 */
-  max-height: min(48vh, 470px);
-  overflow-y: auto;
-  overscroll-behavior: contain;    /* 滚到底不带着整页一起滚 */
-  -webkit-overflow-scrolling: touch;
-  margin-top: 10px;
-  margin-bottom: 14px;             /* 面板底部与窗口底缘留出呼吸空间 */
-  margin-left: 20px; margin-right: 20px;   /* .stage 已无内边距，面板自己贴边留白 */
-  padding: 10px 12px 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-card);
-  background: var(--surface);
-  box-shadow: var(--card-shadow);
-}
-.epg-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ink);
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--line);
-  position: sticky;
-  top: -10px;
-  background: var(--surface);
-  z-index: 1;
-}
-.epg-sub { font-weight: 400; font-size: 11px; color: var(--ink-3); }
-.epg-empty { font-size: 12px; color: var(--ink-3); padding: 6px 2px; }
-
-/* 日期导航（‹ 今天 ›，XMLTV 预载窗口 6 天） */
-.epg-days {
-  display: flex; align-items: center; gap: 6px;
-  padding: 6px 0;
-  border-bottom: 1px dashed var(--line);
-  position: sticky; top: 34px; background: var(--surface); z-index: 1;
-}
-/* .epg-day-label 已搬到主题层（web-next/src/theme/theme.css「P5b：六个抽屉」节）：
-   它虽然长在画面下方那块 #epg 面板的头部，但 EPG 网格抽屉的 #egDayLabel 复用了同一个
-   class——留在 A 版会让「抽屉的日期胶囊」在 P5c 删 #epg 词汇时跟着塌。 */
-
-/* 节目单主视图：全天横向时间轴（纯横轴，0–24h 一条轴，8px/分钟） */
-.epg-tl {
-  position: relative;
-  overflow-x: auto; overflow-y: hidden;
-  margin-top: 8px;
-  border-radius: 10px;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
-  -webkit-overflow-scrolling: touch;
-}
-.epg-tl-track { position: relative; }
-.epg-tl-scale {
-  position: relative; height: 26px;
-  background: var(--surface-2, rgba(127,127,127,.08));
-  border-bottom: 1px solid var(--line);
-}
-.epg-tl-row { position: relative; height: 58px; }
-.epg-tl .eg-tick { top: 0; bottom: 0; }
-.epg-tl .eg-tick span { line-height: 26px; }
-.epg-tl .eg-block { top: 6px; bottom: 6px; height: auto; padding: 6px 10px; }
-.tl-time {
-  font-size: var(--fs-micro); color: var(--ink-3);
-  font-variant-numeric: tabular-nums; line-height: 1.4;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.tl-title {
-  font-size: 12px; font-weight: 600; color: var(--ink);
-  line-height: 1.5; margin-top: 1px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding-right: 4px;
-}
-.epg-tl .tl-block.now { padding-right: 10px; }
-.tl-block .eg-live { top: 3px; right: 6px; }
-.tl-bar {
-  position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
-  background: rgba(229,72,77,.15); overflow: hidden;
-  border-radius: 0 0 var(--r-btn) var(--r-btn);
-}
-.tl-bar i { display: block; height: 100%; background: var(--danger); }
-.tl-nowline { top: 0; bottom: 0; }
-.tl-ops {
-  position: absolute; left: 4px; top: 50%;
-  transform: translateY(-50%);
-  display: flex; gap: 2px;
-  opacity: 0; transition: opacity .12s;
-}
-.tl-block:hover .tl-ops { opacity: 1; }
-.tl-block.has-ops { padding-left: 36px; }
-.tl-ic, .eg-ic {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 14px; height: 14px; padding: 0;
-  border: none; border-radius: var(--r-btn); cursor: pointer;
-  background: var(--surface); color: var(--ink-2);
-  box-shadow: 0 1px 4px rgba(0,0,0,.18);
-  transition: background .12s, color .12s, transform .12s;
-}
-.tl-ic:hover, .eg-ic:hover { background: var(--accent); color: var(--on-accent); transform: scale(1.08); }
-.tl-ic[data-act='book']:hover, .eg-ic[data-act='book']:hover { background: var(--accent); }
-.tl-ic[data-act='rec']:hover, .eg-ic[data-act='rec']:hover { background: var(--danger); color: var(--on-danger); }
-
-/* ---------- 频道行：收藏星标 ---------- */
-
-/* ---------- 顶栏右侧任务按钮（预约 / 录制，仅 App 显示） ----------
-   .screen-btn / .rec-badge 的外观已搬到 B 版主题层（web/vendor/b-theme.css，P5a）。
-   布局容器 .stage-top 仍在本文件（它管 flex 与 no-drag）。 */
-
-/* ---------- 录制任务抽屉 ---------- */
-
-@keyframes recPulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
 
 /* ---------- AI 节目管家抽屉 ---------- */
 
@@ -639,140 +250,9 @@ body.mac.fs-mode .layout { height: 100%; }
 /* hidden 属性兜底：author display 规则（如 .rec-list 的 flex）会覆盖 UA 的
    [hidden]{display:none}，导致「删完规则卡片还在/空态同显」类 bug */
 [hidden] { display: none !important; }
-
-/* ---------- 录制/预约抽屉对齐：内容与「任务列表」等标题文字左缘对齐 ----------
-   section-label 有 16px 内边距，但搜索框/列表/滑杆等内容无内边距、几乎顶到
-   卡片边缘 → 全部统一 margin 0 16px（行控件 .row 自带 16px 不受影响） */
-
-/* ---------- 预约节目抽屉 ---------- */
-
-/* ---------- 设置页加宽 / 立即录制滑杆 / 定时节目预览 ---------- */
-
-/* ---------- 录制抽屉对齐统一 ---------- */
-
-/* 数字键切台 OSD（右上角大台号，1.2s 无输入自动切台） */
-#chanOsd {
-  position: absolute; top: 14px; right: 18px; z-index: 30;
-  min-width: 56px; padding: 6px 14px; border-radius: 10px;
-  background: rgba(0,0,0,.62); color: var(--ink-inv);
-  font-size: var(--fs-brand); font-weight: 700; line-height: 1.2;
-  text-align: center; letter-spacing: 2px;
-  font-variant-numeric: tabular-nums;
-  opacity: 0; transform: translateY(-6px); pointer-events: none;
-  transition: opacity .15s ease, transform .15s ease;
-}
-#chanOsd.show { opacity: 1; transform: none; }
-
-.watch-tile {
-  position: relative; width: calc(50% - 4px); min-width: 140px;
-  border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
-  background: var(--bg);
-}
-.watch-tile video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: var(--bg-deep); }
-.watch-tile-label {
-  position: absolute; left: 6px; bottom: 6px; padding: 1px 7px;
-  font-size: 11px; line-height: 1.5; border-radius: var(--r-btn);
-  background: rgba(0,0,0,.55); color: var(--ink-inv); max-width: calc(100% - 12px);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-/* 屏幕共享是成员进房要看的主体：铺满抽屉整宽（摄像头保持半宽并排） */
-.watch-tile.screen { width: 100%; cursor: zoom-in; }
-.watch-tile.screen video { object-fit: contain; }
-
-/* 屏幕共享放大层（原型第 6 屏「共享=主屏」）：固定覆盖主播放区，
-   抽屉收起大窗仍在——共享内容不被面板层级埋没 */
-.watch-focus {
-  position: fixed; left: 0; right: 0; top: 52px; bottom: 46px; z-index: 940;
-  background: var(--bg-deep); display: flex; flex-direction: column;
-  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
-}
-.watch-focus .watch-tile {
-  width: 100%; flex: 1; min-width: 0; border: none; border-radius: 0; cursor: zoom-out;
-}
-.watch-focus .watch-tile video { height: 100%; aspect-ratio: auto; }
-.watch-focus-bar {
-  flex: none; display: flex; align-items: center; gap: 6px;
-  padding: 4px 12px; font-size: 12px; color: var(--ink-inv);
-  background: rgba(0,0,0,.72);
-}
-.watch-focus-bar > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.watch-focus-cb {
-  border: none; border-radius: var(--r-btn); background: rgba(255,255,255,.14); color: var(--ink-inv);
-  font-size: 13px; cursor: pointer; padding: 3px 10px; flex: none;
-}
-.watch-focus-cb:hover { background: rgba(255,255,255,.3); }
-.watch-focus-cb.on { background: var(--ok); }
-.watch-focus-x {
-  border: none; background: transparent; color: var(--ink-inv); font-size: 14px;
-  cursor: pointer; padding: 2px 8px;
-}
 /* 全屏（fs-mode）下共享大窗铺满：顶栏/底栏都藏了 */
 body.fs-mode .watch-focus { top: 0; bottom: 0; border: none; }
 body.fs-mode #watchFloat .watch-tile { width: 200px; }
-
-/* 可撤回提示条：共享自动切换时给 6 秒反悔窗口（返回跟随） */
-.watch-undo {
-  position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 950;
-  display: flex; align-items: center; gap: 10px; white-space: nowrap;
-  background: rgba(20,26,38,.94); border: 1px solid var(--accent);
-  color: var(--ink-inv); font-size: 12px; border-radius: var(--r-player); padding: 6px 8px 6px 16px;
-}
-.watch-undo button {
-  border: none; border-radius: var(--r-player); padding: 3px 12px; font-size: 12px;
-  background: var(--accent); color: var(--ink-inv); cursor: pointer;
-}
-
-/* 通话条（原型第 3 屏）：加入房间后主界面底部常驻，替代「通话必须开抽屉」 */
-#watchBar {
-  display: flex; align-items: center; gap: 8px;
-  margin: 8px 20px 0; padding: 6px 10px;
-  background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
-  font-size: 12px; color: var(--tx2);
-}
-.wb-btn {
-  border: 1px solid var(--line); background: var(--bg2); color: var(--tx);
-  border-radius: var(--r-btn); padding: 4px 10px; font-size: 12px; cursor: pointer; white-space: nowrap;
-}
-.wb-btn.on { background: var(--ok); border-color: var(--ok); color: var(--ink-inv); }
-.wb-btn.danger { color: var(--danger); border-color: var(--danger); }
-.wb-btn:disabled { opacity: .45; cursor: default; }
-.wb-members { cursor: pointer; padding: 2px 6px; border-radius: var(--r-btn); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wb-duck { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--sub); white-space: nowrap; }
-.wb-duck input[type=range] { width: 72px; accent-color: var(--ok); }
-.wb-members:hover { background: var(--bg2); }
-
-/* 视频通话 PiP 小窗：浮在节目画面上（#screen 相对定位），可拖拽 */
-#watchFloat {
-  position: absolute; top: 10px; right: 10px; z-index: 60;
-  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
-  pointer-events: none;   /* 容器不挡画面点击，tile 自己接事件 */
-}
-#watchFloat .watch-tile {
-  width: 168px; pointer-events: auto; cursor: grab;
-  box-shadow: 0 4px 16px rgba(0,0,0,.45);
-}
-#watchFloat .watch-tile:active { cursor: grabbing; }
-/* 拖拽脱离列布局时定位到画面任意位置 */
-#watchFloat .watch-tile.dragging { position: absolute; margin: 0; }
-
-/* 网页端底部胶片条（原型屏11 FocusLayout）：1 大 + N 小，点小放大 */
-#watchFilm {
-  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
-  z-index: 60; display: flex; align-items: center; gap: 8px;
-  max-width: 92%; overflow-x: auto; padding: 4px;
-  background: rgba(10, 12, 18, .55); border-radius: 10px;
-}
-#watchFilm[hidden] { display: none; }
-#watchFilm .watch-tile {
-  width: 160px; flex: none; cursor: zoom-in;
-  border: 1px solid rgba(255,255,255,.18); box-shadow: 0 4px 14px rgba(0,0,0,.4);
-}
-#watchFilm .watch-tile-label { font-size: 11px; }
-.watch-film-fs {
-  flex: none; width: 30px; height: 30px; border-radius: var(--r-btn); border: none;
-  background: rgba(255,255,255,.14); color: var(--ink-inv); font-size: 14px; cursor: pointer;
-}
-.watch-film-fs:hover { background: rgba(255,255,255,.28); }
 /* 全屏时胶片条挪到右侧竖排（屏12 共享全屏规则），可一键收成细条只露名字 */
 #screen:fullscreen #watchFilm {
   left: auto; right: 12px; bottom: auto; top: 50%;
@@ -782,7 +262,3 @@ body.fs-mode #watchFloat .watch-tile { width: 200px; }
 }
 /* 全屏时胶片条作为悬浮 overlay 浮在共享大窗之上（屏12：共享全屏=共享大+视频条） */
 :root:fullscreen #watchFilm { z-index: 10001; bottom: 16px; }
-#watchFilm.collapsed .watch-tile video { display: none; }
-#watchFilm.collapsed .watch-tile { width: 52px; min-height: 40px; }
-#watchFilm.collapsed .watch-tile-label { font-size: var(--fs-micro); writing-mode: vertical-rl; }
-

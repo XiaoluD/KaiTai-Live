@@ -3,16 +3,17 @@
 // 背景：web/vendor/b-theme.css 是 web-next/src/theme/theme.css 的**构建产物**（和 b-*.js 同待遇），
 // 它和 A 版 web/styles.css 同时被 index.html 引用。两份 CSS 一旦对不上，症状是
 // 「某个面颜色/字号突然变了」——而且只在其中一个主题下变，肉眼极难归因。
-// 所以把「两套词汇表逐值相同」这种事做成断言，而不是靠人记。
+// 所以把「词表只有一份真相」这种事做成断言，而不是靠人记。
 //
-// 这里守五件事：
+// 这里守六件事：
 //   1. 引用顺序：b-theme.css 必须在 styles.css **之前**（都是无层样式，后者覆盖前者）
-//   2. 词汇表等价：--color-*/--radius-*/--text-*/--shadow-* 与 A 版 --bg/--r-*/--fs-*/--card-shadow
-//      浅色 + 深色两套逐值相同（先等价搬迁，换皮是后面的事）
-//   3. A 版退场：styles.css 不许再把顶栏外观写回去（只允许 @media 里的布局覆盖）
-//   4. 产物新鲜：改过 theme.css 但忘了 `npm run build:theme` 要红
-//   5. 无 preflight：产物里不许出现 box-sizing 重置（两份 reset 会互相覆盖）
-//   6. 不借旧名：theme.css 只用 B 版 token，不许写 var(--accent, #4084ff) 这种靠 A 版 :root 兜底的引用
+//   2. 词表完整：--color-*/--radius-*/--text-*/--shadow-* 浅色都得有值；深色只换颜色，
+//      不许把圆角/字号/间距/层级/时长写进深色块
+//   3. --color-danger 浅色必须有真值（A 版那行 `--danger: var(--danger)` 是自引用 → 无效值，
+//      P5c 已修；这条断言防它被「等价搬迁」的惯性又改回没值）
+//   4. 不借旧名：theme.css 不许引用 A 版 token 名（否则靠 styles.css 兜底，删了就变色）
+//   5. A 版退场：styles.css 不许再定义 token、不许再出现各面外观的根词汇；行数设上限
+//   6. 产物新鲜 / 无 preflight
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -45,7 +46,7 @@ function blockFromBrace(src, open) {
 
 /** 块内 `--name: value;` 声明表（先剥注释，否则被注释掉的旧值会冒充真值） */
 function decls(src) {
-  const clean = src.replace(/\/\*[\s\S]*?\*\//g, '') + ';';   // 压缩产物最后一条没有分号
+  const clean = String(src || '').replace(/\/\*[\s\S]*?\*\//g, '') + ';';   // 压缩产物最后一条没有分号
   const out = {};
   for (const m of clean.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out[m[1]] = m[2].trim();
   return out;
@@ -72,9 +73,9 @@ function mediaRanges(src) {
   return ranges;
 }
 
-// ---------- A 版 token ↔ B 版 token ----------
-// 只列**已经搬迁**的；A 版独有的（--danger / --on-danger / --card-shadow-hover /
-// --player-shadow / --sp-* / --z-* / --dur-*）等对应面搬过去时再加，不在 P5a 范围。
+// ---------- A 版旧名 → B 版新名 ----------
+// P5c 之后 A 版 :root 已经删了，这张表不再是「逐值对照」，而是**黑名单**：
+// theme.css 里出现左边任何一个名字，说明它在借 A 版的壳，删旧名那天就会失效。
 const PAIRS = [
   ['--bg', '--color-bg'],
   ['--surface', '--color-surface'],
@@ -89,13 +90,19 @@ const PAIRS = [
   ['--accent-from', '--color-brand-from'],
   ['--accent-to', '--color-brand-to'],
   ['--accent-soft', '--color-brand-soft'],
+  ['--accent-weak', '--color-brand-soft'],
   ['--ok', '--color-ok'],
+  ['--danger', '--color-danger'],
+  ['--on-danger', '--color-on-danger'],
   ['--sidebar', '--color-sidebar'],
   ['--logo-bg', '--color-logo-bg'],
   ['--warn', '--color-warn'],
   ['--ink-inv', '--color-ink-inv'],
   ['--bg-deep', '--color-bg-deep'],
-  ['--on-danger', '--color-on-danger'],
+  ['--sub', '--color-ink-2'],
+  ['--tx', '--color-ink'],
+  ['--tx2', '--color-ink-3'],
+  ['--bg2', '--color-surface-2'],
   ['--card-shadow', '--shadow-card'],
   ['--card-shadow-hover', '--shadow-card-hover'],
   ['--player-shadow', '--shadow-player'],
@@ -111,15 +118,12 @@ const PAIRS = [
   ['--fs-brand', '--text-brand'],
 ];
 
-// 故意不一一对应的：A 版浅色里 `--danger: var(--danger)` 是自引用（CSS 变量环 → 无效值），
-// 复刻这个语义才叫等价——所以 B 版**浅色也不定义** --color-danger，只在深色给值。
-// 修掉它属于「换皮」范畴，留给 P5c。
-const ONLY_IN_DARK = [['--danger', '--color-danger']];
+// 深色块只该覆盖颜色。圆角 / 字号 / 间距 / 层级 / 时长与主题无关，出现在深色块里
+// 意味着有人把「主题变量」和「设计常量」混了。
+const COLOR_PREFIX = /^--(color|shadow)-/;
 
 const A_CSS = read('web/styles.css');
 const B_SRC = read('web-next/src/theme/theme.css');
-const A_LIGHT = decls(blockAt(A_CSS, ":root,\nhtml[data-theme='light']"));
-const A_DARK = decls(blockAt(A_CSS, "html[data-theme='dark']"));
 const B_LIGHT = decls(blockAt(B_SRC, '@theme'));
 const B_DARK = decls(blockAt(B_SRC, "html[data-theme='dark']"));
 
@@ -135,43 +139,54 @@ test('主题层：index.html 的引用顺序与唯一性', () => {
   assert.strictEqual(links.filter((h) => h === './vendor/b-theme.css').length, 1, 'b-theme.css 被引了多次');
 });
 
-test('主题层：浅色 token 与 A 版逐值相同', () => {
-  for (const [a, b] of PAIRS) {
-    assert.ok(a in A_LIGHT, `styles.css 的 :root 里没有 ${a}`);
-    assert.ok(b in B_LIGHT, `theme.css 的 @theme 里没有 ${b}`);
-    assert.strictEqual(norm(B_LIGHT[b]), norm(A_LIGHT[a]), `${b} (${B_LIGHT[b]}) ≠ A 版 ${a} (${A_LIGHT[a]})`);
-  }
+test('主题层：浅色词表齐全（色板只有这一处真相）', () => {
+  const missing = [];
+  for (const [, b] of PAIRS) if (!(b in B_LIGHT)) missing.push(b);
+  assert.deepStrictEqual([...new Set(missing)], [],
+    'theme.css 的 @theme 缺这些 token（A 版 :root 已经删了，缺了就真的没值）：' + [...new Set(missing)].join(', '));
 });
 
-test('主题层：深色 token 与 A 版逐值相同', () => {
-  // 深色只覆盖「需要换值」的 token，A 版深色块里没重新定义的沿用浅色值。
-  // 圆角 / 字号 / 间距 / 层级 / 时长与主题无关，不该出现在深色块里。
-  const covered = [...PAIRS, ...ONLY_IN_DARK].filter(([a]) => a in A_DARK);
-  assert.ok(covered.length >= 18, `深色块匹配到的 token 只有 ${covered.length} 个，解析可能失效`);
-  for (const [a, b] of covered) {
-    assert.ok(b in B_DARK, `theme.css 的深色块缺 ${b}`);
-    assert.strictEqual(norm(B_DARK[b]), norm(A_DARK[a]), `${b} 深色 (${B_DARK[b]}) ≠ A 版 ${a} (${A_DARK[a]})`);
-  }
-  // 反向：B 版深色块不许有 A 版没有的 token（那是「悄悄新增了一个只有 B 版认的值」）
-  const known = new Set(covered.map(([, b]) => b));
-  const extra = Object.keys(B_DARK).filter((k) => !known.has(k));
-  assert.deepStrictEqual(extra, [], 'theme.css 深色块里有 A 版不存在的 token：' + extra.join(', '));
+test('主题层：深色块只换颜色，不混设计常量', () => {
+  const strays = Object.keys(B_DARK).filter((k) => !COLOR_PREFIX.test(k));
+  assert.deepStrictEqual(strays, [],
+    '深色块里出现了非颜色 token：' + strays.join(', ')
+    + '。圆角/字号/间距/层级/时长与主题无关，写进深色块等于有两份值');
+  // 反向：深色必须覆盖那些「深色下确实换值」的颜色（少了就意味着深色沿用浅色值）
+  const mustDark = ['--color-bg', '--color-surface', '--color-ink', '--color-brand', '--color-brand-soft',
+    '--color-ok', '--color-sidebar', '--color-danger', '--color-on-danger'];
+  const lost = mustDark.filter((k) => !(k in B_DARK));
+  assert.deepStrictEqual(lost, [], '深色块缺这些必须换值的 token：' + lost.join(', '));
 });
 
-test('主题层：--color-danger 只在深色定义（复刻 A 版的无效值语义）', () => {
-  assert.ok(!('--color-danger' in B_LIGHT),
-    '浅色不该定义 --color-danger：A 版那里是自引用 var(--danger)，等于无效值；'
-    + '补一个真值会改变浅色下的实心红（.src-del.armed / .eg-ic[data-act=rec] 等）。要修就单独做，别混在等价搬迁里');
-  assert.ok('--color-danger' in B_DARK, '深色必须给 --color-danger 值，否则深色也跟着失效');
+test('主题层：--color-danger 浅色必须有真值（A 版那行是自引用，等于没值）', () => {
+  // A 版 `--danger: var(--danger)` 是 CSS 变量环 → 无效值，浅色下所有 var(--danger)
+  // 全部静默失效：进度条不红、录制角标不红、报错文字不红、删除确认不红。
+  // P5b 为了「等价」照抄了这个没值；P5c 修掉。这里防它被改回去。
+  assert.ok('--color-danger' in B_LIGHT, '浅色必须给 --color-danger 真值');
+  assert.ok('--color-danger' in B_DARK, '深色必须给 --color-danger 值');
+  assert.notStrictEqual(norm(B_LIGHT['--color-danger']), norm(B_DARK['--color-danger']),
+    '深浅两色的 danger 不该同值：白底要更暗才够对比度，暗底要更亮才够');
+  // 配白字作底时的对比度（WCAG 相对亮度比）：低于 4.5 就是「红底白字看不清」
+  const lum = (hex) => {
+    const m = /^#([0-9a-f]{6})$/i.exec(norm(hex));
+    if (!m) return null;
+    const ch = [0, 2, 4].map((i) => {
+      const c = parseInt(m[1].substr(i, 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  };
+  const L = lum(B_LIGHT['--color-danger']);
+  assert.ok(L !== null, '--color-danger 应是 #rrggbb 形式，实际是 ' + B_LIGHT['--color-danger']);
+  const ratioWhite = 1.05 / (L + 0.05);
+  assert.ok(ratioWhite >= 4.5, `浅色 danger 配白字只有 ${ratioWhite.toFixed(2)}:1，低于 AA 4.5`);
 });
 
-test('主题层：theme.css 只认自己的 token，不借 A 版 :root 兜底', () => {
-  // 为什么必须有这条：B 版页面同时加载 styles.css 和 b-theme.css，A 版的 :root 还在，
-  // 所以 `var(--accent, #4084ff)` 这种旧名写法**现在看起来完全正常**（--accent 有值，
-  // fallback 不生效，视觉与 A 版一致，计算样式闸门也是绿的）。等 P5c 把 A 版 :root 删掉，
-  // 同一行会静悄悄回落到写死的蓝色 fallback——症状是「抽屉建房后按钮从橙变蓝」，
-  // 而且只在真机点进去才看得见。P5b 搬抽屉时正是这么留了 14 处。
-  const LEGACY = new Map([...PAIRS, ...ONLY_IN_DARK]);
+test('主题层：theme.css 只认自己的 token，不借 A 版旧名', () => {
+  // B 版页面同时加载 styles.css 和 b-theme.css。以前 A 版的 :root 还在，
+  // `var(--accent, #4084ff)` 这种旧名写法**看起来完全正常**（--accent 有值，fallback 不生效），
+  // P5c 删掉 A 版 :root 之后才回落到写死的蓝色。P5b 搬抽屉时正是这么留了 14 处。
+  const LEGACY = new Map(PAIRS);
   const clean = B_SRC.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));   // 剥注释但保行号
   const strays = [];
   clean.split('\n').forEach((line, i) => {
@@ -181,10 +196,10 @@ test('主题层：theme.css 只认自己的 token，不借 A 版 :root 兜底', 
     }
   });
   assert.deepStrictEqual(strays, [],
-    'theme.css 引用了 A 版 token 名（现在靠 styles.css 的 :root 兜底，P5c 一删就变色）：\n  ' + strays.join('\n  '));
+    'theme.css 引用了 A 版 token 名（A 版 :root 已删，这些已无定义）：\n  ' + strays.join('\n  '));
 });
 
-test('A 版退场：已接管各面的根词汇不许在 styles.css 再定义（只允许响应式覆盖）', () => {
+test('A 版退场：styles.css 不再定义 token、不再出现各面外观的根词汇', () => {
   // 只看各面的**根词汇**（不是每个叶子类）：叶子类里有一堆通用状态名（.on / .show / .now），
   // 反推会把别的面误判成回流。根词汇能回来说明「这一面又在 A 版长出来了」，那才是要拦的。
   const ROOTS = [
@@ -204,18 +219,32 @@ test('A 版退场：已接管各面的根词汇不许在 styles.css 再定义（
     'book-gantt', 'book-block', 'book-pop', 'book-track',
     'watch-sec', 'watch-row', 'watch-code', 'watch-members', 'watch-chat', 'watch-routes',
     'watch-mode-card', 'watch-test-row', 'watch-meter', 'tag-g', 'tag-o',
+    // P5c 壳层浮层（访问门 / 通话条 / 节目单面板 / 一起看浮层）
+    'iconbtn', 'overlay', 'ov-ico', 'ov-title', 'ov-sub', 'ov-link', 'play-state',
+    'screen-chip', 'watch-share-tag', 'auth-card', 'auth-logo', 'auth-title', 'auth-sub', 'auth-err',
+    'toast', 'epg-head', 'epg-sub', 'epg-empty', 'epg-days', 'epg-tl', 'epg-tl-track',
+    'epg-tl-scale', 'epg-tl-row', 'tl-time', 'tl-title', 'tl-bar', 'tl-nowline', 'tl-ops',
+    'tl-ic', 'watch-tile', 'watch-tile-label', 'watch-focus', 'watch-focus-bar', 'watch-focus-cb',
+    'watch-focus-x', 'watch-undo', 'wb-btn', 'wb-members', 'wb-duck', 'watch-film-fs',
   ];
   const cleanA = A_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
   const media = mediaRanges(cleanA);
   const inMedia = (i) => media.some(([s, e]) => i >= s && i <= e);
-  // 允许留在 A 版的上下文：`.epg-tl .eg-block` 是画面下方那块 #epg 面板（默认 hidden，
-  // 不属于三面中的任何一面，P5b 不碰它；它复用抽屉的 .eg-block 词汇）。
-  const ALLOW_CTX = { 'eg-block': /\.epg-tl\s*$/ };
+  // 留在 A 版的「状态覆盖」：这些不是外观，是「什么情况下显示 / 多大」——
+  // 它们只在某个 body 状态或父容器下生效，改了外观也轮不到它们管。逐条给理由，不许空放。
+  const ALLOW_CTX = {
+    iconbtn: /body\.touch\s*$/,                 // 触屏把 32px 热区放大到 40px（Apple HIG）
+    overlay: /\.screen\s*$/,                    // `.screen video, .screen .overlay { inset: 0 }`：画面契约
+    'screen-chip': /body\.fs-mode\s*$/,         // 全屏时才显示频道角标
+    'watch-tile': /body\.fs-mode\s+#watchFloat\s*$/,   // 全屏时 PiP 小窗改 200px
+    'watch-focus': /body\.fs-mode\s*$/,         // 全屏时共享大窗铺满（去 border/贴边）
+  };
   const strays = [];
   for (const name of ROOTS) {
     for (const m of cleanA.matchAll(new RegExp('\\.' + name + '(?![-\\w])', 'g'))) {
       if (inMedia(m.index)) continue;
-      if (ALLOW_CTX[name] && ALLOW_CTX[name].test(cleanA.slice(Math.max(0, m.index - 40), m.index))) continue;
+      const before = cleanA.slice(Math.max(0, m.index - 48), m.index);
+      if (ALLOW_CTX[name] && ALLOW_CTX[name].test(before)) continue;
       const ctx = cleanA.slice(Math.max(0, m.index - 34), m.index + 46).replace(/\s+/g, ' ');
       strays.push(`.${name} ← …${ctx}…`);
     }
@@ -223,6 +252,17 @@ test('A 版退场：已接管各面的根词汇不许在 styles.css 再定义（
   assert.deepStrictEqual([...new Set(strays)], [],
     '这些面的样式已经归主题层（web-next/src/theme/theme.css），styles.css 里却又定义了：\n  '
     + [...new Set(strays)].join('\n  '));
+});
+
+test('A 版退场：styles.css 里不许再有 token 定义，且行数设上限', () => {
+  const cleanA = A_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  const declared = [...cleanA.matchAll(/(?:^|[;{\s])(--[\w-]+)\s*:/g)].map((m) => m[1]);
+  assert.deepStrictEqual([...new Set(declared)], [],
+    'styles.css 里出现了 token 定义：' + [...new Set(declared)].join(', ')
+    + '。色板与设计常量只在 web-next/src/theme/theme.css 维护（否则又是两处真相）');
+  // ratchet：P5c 搬完后 264 行。留一点余量给注释，但外观规则回流会立刻撞线。
+  const n = A_CSS.split('\n').length;
+  assert.ok(n <= 300, `styles.css 已经 ${n} 行，超过 300 行说明外观规则正在回流（外观归主题层）`);
 });
 
 test('产物新鲜：web/vendor/b-theme.css 与 theme.css 同步', () => {

@@ -23,6 +23,27 @@ const { STRICT, LOOSE } = require('./topbar-props.js');
 const PROPS = [...STRICT, ...LOOSE];
 const argv = process.argv.slice(2);
 
+// 节目单面板的内容由 36-epg-ui.js 按真实 EPG 数据生成，冒烟环境没有 EPG → 默认是空壳。
+// 这里注入一段**同构标记**：两个版本注入的是同一段 HTML，所以比出来的仍然是
+// 「同一批选择器（.epg-head / .epg-days / .epg-tl / .tl-* / .eg-block）的计算样式」。
+// 不这么做的话，P5c 搬走的那 40 条 .tl-* 规则等于一条都没被验证过。
+const EPG_STUB = [
+  '<div class="epg-head"><span>正在播</span><span class="epg-sub">CCTV-1</span>'
+  + '<span class="epg-empty">暂无节目单</span></div>',
+  '<div class="epg-days"><span class="epg-day-label">今天</span></div>',
+  '<div class="epg-tl"><div class="epg-tl-track"><div class="epg-tl-scale">'
+  + '<div class="eg-tick"><span>20:00</span></div><div class="eg-tick"><span>21:00</span></div></div>',
+  '<div class="epg-tl-row">'
+  + '<div class="eg-block now"><div class="tl-time">20:00</div><div class="tl-title">新闻联播</div>'
+  + '<span class="eg-live">LIVE</span><div class="tl-bar"><i></i></div>'
+  + '<div class="tl-ops"><button class="tl-ic" data-act="rec"></button>'
+  + '<button class="tl-ic" data-act="book"></button></div></div>'
+  + '<div class="eg-block"><div class="tl-time">21:00</div><div class="tl-title">焦点访谈</div></div></div>',
+  '<div class="tl-nowline"></div></div></div>',
+].join('');
+const EPG_PRE = "const e = document.getElementById('epg');"
+  + ' e.innerHTML = ' + JSON.stringify(EPG_STUB) + '; e.hidden = false;';
+
 // 面定义：root 是取样根，open 是「先调哪个全局函数把这块打开」
 const FACES = {
   rail: {
@@ -34,6 +55,23 @@ const FACES = {
     steps: [
       { name: 'nowbar', root: '#nowbar' },
       { name: 'playbar', root: '.playbar' },   // 控制条与信息条共用 .ctl / .volwrap 一族
+    ],
+  },
+  // P5c 起：画面区浮层（空状态 / 暂停徽标 / 频道角标 / 共享画面层）与壳层浮层
+  // （访问门 / 通话条 / 节目单面板 / toast）。这些元素在首屏就在 DOM 里，只是 hidden 或被
+  // 内容填充前是空壳，所以要先用 step.pre 把它们显示出来 / 渲染出来。
+  stage: {
+    desc: '画面区浮层（空状态 / 暂停徽标 / 频道角标 / 共享画面层）',
+    steps: [{ name: 'screen', root: '#screen' }],
+  },
+  chrome: {
+    desc: '壳层浮层（访问门 / 通话条 / 节目单面板 / toast）',
+    steps: [
+      { name: 'auth', root: '#authGate', pre: "document.getElementById('authGate').hidden = false;" },
+      { name: 'watchbar', root: '#watchBar', pre: "document.getElementById('watchBar').hidden = false;" },
+      { name: 'epg', root: '#epg', pre: EPG_PRE },
+      // .toast 的可见态靠 .on；只调 toast() 不点 .on 采到的还是隐藏态
+      { name: 'toast', root: '.toast', pre: "if (typeof toast === 'function') toast('样式快照'); const t = document.querySelector('.toast'); if (t) t.classList.add('on');" },
     ],
   },
   drawers: {
@@ -120,6 +158,11 @@ async function grab(browser, base, theme) {
 
   const out = {};
   for (const step of DEF.steps) {
+    if (step.pre) {
+      await page.evaluate('(() => { ' + step.pre + ' })()')
+        .catch((e) => { console.log('  预处理 ' + step.name + ' 失败: ' + e.message.slice(0, 120)); });
+      await sleep(450);
+    }
     if (step.open) {
       await page.evaluate(([fn, args]) => {
         const f = window[fn];
