@@ -109,17 +109,31 @@ body {
   overflow: hidden;
 }
 
-/* ---------- 顶栏（标题栏融入：左侧留出红绿灯空间） ---------- */
+/* ---------- 顶栏（标题栏融入：左侧留出红绿灯空间） ----------
+   布局 = flex（左品牌 / 右工具）+ 绝对居中的搜索胶囊。搜索用 left:50% 定位在
+   顶栏 padding box 上，所以落在**窗口正中**，不受左侧红绿灯 84px 避让影响
+   （grid 的 1fr 平分做不到这点：左右内边距不等会把胶囊推右 36px）。 */
 .topbar {
+  position: relative;
   height: 52px;
   display: flex;
   align-items: center;
-  gap: 18px;
+  justify-content: space-between;
+  gap: 16px;
   padding: 0 18px 0 84px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   -webkit-app-region: drag;
 }
+.brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand-mark { width: 22px; height: 22px; flex: none; border-radius: var(--r-btn); }
+.brand-name {
+  font-size: 14px; font-weight: 700;
+  letter-spacing: .01em; color: var(--ink);
+  white-space: nowrap;
+}
+/* 中等宽度优先保住搜索胶囊：只留品牌图标 */
+@media (max-width: 1080px) { .brand-name { display: none; } }
 
 #volico {
   display: inline-flex; align-items: center;
@@ -176,21 +190,34 @@ body {
   padding: 14px 10px 12px;
   overflow: hidden;
 }
-.rail-search {
-  flex: 0 0 auto;
+/* 顶栏搜索胶囊（原侧栏 rail-search 迁入）：图标 + 无边框输入，聚焦 accent 描边。
+   整条顶栏是拖拽区，搜索必须声明 no-drag 否则点不进去。 */
+.top-search-wrap {
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, 46vw);
+  display: flex; align-items: center; gap: 7px;
   height: 32px;
-  margin: 0 4px 14px;
   padding: 0 12px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-btn);
-  background: var(--surface);
-  color: var(--ink);
-  outline: none;
-  font-size: 13px;
-  transition: border-color .15s;
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  transition: border-color .15s, background .15s;
+  -webkit-app-region: no-drag;
 }
-.rail-search::placeholder { color: var(--ink-3); }
-.rail-search:focus { border-color: var(--accent); }
+.top-search-wrap:focus-within { border-color: var(--accent); background: var(--surface-2); }
+.top-search-ico { flex: none; color: var(--ink-3); }
+.top-search-wrap:focus-within .top-search-ico { color: var(--accent); }
+.top-search {
+  flex: 1; min-width: 0;
+  height: 100%;
+  border: none; outline: none; background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+}
+.top-search::placeholder { color: var(--ink-3); }
+.top-search::-webkit-search-cancel-button { -webkit-appearance: none; }
 .rail-title {
   font-size: 11px; font-weight: 600;
   letter-spacing: .08em;
@@ -326,21 +353,23 @@ html[data-theme='dark'] .brand-logo {
 .stage {
   flex: 1;
   min-width: 0;
-  padding: 18px 22px 16px;
+  padding: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-/* 播放器占满主区剩余空间；黑底 + contain，宽高比交给画面自己 */
+/* 播放器占满主区剩余空间；黑底 + contain，宽高比交给画面自己。
+   2026-12-09 沉浸化（参考 YouTube / B站 / Netflix）：画面贴边全幅、去圆角去投影，
+   信息条与面板自己留内边距。全屏（fs-mode）与网页壳、原生壳同构。 */
 .screen {
   position: relative;
   flex: 1;
   min-height: 0;
-  border-radius: 14px;
+  border-radius: 0;
   overflow: hidden;
   background: var(--bg-deep);
-  box-shadow: var(--player-shadow);
+  box-shadow: none;
 }
 .screen video,
 .screen .overlay { position: absolute; inset: 0; }
@@ -362,9 +391,10 @@ html[data-theme='dark'] .brand-logo {
    把 --bg 画回来，超出部分被 .stage 的 overflow:hidden 裁掉。
    只在原生壳生效：网页端 .screen 仍是不透明黑底，无需这些规则。 */
 html.native body { background: transparent; }
+/* 沉浸化后画面贴边：只要 spread 阴影把 --bg 画回周边（下方信息条区域），不再叠投影 */
 html.native .screen {
   background: transparent;
-  box-shadow: var(--player-shadow), 0 0 0 100vmax var(--bg);
+  box-shadow: 0 0 0 100vmax var(--bg);
 }
 html.native #video { background: transparent; }
 /* .screen 是 position:relative（z-index auto 按定位层绘制），会把 spread 阴影
@@ -451,6 +481,15 @@ body.fs-mode .stage { position: relative; }
   transition: opacity .15s;
 }
 .overlay.hide { display: none; }
+.ov-ico {
+  width: 56px; height: 56px;
+  margin: 0 auto 14px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  color: var(--ink-2);
+  background: rgba(255,255,255,.06);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.10);
+}
 .ov-title { font-size: 17px; font-weight: 600; color: var(--ink-inv); }
 .ov-sub { margin-top: 6px; font-size: 12px; color: rgba(255,255,255,.65); }
 
@@ -480,7 +519,7 @@ body.fs-mode .stage { position: relative; }
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 14px 2px;
+  padding: 14px 20px 12px;
   flex-wrap: wrap;
 }
 .now { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
@@ -921,7 +960,7 @@ body.touch .rail-toggle { width: 40px; height: 40px; margin-left: 4px; }
 
 /* safe-area：刘海/灵动岛与底部横条（standalone 模式内容延伸到系统区域） */
 .topbar {
-  padding-left: 12px;
+  padding: 0 12px;                       /* 触屏/移动无红绿灯，左右对称 12px */
   padding-top: env(safe-area-inset-top);
   height: calc(52px + env(safe-area-inset-top));
   box-sizing: content-box;
@@ -961,16 +1000,22 @@ body.ios .volwrap { display: none; }
 @media (max-width: 640px) {
   /* iPhone 竖屏：上播放器 + 下频道列表（央视频/B站式布局），不藏抽屉 */
   .rail-toggle { display: none; }
-  /* 顶栏无内容：只留状态栏安全区，把空间还给画面 */
+  /* 窄屏顶栏只留搜索：品牌与工具区让位，高度收成一行 */
   .topbar {
-    height: env(safe-area-inset-top);
-    padding: 0;
-    border-bottom: none;
-    background: var(--bg);
+    height: calc(46px + env(safe-area-inset-top));
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .brand, .stage-top { display: none; }
+  /* 绝对居中改回整行铺满（窄屏没有并排内容要避让） */
+  .top-search-wrap {
+    position: static; transform: none;
+    width: 100%; max-width: none;
   }
   .layout {
     flex-direction: column;
-    height: calc(100% - env(safe-area-inset-top));
+    height: calc(100% - 46px - env(safe-area-inset-top));
   }
   .stage {
     order: 1;
@@ -1119,6 +1164,7 @@ body.ios .volwrap { display: none; }
   -webkit-overflow-scrolling: touch;
   margin-top: 10px;
   margin-bottom: 14px;             /* 面板底部与窗口底缘留出呼吸空间 */
+  margin-left: 20px; margin-right: 20px;   /* .stage 已无内边距，面板自己贴边留白 */
   padding: 10px 12px 16px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-card);
@@ -1891,7 +1937,7 @@ body.fs-mode #watchFloat .watch-tile { width: 200px; }
 /* 通话条（原型第 3 屏）：加入房间后主界面底部常驻，替代「通话必须开抽屉」 */
 #watchBar {
   display: flex; align-items: center; gap: 8px;
-  margin-top: 8px; padding: 6px 10px;
+  margin: 8px 20px 0; padding: 6px 10px;
   background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
   font-size: 12px; color: var(--tx2);
 }
