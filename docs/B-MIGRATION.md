@@ -191,7 +191,9 @@ playState / overlay / screenChip / playbar）搬进 `Screen.vue`，`.nowbar` 的
 | 未起播基线 | 0.0000（同一区域、同一指标） |
 | mpv 没溢出 | 顶栏条带 / 侧栏条带 / 信息条条带变化均为 **0.0000** |
 | PiP 进/出（`IPTV_PIP_AT=8`） | 进画中画时主窗 **0.0000**（画面已搬走）；返回后 **0.81**，上下半 0.83 / 0.80 —— **不半截** |
+| 返回后 mpv 落点（原生日志） | `[rect] view.frame=(264,59) 1446x900 host=1710x1012` —— 正好是 `#screen` 的几何位置，rect 上报链路无偏移 |
 | 返回后界面 | 侧栏 / 信息条 / 控件文字齐全，无错误浮层 |
+| 旧模块写 Vue 节点 | 自检 `recBound=true aiBound=true stageHidden=false aiBtnHidden=false`：`60-rec` / `70-epg-ai` 能正常操作 Vue 渲染的 `#stageTop` 与 `#aiBtn` |
 
 ### 踩坑：两个指标都会骗人
 
