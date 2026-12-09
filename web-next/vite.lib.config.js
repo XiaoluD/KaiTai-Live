@@ -16,6 +16,8 @@ import vue from '@vitejs/plugin-vue'
  *   web/vendor/b-topbar.js    ~3KB
  *   web/vendor/b-sidebar.js   ~6KB
  *   web/vendor/b-stage.js     ~3KB（画面 + 信息条，纯静态骨架）
+ *   web/vendor/b-drawers.js  ~29KB / gzip 6.9KB（六个抽屉，纯静态骨架——
+ *                            体积几乎全是标记本身，stringifyStatic 把它整块内联成一个字符串）
  */
 
 const HERE = import.meta.dirname
@@ -37,6 +39,11 @@ const FACES = {
     entry: 'src/entries/stage.js',
     out: 'b-stage.js',
     source: 'web-next/src/components/Screen.vue + NowBar.vue',
+  },
+  drawers: {
+    entry: 'src/entries/drawers.js',
+    out: 'b-drawers.js',
+    source: 'web-next/src/components/drawers/*.vue（六个抽屉）',
   },
 }
 
