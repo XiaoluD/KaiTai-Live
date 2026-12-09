@@ -582,37 +582,61 @@ body.fs-mode .stage { position: relative; }
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 2px 0 8px;
+  gap: 7px;
+  padding: 2px 2px 8px;
 }
+/* 频道卡片（流行视频 app 惯例 + DESIGN.md 规则3：hover 抬升 2px + accent 描边） */
 .chan {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 10px;
-  border: none;
-  border-radius: var(--r-btn);
-  background: transparent;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
   cursor: pointer;
   text-align: left;
   width: 100%;
-  transition: background .12s;
+  transition: transform .15s ease-out, box-shadow .15s ease-out, border-color .15s ease-out;
 }
-body.compact .chan { padding: 4px 10px; }
-.chan:hover { background: rgba(0,0,0,.05); }
-html[data-theme='dark'] .chan:hover { background: var(--surface-2); }
-.chan.on { background: var(--accent-soft); }
+body.compact .chan { padding: 5px 10px; }
+.chan:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  box-shadow: var(--card-shadow-hover);
+}
+.chan.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--card-shadow-hover);
+}
 .chan.on .nm { color: var(--accent); font-weight: 600; }
+/* 「正在播放」角标（当前播放卡片右上角） */
+.chan.on::after {
+  content: '正在播放';
+  position: absolute;
+  top: -8px; right: 8px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  line-height: 16px;
+  box-shadow: 0 2px 6px rgba(0,0,0,.18);
+}
 .chan img {
   flex: 0 0 auto;
-  width: 38px; height: 26px;
+  width: 48px; height: 32px;
   object-fit: contain;
   border-radius: var(--r-btn);
   /* 台标垫底随主题切换：浅色主题深底、深色主题浅底 */
   background: var(--logo-bg);
   border: 1px solid var(--line-strong);
 }
-body.compact .chan img { width: 30px; height: 20px; }
+body.compact .chan img { width: 40px; height: 26px; }
 .chan .nm {
   flex: 1;
   min-width: 0;
