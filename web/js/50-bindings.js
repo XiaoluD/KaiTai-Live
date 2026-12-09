@@ -281,18 +281,23 @@ function handleShortcut(key) {
    声明依赖更硬的耦合（声明可以晚到，执行不能），也是 22 个脚本顺序敏感的最后来源。
    现在文件名只声明「有什么」，什么时候真的挂上去由 99-boot.js 调用 bindAll() 决定。
    ⚠️ 新增绑定请一律写进本函数，不要再往文件顶层丢执行语句。 */
+/* 搜索输入的唯一处理入口（B 版迁移 P1 抽出，2026-12-09）：
+ * 旧顶栏 DOM 与将来 Vue 顶栏共用这一份逻辑——Vue 换掉 #q 之后旧监听会静默失效，
+ * 所以监听不放匿名函数，谁渲染输入框谁来调 onSearchInput()，节流在这里做。 */
+function onSearchInput() {
+  clearTimeout(qDebounce);
+  qDebounce = setTimeout(() => {
+    renderList();
+    // 节目搜索依赖节目单（EPG，30 分钟内存缓存）：首次搜索时异步拉取，到位后重画一次。
+    // 拉取失败记 epgFail，避免每个按键都重试打爆源站。
+    if ($('q').value.trim() && !state.epg && !epgLoadFailed) {
+      loadEpg().then(() => { if ($('q').value.trim()) renderList(); }).catch(() => { epgLoadFailed = true; });
+    }
+  }, 120);
+}
+
 function bindAll() {
-  $('q').addEventListener('input', () => {
-    clearTimeout(qDebounce);
-    qDebounce = setTimeout(() => {
-      renderList();
-      // 节目搜索依赖节目单（EPG，30 分钟内存缓存）：首次搜索时异步拉取，到位后重画一次。
-      // 拉取失败记 epgFail，避免每个按键都重试打爆源站。
-      if ($('q').value.trim() && !state.epg && !epgLoadFailed) {
-        loadEpg().then(() => { if ($('q').value.trim()) renderList(); }).catch(() => { epgLoadFailed = true; });
-      }
-    }, 120);
-  });
+  $('q').addEventListener('input', onSearchInput);
 
   $('fullscreen').addEventListener('click', toggleFullscreen);
 
