@@ -53,6 +53,9 @@ cd web-next && npm run build:lib      # → web/vendor/b-topbar.js（2.95KB / gz
 - **这一面不引 `style.css`**：顶栏沿用 `web/styles.css` 现成的 `.topbar` 词汇，
   Tailwind 预检搬进线上页面会和旧 reset 打架，留到 P5 换视觉时一起上。
 - **产物必须排在所有 `js/` 之前**（见下方 P1 记录里那条踩坑）。
+- **`web-next/src/App.vue` 里那版顶栏不是迁移对象**：它带 Tailwind/shadcn 视觉，是 P5 的**目标形态**，
+  和已上线的 `TopBar.vue`（沿用 A 版 CSS 词汇）并存。改顶栏结构改 `components/TopBar.vue`，
+  只在 demo 里试视觉才动 `App.vue`——别把 demo 当线上。
 
 ## P1 记录（顶栏，2026-12-09）
 
