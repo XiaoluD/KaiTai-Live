@@ -115,7 +115,7 @@ token 签发契约（`livekit-token.test.js` 直接加载 `server/livekit-token/
 耦合统计可以单独跑，看谁在跟谁互相引用：
 
 ```bash
-node tools/test/coupling.js      # 文件级：32 个文件 / 173 条边 / 0 对双向 / 0 个环
+node tools/test/coupling.js      # 文件级：32 个文件 / 170 条边 / 0 对双向 / 0 个环
 node tools/test/fn-coupling.js   # 函数级：找 2~6 节点的调用环（白名单外的会红）
 ```
 
@@ -140,6 +140,21 @@ node tools/smoke/layer-probe.js
 **取全局符号的坑**：`state` / `bus` / `EV` / `store` 都是顶层 `const`，落在全局词法环境而不是
 `window` 上。`page.evaluate` 会把字符串包进函数里的 `eval`（局部作用域），**看不见这些绑定**；
 必须用 `addScriptTag` 注入 `<script>`（脚本级作用域）把符号桥到 `window.__L`。
+
+### 2.6b 脚本顺序竞态（B 版迁移后必跑）
+
+```bash
+node tools/smoke/sidebar-race.js
+```
+
+`b-sidebar.js` 排在所有 `js/` 之前，侧栏初始化只能「等」`railModel()` 就位。等法写错会变成
+**偶发**故障：`setTimeout(init, 0)` 不保证「所有 `js/` 都执行完」——阻塞脚本**等网络**的空档里
+主线程空闲、定时器照跑，`init` 就可能抢在 `31-sources-ui.js` 与 `32-prefs-domain.js` 之间执行，
+`railModel` 有了、它依赖的 `categoryOrder` 还没有 → `ReferenceError`，侧栏永久停在「加载中…」。
+
+这条测试用 `page.route` 给这两个文件各加 300ms 延迟，把那个空档从毫秒级放大到百毫秒级，
+**旧写法必挂、新写法必过**，不靠碰运气。断言 7 项：分类行仍渲染、pageerror 0、行数/选中态/
+计数行与模型一致。
 
 ### 2.7 一起看音视频链路
 

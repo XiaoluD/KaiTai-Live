@@ -67,9 +67,9 @@ function playChannel(ch, src, auto) {
   recordHistory(aggEntry ? aggEntry.cat : (ch.group || ''), ch.name, ch.url);
   // 重画是界面层的事：只广播「收藏/历史变了」，由 31-sources-ui.js 订阅后重画
   if (state.activeCat === HIS_CAT) bus.emit(EV.prefsChanged, { from: 'playback' });
-  document.querySelectorAll('.chan').forEach((el) => {
-    el.classList.toggle('on', el.dataset.url === ch.url);
-  });
+  // 卡片高亮不再在这里直写 class（2026-12-09 P2）：.chan 上没有 data-url，
+  // 这段原来等于「每切一次台把全部高亮清掉」。现在由 31-sources-ui.js 订阅
+  // channel:changed 后按 state.current 重算列表。
 
   const nowText = ch.name + (ch.group ? ' · ' + ch.group : '');
   $('now').textContent = nowText;

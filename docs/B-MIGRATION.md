@@ -26,7 +26,7 @@
 |---|---|---|
 | P0 ✅ | Vite 工程接通真数据：`/legacy/*` 只读中间件 + M3U 解析 + 分类计数 | 63 台/央视频 30/卫视 33，台标 59/63 加载，无 pageerror |
 | P1 ✅ | 顶栏（品牌 + 居中搜索 + 工具） | `onSearchInput()` 抽出；`sendHeaderControls` 仍能收集到 5 个控件；App 内点击/输入可用 |
-| P2 | 侧栏分类 + 频道卡片 | 卡片数/分类计数/收藏/键盘导航（↑↓ Enter）对齐 A 版 |
+| P2 ✅ | 侧栏分类 + 频道卡片 | 卡片数/分类计数/收藏/键盘导航（↑↓ Enter）对齐 A 版 |
 | P3 | 画面 + 控制条 + 信息条 | mpv 层级（`html.native`）不破；PiP 返回半截的回归用例（`IPTV_PIP_AT`）仍通过 |
 | P4 | 抽屉（设置/录制/预约/EPG/AI/一起看） | 每个抽屉一条冒烟断言；`DRAWER_IDS` 仍由 00-core 单点维护 |
 | P5 | 收口 | 删除 `web/js/*` 中已无人调用的渲染函数；`web-next` 构建产物进 `web/`，`build.sh` 一并打包；A/B 双跑一周后下线 A |
@@ -42,8 +42,13 @@
 ### 一个面怎么落进 web/（P1 起）
 
 ```bash
-cd web-next && npm run build:lib      # → web/vendor/b-topbar.js（2.95KB / gzip 1.26KB）
+cd web-next && npm run build:lib
+#   web/vendor/b-topbar.js   2.95KB / gzip 1.26KB  顶栏
+#   web/vendor/b-sidebar.js  5.93KB / gzip 2.46KB  侧栏：分类 + 卡片 + 页脚计数
 ```
+
+一个 mode 一个面（`--mode topbar` / `--mode sidebar`），`vite.lib.config.js` 里 `FACES` 表登记
+入口 + 产物名 + 源文件，新增一面只加一行。
 
 - **产物提交进仓库**，和 `vendor/livekit-client.umd.js` 同样待遇。`web/` 零构建是硬约束，
   不能要求部署机跑 npm；产物第一行有 banner 写明源文件与重建命令。
@@ -86,6 +91,67 @@ cd web-next && npm run build:lib      # → web/vendor/b-topbar.js（2.95KB / gz
 
 另一个坑：`<img src="./icons/icon-192.png">` 会被 `@vitejs/plugin-vue` 的 transformAssetUrls
 当模块解析，lib 构建直接 `Module not found`。改成 `:src="brandIcon"` 绑运行期字符串。
+
+## P2 记录（侧栏，2026-12-09）
+
+做了什么：`<aside class="rail">` 里的三块（分类行 `#groups`、频道列表 `#list`、页脚 `#count` 等）
+搬进 `web-next/src/components/Sidebar.vue`，`web/index.html` 只留 `<aside class="rail" id="rail"></aside>`。
+这是全站交互最密的一块，所以**算/画彻底分开**：
+
+| 层 | 位置 | 职责 |
+|---|---|---|
+| 算 | `web/js/31-sources-ui.js` 的 `railModel()` / `listModel()` | 纯数据：认识 `state`/EPG/收藏，**不碰 DOM**；顺带写 `state.activeCat` 兜底、写 `state.visibleRows`（与 DOM 同序，键盘切台/数字台号依赖） |
+| 画 | `Sidebar.vue` | 只负责把模型摊成 DOM |
+| 通知 | `bumpSideRender()` / `onSideRender()` | `renderGroups()` / `renderList()` 保留原名但只 bump 版本号——旧代码几十处调用点一行没改 |
+
+**为什么不把 `state` 包成 `reactive()`**：`state` 是旧模块持有的裸对象，包成 Proxy 也观察不到
+旧代码对**原引用**的写入。所以走「版本号 + 订阅」，40 多个模块零改动。
+
+验收（`tools/smoke/sidebar.js`，23 条，全绿）：
+
+| 项 | 结果 |
+|---|---|
+| 分类行文字/计数 | 与 `railModel()` 逐项一致（5 行，含 ★ 收藏 / 最近观看 / 全部频道） |
+| 卡片数 / 顺序 | 与 `listModel()` 一致（30 张），且与 `state.visibleRows` 同序同量 |
+| 选中态 | 恰好 1 个 `.gitem.on`；点卡片起播后恰好 1 个 `.chan.on` |
+| 搜索 | 30 → 输入 `CCTV` → 22 → 清空 → 30；无命中给空态文案 |
+| 收藏 | 分类行计数 0 → 1；取消回 0（`layer-probe.js` 也盯这条链路） |
+| 键盘 | `↓` 换到下一台，`.on` 跟着走 |
+| 密度 | compact 48 → 40 → 48（行高由 CSS 变量驱动，Vue 只管 class） |
+| 进度条 | 28 行有 `pct`，取值 0–100 |
+| 首屏 | `firstChanRenderMs` 138ms（P1 基线 120ms，+15%，阈值 +20%） |
+| pageerror | 0 |
+
+### 踩坑一：`#count` 直写会被下一次 patch 覆盖
+
+`06-sources.js` / `20-pwa-boot.js` 里有 3 处 `$('count').textContent = '聚合所有源…'`（聚合中 /
+未解锁 / 失败）。`#count` 归 Vue 后这些直写会在下一次 patch 被抹掉；而让 domain 层去调 UI 层函数
+又会造出 `06-sources → 31-sources-ui` 的文件级环（单测 `coupling.js` 会红）。
+→ 新增事实事件 `EV.uiCount`（`ui:count`），下层 `bus.emit`，`31-sources-ui.js` 记成
+`__countNote` 交给模型；`renderChannelList()` 用最终计数取代它。**分层契约仍然成立**：
+下层只广播事实，怎么显示归 UI 层决定。
+
+### 踩坑二：不要靠时间猜脚本顺序（真 bug，会偶发）
+
+第一版初始化写的是 `if (typeof railModel === 'function') init(); else setTimeout(init, 0);`。
+本地文件毫秒级加载时看不出问题，跑全量冒烟（7 个 Chrome 连发、静态服务器排队）就偶发：
+`ReferenceError: categoryOrder is not defined`，侧栏永久停在「加载中…」，三套冒烟一起红、单跑又绿。
+
+原因有两层：
+
+1. **`setTimeout(0)` 不保证「所有 `js/` 都执行完」**。阻塞脚本**等网络**的那一小段空档里主线程是
+   空闲的，已到期的定时器照跑 —— 于是 `init` 可能抢在 `31-sources-ui.js` 与 `32-prefs-domain.js`
+   之间执行。
+2. **光判 `railModel` 不够**：它只说明函数本身到位了，它依赖的 `categoryOrder()` / `historyRows()`
+   还在**下一个文件** `32-prefs-domain.js`。
+
+→ 改成「就绪判定 + 确定性信号 + 兜底」：`ready()` 把 `railModel` / `listModel` / `onSideRender` /
+`categoryOrder` 四个一起查；首次没就绪就等 `window load`（所有经典脚本执行完才触发），
+外加 16ms 轮询兜底 + `inited` 幂等闸。
+
+回归断言 `tools/smoke/sidebar-race.js`：给 `31` / `32` 各加 300ms 网络延迟，把那个空档从毫秒级
+放大到百毫秒级 —— **旧写法在这个条件下必挂（实测 0 行 / 停在「加载中…」），新写法必过**。
+已并入 `run-all.sh`。
 
 ## 视觉判定（P0.5，2026-12-09 第一轮）
 

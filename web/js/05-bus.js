@@ -73,6 +73,9 @@ const EV = {
   prefsChanged: 'prefs:changed',       // 收藏或历史变化（{from}）→ 界面重画分类/频道
   settingsChanged: 'settings:changed', // 设置项变化（patch）→ 启动/界面层应用主题·画质·菜单勾选
   uiToast: 'ui:toast',                 // 下层请求一条轻提示（{text}）
+  uiCount: 'ui:count',                 // 下层要求临时改写侧栏计数行（{text}：聚合中/未解锁/失败）
+                                       // 2026-12-09：计数行归 Vue 渲染后，直写 textContent 会被下一次 patch 覆盖，
+                                       // 改成广播事实、由 31-sources-ui 记下来交给模型
   drawerClosed: 'ui:drawerClosed',     // 任一抽屉收起（抽屉 id）；原「恢复画面覆盖层」订阅已退役
   recTasksChanged: 'rec:tasksChanged', // 录制任务/定时规则有变（增删改、tick 派发后）→ 录制抽屉重画
   bookChanged: 'book:changed',         // 预约有变（弹层里删掉一条）→ 预约列表重画

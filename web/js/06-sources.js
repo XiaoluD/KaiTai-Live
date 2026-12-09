@@ -81,7 +81,7 @@ function loadAllSources() {
 }
 
 async function loadAllSourcesOnce() {
-  $('count').textContent = '聚合所有源…';
+  bus.emit(EV.uiCount, { text: '聚合所有源…' });
   const results = await Promise.all(sourcesForAgg().map(async (s) => {
     const meta = { tvgUrl: '', catchup: '', catchupSource: '' };
     try {

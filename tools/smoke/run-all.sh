@@ -13,6 +13,10 @@ echo "== smoke/buttons.js"
 node tools/smoke/buttons.js "$BASE" || FAIL=1
 echo "== smoke/topbar.js（B 版 P1：顶栏归 Vue 后的契约）"
 node tools/smoke/topbar.js "$BASE" || FAIL=1
+echo "== smoke/sidebar.js（B 版 P2：侧栏分类 + 频道卡片归 Vue 后的契约）"
+node tools/smoke/sidebar.js "$BASE" || FAIL=1
+echo "== smoke/sidebar-race.js（P2：脚本顺序竞态，故意延迟 31/32 的加载）"
+node tools/smoke/sidebar-race.js "$BASE" || FAIL=1
 echo "== smoke/layer-probe.js（domain 层 emit → UI 层重画）"
 node tools/smoke/layer-probe.js "$BASE" || FAIL=1
 echo "== smoke/drawer-probe.js（抽屉开关 + 规则引擎 tick）"

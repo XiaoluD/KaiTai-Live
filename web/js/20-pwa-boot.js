@@ -11,7 +11,7 @@ function boot() {
   initApp();
   if (!authPassed()) {
     // 密码门挡在最前：页面其余逻辑不初始化（列表/播放都不加载）
-    $('count').textContent = '未解锁';
+    bus.emit(EV.uiCount, { text: '未解锁' });
     // 放行后做什么由这里决定，不写死在 16-auth 里（否则启动 ↔ 密码门互咬）
     showAuthGate(initApp);
     return;
@@ -39,7 +39,7 @@ async function initApp() {
     builtin.forEach((s) => { if (s.id in builtinEnabled) s.enabled = builtinEnabled[s.id]; });
     stateW.sources(builtin.concat(local.list));
   } catch (err) {
-    $('count').textContent = '配置读取失败';
+    bus.emit(EV.uiCount, { text: '配置读取失败' });
     setOverlay('缺少 sources.json', '请确认 web/sources.json 已随站点一起部署。', true);
     return;
   }
@@ -90,7 +90,7 @@ function renderView() {
   loadAllSources()
     .then(() => bus.emit(EV.sourcesReloaded, { reason: 'boot' }))
     .catch((e) => {
-      $('count').textContent = '聚合失败';
+      bus.emit(EV.uiCount, { text: '聚合失败' });
       try {
         if (nativeBridge) nativeBridge.postMessage({ action: 'jslog', msg: 'renderView/loadAllSources: ' + e.message });
       } catch (_) { /* 网页版无桥 */ }

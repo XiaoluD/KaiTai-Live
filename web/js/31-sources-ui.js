@@ -1,37 +1,48 @@
 'use strict';
-/* ---------- 分类栏 / 频道列表 + 唯一重画入口 ----------
+/* ---------- 侧边栏数据模型 + 唯一重算入口 ----------
  *
  * 2026-12-08 拆分：源管理界面 → 35-source-panel-ui.js，EPG 面板 → 36-epg-ui.js。
- * 本文件留下两件东西：
- *   ① 侧边栏的分类行与频道列表（renderGroups / renderChannelList）
- *   ② 事件订阅编排（文件末尾）：domain 层只管广播事实，这里决定「谁该重画」。
- *      订阅集中在一个地方，才不会出现「加了一处 emit，忘了某处 render」。 */
+ * 2026-12-09（B 版迁移 P2）再拆一层：**算**留在这里，**画**归 Sidebar.vue。
+ *   railModel() / listModel()   纯数据（认识 state / EPG / 收藏，不碰 DOM）
+ *   renderGroups() / renderList()  保留原名，改成"通知重算"（几十处调用点一行不用改）
+ *
+ * 为什么不把 state 包成 reactive：state 是旧模块持有的裸对象，包成 Proxy 也观察不到
+ * 旧代码对原对象的写入（旧代码拿的是原引用）。所以走「版本号 + 订阅」，
+ * 40 多个模块一行都不用动。
+ *
+ * ⚠️ railModel() 会**写** state.activeCat（当前分类不可见时兜底跳转，原本长在 renderGroups
+ * 里）。因此调用顺序有硬要求：先 railModel()，再 listModel()——否则列表按旧分类算。
+ */
 
-/* 侧边栏第二区：分类行（收藏 / 最近观看 / 上游分组 / 全部） */
-function renderGroups() {
-  const box = $('groups');
-  box.innerHTML = '';
+let __sideRev = 0;
+const __sideSubs = new Set();
 
-  const mk = (label, val, n) => {
-    const b = document.createElement('button');
-    b.className = 'gitem' + (state.activeCat === val ? ' on' : '');
-    b.innerHTML =
-      '<span class="gname">' + escapeHtml(label) + '</span>' +
-      '<span class="gn">' + n + '</span>';
-    b.addEventListener('click', () => {
-      stateW.activeCat(val);
-      box.querySelectorAll('.gitem').forEach((x) => x.classList.toggle('on', x === b));
-      renderList();
-    });
-    box.appendChild(b);
-  };
+/* 订阅重算：Vue 侧 onMounted 里订，卸载时退订 */
+function onSideRender(fn) {
+  __sideSubs.add(fn);
+  return () => __sideSubs.delete(fn);
+}
 
-  mk(FAV_CAT, FAV_CAT, state.favs.length);
+function bumpSideRender() {
+  __sideRev++;
+  __sideSubs.forEach((fn) => {
+    try { fn(__sideRev); } catch (e) { console.error('[sidebar] 重算订阅者抛错', e); }
+  });
+}
+
+/* 计数行的「非列表口径」文案：聚合中 / 未解锁 / 聚合失败……
+ * 2026-12-09 起 #count 由 Vue 渲染，旧代码直写 textContent 会被下一次 patch 覆盖，
+ * 所以下层改成广播 ui:count 事实，这里记下来交给模型（订阅在文件末尾）。
+ * renderChannelList() 会把 note 清掉，用最终计数取代它。 */
+let __countNote = null;
+
+/* ---------- 分类行模型 ---------- */
+function railModel() {
+  const items = [];
+  const favOnly = !!settings.favOnly;
   // 「只看收藏」开着时，分类行数字要跟着过滤 —— 否则出现「写着最近观看 13、
   // 点进去只有 3 条」的矛盾（2026-11-30 用户反馈的正是这个）
-  const favOnly = !!settings.favOnly;
   const nOf = (list) => list.filter((a) => !favOnly || isFav(a.cat, a.name)).length;
-  mk(HIS_CAT, HIS_CAT, nOf(historyRows()));
 
   const order = categoryOrder();
   // 一次算出所有分类的「按当前过滤口径可见的条数」，选中态兜底和画行都用这一份
@@ -41,26 +52,33 @@ function renderGroups() {
   // 当前分类不可见就跳到第一个还有内容的分类。两种情况会踩到：
   // ① 源被删/停用，分类整个没了；②「只看收藏」开着，把这分类过滤成 0 条。
   // 不跳的话界面会出现「分类行里找不到选中项、列表又是空的」，用户看不出为什么。
+  // ⚠️ 2026-12-09（P2）：必须加「已经聚合出内容」这个前提。Vue 版会在聚合完成前
+  // 先算一次模型（它要在 boot 之前就把 DOM 立起来），那时 counts 全是 0，
+  // 按原逻辑会把默认的「央视频」直接清成空串 —— 首屏变成「全部频道 61 个」。
   const isRealCat = state.activeCat && state.activeCat !== FAV_CAT && state.activeCat !== HIS_CAT;
-  if (isRealCat && !(counts.get(state.activeCat) > 0)) {
+  if (isRealCat && state.aggregated.length && !(counts.get(state.activeCat) > 0)) {
     stateW.activeCat(order.find((c) => counts.get(c) > 0) || '');
   }
 
+  const push = (label, val, n) => items.push({ label, val, n, on: state.activeCat === val });
+  push(FAV_CAT, FAV_CAT, state.favs.length);
+  push(HIS_CAT, HIS_CAT, nOf(historyRows()));
   order.forEach((c) => {
     const n = counts.get(c) || 0;
-    if (n > 0) mk(c, c, n);
+    if (n > 0) push(c, c, n);
   });
-  mk('全部频道', '', nOf(state.aggregated));
+  push('全部频道', '', nOf(state.aggregated));
+  return items;
 }
 
-/* 列表渲染统一入口：播放源视图已移除（2026-11-30），只走跨源聚合的频道列表 */
-function renderList() {
-  return renderChannelList();
-}
-
-function renderChannelList() {
-  const q = $('q').value.trim().toLowerCase();
+/* ---------- 频道卡片模型 ---------- */
+/* qRaw 由调用方传（Vue 侧从 #q 读）。返回 { rows, countText }，
+   顺手把 state.visibleRows 填成与 DOM 同序 —— 键盘切台/数字台号读的就是它，写归属不变。 */
+function listModel(qRaw) {
+  const qText = String(qRaw == null ? '' : qRaw).trim();
+  const q = qText.toLowerCase();
   const cat = state.activeCat;
+
   let rows;
   if (cat === HIS_CAT) {
     rows = historyRows();
@@ -86,7 +104,7 @@ function renderChannelList() {
   // 节目搜索（2026-12-01）：频道名没命中的频道，再按节目单搜节目名。
   // 口径：正在播 + 之后开播的节目（stop > now），取每个频道最近一条命中；
   // 频道名命中的排前面，节目命中的追加在后，meta 行显示「HH:MM 节目名」。
-  let progHits = [];
+  const progHits = [];
   if (q && state.epg) {
     const nameHit = new Set(rows.map((a) => a.cat + '|' + a.name));
     const pool = state.aggregated.filter((a) => {
@@ -105,123 +123,85 @@ function renderChannelList() {
     }
   }
 
-  const box = $('list');
-  const frag = document.createDocumentFragment();
-  stateW.visibleRows([]);
+  const out = [];
+  const visibleRows = [];
+  const nowTs = Date.now();
 
-  // 行构建：频道名命中与节目命中共用（metaOverride = 节目搜索时显示命中的节目信息）
-  const buildRow = (a, metaOverride) => {
+  // 行构建：频道名命中与节目命中共用（override = 节目搜索时显示命中的节目信息）
+  const pushRow = (a, override) => {
     const pick = pickDefaultItem(a);
-    state.visibleRows.push({ ch: pick.ch, src: pick.src });
-    const playing = state.current && a.items.some((it) => it.ch.url === state.current.url);
-
-    const btn = document.createElement('button');
-    btn.className = 'chan' + (playing ? ' on' : '');
-
-    const img = document.createElement('img');
-    img.alt = '';
-    img.loading = 'lazy';
-    img.referrerPolicy = 'no-referrer';
-    img.style.visibility = 'hidden';
-    img.addEventListener('load', () => { img.style.visibility = 'visible'; });
-    // 高清台标加载失败时回退到源里带的 logo
-    img.addEventListener('error', () => {
-      if (a.fallbackLogo && img.dataset.stage !== 'fb') {
-        img.dataset.stage = 'fb';
-        img.src = a.fallbackLogo;
-      } else {
-        img.style.visibility = 'hidden';
-      }
+    const np = state.epg ? nowProgram(pick.ch) : null;
+    let pct = null;
+    let meta = override || a.cat;
+    if (!override && np && np.stop > np.start) {
+      pct = Math.max(0, Math.min(100, ((nowTs - np.start) / (np.stop - np.start)) * 100));
+      meta = np.title + '  ' + hm(np.start) + '–' + hm(np.stop);
+    }
+    visibleRows.push({ ch: pick.ch, src: pick.src });
+    out.push({
+      key: (override ? 'p|' : 'c|') + a.cat + '|' + a.name,
+      name: a.name,
+      cat: a.cat,
+      logo: a.logo || '',
+      fallback: a.fallbackLogo || '',
+      playing: !!(state.current && a.items.some((it) => it.ch.url === state.current.url)),
+      fav: isFav(a.cat, a.name),
+      meta,
+      pct,
+      ch: pick.ch,
+      src: pick.src,
     });
-    if (a.logo) img.src = a.logo;
-
-    const col = document.createElement('div');
-    col.className = 'col';
-    const nm = document.createElement('div');
-    nm.className = 'nm';
-    nm.textContent = a.name;
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-    meta.textContent = metaOverride || a.cat;   // 默认显示分类；节目命中显示「HH:MM 节目名」
-    // 「正在播」进度条（IPTVnator 式规范行）：EPG 命中时显示，秒级宽度由 ticker 维护
-    const progWrap = document.createElement('div');
-    progWrap.className = 'prog';
-    progWrap.hidden = true;
-    const progFill = document.createElement('div');
-    progFill.className = 'prog-fill';
-    progWrap.appendChild(progFill);
-    col.append(nm, meta, progWrap);
-
-    // 收藏星标
-    const fav = isFav(a.cat, a.name);
-    const star = document.createElement('span');
-    star.className = 'fav' + (fav ? ' on' : '');
-    star.textContent = fav ? '★' : '☆';
-    star.title = fav ? '取消收藏' : '收藏';
-    star.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      toggleFav(a.cat, a.name);
-    });
-
-    btn.append(img, col, star);
-    btn._row = { ch: pick.ch, cat: a.cat, meta, progWrap, progFill, override: !!metaOverride };
-    if (state.epg) applyNowProgram(btn);   // EPG 已就绪则渲染时直接填当前节目
-    btn.addEventListener('click', () => playChannel(pick.ch, pick.src));
-    frag.appendChild(btn);
   };
 
-  rows.forEach((a) => buildRow(a, ''));
+  rows.forEach((a) => pushRow(a, ''));
   // 节目命中的频道追加在频道名命中之后（同频道不重复：nameHit 已排除）
   for (const { a, hit } of progHits) {
-    const on = hit.start <= Date.now();
-    buildRow(a, (on ? '正在播 ' : '即将播 ') + hm(hit.start) + ' ' + hit.title);
+    const on = hit.start <= nowTs;
+    pushRow(a, (on ? '正在播 ' : '即将播 ') + hm(hit.start) + ' ' + hit.title);
   }
 
-  box.innerHTML = '';
-  box.appendChild(frag);
+  stateW.visibleRows(visibleRows);
 
   // 一条都没有时把原因说清楚。最常见的是「只看收藏」开着、当前分类里一个收藏的台都没有，
   // 光看「显示 0 / 667」完全猜不到为什么（2026-11-30 用户就是这么被卡住的）
+  let countText;
   if (!rows.length && settings.favOnly && cat !== FAV_CAT) {
-    $('count').textContent = '只看收藏已开，当前分类没有收藏的台 · 共 ' + state.aggregated.length + ' 个频道';
+    countText = '只看收藏已开，当前分类没有收藏的台 · 共 ' + state.aggregated.length + ' 个频道';
   } else if (!rows.length && q && !progHits.length) {
-    $('count').textContent = '没有匹配「' + $('q').value.trim() + '」的频道或节目';
+    countText = '没有匹配「' + qText + '」的频道或节目';
   } else if (q && progHits.length) {
-    $('count').textContent = '频道 ' + rows.length + ' · 节目匹配 ' + progHits.length + '（正在播/即将播）';
+    countText = '频道 ' + rows.length + ' · 节目匹配 ' + progHits.length + '（正在播/即将播）';
   } else {
-    $('count').textContent =
-      '显示 ' + rows.length + ' / ' + state.aggregated.length + ' 个频道';
+    countText = '显示 ' + rows.length + ' / ' + state.aggregated.length + ' 个频道';
   }
 
-  const cur = box.querySelector('.chan.on');
-  if (cur) cur.scrollIntoView({ block: 'nearest' });
-
-  startProgTicker();   // 频道行「正在播」分钟级刷新（幂等，只起一个）
+  return { rows: out, countText: __countNote || countText };
 }
 
-function applyNowProgram(btn) {
-  const r = btn && btn._row;
-  if (!r) return;
-  const np = nowProgram(r.ch);
-  if (np) {
-    const now = Date.now();
-    const pct = Math.max(0, Math.min(100, ((now - np.start) / (np.stop - np.start)) * 100));
-    r.progWrap.hidden = false;
-    r.progFill.style.width = pct.toFixed(1) + '%';
-    if (!r.override) r.meta.textContent = np.title + '  ' + hm(np.start) + '–' + hm(np.stop);
-  } else {
-    r.progWrap.hidden = true;
-    if (!r.override) r.meta.textContent = r.cat;
-  }
+/* ---------- 重算入口（名字与调用点全部保留） ---------- */
+function renderGroups() {
+  bumpSideRender();
 }
 
+/* 列表渲染统一入口：播放源视图已移除（2026-11-30），只走跨源聚合的频道列表 */
+function renderList() {
+  return renderChannelList();
+}
+
+function renderChannelList() {
+  __countNote = null;   // 列表重画 → 用最终计数取代"聚合中/失败"这类临时文案
+  bumpSideRender();
+}
+
+/* 30s 一轮：节目换场、进度条推进。
+ * 原来是直接改每个 .chan 里 .prog-fill 的 width；现在只 bump 版本号，
+ * 由 Sidebar 重算 pct —— .prog-fill 带 transition，视觉上仍是连续推进。 */
 function startProgTicker() {
   if (window.__progTimer) return;
-  const tick = () => {
-    document.querySelectorAll('#list .chan').forEach(applyNowProgram);
+  window.__progTimer = setTimeout(function tick() {
+    bumpSideRender();
     window.__progTimer = setTimeout(tick, 30000);
-  };
-  tick();
+  }, 30000);
 }
 
 
@@ -239,6 +219,20 @@ bus.on(EV.sourcesReloaded, () => {
 bus.on(EV.prefsChanged, () => {
   renderGroups();
   renderList();
+});
+
+/* 切台后重算列表：卡片高亮（.on）与「正在播」节目都变了。
+ * 2026-12-09（P2）：原来这段逻辑在 40-playback 里 querySelectorAll('.chan') 直写 class，
+ * 而 .chan 上没有 data-url，等于每切一次台把所有高亮清掉、谁都不亮。
+ * 迁移后按 state.current 重算，这段直写在 40-playback 里已删除。 */
+bus.on(EV.channelChanged, () => {
+  bumpSideRender();
+});
+
+/* 下层要求临时改写计数行（聚合中/未解锁/失败）：只更新文案，不动列表 */
+bus.on(EV.uiCount, (p) => {
+  __countNote = (p && p.text) || null;
+  bumpSideRender();
 });
 
 bus.on(EV.uiToast, (p) => {

@@ -110,6 +110,7 @@ test('index.html 引用的 vendor 产物都在仓库里（构建物必须提交�
   const html = fs.readFileSync(path.join(JS_DIR, '..', 'index.html'), 'utf8');
   const refs = [...html.matchAll(/<script src="\.\/vendor\/([\w.-]+\.js)"/g)].map((m) => m[1]);
   assert.ok(refs.includes('b-topbar.js'), 'index.html 没引入顶栏产物 b-topbar.js');
+  assert.ok(refs.includes('b-sidebar.js'), 'index.html 没引入侧栏产物 b-sidebar.js');
   const vendorDir = path.join(JS_DIR, '..', 'vendor');
   const missing = refs.filter((f) => !fs.existsSync(path.join(vendorDir, f)));
   assert.deepStrictEqual(missing, [], '引用了不存在的 vendor 产物：' + missing.join(','));
@@ -119,12 +120,23 @@ test('index.html 引用的 vendor 产物都在仓库里（构建物必须提交�
   const at = (p) => html.indexOf('<script src="./' + p + '"></script>');
   const atVue = at('vendor/vue.runtime.global.prod.js');
   const atBar = at('vendor/b-topbar.js');
+  const atSide = at('vendor/b-sidebar.js');
   const atBoot = at('js/99-boot.js');
   const firstJs = Math.min(...[...html.matchAll(/<script src="\.\/js\/[\w.-]+\.js"><\/script>/g)].map((m) => m.index));
-  assert.ok(atVue > 0 && atBar > 0 && atBoot > 0, '三个关键脚本标签没找全');
+  assert.ok(atVue > 0 && atBar > 0 && atSide > 0 && atBoot > 0, '关键脚本标签没找全');
   assert.ok(atVue < atBar, 'Vue 运行时必须排在 b-topbar.js 之前');
-  assert.ok(atBar < firstJs, 'b-topbar.js 必须排在所有 js/ 之前（顶层绑定的文件等不了 bindAll）');
-  assert.ok(atBar < atBoot, 'b-topbar.js 必须排在 99-boot.js 之前');
+  assert.ok(atBar < atSide, '顶栏产物排在侧栏产物之前（先出顶栏，搜索框才先就位）');
+  assert.ok(atSide < firstJs, '迁移产物必须排在所有 js/ 之前（顶层绑定的文件等不了 bindAll）');
+  assert.ok(atSide < atBoot, '产物必须排在 99-boot.js 之前');
+});
+
+test('侧栏只有一处标记源：aside#rail 为空，旧容器 id 不许再出现', () => {
+  const html = fs.readFileSync(path.join(JS_DIR, '..', 'index.html'), 'utf8');
+  assert.ok(/<aside class="rail" id="rail">\s*<\/aside>/.test(html),
+    'aside#rail 不是空的——侧栏标记应当只存在于 Sidebar.vue，留影子标记＝两套 DOM');
+  const leaked = ['groups', 'list', 'count', 'updStatus', 'updSourcesBtn', 'settingsBtn', 'catTitle']
+    .filter((id) => html.includes('id="' + id + '"'));
+  assert.deepStrictEqual(leaked, [], 'index.html 里又出现了侧栏容器的静态标记：' + leaked.join(','));
 });
 
 test('顶栏只有一处标记源：index.html 里不许再出现顶栏控件的静态标记', () => {

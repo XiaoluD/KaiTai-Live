@@ -64,19 +64,38 @@ window.__L.ok = true;
   ok(wired.evs === 'prefs:changed,ui:toast', '新事件名正确', wired.evs);
 
   // 1) 收藏 → prefs:changed → 分类行重画
-  const fav = await L(`(() => {
+  //
+  // ⚠️ P2（2026-12-09）后 renderGroups() 不再同步重建 DOM：它只把 Vue 的版本号 ref 置脏，
+  // 真正的 patch 在 nextTick（微任务）里。所以这里**必须让出一个宏任务**再读 DOM，
+  // 否则读到的是上一帧 —— 不是链路坏了。断言本身不放松，反而更严：
+  // 「收藏」分组行是**恒在**的（空的时候也画 0 条），所以「出现 ★ 收藏」永远为真、等于没验。
+  // 改成直接读那一行 `.gn` 的计数，要求 0 → 1。
+  const fav = await L(`(async () => {
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    // 收藏分组行恒在，读它的计数才是有效证据
+    const favN = () => {
+      const btn = Array.from(document.querySelectorAll('#groups .gitem')).find((el) => {
+        const n = el.querySelector('.gname');
+        return n && n.textContent === ${JSON.stringify('★ 收藏')};
+      });
+      return btn ? btn.querySelector('.gn').textContent : null;
+    };
     const a = L.state.aggregated[0];
     if (!a) return { err: 'no aggregated' };
     L.state.favs.length = 0;
     L.renderGroups();
+    await tick();
     const before = document.getElementById('groups').textContent;
+    const beforeN = favN();
     L.toggleFav(a.cat, a.name);
-    return { name: a.name, cat: a.cat, before, after: document.getElementById('groups').textContent,
+    await tick();
+    return { name: a.name, cat: a.cat, before, beforeN, afterN: favN(),
+             after: document.getElementById('groups').textContent,
              favs: Array.from(L.state.favs) };
   })()`);
   ok(!fav.err, '有可收藏的频道', fav.name ? fav.cat + ' / ' + fav.name : '(无)');
   ok(fav.before !== fav.after, '收藏后分类行被重画（prefs:changed 生效）');
-  ok(fav.after.includes('★ 收藏'), '分类行出现收藏分组');
+  ok(fav.beforeN === '0' && fav.afterN === '1', '收藏分组计数 0 → 1', fav.beforeN + ' → ' + fav.afterN);
   ok(fav.favs && fav.favs.length === 1, '收藏条目写入 state.favs', fav.favs && fav.favs.join(','));
 
   // 2) 取消收藏 → 计数回 0
