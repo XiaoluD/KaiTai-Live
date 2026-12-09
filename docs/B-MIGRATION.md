@@ -30,7 +30,7 @@
 | P3 ✅ | 画面 + 控制条 + 信息条 | mpv 层级（`html.native`）不破；PiP 返回半截的回归用例（`IPTV_PIP_AT`）仍通过 |
 | P4 ✅ | 抽屉（设置/录制/预约/EPG/AI/一起看） | 六个抽屉结构逐节点与改造前基线一致（372 个元素）；`DRAWER_IDS` 仍由 00-core 单点维护 |
 | P5a ✅ | 主题层落地：`web-next/src/theme/theme.css` → `web/vendor/b-theme.css`（token + 顶栏）；`styles.css` 交还顶栏外观 | 顶栏 58 个元素位形（浅色+深色）计算样式与 `af73bb9` **0 处差异**；`theme-wiring.test.js` 6 例绿 |
-| P5b | 侧栏 / 信息条 / 抽屉同一套做法搬进主题层 | 每面都先跑 `topbar-style.js --against` 证明零变化，再合入；采完基线换成该面的 fixture |
+| P5b ✅ | 侧栏 / 信息条 / 抽屉同一套做法搬进主题层 | 三面 2323 个元素位形（浅色+深色）与 `3aabd7a` **0 处差异**；`topbar-style.js` 通用化成 `face-style.js`；`theme-wiring.test.js` 8 例绿 |
 | P5c | 删 `styles.css` 对应规则、A 版词汇表退场、`App.vue` 的目标视觉逐面接真实状态 | `styles.css` 只剩布局/响应式；`--fs-*`/`--bg` 那套旧名全站零引用 |
 
 ## 工程约定
@@ -363,6 +363,109 @@ OK   dark：29 个元素 → 0 处差异
 `mac-app/build.sh` 另加了 vendor 清单比对：`<link href="./vendor/b-theme.css">` 404 **不报错**，
 页面只是少了 token 与顶栏外观——顶栏还在（布局在 `styles.css`），颜色字号退回默认，
 看起来像「主题设置没生效」。这类漏打包只能靠清单比出来。
+
+## P5b 记录（侧栏 + 控制条/信息条 + 六个抽屉，2026-12-10）
+
+P5a 把「顶栏」这一面试通了，P5b 是把同一套做法铺到剩下三面，一次性搬完：
+**侧栏 57 条 + 控制条/信息条 43 条 + 六个抽屉 242 条 + 增量补漏 18 条 = 360 条规则**，
+`web/styles.css` 从 1954 行瘦到 793 行，留下的只有布局（`.topbar`/`.stage`）、reset、
+画面契约（`.screen`/`.overlay`）、壳层（`.scrim`/`.toast`/`#authGate`/`#chanOsd`）、
+画面下方那块 `#epg` 面板（`.epg-tl`/`.tl-*`）和一起看浮层（`#watchBar`/`#watchFloat`/`#watchFilm`）。
+
+### 判据：计算样式逐元素快照，不是结构快照
+
+`drawers-shape.js` 比的是结构（节点 / id / class / 文本）。搬样式时标记一个不动，
+结构快照**看不见任何风险**——风险全在「值搬错了」「某条规则被别的规则盖住了」，
+只有逐元素比 `getComputedStyle` 能兜住。所以把 `topbar-style.js` 通用化成
+`tools/smoke/face-style.js`，一面一 fixture、一面多步骤（六个抽屉要一个个打开）。
+
+| 面 | 元素数（每主题） | 步骤 |
+|---|---|---|
+| `rail` | 274 | 侧栏一次采完（分类行 / 频道卡片 / 页脚计数） |
+| `now` | 25 + 27 | `#nowbar` 与 `.playbar` 分开采（两者共用 `.ctl`/`.volwrap` 一族） |
+| `drawers` | 182 / 127 / 91 / 28 / 1514 / 55 | settings / rec / book / ai / epggrid / watch |
+
+### 必须冻结墙上时间
+
+节目指南的时间轴按「现在」排布，正在播的进度条按当前时刻算宽度。两次测量只要隔几分钟，
+位置就差几像素——第一版没冻时钟，2010 个元素刷出上千条假红。
+
+```js
+await page.clock.setFixedTime(new Date('2026-12-10T01:30:00+08:00'));
+```
+
+**不能用 `page.clock.install()`**：那会把 `setTimeout` 一起冻住，App 的渲染轮询不跑，闸门直接空转。
+
+### 验收
+
+```
+$ node tools/smoke/face-style.js --face rail      → 274 × 2 元素，0 处差异
+$ node tools/smoke/face-style.js --face now       → (25 + 27) × 2，0 处差异
+$ node tools/smoke/face-style.js --face drawers   → 1997 × 2，0 处差异
+```
+
+fixture 全部由 `git worktree add /tmp/kt-p5b 3aabd7a` 跑 `--write` 采（真正改造前的代码），
+所以「0 处差异」的含义是 **P5b 前后零变化**，不是「自己和自己比」。
+
+另做了一次 **P5c 预演**：临时把 A 版 `styles.css` 里的 `--surface-2` / `--accent-weak` / `--warn`
+三行注释掉（模拟 P5c 删旧 token），三面重跑仍 **0 处差异**——证明这几面已经完全不靠 A 版兜底。
+
+| 项 | 结果 |
+|---|---|
+| 三面元素位形（浅色 + 深色） | 2323 × 2 = 4646，差异 **0 处** |
+| `b-theme.css` 体积 | 17.09KB → **51.65KB / gzip 9.83KB**（utilities 还是那一份，增量全在搬迁的规则上） |
+| `styles.css` | 1954 → **793 行**（-59%） |
+| `theme-wiring.test.js` | **8 例**全绿（新增「不借旧名」；退场断言从顶栏扩到三面根类） |
+| `b-visual.lint.js` | 裸 hex **0**（之前 7） |
+
+### 踩坑
+
+1. **搬完没重建产物 → 2998 处差异**。`web/vendor/b-theme.css` 还是旧的，症状是
+   `catTitle.height 34.5 → 21`、分类行位置全乱。改完 `theme.css` **必须** `npm run build:theme`。
+   这也说明「产物新鲜」那条断言为什么必须存在——它是唯一能拦住「改了源码忘了构建」的东西。
+2. **`--danger: var(--danger)` 是 A 版的自引用 bug**（CSS 变量环 → 无效值）。直接给 B 版浅色
+   补一个真值会改变浅色下的实心红（`.src-del.armed` / `.eg-ic[data-act=rec]`）。
+   → B 版浅色**也不定义** `--color-danger`，只在深色给值，并加断言钉住这个语义；修真值留给 P5c。
+3. **`b-visual.lint.js` 报 7 处裸 hex，抓到一类真隐患**（见下条）。
+4. **`var(--accent, #4084ff)` 这种「旧名 + 写死 fallback」是最阴的一类**：B 版页面同时加载
+   `styles.css` 和 `b-theme.css`，A 版的 `:root` 还在，`--accent` 有值 → fallback 不生效 →
+   **视觉完全正确、计算样式闸门也是绿的**。等 P5c 删掉 A 版 `:root`，同一行会静悄悄回落到
+   那个写死的蓝 `#4084ff`，症状是「一起看抽屉建房后，邀请码从橙变蓝」，而且只有点进那个
+   路由才看得见。P5b 搬抽屉时正是这么留了 14 处（`--surface-2` ×6 / `--accent-weak` ×4 /
+   `--accent` ×4 / `--warn` ×1）。→ 全部换成 `--color-*` 新名，**并把「theme.css 不许引用
+   A 版 token 名」写成断言**：这条靠人记不住，靠计算样式也抓不到。
+5. **跨面共用的词汇会被分类脚本整块跳过**：`.epg-day-label` 长在画面下方那块 `#epg` 面板里
+   （不属三面），但 EPG 网格抽屉的 `#egDayLabel` 复用了同一个 class。按「面成员表」分类时它
+   整个被归为 skip，抽屉的日期胶囊就一直靠 A 版供样式。**P5c 预演时才暴露**（深色下背景从
+   `rgba(255,122,84,.15)` 掉成 `rgba(64,132,255,.08)`）。→ 单条迁进主题层，A 版留注释说明去向。
+   判据：**一个 class 只要有一个使用者属于已接管的面，它就必须归主题层**。
+6. **通用件判定过宽会漏搬**：第一版 `GLOBAL.has(cls)` 用「任一 class 命中」，导致
+   `.rec-quick .btn` 这类被本面根类圈住的规则被当成通用件跳过（漏了 17 条）。改成只看**首个** class。
+7. **`box-sizing` preflight 断言误报**：`.rec-rule-add > *` 是 A 版本来就在的组件规则，不是
+   preflight。判据改成「selector 全是通配符/伪元素」才算 reset。
+8. **`norm()` 把 `0.10` 与 `0.1` 判成不同值**（`--player-shadow` 假红）→ 用 `Number()` 归一每个小数。
+
+### 搬迁脚本（不入库）
+
+分类与搬迁是两个一次性的 `/tmp` 脚本，套路记下来给 P5c 复用：
+
+1. `classify.js`：读 `styles.css` 的顶层规则，按「面成员 class/id 表 + `GLOBAL` 通用件 + `ALLOW_CTX`」
+   分到 `rail`/`now`/`drawers`/`skip`/`unknown`，输出行号区间到 `plan.json`。
+2. `migrate.js`：按区间整段搬（保序、保缩进），顺手把 `var(--old)` 换成 `var(--color-*)`，
+   遇到没登记的 token 直接抛错——**宁可中断，不许猜**。
+
+★ 每次搬之前**重跑 `classify.js`**：`plan.json` 里的行号一旦过期，`migrate.js` 会拿错段落
+（报「行号对不上」就是它在自保）。
+
+### 新增闸门
+
+| 文件 | 作用 | 接入 |
+|---|---|---|
+| `tools/smoke/face-style.js` | 通用逐面计算样式快照（`--face rail\|now\|drawers`，`--write` 采基线 / `--against` 跨版本比） | `tools/smoke/run-all.sh` |
+| `tools/test/fixtures/face-style-{rail,now,drawers}.json` | 三面基线（180KB / 274 元素等） | 上面那个工具读 |
+
+`topbar-props.js` 现在是**四份快照共用**的比对口径（`STRICT` 25 条严格 + `LOOSE` 5 条 ±1px），
+加属性只改这一处。
 
 ## 视觉判定（P0.5，2026-12-09 第一轮）
 

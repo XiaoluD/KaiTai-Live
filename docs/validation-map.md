@@ -32,7 +32,7 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 | 新增/改菜单项 | §2.5 `menu-wiring.js` + `IPTV_MENU_ACT=1` 端到端 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
 | 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 闸门是「双向依赖 = 0 对」，出现任何一对都会红 |
 | 抽屉开关 / 录制规则 tick / 预约写盘 | §2.5 `drawer-probe.js` + 手检：开抽屉时画面层收起、关抽屉恢复 | 浏览器下无原生桥，覆盖层恢复要手检 |
-| 视觉 / 主题层（`web-next/src/theme/`、`web/vendor/b-theme.css`、`web/styles.css` 的搬家） | §2.5 `theme-wiring.test.js` + §2.6e 顶栏样式快照 + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用 |
+| 视觉 / 主题层（`web-next/src/theme/`、`web/vendor/b-theme.css`、`web/styles.css` 的搬家） | §2.5 `theme-wiring.test.js` + §2.6e 顶栏样式快照 + §2.6f 逐面快照（侧栏 / 信息条 / 六个抽屉）+ 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用 |
 | 拆文件 / 挪函数（再平衡） | §2.5 全部 + `coupling.js` + `fn-coupling.js` | 文件级要 0 对；函数级环要在白名单里且写明原因 |
 | mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |
 | 发版前 | §2.9 冒烟全量 + 双 tag + release 资产核对 | |
@@ -265,6 +265,42 @@ node tools/smoke/topbar-style-app.js                        # 真机（WKWebView
 真踩到的坑：品牌名字号按 token 名字近义选了 `--text-brand`（17px），而 A 版那里是字面 14px
 （`--fs-brand` 是设置面板标题用的）——第一次比对报 18 处差异，`brand` 宽 86.56 → 98.69。
 **token 名字像不等于语义相同，逐元素比对是唯一能发现它的办法。**
+
+### 2.6f 逐面计算样式快照（B 版 P5b 起）
+
+`topbar-style.js` 只认顶栏，P5b 把它通用化成 `face-style.js`：一面一 fixture、一面可多步骤。
+
+```bash
+node tools/smoke/face-style.js --face rail                  # 侧栏（分类行 / 频道卡片 / 页脚计数）
+node tools/smoke/face-style.js --face now                   # 播放信息条 + 控制条
+node tools/smoke/face-style.js --face drawers               # 六个抽屉，逐个打开后采
+node tools/smoke/face-style.js --face drawers --write       # 故意改视觉后重采基线（慎用）
+node tools/smoke/face-style.js --face rail --against http://127.0.0.1:39118   # 与另一份代码 A/B 比
+```
+
+| 面 | 元素数 / 主题 | fixture |
+|---|---|---|
+| `rail` | 274 | `face-style-rail.json`（180KB） |
+| `now` | 25（`#nowbar`）+ 27（`.playbar`） | `face-style-now.json` |
+| `drawers` | settings 182 / rec 127 / book 91 / ai 28 / epggrid 1514 / watch 55 | `face-style-drawers.json` |
+
+口径与顶栏那份完全同源：属性表在 `tools/smoke/topbar-props.js` 单点维护（`STRICT` 25 条严格相等、
+`LOOSE` 5 条 ±1px），三份 fixture 共用；元素身份 = `id`，没 id 用「序号 + tag + 第一个 class」。
+
+⚠️ **必须冻住墙上时间**，否则每次跑结果都不一样：
+
+```js
+await page.clock.setFixedTime(new Date('2026-12-10T01:30:00+08:00'));
+```
+
+EPG 时间轴按「现在」排布、正在播的进度条按当前时刻算宽度，两次测量隔几分钟就漂几像素
+（没冻的第一版：2010 个元素刷出上千条假红）。但**不能用 `page.clock.install()`**——那会连
+`setTimeout` 一起冻住，App 的渲染轮询不跑，闸门空转。
+
+★ **P5c 预演法**：拿不准某面是否还在借 A 版 `:root` 兜底时，把 `styles.css` 里那几行旧 token
+（`--surface-2` / `--accent-weak` / `--warn`）临时注释掉再跑一遍该面——**应该仍然 0 处差异**。
+2026-12-10 就是这么抓出 `.epg-day-label`（画面侧 `#epg` 面板与 EPG 网格抽屉共用同一个 class，
+分类脚本按「面成员表」把它整块跳过了，深色下背景会从 `rgba(255,122,84,.15)` 掉成写死的蓝）。
 
 ### 2.7 一起看音视频链路
 
