@@ -25,6 +25,10 @@
   } catch (e) { /* 探测失败按网页端处理 */ }
 })();
 </script>
+<!-- B 版主题层（P5）：token + 已接管的面的规则，产物由 cd web-next && npm run build:theme 生成。
+     必须排在 styles.css **之前**：两个文件都是无层样式，后者覆盖前者；窄屏媒体查询
+     （.top-search-wrap 改回整行铺满）还留在 styles.css 里，主题层若排在后面会把它盖掉。 -->
+<link rel="stylesheet" href="./vendor/b-theme.css">
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>

@@ -1,0 +1,182 @@
+/* B 版主题层（P5 起）：编译成 web/vendor/b-theme.css，和 b-*.js 同样提交进仓库。
+ *
+ * 为什么是一份 CSS 产物而不是 runtime 注入：web/ 必须零构建可双击打开，
+ * 所以主题也只能是「构建期定稿、运行期只读」的文件。
+ *
+ * 不引 preflight：web/styles.css 已经有一套 reset（`* { margin:0; padding:0 }` 等），
+ * 两份 reset 会互相覆盖，症状是「某个面突然塌了」。这里只要 token + utilities，
+ * reset 仍然由 A 版那份负责，直到 P5 把面一个个搬完。
+ *
+ * 迁移节奏（一面一面搬，每面都用计算样式逐元素对比证明零变化）：
+ *   P5a 顶栏 ✅  ← 本文件目前只接管这一面
+ *   P5b 侧栏 / 信息条 / 抽屉
+ *   P5c 删 styles.css 里对应规则，A 版词汇表退场
+ */
+
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* ---------- Token：与 A 版 styles.css :root 逐值相同（先等价搬迁，换皮另说） ----------
+   命名走 --color-*，这样 Tailwind 的 bg-surface / text-ink-2 这些工具类能直接用，
+   手写 CSS 也能用 var(--color-surface)，一套值两个出口。 */
+@theme {
+  --color-bg: #f5f5f7;
+  --color-surface: #ffffff;
+  --color-surface-2: #f0f0f3;
+  --color-line: #e3e5ea;
+  --color-line-strong: #d2d5dc;
+  --color-ink: #1d1d1f;
+  --color-ink-2: #6e6e73;
+  --color-ink-3: #737378;
+  --color-brand: #c94a08;
+  --color-on-brand: #ffffff;
+  --color-brand-soft: rgba(232, 89, 12, 0.09);
+  --color-brand-from: #ff9f45;
+  --color-brand-to: #ff4e6b;
+  --color-ok: #34a853;
+  --color-sidebar: #eeeff2;
+
+  --radius-btn: 10px;
+  --radius-card: 14px;
+  --radius-pill: 999px;
+
+  --text-micro: 11px;
+  --text-meta: 12px;
+  --text-page: 13px;
+  --text-body: 14px;
+  --text-now: 15px;
+  --text-brand: 17px;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05), 0 4px 14px rgba(0, 0, 0, 0.05);
+}
+
+/* 深色：同名 token 换值，与 A 版 html[data-theme='dark'] 对齐 */
+html[data-theme='dark'] {
+  --color-bg: #0e1014;
+  --color-surface: #171b22;
+  --color-surface-2: #1f2530;
+  --color-line: rgba(255, 255, 255, 0.09);
+  --color-line-strong: rgba(255, 255, 255, 0.18);
+  --color-ink: #e9ecf0;
+  --color-ink-2: #98a2b3;
+  --color-ink-3: #7e8798;
+  --color-brand: #ff7a54;
+  --color-on-brand: #0e1014;
+  --color-brand-soft: rgba(255, 122, 84, 0.15);
+  --color-ok: #3dd68c;
+  --color-sidebar: #12151b;
+  --shadow-card: none;
+}
+
+/* ---------- P5a：顶栏（B 版 token 驱动） ----------
+   这一段是 web/styles.css 里同名规则的等价搬迁：数值一字未改，只把 var(--surface)
+   换成 var(--color-surface)。所以它不该带来任何视觉变化——P5a 的闸门就是
+   「顶栏 40 个元素的计算样式与 P4 逐字相等」。 */
+
+/* 品牌区：只搬外观；.brand 的 display/间距属于布局，留在 styles.css */
+.brand-mark {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: var(--radius-btn);
+}
+.brand-name {
+  /* 注意：这里用的是 --text-body（14px）。A 版 --fs-brand 是 17px，但那是
+     设置面板标题 / toast 标题用的，品牌名一直是 14px——按 token 名字近义去套会直接放大 3px。 */
+  font-size: var(--text-body);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+/* 搜索胶囊：整条顶栏是拖拽区，这一块必须声明 no-drag，否则点不进去 */
+.top-search-wrap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, 46vw);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg);
+  transition: border-color 150ms, background 150ms;
+  -webkit-app-region: no-drag;
+}
+.top-search-wrap:focus-within {
+  border-color: var(--color-brand);
+  background: var(--color-surface-2);
+}
+.top-search-ico {
+  flex: none;
+  color: var(--color-ink-3);
+}
+.top-search-wrap:focus-within .top-search-ico {
+  color: var(--color-brand);
+}
+.top-search {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: var(--text-page);
+}
+.top-search::placeholder {
+  color: var(--color-ink-3);
+}
+.top-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+/* 顶栏右侧工具按钮（预约 / 录制 / 节目指南） */
+.screen-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  opacity: 0.92;
+  transition: all 120ms;
+  /* 顶栏整体是拖拽区，按钮必须声明 no-drag 否则点不动 */
+  -webkit-app-region: no-drag;
+}
+.screen-btn:hover {
+  opacity: 1;
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+.stage-top .screen-btn {
+  box-shadow: none;
+}
+.rec-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-card);
+  background: var(--color-brand-to);
+  color: var(--color-on-brand);
+  font-size: var(--text-micro);
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 1px 4px rgba(255, 78, 107, 0.5);
+}

@@ -126,13 +126,8 @@ body {
   -webkit-app-region: drag;
 }
 .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.brand-mark { width: 22px; height: 22px; flex: none; border-radius: var(--r-btn); }
-.brand-name {
-  font-size: 14px; font-weight: 700;
-  letter-spacing: .01em; color: var(--ink);
-  white-space: nowrap;
-}
-/* 中等宽度优先保住搜索胶囊：只留品牌图标 */
+/* .brand-mark / .brand-name 的外观已搬到 B 版主题层（web/vendor/b-theme.css，P5a）。
+   这里只留响应式与布局这类「和主题无关」的规则。 */
 @media (max-width: 1080px) { .brand-name { display: none; } }
 
 #volico {
@@ -190,34 +185,8 @@ body {
   padding: 14px 10px 12px;
   overflow: hidden;
 }
-/* 顶栏搜索胶囊（原侧栏 rail-search 迁入）：图标 + 无边框输入，聚焦 accent 描边。
-   整条顶栏是拖拽区，搜索必须声明 no-drag 否则点不进去。 */
-.top-search-wrap {
-  position: absolute;
-  left: 50%; top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(440px, 46vw);
-  display: flex; align-items: center; gap: 7px;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-pill);
-  background: var(--bg);
-  transition: border-color .15s, background .15s;
-  -webkit-app-region: no-drag;
-}
-.top-search-wrap:focus-within { border-color: var(--accent); background: var(--surface-2); }
-.top-search-ico { flex: none; color: var(--ink-3); }
-.top-search-wrap:focus-within .top-search-ico { color: var(--accent); }
-.top-search {
-  flex: 1; min-width: 0;
-  height: 100%;
-  border: none; outline: none; background: transparent;
-  color: var(--ink);
-  font-size: 13px;
-}
-.top-search::placeholder { color: var(--ink-3); }
-.top-search::-webkit-search-cancel-button { -webkit-appearance: none; }
+/* 顶栏搜索胶囊的外观已搬到 B 版主题层（web/vendor/b-theme.css，P5a）。
+   这里只留窄屏那条「绝对居中改回整行铺满」的响应式覆盖（见文件末尾媒体查询）。 */
 .rail-title {
   font-size: 11px; font-weight: 600;
   letter-spacing: .08em;
@@ -1445,38 +1414,9 @@ html[data-theme='dark'] .eg-block.now {
 .chan:hover .fav, .fav.on { opacity: 1; }
 .fav.on { color: var(--warn); }
 
-/* ---------- 顶栏右侧任务按钮（预约 / 录制，仅 App 显示） ---------- */
-.screen-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 16px;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 12px; font-weight: 600;
-  cursor: pointer;
-  box-shadow: var(--card-shadow);
-  opacity: .92;
-  transition: all .12s;
-}
-.screen-btn:hover { opacity: 1; border-color: var(--accent); color: var(--accent); }
-.rec-badge {
-  position: absolute;
-  top: -6px; right: -6px;
-  min-width: 18px; height: 18px;
-  padding: 0 5px;
-  border-radius: var(--r-card);
-  background: var(--accent-to);
-  color: var(--on-accent);
-  font-size: 11px; font-weight: 700;
-  line-height: 18px;
-  text-align: center;
-  box-shadow: 0 1px 4px rgba(255,78,107,.5);
-}
+/* ---------- 顶栏右侧任务按钮（预约 / 录制，仅 App 显示） ----------
+   .screen-btn / .rec-badge 的外观已搬到 B 版主题层（web/vendor/b-theme.css，P5a）。
+   布局容器 .stage-top 仍在本文件（它管 flex 与 no-drag）。 */
 
 /* ---------- 录制任务抽屉 ---------- */
 .rec-quick { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -1598,7 +1538,7 @@ html[data-theme='dark'] .eg-block.now {
   /* 顶栏整体是拖拽区（mac 标题栏），按钮必须声明 no-drag 否则点不动 */
   -webkit-app-region: no-drag;
 }
-.stage-top .screen-btn { box-shadow: none; }
+/* .stage-top .screen-btn 的 box-shadow 归零已随 .screen-btn 一起搬进主题层（P5a） */
 .ctl-ico.ai { color: var(--accent); }
 
 /* ---------- AI 设置：服务商预设 / 测试状态 / 抽屉模型选择 ---------- */
