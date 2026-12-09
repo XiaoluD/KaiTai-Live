@@ -27,12 +27,12 @@ let ctx = CGContext(data: nil, width: S, height: S, bitsPerComponent: 8,
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 ctx.interpolationQuality = .high
 
-// 1) 原图：用翻转坐标（左上原点）画，保持正向
-ctx.saveGState()
-ctx.translateBy(x: 0, y: CS)
-ctx.scaleBy(x: 1, y: -1)
+// 1) 原图：直接画。CGBitmapContext 是 y-up，CGImage 画进去本来就是正的，
+//    这里**不能**再 translate+scale(-1) —— 2026-12-09 修：先前的翻转把整个图标
+//    上下颠倒了（徽章文字是 restore 之后画的，所以只有底图翻、字是正的，
+//    表现为「倒过来的 logo 上挂着一个正的 LIVE」，Dock 里一眼就看出歪）。
+ctx.interpolationQuality = .high
 ctx.draw(img, in: CGRect(x: 0, y: 0, width: CS, height: CS))
-ctx.restoreGState()
 
 // 2) 徽章：回到原生坐标（左下原点、y 向上），文字才是正的
 let text = badgeText as CFString
