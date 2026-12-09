@@ -1,5 +1,198 @@
 # 更新日志
 
+## v1.9.3
+
+### 🛠 修复
+
+- **侧栏分类名、频道计数、选中分类、线路角标与收藏星标在浅色下都不够读（实测 1.98~4.41，标准 4.5），已按对比度重新对色；顺手修掉深色下「预约」按钮看不清的问题。**
+  - 分类名与计数压深一档，选中的分类换成更深的橙（色相不变）
+  - 线路角标「默认线路」的绿色压深，白底上从 3.06:1 提到 5.95:1
+  - 收藏星标与「好友没装 App」角标的琥珀原来只有 1.98:1，接近看不清，改为深琥珀
+  - 深色模式下节目单里「预约」按钮的底与字撞在一起（1.24:1，等于看不见），已修好
+  - 频道墙与抽屉里的滚动条改成细条，不再挤出一道槽
+
+### refactor
+
+- **无用户可见变化（B 版迁移 P5b：视觉接管第二、三、四步）。**
+  P5a 把顶栏这一面试通了，P5b 用同一套方法一次搬完剩下三面：**侧栏 57 条 + 控制条/信息条 43 条 +
+  六个抽屉 242 条 + 增量补漏 18 条 = 360 条规则**，`web/styles.css` 从 1954 行瘦到 793 行。
+  做了什么：
+  - 三面外观搬进 `web-next/src/theme/theme.css`（→ `web/vendor/b-theme.css`，51.65KB / gzip 9.83KB），
+  数值一字未改，只把 `var(--accent)` 这类 A 版旧名换成 `var(--color-brand)`
+  - 补齐三面要用的 token：`--color-logo-bg` / `--color-warn` / `--color-ink-inv` / `--color-on-danger` /
+  `--color-bg-deep` / `--color-danger-weak-{from,to}`；间距 `--sp-*`、层级 `--z-*`、时长 `--dur-*`
+  与 A 版同名同值（**不进 `@theme`**，那是 Tailwind 的命名空间，塞进去会被当成要生成工具类）
+  - `styles.css` 只剩布局（`.topbar`/`.stage`）、reset、画面契约（`.screen`/`.overlay`）、
+  壳层（`.scrim`/`.toast`/`#authGate`/`#chanOsd`）、画面下方 `#epg` 面板、一起看浮层
+  - 跨面共用的 `.epg-day-label`（`#epg` 面板头部与 EPG 网格抽屉的 `#egDayLabel` 同一个 class）
+  也归主题层——留在 A 版会在 P5c 清理 `#epg` 词汇时把抽屉的日期胶囊一起带走
+  验证（硬证据，不靠眼睛）：
+  - **2323 个元素 × 浅色/深色两轮 = 4646 个位形**，计算样式与改造前（`3aabd7a`）**0 处差异**
+  （侧栏 274 / 信息条 25 + 控制条 27 / 六个抽屉 182+127+91+28+1514+55）
+  - `topbar-style.js` 通用化为 `tools/smoke/face-style.js`（`--face rail|now|drawers`，一面多步骤），
+  基线由「改造前代码的 worktree」采，所以证明的是「P5b 前后零变化」而不是「自己和自己比」
+  - 做了一次 **P5c 预演**：临时注释掉 A 版 `:root` 的 `--surface-2` / `--accent-weak` / `--warn`，
+  三面重跑仍 0 处差异 → 证明这几面已完全不靠 A 版兜底
+  - `tools/test/theme-wiring.test.js` 6 → **8 例**：新增「`theme.css` 不许引用 A 版 token 名」，
+  退场断言从顶栏扩到三面根类（约 60 个）
+  - `tools/smoke/run-all.sh` 接入三面快照；`bash tools/test/run.sh` 77 例全绿、`b-visual.lint.js` 裸 hex 归零
+  踩到的坑（都是「闸门抓出来的」，不是眼睛看出来的）：
+  1. 搬完忘了 `npm run build:theme` → 2998 处差异（`catTitle.height 34.5 → 21`）
+  2. `var(--accent, #4084ff)` 这种「旧名 + 写死 fallback」最阴：A 版 `:root` 还在，fallback 不生效，
+  视觉和闸门都是绿的；等 P5c 删掉旧 token 才会静悄悄回落成写死的蓝（一起看抽屉建房后邀请码从橙变蓝）。
+  搬抽屉时一共留了 14 处，`b-visual.lint.js` 的「裸 hex」断言抓到 → 全换新名 + 加断言防复发
+  3. EPG 时间轴按「现在」排布，两次测量隔几分钟就漂几像素（2010 个元素刷出上千条假红）→
+  `page.clock.setFixedTime()` 冻住 `Date.now()`；但**不能用 `clock.install()`**，那会连 `setTimeout`
+  一起冻住，渲染轮询不跑、闸门空转
+- **无用户可见变化之外，**修掉一处一直没人发现的配色失效**（B 版迁移 P5c：A 版词汇表退场）。**
+  做了什么：
+  - `web/styles.css` 从 793 行降到 **263 行**：147 条顶层规则里 104 条外观规则整块搬进
+  `web-next/src/theme/theme.css`（按钮 / 画面浮层 / 访问门 / toast / 节目单面板 / 一起看浮层 /
+  数字键 OSD），连同两个 `@keyframes`；A 版 `:root` 那 95 行 token 定义**整段删除**
+  - 38 个 token 全局改名（`var(--bg)` → `var(--color-bg)`、`var(--tx2)` → `var(--color-ink-3)`、
+  `var(--fs-brand)` → `var(--text-brand)`…），脚本按名字长度降序替换，遇到未登记的 `var()` 直接
+  退出——宁可中断，不许猜
+  - 留下的只有 reset、布局与窗口契约（`.topbar` 拖拽区 / `.screen` 是 mpv 观察器的绑定点 /
+  `html.native` 层级翻转）、全部 `@media`、`body.touch` / safe-area / `body.fs-mode`、
+  `[hidden]` 兜底、`.stage-top` 的 no-drag
+  - 新增两个快照面：`stage`（画面区浮层 42 元素）、`chrome`（访问门 / 通话条 / 节目单面板 / toast）
+  - `tokens.lint.js` 从只扫 `styles.css` 改成**两个文件都扫**：外观搬到新家以后只看旧家，
+  字号六档 / 圆角三档 / 动效 180ms 这些 ratchet 全部会漏
+  - `theme-wiring.test.js` 重写 9 例：A 版 `:root` 没了，「逐值对照」失去对照物，`PAIRS` 改成
+  **旧名黑名单**；新增「浅色词表齐全」「深色块只许换颜色」「`styles.css` 不许定义 token + 行数 ≤ 300」
+  **修的配色失效**：A 版 `:root` 里写着 `--danger: var(--danger)`——CSS 变量自引用，等于无效值。
+  后果不报错，而是浅色下所有 `var(--danger)` 静默失效：
+  - 控制条顶缘的**直播红线根本不显示**（`border-top: 2px solid var(--danger)` 整条无效）
+  - 「正在播」节目格文字不红、进度条不红、录制角标不红、删除确认不红、访问门报错文字不红
+  P5b 为了「等价搬迁」照抄了这个没值，P5c 补上真值 `#d93025`（白底上作文字 / 作底配白字都是
+  4.83:1，过 AA；深色沿用原 `#ff5c5c`）。**这是 P5 全程唯一一处有意改视觉的地方**，差异清单
+  已逐条核对只落在 danger 使用点，深色面 0 处差异。
+  验证（硬证据）：
+  - 搬迁本身：与改造前 commit 的 worktree A/B 比，顶栏 + 五面 **0 处差异**
+  - 五面快照新基线：rail 274 / now 25+27 / drawers 1997 / stage 42 / chrome 49 = **2414 元素 ×
+  浅色深色 = 4828 位形，0 处差异**（`--face rail|now|drawers|stage|chrome`）
+  - 冒烟全量 **158 条 OK**；单测 **78 例全绿**；`b-theme.css` 63.9KB / gzip 11.86KB
+  - 真机 WKWebView：顶栏 452 项 0 差异、24 个颜色 token 逐值正确、浅色/深色 danger
+  `#d93025 / #ff5c5c`
+  踩到的坑：
+  1. `playbar` 的**高度会跟着 `border-top` 变**（76 → 78，y 765 → 763）：直播红线从「不显示」变成
+  2px 后 `box-sizing: border-box` 让内容区少了 2px。这是合理连带，不是布局塌了。
+  2. `@keyframes` 要跟着使用者一起搬：`authShake` / `recPulse` 搬晚了，`.shake .auth-card` 会引用
+  一个不存在的动画，表现是「不抖」，不报错。
+  3. 节目单面板的内容是 `36-epg-ui.js` 按真实 EPG 生成的，冒烟环境没有 EPG → 默认空壳。
+  只采到 1 个元素时，那 40 条 `.tl-*` 规则等于一条都没验；改为在 `pre` 里注入**同构标记**，
+  两个版本注入同一段 HTML，比的仍是同一批选择器的计算样式。
+- **无用户可见变化（六个抽屉的长相 / 位置 / 尺寸 / 交互全部一致）。**
+  B 版迁移第四步：`web/index.html` 里 440 行抽屉标记（六个 `div.settings-scrim`，含 115 个内部 id）
+  搬进 `web-next/src/components/drawers/*.vue`，一个产物 `web/vendor/b-drawers.js`
+  （29.22KB / gzip 6.87KB）挂六个点。`index.html` 从 33027 字节降到 8414 字节（−74.5%，
+  gzip 9721 → 3450），加上产物后总量净增约 500 字节 / 5%。
+  **外壳刻意留给 HTML**：`index.html` 保留
+  `<div class="settings-scrim" id="settingsScrim" hidden></div>`，组件只渲染它的**子节点**。
+  因为外壳上的 `hidden` 就是开关状态本身——`closeDrawer(id)` 干的事就是 `el.hidden = true`。
+  外壳节点连同 id/class/hidden 都由 HTML 持有，翻转作用的对象与迁移前是同一个节点。
+  模板是**脚本从 index.html 原样抽出来的**，不是手抄。439 行手抄必错一个 id 或 class，
+  而这类错误的表现是「面板能开但某项设置点了没反应」——冒烟里最难发现的一类。
+  守门：
+  - 新增 `tools/smoke/drawers-shape.js`（19 条，已挂 `run-all.sh`）：核心是**结构快照**，
+  `tools/test/fixtures/drawers.json` 存了改造前六个 scrim 展开后的 372 个元素
+  （depth / tag / id / class / hidden / 直接文本），迁移后逐节点比对，**0 处差异**。
+  另验 id 无重复、六个抽屉各用真实打开函数能开能关、打开后旧代码确实把列表填上了、
+  以及「旧代码能改写 Vue 渲染的 `.seg` 高亮」。
+  - `layers.test.js` 新增一条：六个 scrim 必须是空挂载点，且**从组件源码反向扫 id**
+  （不硬编码那 115 个，组件加了新 id 闸门自动覆盖）。
+  - 几何证明：把 P3 版 `web/` 用 `git worktree` 拉出来同机对比，**2010 个元素位形 0 处差异**
+  （rect ≤1px 容差；字号 / 前景 / 背景 / display / position 逐字相等）。
+  - 单测 69/69；首屏同机 median-of-6 交错采样：P3 232ms vs P4 241ms，**+3.7%**（噪声内）。
+  - 真机（App 9.9.9）：设置 ⌘, / 录制 ⇧⌘T / 预约 ⇧⌘B / 节目指南 ⇧⌘G / AI 点控制条，五个都能打开、
+  内容渲染完整；一起看因本机未配 watchApi 按设计拒绝并 toast 提示（浏览器内注入端点后已验证可开）。
+  踩坑（都写进了 `docs/validation-map.md §2.6d` 与 `docs/B-MIGRATION.md` 的 P4 记录）：
+  - **`openDrawer` 根本不存在**，只有 `closeDrawer` 是通用的，打开一律各模块自己来。
+  测试必须走真实入口，绕过它直接翻 `hidden` 等于没验。
+  - **`setSettingsOpen()` 不传参会静默不动**（幂等闸 `if (sc.hidden === !open) return`）。
+  - **用标题当 OCR 判据会被 tooltip 骗**：鼠标悬停顶栏按钮时 WKWebView 弹原生 tooltip，
+  标题被读出第二次 → 「Esc 关不掉」全是假红。改用抽屉内容独有文字立刻转绿。
+  - **`closeTopDrawer()` 一次只关一个**，测试脚本开头要连按 Esc 清场。
+  顺带记录两个**既有问题**（P3 旧包同条件复测表现一致，不是本次引入）：
+  设置面板在 App 里 Esc 关不掉（浏览器里正常）；`⇧⌘A` / `⇧⌘W` 到不了 App 的快捷键拦截层。
+- **无用户可见变化（侧栏分类行、频道卡片、页脚计数、收藏星标、密度、整体长相全和之前一致）。**
+  B 版迁移第二步：侧栏的 DOM 改由 Vue 渲染，标记源在 `web-next/src/components/Sidebar.vue`
+  （+ `ChanLogo.vue`），构建产物 `web/vendor/b-sidebar.js`（5.93KB / gzip 2.46KB）。
+  为什么这一步比顶栏难：侧栏是全站交互最密的一块——分类切换、搜索过滤、收藏、键盘上下切台、
+  数字台号、节目进度条、30s 一次「正在播」刷新全压在这两个列表上。所以这次不做整块搬迁，
+  而是**算/画彻底分开**：
+  - **算**留在 `web/js/31-sources-ui.js`：`railModel()` 出分类行（含选中态兜底），
+  `listModel(q)` 出卡片行。两者都是纯数据，认识 `state`/EPG/收藏但不碰 DOM；`listModel` 顺手把
+  `state.visibleRows` 写成与 DOM 同序（键盘切台和数字台号读的就是它）。
+  - **画**归 `Sidebar.vue`：只把模型摊成 DOM。
+  - **通知**走版本号订阅：`renderGroups()` / `renderList()` 保留原名但只 `bumpSideRender()`，
+  旧代码几十处调用点一行没改。
+  不把 `state` 包成 `reactive()` 的原因：它是旧模块持有的裸对象，包成 Proxy 也观察不到旧代码对
+  **原引用**的写入。版本号 + 订阅是唯一能零改动接上的做法。
+  顺带修掉一个存量 bug：`40-playback.js` 切台时用 `el.dataset.url` 比高亮，但 `.chan` 上根本没有
+  `data-url`，等于「每切一次台把全部高亮清光」。现在改由 `channel:changed` 订阅重算，实测唯一
+  `.chan.on` 正确跟随。
+  守门与踩坑：
+  - 新增 `tools/smoke/sidebar.js`（23 条断言，已挂 `run-all.sh`）：分类行与 `railModel()` 逐项一致、
+  卡片数与顺序 = `listModel()`、`state.visibleRows` 同序同量、搜索 30→22→30、收藏计数 0↔1、
+  `↓` 键换台、分类兜底、密度 48→40→48、进度条 0–100%、无 pageerror。
+  - **`#count` 不能再被直写**：`06-sources.js` / `20-pwa-boot.js` 里 3 处「聚合中 / 未解锁 / 失败」
+  文案原来直接写 `$('count').textContent`，现在会被下一次 patch 抹掉；让下层去调 UI 层函数又会造出
+  `06-sources → 31-sources-ui` 的文件级环。新增事实事件 `EV.uiCount`（`ui:count`），下层只广播事实，
+  怎么显示归 UI 层决定——分层契约仍然成立。
+  - **不要靠时间猜脚本顺序**（真 bug，会偶发）：初始化第一版写的是 `setTimeout(init, 0)`。
+  阻塞脚本**等网络**的空档里主线程空闲、定时器照跑，`init` 就可能抢在 `31-sources-ui.js` 与
+  `32-prefs-domain.js` 之间执行——`railModel` 有了、它依赖的 `categoryOrder` 还没有，抛
+  `ReferenceError`，侧栏永久停在「加载中…」。全量冒烟（7 个 Chrome 连发）偶发三套一起红、单跑又绿。
+  改成 `ready()` 四符号判定 + `window load` 确定性信号 + 16ms 轮询兜底 + `inited` 幂等闸。
+  - 新增 `tools/smoke/sidebar-race.js` 专门盯这个竞态：给 `31` / `32` 各加 300ms 延迟，把空档从
+  毫秒级放大到百毫秒级。旧写法在该条件下必挂（实测 0 行），新写法必过，已挂进 `run-all.sh`。
+  - `#updStatus` / `#updSourcesBtn` / `#settingsBtn` 用 `v-once` 交给旧代码直写（`35-source-panel-ui`
+  写状态、`17-settings-ui` 顶层挂监听），Vue 不接管，避免和旧写入打架。
+- **无用户可见变化（画面、控制条、信息条的长相 / 位置 / 尺寸 / 交互全部一致）。**
+  B 版迁移第三步：`#screen` 的 8 个子节点归 `web-next/src/components/Screen.vue`，
+  `.nowbar` 三段归 `NowBar.vue`，一个产物 `web/vendor/b-stage.js`（5.05KB / gzip 1.93KB）同时挂两个点。
+  **这一版组件刻意做成全静态**：不引 `ref`、不绑任何响应式数据，Vue 挂载一次后永不 patch。
+  这一片被旧代码命令式写得太深——`#now` 26 处、`#video` 27 处、`#pause` 17 处，
+  `setOverlay()` 与 `renderSrcSwitch()` 还会 `innerHTML=''` 重造内部，`50-bindings.js` 甚至往
+  `#screen` 里 `appendChild` 一个 OSD。模板里一旦有响应式数据，任何一次 re-render 都会把这些写入
+  抹掉（文案闪回初始值 / OSD 消失 / 按钮状态错乱）。
+  最要命的一条：**`#screen` 不能被重建**。mpv 层的位置由它决定——`10-mpv-pip.js` 的
+  `startMpvRectWatch()` 把 `ResizeObserver` 绑在 `#screen` 上，节点一换观察器就盯着脱离文档的旧对象，
+  画面不再跟窗口（现网表现就是半截 / 错位）。静态组件天然满足「挂载一次、节点不变」。
+  守门：
+  - 新增 `tools/smoke/stage.js`（24 条，已挂 `run-all.sh`）：8 子节点顺序、`#screen` **节点身份**
+  启动前后一致、控制条 8 id / 信息条 6 控件各自唯一且初始态正确、点全屏真进 `body.fs-mode`、
+  `setPauseUI` 双向可写、以及「旧代码写的 `#now` / `#srcSwitch` / `#volico` 跑完重算后仍存活」。
+  - `layers.test.js` 新增一条：`#screen` 与 `.nowbar` 必须是空挂载点，26 个播放区 id 不许再出现在
+  `index.html`（防双 DOM 回潮）。
+  - 真机（App 9.9.9）：起播后画面区「在动」占比 0.79（上下半 0.76/0.82，说明 mpv 层完整覆盖
+  `#screen`），未起播基线 0.0000，顶栏 / 侧栏 / 信息条三条带的画面变化均为 0.0000（无溢出）。
+  - 画中画回归（`IPTV_PIP_AT=8`）：进画中画主窗 0.0000，返回后 0.81（上下半 0.83/0.80）——
+  **不半截**，这是 P3 最担心的一项。
+  两个指标上的教训（都写进了 `docs/validation-map.md §2.6c`）：
+  - 「非黑像素占比」区分不出在播没播——空状态浮层本身就是浅色，没起播也有 0.99。改成**画面是否在动**
+  （间隔 1.2s 两张截图差分），PiP 半截的指纹是「上半高、下半≈0」。工具 `tools/smoke/measure_screen.py`。
+  - 首屏耗时的 120ms 基线是**单次采样**，不是分布。P3 首次量到 151ms（看似 +26%），把 P2 的 `web/`
+  用 `git worktree` 单独拉出来跑 5 次是 140/122/128/131/134（中位 131），P3 中位 136 —— 实际 +3.8%。
+  以后这类闸门统一按「同机 median-of-5」对比。
+- **无用户可见变化（顶栏长相、位置、尺寸、交互全部一致）。B 版迁移第一步：顶栏的 DOM 改由**
+  Vue 渲染，标记源在 `web-next/src/components/TopBar.vue`，构建产物 `web/vendor/b-topbar.js`（2.95KB / gzip 1.26KB）。
+  为什么先拿顶栏开刀：它是一个完整的「面」——品牌 + 居中搜索 + 工具，既够小（能一晚做完并验透），
+  又正好压着三条最脆的线：`sendHeaderControls` 上报矩形给原生做点击穿透、`bindAll()` 按 id 绑监听、
+  搜索胶囊的绝对居中。这三条在 A/B 之间只要有一条走样，就是「按钮点不动 / 搜索不灵 / 顶栏偏移」这类难查的回归。
+  做法与守门：
+  - id 一个不改（`railToggle`/`q`/`stageTop`/`bookBtn`/`recBtn`/`recBadge`/`gridBtn`），旧代码零改动。
+  - 产物必须排在**所有 `js/` 之前**。第一版只抢在 `99-boot.js` 前，结果 `85-epggrid.js` 在文件顶层
+  就 `$('gridBtn').addEventListener`，那一刻节点还不存在，抛错被它自己的 try/catch 吞了，节目指南按钮
+  安静变死键。已写成单测（`b-topbar.js` 必须早于全部 `js/`）。
+  - `index.html` 的 `header.topbar` 留空，只当挂载点；另有一条单测禁止那 7 个 id 再出现在 html 里，
+  防止有人把静态标记贴回去变成两套 DOM。
+  - 新增 `tools/smoke/topbar.js`（12 条断言，已挂进 `run-all.sh`）：5 个控件、id 唯一、居中偏差 0px、
+  搜索 30→22→30、节目指南/预约能打开、无 pageerror。
+  Vue 运行时单独一份 `web/vendor/vue.runtime.global.prod.js`（115KB / gzip 43KB，runtime-only，
+  SFC 模板构建期已编译），后续每个面只多几 KB。
+
 ## v1.9.2
 
 ### ✨ 新功能
