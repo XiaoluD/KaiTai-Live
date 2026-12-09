@@ -17,11 +17,9 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 
-// P5c 起扫**两个**文件：外观规则搬进主题层以后，只看 styles.css 等于放任新家没人管。
-// token 定义也取两边的并集——styles.css 已不再定义色板（改由 theme.css 供），
-// 但 --sp-* / --z-* / --dur-* 仍在 theme.css 里，两边各管一段，合起来才是全集。
+// P7 起只剩**一个**文件：styles.css 整份并进了主题层，全站样式只有这一份源。
+// （P5c 那阵要扫两个文件，是因为外观搬家后新家没人管；现在没有第二个家了。）
 const FILES = [
-  { rel: 'web/styles.css', label: 'styles' },
   { rel: 'web-next/src/theme/theme.css', label: 'theme' },
 ];
 const SOURCES = FILES.map((f) => ({ ...f, css: fs.readFileSync(path.join(ROOT, f.rel), 'utf8') }));

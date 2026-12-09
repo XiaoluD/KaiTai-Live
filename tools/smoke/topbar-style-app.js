@@ -151,7 +151,7 @@ const norm = (v) => String(v).replace(/\s+/g, ' ').trim()
     if (!cond) fail = 1;
   };
 
-  ok(dev.sheets === 'b-theme.css,styles.css', '样式表顺序', dev.sheets);
+  ok(dev.sheets === 'b-theme.css', '样式表只有一份', dev.sheets);
   ok(dev.tokLight === '#fff / #1d1d1f', '浅色 token 在 WKWebView 里解析成期望值', dev.tokLight);
   ok(dev.tokDark === '#171b22 / #e9ecf0', '深色 token 在 WKWebView 里解析成期望值', dev.tokDark);
 

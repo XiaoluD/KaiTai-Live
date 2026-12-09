@@ -32,7 +32,7 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 | 新增/改菜单项 | §2.5 `menu-wiring.js` + `IPTV_MENU_ACT=1` 端到端 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
 | 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 闸门是「双向依赖 = 0 对」，出现任何一对都会红 |
 | 抽屉开关 / 录制规则 tick / 预约写盘 | §2.5 `drawer-probe.js` + 手检：开抽屉时画面层收起、关抽屉恢复 | 浏览器下无原生桥，覆盖层恢复要手检 |
-| 视觉 / 主题层（`web-next/src/theme/`、`web/vendor/b-theme.css`、`web/styles.css` 的搬家） | §2.5 `theme-wiring.test.js` + `tokens.lint.js`（P5c 起同时扫 styles.css 与 theme.css）+ §2.6e 顶栏快照 + §2.6f 五个面的快照 + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用；往 styles.css 加外观规则会被「行数上限 300」和根词汇退场断言同时拦住 |
+| 视觉 / 主题层（`web-next/src/theme/theme.css`，全站**唯一**手写 CSS，P7 起含 reset/布局/响应式） | §2.5 `theme-wiring.test.js` + `tokens.lint.js` + §2.6e 顶栏快照 + §2.6f 六面快照 + **§2.6g 对比度审计** + **§2.6h 响应式几何** + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用；重建 `web/styles.css` 会被「不许复活」断言拦下（样式只有一份源）；改色后不跑对比度审计 = 没验 |
 | 拆文件 / 挪函数（再平衡） | §2.5 全部 + `coupling.js` + `fn-coupling.js` | 文件级要 0 对；函数级环要在白名单里且写明原因 |
 | mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |
 | 发版前 | §2.9 冒烟全量 + 双 tag + release 资产核对 | |
@@ -320,6 +320,56 @@ token 临时注释掉再跑一遍该面——**应该仍然 0 处差异**。2026
 若这一批里故意改了视觉（如 P5c 修 `--danger`），先看差异清单：**只落在预期元素上**才继续，
 然后 `--write` 重采基线——重采是「确认无害」之后的动作，不是「差异太多就重采」。
 
+### 2.6g 文字对比度审计（B 版 P6 起）
+
+```bash
+node tools/smoke/contrast.js            # 浅色 + 深色，主页（快）
+node tools/smoke/contrast.js --deep     # 再加六个抽屉（2062 个节点位形，发版前跑）
+```
+
+换皮之后「更好看」可能等于「更看不清」，而 WCAG 只看数字：正文 4.5:1、大字 3.0:1。
+它和 §2.6f 的分工是**互补的两个问题**：
+
+| 闸门 | 回答什么 | 判据 |
+|---|---|---|
+| `face-style.js` | 「值搬得对不对」 | 计算样式与基线逐字相等 |
+| `contrast.js` | 「值本身够不够看」 | 每个文本节点**真实的**前景/底色比值 ≥ 4.5 或 3.0 |
+
+口径上有三处刻意保守（都是「算不出来就不许猜」）：
+
+- **底色取「向上第一个不透明 `background-color`」**；遇到 `background-image`（渐变 scrim /
+  台标图）**跳过并计数**——拿父元素纯色顶替就是假绿。
+- **半透明背景色不当作底**（如 `.tag-g` 的 `rgba(63,185,111,.18)`），继续往上找。
+  这让结果偏严：真实底色比找到的更暗，按它过线的一定真过线。徽章类颜色另做手工合成核对。
+- **`opacity` 链 < 1 的整体跳过**（收藏星标 0.4 那类），声明色不等于渲染色。
+
+大字号按 WCAG 定义（≥24px，或 ≥18.66px 且 bold）降到 3.0，否则 4.5。
+
+纯 node 的那一半在 `theme-wiring.test.js`（「文字色在它真实的底上必须过 AA」）：
+按 **token 组合**算 ink-2/ink-3/brand/ok/warn × 它们真实的底，跑 `run.sh` 就执行，
+不用起浏览器。两个口径不一样，**交集**才可信——单测拦本地手滑，浏览器审计拦真实渲染。
+
+### 2.6h 响应式布局几何（B 版 P7 起）
+
+```bash
+node tools/smoke/responsive.js                              # 与基线 fixture 比
+node tools/smoke/responsive.js --write                      # 故意改布局后重采（慎用）
+node tools/smoke/responsive.js --against http://127.0.0.1:39119   # 与另一份代码 A/B 比
+```
+
+六面快照全在 1440×900 采，`@media` 里的规则**一条都没进过闸门**。这条补上：
+
+- 五档宽度 **1440 / 1080（侧栏收窄临界）/ 960 / 700 / 390（iPhone）** × 固定高 900
+- 13 个布局契约锚点：`.topbar` / `.layout` / `.rail` / `.rail-toggle` / `.stage` / `.screen` /
+  `.chans` / `.groups` / `.brand` / `.brand-name` / `.top-search-wrap` / `.stage-top` / `aside`
+- 只比**几何**（rect / display / position / flexDirection / order / padding / overflowY /
+  boxSizing / 字号 / 圆角 / aspect-ratio），**不比颜色**：A/B 两份代码常带配色差异，
+  混在一起看会把布局差异淹掉
+- 不遍历整棵 DOM：遍历会采到「列表渲染了几行」这种和数据有关的噪音
+
+fixture 是 `tools/test/fixtures/responsive.json`（20KB）。判据来源：P7 把 `styles.css`
+整份并入主题层时，先拿它对 `e16e434` 做 A/B（五档全 0 差异），**再** `--write` 入库。
+
 ### 2.7 一起看音视频链路
 
 ```bash
@@ -346,8 +396,8 @@ node tools/smoke/ysp-retry.js
 
 ### 2.9 发版全量清单
 
-1. `bash tools/test/run.sh`（单测 + 分层契约 + 耦合上限 + 菜单接线，秒级）
-2. `bash tools/smoke/run-all.sh`（健康 + 按钮 + 顶栏/侧栏/画面/抽屉四套 B 版契约 + 分层链路 + 抽屉/规则 tick，一次跑完）
+1. `bash tools/test/run.sh`（单测 + 分层契约 + 耦合上限 + 菜单接线 + 两套词汇表 ratchet，秒级）
+2. `bash tools/smoke/run-all.sh`（健康 + 按钮 + 顶栏/侧栏/画面/抽屉四套 B 版契约 + 分层链路 + 抽屉/规则 tick + 六面快照 + **对比度审计** + **五档响应式几何**，一次跑完）
 3. `node tools/smoke/watch-pair.js && node tools/smoke/watch-audio.js`（若动了 watch 或桥）
 4. `node tools/smoke/ysp-retry.js`（若动了播放/中继）
 5. 构建 + 核对产物 js 清单与 mtime + 装包人工冒烟（播放一个频道 / 开一次抽屉）

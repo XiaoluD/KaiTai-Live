@@ -1,18 +1,20 @@
 // B 版主题层（P5）的接线与等价性闸门。
 //
-// 背景：web/vendor/b-theme.css 是 web-next/src/theme/theme.css 的**构建产物**（和 b-*.js 同待遇），
-// 它和 A 版 web/styles.css 同时被 index.html 引用。两份 CSS 一旦对不上，症状是
-// 「某个面颜色/字号突然变了」——而且只在其中一个主题下变，肉眼极难归因。
+// 背景：web/vendor/b-theme.css 是 web-next/src/theme/theme.css 的**构建产物**（和 b-*.js 同待遇）。
+// P5 期间它是和 A 版 web/styles.css **同时**被 index.html 引用的两份无层样式，谁在后面谁赢；
+// P7 把 styles.css 整份并进了 theme.css，全站只剩这一个 <link>。
+// 两份 CSS 一旦对不上，症状是「某个面颜色/字号突然变了」——而且只在其中一个主题下变，肉眼极难归因。
 // 所以把「词表只有一份真相」这种事做成断言，而不是靠人记。
 //
 // 这里守六件事：
-//   1. 引用顺序：b-theme.css 必须在 styles.css **之前**（都是无层样式，后者覆盖前者）
+//   1. 引用唯一：index.html 只引 b-theme.css，且 web/styles.css 不许复活
 //   2. 词表完整：--color-*/--radius-*/--text-*/--shadow-* 浅色都得有值；深色只换颜色，
 //      不许把圆角/字号/间距/层级/时长写进深色块
 //   3. --color-danger 浅色必须有真值（A 版那行 `--danger: var(--danger)` 是自引用 → 无效值，
 //      P5c 已修；这条断言防它被「等价搬迁」的惯性又改回没值）
-//   4. 不借旧名：theme.css 不许引用 A 版 token 名（否则靠 styles.css 兜底，删了就变色）
-//   5. A 版退场：styles.css 不许再定义 token、不许再出现各面外观的根词汇；行数设上限
+//      3b. P6 起再加一条：正文色在它真实的底上必须过 WCAG AA 4.5（换皮的验收线）
+//   4. 不借旧名：theme.css 不许引用 A 版 token 名（A 版 :root 已删，引用了就是无定义）
+//   5. 一份真相：token 只在 theme.css 定义；web/ 下不许出现第二份手写 CSS
 //   6. 产物新鲜 / 无 preflight
 const test = require('node:test');
 const assert = require('node:assert');
@@ -55,23 +57,6 @@ function decls(src) {
 /** 值归一：小写、去空白、`.05` → `0.05`（两边写法不同但同值，不该算差异） */
 const norm = (v) => String(v).toLowerCase().replace(/\s+/g, '')
   .replace(/\d*\.\d+/g, (n) => String(Number(n)));   // .05 与 0.05、0.10 与 0.1 同值
-
-/** 所有 @media 块在原文里的区间（判断「某条规则是不是只在响应式里覆盖」用） */
-function mediaRanges(src) {
-  const ranges = [];
-  for (const m of src.matchAll(/@media[^{]*/g)) {
-    const open = src.indexOf('{', m.index);
-    let depth = 0;
-    for (let j = open; j < src.length; j++) {
-      if (src[j] === '{') depth += 1;
-      else if (src[j] === '}') {
-        depth -= 1;
-        if (depth === 0) { ranges.push([m.index, j]); break; }
-      }
-    }
-  }
-  return ranges;
-}
 
 // ---------- A 版旧名 → B 版新名 ----------
 // P5c 之后 A 版 :root 已经删了，这张表不再是「逐值对照」，而是**黑名单**：
@@ -122,21 +107,35 @@ const PAIRS = [
 // 意味着有人把「主题变量」和「设计常量」混了。
 const COLOR_PREFIX = /^--(color|shadow)-/;
 
-const A_CSS = read('web/styles.css');
 const B_SRC = read('web-next/src/theme/theme.css');
 const B_LIGHT = decls(blockAt(B_SRC, '@theme'));
 const B_DARK = decls(blockAt(B_SRC, "html[data-theme='dark']"));
 
-test('主题层：index.html 的引用顺序与唯一性', () => {
+test('主题层：index.html 只引一份样式，且那份是主题层产物', () => {
   const html = read('web/index.html');
   const links = [...html.matchAll(/<link[^>]+href="([^"]+)"[^>]*>/g)].map((m) => m[1]);
-  const iTheme = links.indexOf('./vendor/b-theme.css');
-  const iStyles = links.indexOf('./styles.css');
-  assert.notStrictEqual(iTheme, -1, 'index.html 没引 ./vendor/b-theme.css');
-  assert.notStrictEqual(iStyles, -1, 'index.html 没引 ./styles.css');
-  assert.ok(iTheme < iStyles, 'b-theme.css 必须排在 styles.css 之前：两者都是无层样式，后者覆盖前者；'
-    + '窄屏媒体查询（.top-search-wrap 改回整行铺满）还在 styles.css 里，主题层排后面会把它盖掉');
-  assert.strictEqual(links.filter((h) => h === './vendor/b-theme.css').length, 1, 'b-theme.css 被引了多次');
+  const css = links.filter((h) => h.endsWith('.css'));
+  assert.deepStrictEqual(css, ['./vendor/b-theme.css'],
+    'P7 之后全站只有一份 CSS。再出现第二个 <link> 就意味着「两份无层样式靠先后顺序压」'
+    + '那套又回来了——那是最难查的一类回归（某个面只在某种情况下不听话）');
+});
+
+test('主题层：web/styles.css 已退场，不许复活', () => {
+  // P7 把 styles.css 的 263 行（reset / 窗口契约 / 响应式 / 原生壳）并进了 theme.css 末尾。
+  // 留这条是因为「新建一个 styles.css 放两行补丁」是最顺手、也最容易重新长出两套真相的做法。
+  assert.ok(!fs.existsSync(path.join(ROOT, 'web/styles.css')),
+    'web/styles.css 不该存在：样式只有 web-next/src/theme/theme.css 一份源，产物 web/vendor/b-theme.css');
+  const cssInWeb = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (e.name !== 'vendor') walk(p); continue; }
+      if (e.name.endsWith('.css')) cssInWeb.push(path.relative(ROOT, p));
+    }
+  };
+  walk(path.join(ROOT, 'web'));
+  assert.deepStrictEqual(cssInWeb, [],
+    'web/ 下出现了手写 CSS（vendor/ 里的构建产物不算）：' + cssInWeb.join(', '));
 });
 
 test('主题层：浅色词表齐全（色板只有这一处真相）', () => {
@@ -182,6 +181,54 @@ test('主题层：--color-danger 浅色必须有真值（A 版那行是自引用
   assert.ok(ratioWhite >= 4.5, `浅色 danger 配白字只有 ${ratioWhite.toFixed(2)}:1，低于 AA 4.5`);
 });
 
+test('主题层：文字色在它真实的底上必须过 AA（P6 换皮的验收线）', () => {
+  // 为什么要在单测里再算一遍（tools/smoke/contrast.js 已经算过）：
+  //   浏览器闸门要起 39107 + Chrome，CI 上不一定齐；这条是纯 node、跑 run.sh 就执行，
+  //   能把「有人手滑把 ink-3 改浅」这种回归挡在本地。
+  //   两者口径不同——浏览器那边按**每个文本节点的真实底色**算，这里按**token 组合**算，
+  //   覆盖的是「改色的人看到的那几个数」。
+  const lum = (hex) => {
+    const m = /^#([0-9a-f]{6})$/i.exec(norm(hex));
+    if (!m) return null;
+    const ch = [0, 2, 4].map((i) => {
+      const c = parseInt(m[1].substr(i, 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  };
+  // 底可以不是纯色（--color-line 之类是 rgba），所以只对 #rrggbb 的底算比值
+  const ratio = (a, b) => {
+    const la = lum(a), lb = lum(b);
+    if (la === null || lb === null) return null;
+    const [x, y] = la > lb ? [la, lb] : [lb, la];
+    return (x + 0.05) / (y + 0.05);
+  };
+  // 前景 token → 它实际会落在哪些底上（按 .changes/p6 里那张实测表来的）
+  const CASES = [
+    ['--color-ink-2', ['--color-sidebar', '--color-bg', '--color-surface']],
+    ['--color-ink-3', ['--color-sidebar', '--color-surface-2', '--color-surface']],
+    ['--color-brand', ['--color-sidebar', '--color-surface', '--color-bg']],
+    ['--color-ok', ['--color-surface', '--color-bg']],
+    ['--color-warn', ['--color-bg', '--color-surface']],
+  ];
+  const bad = [];
+  for (const theme of [['浅色', B_LIGHT], ['深色', B_DARK]]) {
+    const [label, T] = theme;
+    for (const [fgKey, bgKeys] of CASES) {
+      const fg = T[fgKey] || B_LIGHT[fgKey];          // 深色块没覆盖就沿用浅色
+      if (!fg) { bad.push(`${label} ${fgKey} 没有值`); continue; }
+      for (const bgKey of bgKeys) {
+        const bg = T[bgKey] || B_LIGHT[bgKey];
+        const r = ratio(fg, bg);
+        if (r === null) continue;                     // 底是 rgba（如 --color-line），本测不判
+        if (r < 4.5) bad.push(`${label} ${fgKey} ${fg} on ${bgKey} ${bg} = ${r.toFixed(2)}:1（需 4.5）`);
+      }
+    }
+  }
+  assert.deepStrictEqual(bad, [],
+    '这些组合低于 WCAG AA 4.5:1 —— 全是 11~13px 小字，没有「大字 3.0」的豁免：\n  ' + bad.join('\n  '));
+});
+
 test('主题层：theme.css 只认自己的 token，不借 A 版旧名', () => {
   // B 版页面同时加载 styles.css 和 b-theme.css。以前 A 版的 :root 还在，
   // `var(--accent, #4084ff)` 这种旧名写法**看起来完全正常**（--accent 有值，fallback 不生效），
@@ -197,72 +244,6 @@ test('主题层：theme.css 只认自己的 token，不借 A 版旧名', () => {
   });
   assert.deepStrictEqual(strays, [],
     'theme.css 引用了 A 版 token 名（A 版 :root 已删，这些已无定义）：\n  ' + strays.join('\n  '));
-});
-
-test('A 版退场：styles.css 不再定义 token、不再出现各面外观的根词汇', () => {
-  // 只看各面的**根词汇**（不是每个叶子类）：叶子类里有一堆通用状态名（.on / .show / .now），
-  // 反推会把别的面误判成回流。根词汇能回来说明「这一面又在 A 版长出来了」，那才是要拦的。
-  const ROOTS = [
-    // P5a 顶栏
-    'brand-mark', 'brand-name', 'top-search-wrap', 'top-search', 'screen-btn', 'rec-badge',
-    // P5b 侧栏
-    'rail', 'rail-title', 'rail-foot', 'sources', 'groups', 'gitem', 'chans', 'chan', 'fav',
-    'upd-status', 'foot-row', 'foot-btns', 'count', 'brand-logo',
-    // P5b 控制条 + 信息条
-    'nowbar', 'controls', 'src-switch', 'ss-btn', 'ctl', 'volwrap', 'playbar', 'pb-flex',
-    // P5b 抽屉
-    'scrim', 'settings', 'settings-scrim', 'settings-head', 'settings-body', 'settings-section',
-    'section-label', 'row-label', 'kbd-help', 'src-list', 'src-item', 'seg', 'switch',
-    'epg-grid-panel', 'eg-scroll', 'eg-grid', 'eg-row', 'eg-chan', 'eg-block', 'eg-ops', 'ec-btn',
-    'epg-tag', 'epg-day-label', 'ai-msgs', 'ai-msg', 'ai-quick', 'ai-presets', 'ai-test-status',
-    'rec-quick', 'rec-list', 'rec-item', 'rec-act', 'rec-rule-add', 'rule-epg',
-    'book-gantt', 'book-block', 'book-pop', 'book-track',
-    'watch-sec', 'watch-row', 'watch-code', 'watch-members', 'watch-chat', 'watch-routes',
-    'watch-mode-card', 'watch-test-row', 'watch-meter', 'tag-g', 'tag-o',
-    // P5c 壳层浮层（访问门 / 通话条 / 节目单面板 / 一起看浮层）
-    'iconbtn', 'overlay', 'ov-ico', 'ov-title', 'ov-sub', 'ov-link', 'play-state',
-    'screen-chip', 'watch-share-tag', 'auth-card', 'auth-logo', 'auth-title', 'auth-sub', 'auth-err',
-    'toast', 'epg-head', 'epg-sub', 'epg-empty', 'epg-days', 'epg-tl', 'epg-tl-track',
-    'epg-tl-scale', 'epg-tl-row', 'tl-time', 'tl-title', 'tl-bar', 'tl-nowline', 'tl-ops',
-    'tl-ic', 'watch-tile', 'watch-tile-label', 'watch-focus', 'watch-focus-bar', 'watch-focus-cb',
-    'watch-focus-x', 'watch-undo', 'wb-btn', 'wb-members', 'wb-duck', 'watch-film-fs',
-  ];
-  const cleanA = A_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
-  const media = mediaRanges(cleanA);
-  const inMedia = (i) => media.some(([s, e]) => i >= s && i <= e);
-  // 留在 A 版的「状态覆盖」：这些不是外观，是「什么情况下显示 / 多大」——
-  // 它们只在某个 body 状态或父容器下生效，改了外观也轮不到它们管。逐条给理由，不许空放。
-  const ALLOW_CTX = {
-    iconbtn: /body\.touch\s*$/,                 // 触屏把 32px 热区放大到 40px（Apple HIG）
-    overlay: /\.screen\s*$/,                    // `.screen video, .screen .overlay { inset: 0 }`：画面契约
-    'screen-chip': /body\.fs-mode\s*$/,         // 全屏时才显示频道角标
-    'watch-tile': /body\.fs-mode\s+#watchFloat\s*$/,   // 全屏时 PiP 小窗改 200px
-    'watch-focus': /body\.fs-mode\s*$/,         // 全屏时共享大窗铺满（去 border/贴边）
-  };
-  const strays = [];
-  for (const name of ROOTS) {
-    for (const m of cleanA.matchAll(new RegExp('\\.' + name + '(?![-\\w])', 'g'))) {
-      if (inMedia(m.index)) continue;
-      const before = cleanA.slice(Math.max(0, m.index - 48), m.index);
-      if (ALLOW_CTX[name] && ALLOW_CTX[name].test(before)) continue;
-      const ctx = cleanA.slice(Math.max(0, m.index - 34), m.index + 46).replace(/\s+/g, ' ');
-      strays.push(`.${name} ← …${ctx}…`);
-    }
-  }
-  assert.deepStrictEqual([...new Set(strays)], [],
-    '这些面的样式已经归主题层（web-next/src/theme/theme.css），styles.css 里却又定义了：\n  '
-    + [...new Set(strays)].join('\n  '));
-});
-
-test('A 版退场：styles.css 里不许再有 token 定义，且行数设上限', () => {
-  const cleanA = A_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
-  const declared = [...cleanA.matchAll(/(?:^|[;{\s])(--[\w-]+)\s*:/g)].map((m) => m[1]);
-  assert.deepStrictEqual([...new Set(declared)], [],
-    'styles.css 里出现了 token 定义：' + [...new Set(declared)].join(', ')
-    + '。色板与设计常量只在 web-next/src/theme/theme.css 维护（否则又是两处真相）');
-  // ratchet：P5c 搬完后 264 行。留一点余量给注释，但外观规则回流会立刻撞线。
-  const n = A_CSS.split('\n').length;
-  assert.ok(n <= 300, `styles.css 已经 ${n} 行，超过 300 行说明外观规则正在回流（外观归主题层）`);
 });
 
 test('产物新鲜：web/vendor/b-theme.css 与 theme.css 同步', () => {
@@ -311,18 +292,23 @@ test('产物新鲜：web/vendor/b-theme.css 与 theme.css 同步', () => {
   assert.deepStrictEqual(bad, [], '产物和源码不同步，跑 `cd web-next && npm run build:theme`：\n  ' + bad.join('\n  '));
 });
 
-test('产物没有引 preflight（通用选择器上的 reset）', () => {
+test('产物只有一份 reset，且没把 Tailwind preflight 引进来', () => {
   const built = read('web/vendor/b-theme.css');
-  // 判据要精确：`.rec-rule-add > *` 这类组件规则里出现 box-sizing 是正常的（A 版本来就有），
-  // preflight 的特征是「selector 只有通配符/伪元素」的 reset 块。
-  const offenders = [];
+  // P7 之后 reset 就在这份产物里（原 styles.css 头两行），所以不能再断言「不许有通配符 reset」，
+  // 得断言「**只许有一份，且必须是我们的那一份**」：
+  //   我们的：`* { box-sizing:border-box; margin:0; padding:0 }`（3 条声明，无 border）
+  //   preflight：`*,::before,::after { box-sizing:border-box; border:0 solid; margin:0; padding:0 }`
+  // 差别就在 `border:0 solid` 和选择器里多出来的 ::before/::after——引进来会让所有伪元素
+  // 突然有 box-sizing 和 border，症状是「某个面突然塌了」。
+  const found = [];
   for (const m of built.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
     if (!/box-sizing\s*:\s*border-box/.test(m[2])) continue;
     const parts = m[1].trim().split(',').map((s) => s.trim());
-    const universal = parts.every((p) => /^(::?before|::?after|::?backdrop|\*)$/.test(p));
-    if (universal) offenders.push(m[1].trim());
+    if (parts.every((p) => /^(::?before|::?after|::?backdrop|\*)$/.test(p))) found.push([parts.join(','), m[2]]);
   }
-  assert.deepStrictEqual(offenders, [],
-    'b-theme.css 里出现了通配符 reset：' + offenders.join(' / ') + '。web/styles.css 已有自家 reset'
-    + '（* { margin:0; padding:0 }），两份 reset 互覆盖的症状是「某个面突然塌了」');
+  assert.strictEqual(found.length, 1,
+    '通配符 reset 应该只有 1 份（来自 P7 并入的壳层段），实际 ' + found.length + ' 份：'
+    + found.map((f) => f[0]).join(' / '));
+  assert.ok(!/border\s*:\s*0\s*solid/.test(found[0][1]),
+    '这份 reset 的声明里出现了 `border: 0 solid`——那是 Tailwind preflight 的签名，不是我们的 reset');
 });

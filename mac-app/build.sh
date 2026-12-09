@@ -181,8 +181,9 @@ if ! grep -q 'js/30-sources-domain.js' web/index.html; then
   exit 4
 fi
 # vendor 清单同样逐个比对（P5 起 vendor 里多了构建产物 b-theme.css）。
-# 漏打包的症状很隐蔽：<link href="./vendor/b-theme.css"> 404 不报错，页面只是少了 token 与
-# 顶栏外观——顶栏还在（布局在 styles.css），颜色字号退回默认值，看起来像「主题设置没生效」。
+# 漏打包的症状：<link href="./vendor/b-theme.css"> 404 不报错，页面只是**完全没有样式**
+# ——P7 之后 reset / 布局 / 响应式也并进了这份产物，所以症状从「颜色字号退回默认」变成
+# 「整个页面像 1999 年的 HTML」，反而好认了。
 WANT_VENDOR=$(ls "$ROOT/web/vendor" 2>/dev/null | sort | tr '\n' ' ')
 GOT_VENDOR=$(ls "$CONTENTS/Resources/web/vendor" 2>/dev/null | sort | tr '\n' ' ')
 if [ "$WANT_VENDOR" != "$GOT_VENDOR" ]; then

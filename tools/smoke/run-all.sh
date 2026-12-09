@@ -21,6 +21,10 @@ for FACE in rail now drawers stage chrome; do
   echo "== smoke/face-style.js --face $FACE"
   node tools/smoke/face-style.js --face "$FACE" "$BASE" || FAIL=1
 done
+# P6：换皮之后「更好看」可能等于「更看不清」。这条按每个文本节点**真实的底色**算 WCAG 比值，
+# 与上面几个快照的分工：快照比「值搬得对不对」，这条比「值本身够不够看」。
+echo "== smoke/contrast.js --deep（文字对比度审计，WCAG AA）"
+node tools/smoke/contrast.js --deep "$BASE" || FAIL=1
 echo "== smoke/sidebar.js（B 版 P2：侧栏分类 + 频道卡片归 Vue 后的契约）"
 node tools/smoke/sidebar.js "$BASE" || FAIL=1
 echo "== smoke/sidebar-race.js（P2：脚本顺序竞态，故意延迟 31/32 的加载）"
@@ -33,6 +37,9 @@ echo "== smoke/drawer-probe.js（抽屉开关 + 规则引擎 tick）"
 node tools/smoke/drawer-probe.js "$BASE" || FAIL=1
 echo "== smoke/drawers-shape.js（B 版 P4：六个抽屉归 Vue 后的结构快照 + 开关契约）"
 node tools/smoke/drawers-shape.js "$BASE" || FAIL=1
+# P7：六面快照都在 1440×900 采，@media 里的规则一条都没进闸门。这条按五档宽度比布局几何。
+echo "== smoke/responsive.js（五档宽度布局几何：1440/1080/960/700/390）"
+node tools/smoke/responsive.js "$BASE" || FAIL=1
 echo "== smoke/perf.js"
 node tools/smoke/perf.js "$BASE" || true   # 只记录不卡门禁
 

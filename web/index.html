@@ -25,11 +25,11 @@
   } catch (e) { /* 探测失败按网页端处理 */ }
 })();
 </script>
-<!-- B 版主题层（P5）：token + 已接管的面的规则，产物由 cd web-next && npm run build:theme 生成。
-     必须排在 styles.css **之前**：两个文件都是无层样式，后者覆盖前者；窄屏媒体查询
-     （.top-search-wrap 改回整行铺满）还留在 styles.css 里，主题层若排在后面会把它盖掉。 -->
+<!-- 样式只有这一份（P7 起）：token + 各面外观 + reset/布局/响应式全在
+     web-next/src/theme/theme.css，产物由 cd web-next && npm run build:theme 生成。
+     以前是 b-theme.css + styles.css 两份无层样式靠先后顺序压，顺序错了就是「某个面突然
+     不听话」；现在顺序写死在文件里，没有第二个 <link> 可排错。 -->
 <link rel="stylesheet" href="./vendor/b-theme.css">
-<link rel="stylesheet" href="./styles.css">
 </head>
 <body>
 
