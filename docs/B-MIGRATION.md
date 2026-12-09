@@ -29,7 +29,9 @@
 | P2 ✅ | 侧栏分类 + 频道卡片 | 卡片数/分类计数/收藏/键盘导航（↑↓ Enter）对齐 A 版 |
 | P3 ✅ | 画面 + 控制条 + 信息条 | mpv 层级（`html.native`）不破；PiP 返回半截的回归用例（`IPTV_PIP_AT`）仍通过 |
 | P4 ✅ | 抽屉（设置/录制/预约/EPG/AI/一起看） | 六个抽屉结构逐节点与改造前基线一致（372 个元素）；`DRAWER_IDS` 仍由 00-core 单点维护 |
-| P5 | 收口 | 删除 `web/js/*` 中已无人调用的渲染函数；`web-next` 构建产物进 `web/`，`build.sh` 一并打包；A/B 双跑一周后下线 A |
+| P5a ✅ | 主题层落地：`web-next/src/theme/theme.css` → `web/vendor/b-theme.css`（token + 顶栏）；`styles.css` 交还顶栏外观 | 顶栏 58 个元素位形（浅色+深色）计算样式与 `af73bb9` **0 处差异**；`theme-wiring.test.js` 6 例绿 |
+| P5b | 侧栏 / 信息条 / 抽屉同一套做法搬进主题层 | 每面都先跑 `topbar-style.js --against` 证明零变化，再合入；采完基线换成该面的 fixture |
+| P5c | 删 `styles.css` 对应规则、A 版词汇表退场、`App.vue` 的目标视觉逐面接真实状态 | `styles.css` 只剩布局/响应式；`--fs-*`/`--bg` 那套旧名全站零引用 |
 
 ## 工程约定
 
@@ -58,7 +60,9 @@ cd web-next && npm run build:lib
   runtime-only，不含模板编译器——SFC 模板构建期就编译完了）。产物 `external: ['vue']`，
   每加一个面只多几 KB，不复制运行时。
 - **这一面不引 `style.css`**：顶栏沿用 `web/styles.css` 现成的 `.topbar` 词汇，
-  Tailwind 预检搬进线上页面会和旧 reset 打架，留到 P5 换视觉时一起上。
+  Tailwind 预检搬进线上页面会和旧 reset 打架——P5 定案：**永远不引 preflight**，
+  只引 `tailwindcss/utilities.css` + `@theme` token（`styles.css` 的 `* { margin:0; padding:0 }`
+  继续当唯一 reset）。`theme-wiring.test.js` 里有断言守着这条。
 - **产物必须排在所有 `js/` 之前**（见下方 P1 记录里那条踩坑）。
 - **`web-next/src/App.vue` 里那版顶栏不是迁移对象**：它带 Tailwind/shadcn 视觉，是 P5 的**目标形态**，
   和已上线的 `TopBar.vue`（沿用 A 版 CSS 词汇）并存。改顶栏结构改 `components/TopBar.vue`，
@@ -276,6 +280,90 @@ playState / overlay / screenChip / playbar）搬进 `Screen.vue`，`.nowbar` 的
   但真机按下去日志里连 `快捷键拦截: ai` 都没有（T / B / G 都有）。CGEvent 与人工按键是两条路，
   这里先记为疑点，建议单独排查（可能是系统级或第三方工具的快捷键冲突）。
 
+## P5a 记录（主题层 + 顶栏，2026-12-10）
+
+先说清 P5 到底要做什么。按原计划它是「失眠收口」：删死代码、产物进 `web/`、下线 A。
+动手前先盘了一遍数据，**结论是「删死代码几乎没东西可删」**：
+
+- `web/js` 293 个顶层函数，零引用的只有 1 个（`80-watch.js` 的 `watchStartShare`）
+- `styles.css` 273 个 class 里 118 个「孤儿」基本都是 JS 字符串生成的（`src-item` / `rec-item` /
+  `eg-block` 在 `35-source-panel-ui.js` / `60-rec.js` / `85-epggrid.js` 的 innerHTML 里），属假阳性
+
+所以 P5 的真身是**视觉接管**：把 A 版的「手写 CSS 词汇」换成 B 版的「token 词汇」，
+一面一面来。P5a 是顶栏。
+
+### 为什么是 token 化 + 等价搬迁，不是直接换 Tailwind 类
+
+对纯静态组件改 markup，我看不见的回归会很多（一个 class 少写、一个 flex 顺序变了）。
+而「先证明零变化、再换皮」有硬证据：每个元素的计算样式逐字相等。
+顺序也重要——**等价搬迁和换皮不能在同一步做**，否则差异分不清是搬错了还是设计改了。
+
+### 关键决定
+
+| 决定 | 理由 |
+|---|---|
+| 主题是**一份 CSS 产物**（`web/vendor/b-theme.css`），不是 runtime 注入 | `web/` 必须零构建可双击打开，主题只能是「构建期定稿、运行期只读」 |
+| 不引 Tailwind preflight，只要 `utilities` + `@theme` | `styles.css` 已有自家 reset，两份 reset 互覆盖的症状是「某个面突然塌了」 |
+| 产物名钉死 `b-theme.css`（`assetFileNames`） | 默认带内容 hash，`index.html` 的 `<link>` 就得跟着改 |
+| `b-theme.css` 排在 `styles.css` **之前** | 两者都是无层样式，后者覆盖前者；窄屏那条 `.top-search-wrap` 媒体查询还在 `styles.css` 里 |
+| 顶栏只搬**外观**，`.topbar` / `.brand` / `.stage-top` 留在 `styles.css` | 那几条是布局 + 窗口拖拽（`-webkit-app-region`）/ 52px 高 / 84px 红绿灯避让，和主题无关 |
+
+### 验收
+
+```
+$ node tools/smoke/topbar-style.js
+OK   light：29 个元素 → 0 处差异
+OK   dark：29 个元素 → 0 处差异
+```
+
+基线是用 `af73bb9`（改造前）跑的 worktree 采的，所以这句话的含义是「P5a 前后零变化」。
+
+| 项 | 结果 |
+|---|---|
+| 顶栏元素位形（浅色 + 深色） | 29 × 2 = 58，差异 **0 处** |
+| 主题 token 与 A 版逐值相同 | 浅色 25 条 / 深色 14 条，全等 |
+| `theme-wiring.test.js` | 6 例全绿（顺序 / 浅色 / 深色 / 退场 / 产物新鲜 / 无 preflight） |
+| 真机 WKWebView 复核（`topbar-style-app.js`） | 样式表顺序 `b-theme.css,styles.css`；token 解析 `#fff/#1d1d1f` 与 `#171b22/#e9ecf0`；与 Chrome 基线同值 **452 项，差异 0** |
+| `b-theme.css` 体积 | 17.09KB / gzip 3.65KB（含 Tailwind utilities，后续面加类不再另起文件） |
+
+### 踩坑
+
+1. **Vite 8 不许 CSS-only 入口配 `build.cssCodeSplit: false`**：报 `When "build.cssCodeSplit: false"
+   is set, "rolldownOptions.input" should not include CSS files`。改成 `true` 即可（入口本身就是一个 css，
+   不存在拆分问题）。
+2. **品牌名被 token 名字坑了**：A 版 `.brand-name` 是字面 `font-size: 14px`，我按名字近义选了
+   `--text-brand`（17px）。比对立刻报 18 处差异（`brand` 宽 86.56 → 98.69）。
+   `--fs-brand` 是**设置面板标题**用的 17px，不是品牌名的。改回 `--text-body` 后归零。
+   → **token 名字像不等于语义相同**，这类错误只有逐元素比对能抓。
+3. **Tailwind v4 会摇掉没人引用的 `@theme` token**：`--text-now` / `--text-brand` / `--color-brand-from`
+   在产物里根本不存在（当前没有规则用它们）。这是对的，不是构建失败——但「产物新鲜」那条断言
+   因此只能验「被 `var()` 引用过的 token 必须一致」，不能验「所有 token 都在」。
+4. **压缩器把颜色写法定型成别的样子**：`#ffffff` → `#fff`、`rgba(255,255,255,0.09)` → `#ffffff17`。
+   比对前必须归一成 `#rrggbb(aa)`，否则会把压缩器的自由当成回归。
+5. **`decls()` 解析压缩产物要补一个分号**：CSS 压缩后最后一条声明没有 `;`，正则 `[^;]+;` 会把它整条丢掉
+   （`--shadow-card` 就因此假红过一次）。
+6. **`html[data-theme='dark']` 被压成 `[data-theme=dark]`**：特异性从 0,1,1 降到 0,1,0。
+   现在没影响（`b-theme.css` 在前，A 版那份特异性更高、同值时谁赢都一样），
+   但 **P5c 删掉 A 版那份时**要记得这里是 0,1,0——只作用于 `<html>` 上的 `data-theme` 仍然是对的。
+7. **切完主题立刻读计算样式，读到的是过渡起点**：`.screen-btn` 有 `transition: all 120ms`，
+   在同一个 tick 里 `dataset.theme = 'dark'` 再 `getComputedStyle`，三个按钮报的还是白色背景，
+   差点被当成「深色主题下按钮没换色」。真机工具里等了 320ms 才读数。
+8. **`getComputedStyle` 返回的是活对象**：先把 `--color-surface` 的字符串取出来再改回主题，
+   否则读到的是改回之后的值（第一次真机脚本就这么错的，深色报成 `#fff`）。
+
+### 新增闸门
+
+| 文件 | 作用 | 接入 |
+|---|---|---|
+| `tools/test/theme-wiring.test.js` | 两套词汇表逐值相同 + 引用顺序 + 产物新鲜 + 无 preflight | `tools/test/run.sh` 的 `*.test.js` 通配，自动纳入 |
+| `tools/smoke/topbar-style.js` | 顶栏计算样式快照（`--write` 采基线 / `--against` 跨版本比） | `tools/smoke/run-all.sh` |
+| `tools/smoke/topbar-style-app.js` | 真机 WKWebView 复核：借 `IPTV_BRIDGE_TEST`+`IPTV_EVAL` 在 App 内取同批计算样式 | 手工跑（要已构建的 App，且会占用一次 App 启动） |
+| `tools/smoke/topbar-props.js` | 比对口径单点维护（`STRICT` 25 条严格 / `LOOSE` 5 条 ±1px） | 上面两个工具 require |
+
+`mac-app/build.sh` 另加了 vendor 清单比对：`<link href="./vendor/b-theme.css">` 404 **不报错**，
+页面只是少了 token 与顶栏外观——顶栏还在（布局在 `styles.css`），颜色字号退回默认，
+看起来像「主题设置没生效」。这类漏打包只能靠清单比出来。
+
 ## 视觉判定（P0.5，2026-12-09 第一轮）
 
 不靠"我觉得好看"，能算的都算了一遍，结论如下：
@@ -305,4 +393,8 @@ bash tools/test/run.sh && bash tools/smoke/run-all.sh      # 需 39107 静态服
 # B 版（迁移中）：开发服务器 + 截图断言
 cd web-next && npm run dev                                  # 127.0.0.1:5199
 node /tmp/shot-b.js                                         # 截图 + DOM 断言
+
+# 主题层（P5 起）：改 web-next/src/theme/theme.css 之后**必须**重建产物（产物入库）
+cd web-next && npm run build:theme                          # → web/vendor/b-theme.css
+cd web-next && npm run build:all                            # b-*.js + b-theme.css 一次跑完
 ```

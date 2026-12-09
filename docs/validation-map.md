@@ -32,6 +32,7 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 | 新增/改菜单项 | §2.5 `menu-wiring.js` + `IPTV_MENU_ACT=1` 端到端 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
 | 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 闸门是「双向依赖 = 0 对」，出现任何一对都会红 |
 | 抽屉开关 / 录制规则 tick / 预约写盘 | §2.5 `drawer-probe.js` + 手检：开抽屉时画面层收起、关抽屉恢复 | 浏览器下无原生桥，覆盖层恢复要手检 |
+| 视觉 / 主题层（`web-next/src/theme/`、`web/vendor/b-theme.css`、`web/styles.css` 的搬家） | §2.5 `theme-wiring.test.js` + §2.6e 顶栏样式快照 + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用 |
 | 拆文件 / 挪函数（再平衡） | §2.5 全部 + `coupling.js` + `fn-coupling.js` | 文件级要 0 对；函数级环要在白名单里且写明原因 |
 | mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |
 | 发版前 | §2.9 冒烟全量 + 双 tag + release 资产核对 | |
@@ -128,6 +129,17 @@ node tools/test/fn-coupling.js   # 函数级：找 2~6 节点的调用环（白�
 node tools/test/menu-wiring.js
 ```
 
+主题层接线（`tools/test/theme-wiring.test.js`，6 例，B 版 P5 起）：守「两套词汇表不许对不上」。
+
+| 断言 | 防的是什么 |
+|---|---|
+| `b-theme.css` 在 `styles.css` **之前**、且只引一次 | 两个都是无层样式，顺序反了窄屏那条 `.top-search-wrap` 媒体查询就被盖掉 |
+| 浅色 token 与 A 版 `:root` 逐值相同 | 搬 token 时改错一位十六进制，肉眼几乎看不出来 |
+| 深色 token 逐值相同，且 B 版不许有 A 版没有的 token | 两套主题各有各的值，只验浅色等于没验深色 |
+| `styles.css` 不再定义顶栏外观（只允许待在 `@media` 里做布局覆盖） | 防止外观规则「回流」成两处真相 |
+| 产物新鲜：`b-theme.css` 的值与 `theme.css` 同步 | 改了源忘 `npm run build:theme`（Tailwind 会把没人引用的 token 摇掉，所以只验「引用过的必须一致」） |
+| 产物里没有 `box-sizing:border-box` | 防 preflight 混进来和 `styles.css` 自家 reset 打架 |
+
 ### 2.6 分层事件链路（domain emit → UI 重画）
 
 ```bash
@@ -209,6 +221,50 @@ node tools/smoke/drawers-shape.js --write                  # 改造前重新采�
 缩放 / 今晚看点），不要用标题——鼠标悬停在顶栏按钮上时 WKWebView 会弹原生 tooltip，
 标题会被读出第二次，制造「关不掉」的假红。另外 `closeTopDrawer()` 一次只关一个抽屉，
 测试脚本开头要连按 Esc 清场。
+
+### 2.6e 顶栏计算样式快照（B 版 P5a 起）
+
+```bash
+node tools/smoke/topbar-style.js                            # 与基线比对（浅色 + 深色各一轮）
+node tools/smoke/topbar-style.js --write                    # 故意改视觉后重采基线（慎用）
+node tools/smoke/topbar-style.js --against http://127.0.0.1:39117   # 与另一份代码 A/B 比，不碰基线
+
+node tools/smoke/topbar-style-app.js                        # 真机（WKWebView）复核，需先构建 App
+```
+
+顶栏**不改标记**、只把外观从 `web/styles.css` 换成 `theme.css` 里的 `--color-*` token，
+所以抽屉那套结构快照看不见这类风险。判据只能是「每个元素的计算样式与换之前逐字相等」。
+
+| 项 | 口径 |
+|---|---|
+| 元素身份 | `id`；没 id 的用「序号 + tag + 第一个 class」，DOM 顺序必须一致 |
+| 规模 | 29 个元素 × 2 套主题 = 58 个位形 |
+| 严格相等 | 颜色 / 字号 / 字重 / 字距 / 行高 / 字体栈 / 圆角 / 阴影 / 透明度 / 定位 / 对齐 / transition |
+| 容差 ±1px | rect 与 width / height / padding / margin / gap（字体度量有亚像素差，这类漂移不值得拦） |
+
+基线 `tools/test/fixtures/topbar-style.json` 是用**改造前**的代码（`af73bb9`）采的，
+所以它证明的是「P5a 前后零变化」，不是「我觉得现在这样挺好」。
+
+**真机那一环为什么要单独跑**：Chrome 过了不等于 App 里过——`web/` 在 App 里跑的是 WKWebView，
+两边对 `@layer` / `@property` / flex 子项 blockify 的处理不一样。`topbar-style-app.js` 借 App 自带的
+调试通道（`IPTV_BRIDGE_TEST=1` + `IPTV_EVAL`）在真实 webview 里取同一批计算样式，再与 Chrome 基线比：
+
+| 断言 | 当前结果 |
+|---|---|
+| 样式表顺序 | `b-theme.css,styles.css` |
+| 浅色 / 深色 token 在 WKWebView 里解析 | `#fff / #1d1d1f`、`#171b22 / #e9ecf0`（与 A 版一致） |
+| 与 Chrome 基线逐项比对 | 同值 452 项、差异 0 项 |
+
+排除项（每条都有理由，不许空放）：flex 子项 blockify 导致的 `inline-flex`↔`flex`、
+`display:none` 按钮与内联 SVG 图标继承到的 UA 默认字号、`.stage-top` 在「有原生桥」时显示而
+无头 Chrome 里隐藏（既有行为）。
+
+⚠️ **读数前必须等过渡结束**：`.screen-btn` 上有 `transition: all 120ms`，切完主题立刻读会拿到
+**过渡起点**的值——深色下三个按钮报成白色，看着像「主题没生效」。工具里等了 320ms。
+
+真踩到的坑：品牌名字号按 token 名字近义选了 `--text-brand`（17px），而 A 版那里是字面 14px
+（`--fs-brand` 是设置面板标题用的）——第一次比对报 18 处差异，`brand` 宽 86.56 → 98.69。
+**token 名字像不等于语义相同，逐元素比对是唯一能发现它的办法。**
 
 ### 2.7 一起看音视频链路
 
