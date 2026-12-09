@@ -1,0 +1,51 @@
+# B 版迁移计划（Vite + Vue 3 + Tailwind v4 + shadcn-vue）
+
+状态：**进行中**（2026-12-09 起步）。A 版（零构建 `web/`）仍是线上唯一产物，B 版在
+`web-next/` 里并行推进，逐面接管，任何一步都不允许把 A 版弄坏。
+
+## 为什么这么切
+
+旧前端 32 个全局脚本、逻辑与 DOM 强耦合（`$('id')` 到处是，绑定发生在 boot 时）。
+一次性重写 = 拿播放/录制/一起看/EPG 全部功能冒险。所以按**面**切：每个面
+（顶栏 / 侧栏 / 画面 / 控制条 / 信息条 / 抽屉）单独迁，迁完一个面上线一个面。
+
+## 数据与逻辑怎么接（关键约束）
+
+- **视图归 Vue**，旧模块继续算数：Vue 组件直接读全局 `state`，写走 `stateW.*`，
+  跨层通知走 `bus.emit`（05-bus.js）。全局 `const` 在模块作用域里能按裸标识符读到，
+  不需要 `window.state`。
+- **DOM 归 Vue 以后，旧绑定会失效**：旧代码在 boot 时 `$('#q').addEventListener(...)`。
+  所以每个面迁移时必须把该面的监听抽成具名函数（如 `onSearchInput()`），
+  旧代码只调它、Vue 也调它——**监听只有一份，两个使用者**。
+- **不许两套 DOM 同时在跑**：迁移一个面就在 `web/index.html` 删掉该面的旧标记，
+  避免「Vue 渲染一份 + 旧代码再渲染一份」的双写地狱。
+
+## 阶段与闸门
+
+| 阶段 | 内容 | 完成闸门 |
+|---|---|---|
+| P0 ✅ | Vite 工程接通真数据：`/legacy/*` 只读中间件 + M3U 解析 + 分类计数 | 63 台/央视频 30/卫视 33，台标 59/63 加载，无 pageerror |
+| P1 | 顶栏（品牌 + 居中搜索 + 工具） | `onSearchInput()` 抽出；`sendHeaderControls` 仍能收集到 5 个控件；App 内点击/输入可用 |
+| P2 | 侧栏分类 + 频道卡片 | 卡片数/分类计数/收藏/键盘导航（↑↓ Enter）对齐 A 版 |
+| P3 | 画面 + 控制条 + 信息条 | mpv 层级（`html.native`）不破；PiP 返回半截的回归用例（`IPTV_PIP_AT`）仍通过 |
+| P4 | 抽屉（设置/录制/预约/EPG/AI/一起看） | 每个抽屉一条冒烟断言；`DRAWER_IDS` 仍由 00-core 单点维护 |
+| P5 | 收口 | 删除 `web/js/*` 中已无人调用的渲染函数；`web-next` 构建产物进 `web/`，`build.sh` 一并打包；A/B 双跑一周后下线 A |
+
+## 工程约定
+
+- 只有 `web-next` 有构建链；`web/` 保持零构建可直接双击打开（PWA/静态部署依赖这点）。
+- 组件库只用 shadcn-vue 的**无样式基元**（Button/Input/Badge/Slider/Dialog…），
+  视觉一律走 Tailwind 主题 token（`--color-brand*` / `--color-ink*` / `--color-line`），
+  禁止在组件里写裸色值——tokens ratchet 扩到 `web-next/src` 后再卡。
+- 关键词撞名：shadcn 的 `accent` 与主站强调色冲突，主站统一叫 `brand`（已在 P0 处理）。
+
+## 验证方式
+
+```bash
+# A 版（线上产物）：单测 + 冒烟 + 词汇表闸门
+bash tools/test/run.sh && bash tools/smoke/run-all.sh      # 需 39107 静态服务
+
+# B 版（迁移中）：开发服务器 + 截图断言
+cd web-next && npm run dev                                  # 127.0.0.1:5199
+node /tmp/shot-b.js                                         # 截图 + DOM 断言
+```
