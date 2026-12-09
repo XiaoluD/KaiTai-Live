@@ -13,6 +13,8 @@ echo "== smoke/buttons.js"
 node tools/smoke/buttons.js "$BASE" || FAIL=1
 echo "== smoke/topbar.js（B 版 P1：顶栏归 Vue 后的契约）"
 node tools/smoke/topbar.js "$BASE" || FAIL=1
+echo "== smoke/topbar-style.js（B 版 P5a：顶栏外观搬进主题层后的计算样式快照）"
+node tools/smoke/topbar-style.js "$BASE" || FAIL=1
 echo "== smoke/sidebar.js（B 版 P2：侧栏分类 + 频道卡片归 Vue 后的契约）"
 node tools/smoke/sidebar.js "$BASE" || FAIL=1
 echo "== smoke/sidebar-race.js（P2：脚本顺序竞态，故意延迟 31/32 的加载）"

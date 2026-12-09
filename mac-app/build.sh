@@ -180,6 +180,17 @@ if ! grep -q 'js/30-sources-domain.js' web/index.html; then
   echo "   错误：index.html 未引入 30-sources-domain.js（分层拆分后漏改）" >&2
   exit 4
 fi
+# vendor 清单同样逐个比对（P5 起 vendor 里多了构建产物 b-theme.css）。
+# 漏打包的症状很隐蔽：<link href="./vendor/b-theme.css"> 404 不报错，页面只是少了 token 与
+# 顶栏外观——顶栏还在（布局在 styles.css），颜色字号退回默认值，看起来像「主题设置没生效」。
+WANT_VENDOR=$(ls "$ROOT/web/vendor" 2>/dev/null | sort | tr '\n' ' ')
+GOT_VENDOR=$(ls "$CONTENTS/Resources/web/vendor" 2>/dev/null | sort | tr '\n' ' ')
+if [ "$WANT_VENDOR" != "$GOT_VENDOR" ]; then
+  echo "   错误：前端 vendor 清单不一致" >&2
+  echo "     源目录：${WANT_VENDOR}" >&2
+  echo "     产物：  ${GOT_VENDOR}" >&2
+  exit 4
+fi
 
 echo "== 复制图标"
 # 图标带 LIVE 徽章（v1.0.9 起；旧版是区分变体的 Full 徽章）

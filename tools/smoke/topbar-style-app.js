@@ -1,0 +1,141 @@
+// 顶栏计算样式的**真机**（WKWebView）复核：证明 `b-theme.css` 在 App 里也真的生效。
+//
+// 为什么 Chrome 那份不够：`web/` 在 App 里跑的是 WKWebView，不是 Chrome。两边对
+// `@layer` / `@property` / flex 子项 blockify 这些细节的处理不一样，token 能不能解析出来
+// 只能实测。而看不清界面的人（CI、我这双眼睛之外）只有计算样式可依赖。
+//
+// 原理：App 有现成的调试通道 `IPTV_BRIDGE_TEST` + `IPTV_EVAL`——启动后 2.5s 在 webview 内跑
+// 一段 JS，把返回值 NSLog 出来再退出。于是能直接读到真实 WKWebView 的 getComputedStyle。
+// ⚠️ 必须等 320ms 再读数：`.screen-btn` 上有 `transition: all 120ms`，切主题那一瞬间读到的
+// 还是**过渡起点**的值（踩过：深色下三个按钮报成白色，看着像主题没生效）。
+//
+// 用法: node tools/smoke/topbar-style-app.js [--app <App 路径>]
+// 依赖: 已构建的 App（`APP_VERSION=9.9.9 ./mac-app/build.sh`），且 `b-theme.css` 与 fixture 同源。
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const { STRICT, LOOSE } = require('./topbar-props.js');
+
+const ROOT = path.join(__dirname, '..', '..');
+const FIXTURE = path.join(ROOT, 'tools', 'test', 'fixtures', 'topbar-style.json');
+const appIdx = process.argv.indexOf('--app');
+const APP = appIdx >= 0
+  ? process.argv[appIdx + 1]
+  : path.join(ROOT, 'mac-app', 'build', '开台直播.app');
+const BIN = path.join(APP, 'Contents', 'MacOS', 'KaiTai');
+
+// 只比「主题驱动」的属性。布局/排版属性跨引擎本来就不可比，留给同引擎的 topbar-style.js。
+const PROPS = ['color', 'backgroundColor', 'borderTopColor', 'borderRadius', 'boxShadow',
+  'opacity', 'fontSize', 'fontWeight', 'letterSpacing', 'display'];
+
+// 已知的引擎 / UA 差异。每条都要写理由——排除项是可以的，说不清理由的差异不行。
+const EXCLUDE = [
+  [/^railToggle:/, 'display:none 的按钮没有显式字号，取的是各引擎 UA 默认（Chrome 13.3333px / WebKit 11px）'],
+  [/^stageTop:display$/, 'App 内有原生桥，工具区显示；无头 Chrome 无桥，工具区隐藏（既有行为，P4 基线同样如此）'],
+  [/:display$/, 'flex 容器的子项会被 blockify：Chrome 报 inline-flex，WebKit 报 flex，同一条 CSS'],
+  [/^(svg|path|circle|rect|line)\.:font/, '内联 SVG 图标不渲染文字，字号只反映继承链上的 UA 默认值'],
+];
+
+const evalJS = `const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const prev = document.documentElement.dataset.theme || 'light';
+  const grab = () => {
+    const root = document.getElementById('topbar');
+    if (!root) return null;
+    return [root, ...root.querySelectorAll('*')].map(el => {
+      const cs = getComputedStyle(el);
+      const first = (el.getAttribute('class') || '').trim().split(/\\s+/)[0] || '';
+      return [el.id || el.tagName.toLowerCase() + '.' + first].concat(${JSON.stringify(PROPS)}.map(p => cs[p]));
+    });
+  };
+  const tok = () => {
+    const cs = getComputedStyle(document.documentElement);
+    return cs.getPropertyValue('--color-surface').trim() + ' / ' + cs.getPropertyValue('--color-ink').trim();
+  };
+  document.documentElement.dataset.theme = 'light'; await wait(320);
+  const light = grab(), tokLight = tok();
+  document.documentElement.dataset.theme = 'dark'; await wait(320);
+  const dark = grab(), tokDark = tok();
+  document.documentElement.dataset.theme = prev;
+  return { light, dark, tokLight, tokDark, sheets: [...document.styleSheets].map(s => (s.href || '').split('/').pop()).filter(Boolean).join(',') };`;
+
+// 真机读到的颜色写法与 Chrome 略有出入（空格、rgba 的 alpha 省略），归一后再比。
+const norm = (v) => String(v).replace(/\s+/g, ' ').trim()
+  .replace(/rgba?\(([^)]+)\)/g, (m, inner) => {
+    const p = inner.split(',').map((s) => s.trim());
+    return 'rgb(' + p.slice(0, 3).join(',') + (p[3] && p[3] !== '1' ? ',' + p[3] : '') + ')';
+  });
+
+(async () => {
+  if (!fs.existsSync(BIN)) {
+    console.error('找不到 App 可执行文件：' + BIN + '\n先跑 APP_VERSION=9.9.9 ./mac-app/build.sh');
+    process.exit(2);
+  }
+  const fixture = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+  // 基线的属性表是「同一套口径」的来源：老基线没存这张表就退回共享定义
+  const cols = fixture.__props || [...STRICT, ...LOOSE];
+  const missing = PROPS.filter((p) => !cols.includes(p));
+  if (missing.length) {
+    console.error('基线缺这些属性列：' + missing.join(', ') + '，先重采基线');
+    process.exit(2);
+  }
+
+  const child = spawn(BIN, [], {
+    env: { ...process.env, IPTV_BRIDGE_TEST: '1', IPTV_EVAL: evalJS },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  const killer = setTimeout(() => { try { child.kill(); } catch (e) { /* 已退出 */ } }, 25000);
+
+  const code = await new Promise((resolve) => child.on('exit', resolve));
+  clearTimeout(killer);
+
+  const mark = out.indexOf('桥自检结果:');
+  if (mark < 0) {
+    console.error('App 没有回传结果（exit=' + code + '）。日志尾部：\n' + out.slice(-1200));
+    process.exit(1);
+  }
+  let dev;
+  try {
+    dev = JSON.parse(out.slice(mark + '桥自检结果:'.length).split('\n')[0]);
+  } catch (e) {
+    console.error('回传的不是 JSON：' + e.message);
+    process.exit(1);
+  }
+
+  let fail = 0;
+  const ok = (cond, label, extra) => {
+    console.log((cond ? 'OK  ' : 'FAIL') + ' ' + label + (extra !== undefined ? ' → ' + extra : ''));
+    if (!cond) fail = 1;
+  };
+
+  ok(dev.sheets === 'b-theme.css,styles.css', '样式表顺序', dev.sheets);
+  ok(dev.tokLight === '#fff / #1d1d1f', '浅色 token 在 WKWebView 里解析成期望值', dev.tokLight);
+  ok(dev.tokDark === '#171b22 / #e9ecf0', '深色 token 在 WKWebView 里解析成期望值', dev.tokDark);
+
+  let same = 0, diffs = 0, skipped = 0;
+  for (const theme of ['light', 'dark']) {
+    const a = fixture[theme] || [], b = dev[theme];
+    if (!b) { ok(false, theme + '：没采到'); continue; }
+    if (a.length !== b.length) { console.log(`  ${theme} 元素数 ${a.length} vs ${b.length}`); diffs += 1; }
+    const bare = (k) => k.replace(/^#\d+:/, '');
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+      if (bare(a[i][0]) !== b[i][0]) { console.log(`  ${theme} ${i} 元素身份 ${bare(a[i][0])} vs ${b[i][0]}`); diffs += 1; continue; }
+      const key = b[i][0];
+      for (const p of PROPS) {
+        if (EXCLUDE.some(([re]) => re.test(key + ':' + p))) { skipped += 1; continue; }
+        // fixture 的行结构：[key, x, y, w, h, ...strict, ...loose]
+        const ci = cols.indexOf(p);
+        const cv = norm(a[i][5 + ci]);
+        const dv = norm(b[i][1 + PROPS.indexOf(p)]);
+        if (cv === dv) same += 1;
+        else { console.log(`  ${theme} ${key}.${p}: Chrome ${JSON.stringify(cv)} ≠ WKWebView ${JSON.stringify(dv)}`); diffs += 1; }
+      }
+    }
+  }
+  ok(diffs === 0, `真机与 Chrome 基线逐项一致（同值 ${same} / 排除 ${skipped}）`,
+    diffs === 0 ? '0 处差异' : diffs + ' 处差异');
+  console.log('\nTOPBAR-STYLE-APP: ' + (fail ? 'FAIL' : 'OK'));
+  process.exit(fail ? 1 : 0);
+})();
