@@ -102,6 +102,40 @@ test('index.html 引用的每个脚本在磁盘上都存在', () => {
   assert.deepStrictEqual(missing, [], '引用了不存在的脚本：' + missing.join(','));
 });
 
+/* ---------- B 版迁移的产物接线（P1，2026-12-09） ----------
+   顶栏标记已经搬进 web-next/src/components/TopBar.vue，线上页面留空 header。
+   这两条守的是「产物在不在」和「有没有人又把静态标记贴回去」。 */
+
+test('index.html 引用的 vendor 产物都在仓库里（构建物必须提交，不能靠现场 npm run）', () => {
+  const html = fs.readFileSync(path.join(JS_DIR, '..', 'index.html'), 'utf8');
+  const refs = [...html.matchAll(/<script src="\.\/vendor\/([\w.-]+\.js)"/g)].map((m) => m[1]);
+  assert.ok(refs.includes('b-topbar.js'), 'index.html 没引入顶栏产物 b-topbar.js');
+  const vendorDir = path.join(JS_DIR, '..', 'vendor');
+  const missing = refs.filter((f) => !fs.existsSync(path.join(vendorDir, f)));
+  assert.deepStrictEqual(missing, [], '引用了不存在的 vendor 产物：' + missing.join(','));
+  // 顺序是硬约束，而且比"排在 99-boot 之前"更严：必须排在**所有 js/ 之前**。
+  // 2026-12-09 踩到过：85-epggrid.js 在文件顶层就 $('gridBtn').addEventListener，
+  // 那时顶栏还没渲染 → 抛错被它自己的 try/catch 吞掉 → 按钮安静变死键。
+  const at = (p) => html.indexOf('<script src="./' + p + '"></script>');
+  const atVue = at('vendor/vue.runtime.global.prod.js');
+  const atBar = at('vendor/b-topbar.js');
+  const atBoot = at('js/99-boot.js');
+  const firstJs = Math.min(...[...html.matchAll(/<script src="\.\/js\/[\w.-]+\.js"><\/script>/g)].map((m) => m.index));
+  assert.ok(atVue > 0 && atBar > 0 && atBoot > 0, '三个关键脚本标签没找全');
+  assert.ok(atVue < atBar, 'Vue 运行时必须排在 b-topbar.js 之前');
+  assert.ok(atBar < firstJs, 'b-topbar.js 必须排在所有 js/ 之前（顶层绑定的文件等不了 bindAll）');
+  assert.ok(atBar < atBoot, 'b-topbar.js 必须排在 99-boot.js 之前');
+});
+
+test('顶栏只有一处标记源：index.html 里不许再出现顶栏控件的静态标记', () => {
+  const html = fs.readFileSync(path.join(JS_DIR, '..', 'index.html'), 'utf8');
+  assert.ok(/<header class="topbar" id="topbar">\s*<\/header>/.test(html),
+    'header#topbar 不是空的——顶栏标记应当只存在于 TopBar.vue，留影子标记＝两套 DOM');
+  const leaked = ['q', 'railToggle', 'stageTop', 'bookBtn', 'recBtn', 'recBadge', 'gridBtn']
+    .filter((id) => html.includes('id="' + id + '"'));
+  assert.deepStrictEqual(leaked, [], 'index.html 里又出现了顶栏控件的静态标记：' + leaked.join(','));
+});
+
 /* ---------- 运行期：事件真的接上了 ---------- */
 
 const ctx = load();

@@ -11,6 +11,8 @@ echo "== smoke/health.js"
 node tools/smoke/health.js "$BASE" || FAIL=1
 echo "== smoke/buttons.js"
 node tools/smoke/buttons.js "$BASE" || FAIL=1
+echo "== smoke/topbar.js（B 版 P1：顶栏归 Vue 后的契约）"
+node tools/smoke/topbar.js "$BASE" || FAIL=1
 echo "== smoke/layer-probe.js（domain 层 emit → UI 层重画）"
 node tools/smoke/layer-probe.js "$BASE" || FAIL=1
 echo "== smoke/drawer-probe.js（抽屉开关 + 规则引擎 tick）"

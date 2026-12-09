@@ -25,7 +25,7 @@
 | 阶段 | 内容 | 完成闸门 |
 |---|---|---|
 | P0 ✅ | Vite 工程接通真数据：`/legacy/*` 只读中间件 + M3U 解析 + 分类计数 | 63 台/央视频 30/卫视 33，台标 59/63 加载，无 pageerror |
-| P1 | 顶栏（品牌 + 居中搜索 + 工具） | `onSearchInput()` 抽出；`sendHeaderControls` 仍能收集到 5 个控件；App 内点击/输入可用 |
+| P1 ✅ | 顶栏（品牌 + 居中搜索 + 工具） | `onSearchInput()` 抽出；`sendHeaderControls` 仍能收集到 5 个控件；App 内点击/输入可用 |
 | P2 | 侧栏分类 + 频道卡片 | 卡片数/分类计数/收藏/键盘导航（↑↓ Enter）对齐 A 版 |
 | P3 | 画面 + 控制条 + 信息条 | mpv 层级（`html.native`）不破；PiP 返回半截的回归用例（`IPTV_PIP_AT`）仍通过 |
 | P4 | 抽屉（设置/录制/预约/EPG/AI/一起看） | 每个抽屉一条冒烟断言；`DRAWER_IDS` 仍由 00-core 单点维护 |
@@ -38,6 +38,51 @@
   视觉一律走 Tailwind 主题 token（`--color-brand*` / `--color-ink*` / `--color-line`），
   禁止在组件里写裸色值——tokens ratchet 扩到 `web-next/src` 后再卡。
 - 关键词撞名：shadcn 的 `accent` 与主站强调色冲突，主站统一叫 `brand`（已在 P0 处理）。
+
+### 一个面怎么落进 web/（P1 起）
+
+```bash
+cd web-next && npm run build:lib      # → web/vendor/b-topbar.js（2.95KB / gzip 1.26KB）
+```
+
+- **产物提交进仓库**，和 `vendor/livekit-client.umd.js` 同样待遇。`web/` 零构建是硬约束，
+  不能要求部署机跑 npm；产物第一行有 banner 写明源文件与重建命令。
+- **Vue 运行时只此一份**：`web/vendor/vue.runtime.global.prod.js`（115KB / gzip 43KB，
+  runtime-only，不含模板编译器——SFC 模板构建期就编译完了）。产物 `external: ['vue']`，
+  每加一个面只多几 KB，不复制运行时。
+- **这一面不引 `style.css`**：顶栏沿用 `web/styles.css` 现成的 `.topbar` 词汇，
+  Tailwind 预检搬进线上页面会和旧 reset 打架，留到 P5 换视觉时一起上。
+- **产物必须排在所有 `js/` 之前**（见下方 P1 记录里那条踩坑）。
+
+## P1 记录（顶栏，2026-12-09）
+
+做了什么：`<header class="topbar">` 的三个子块（品牌 / 居中搜索 / 工具）搬进
+`web-next/src/components/TopBar.vue`，`web/index.html` 里只留 `<header class="topbar" id="topbar"></header>`
+当挂载点。id 一个没改（`railToggle` / `q` / `stageTop` / `bookBtn` / `recBtn` / `recBadge` / `gridBtn`），
+因为 `bindAll()` 是按 id 取节点的。
+
+验收（1280/1440 真机尺寸，Chrome headless）：
+
+| 项 | 结果 |
+|---|---|
+| 搜索胶囊居中偏差 | **0px**（宽 440，left 720 / translateX -220 @1440） |
+| 品牌区左内边距 | 84px（macOS 红绿灯避让，与 A 版一致） |
+| 顶栏可点击控件（`sendHeaderControls` 那套选择器） | **5 个**（railToggle / q / bookBtn / recBtn / gridBtn） |
+| 控件 id 重复数 | 0（7 个 id 各 1 个节点） |
+| 搜索过滤 | 央视频 30 → 输入 CCTV → 22 → 清空 → 30，`onSearchInput` 120ms 节流生效 |
+| gridBtn → 节目指南 / bookBtn → 预约 | 都正常打开（证明监听绑在 Vue 渲染的节点上） |
+| pageerror | 0 |
+
+### 踩坑：排在 99-boot 之前还不够
+
+第一版把产物放在 `85-epggrid.js` 之后、`99-boot.js` 之前，结果 `gridBtn` 点了没反应——
+`85-epggrid.js` 是在**文件顶层**执行 `$('gridBtn').addEventListener`（不是 `bindAll` 里），
+那一刻顶栏还没渲染，`$('gridBtn')` 为 null，抛错被它自己的 `try/catch` 吞掉，按钮安静变死键。
+→ 产物必须排在**所有 `js/` 之前**。已在 `layers.test.js` 写成断言（`atBar < firstJs`），
+外加一条「`header#topbar` 必须是空的、index.html 里不许再出现那 7 个 id」防双 DOM 回潮。
+
+另一个坑：`<img src="./icons/icon-192.png">` 会被 `@vitejs/plugin-vue` 的 transformAssetUrls
+当模块解析，lib 构建直接 `Module not found`。改成 `:src="brandIcon"` 绑运行期字符串。
 
 ## 视觉判定（P0.5，2026-12-09 第一轮）
 
