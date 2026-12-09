@@ -525,6 +525,8 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
                     ? y
                     : host.bounds.height - y - h
                 view.frame = NSRect(x: x, y: flippedY, width: w, height: h)
+                NSLog("[rect] view.frame=(%.0f,%.0f) %.0fx%.0f host=%.0fx%.0f flipped=%d",
+                      x, flippedY, w, h, host.bounds.width, host.bounds.height, host.isFlipped ? 1 : 0)
             }
             reply(["ok": true], nil)
 
@@ -664,6 +666,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var mediaDelegate: MediaPermissionUIDelegate?   // 麦克风权限自动放行（一起看连麦）
     private var pipPanel: NSPanel?        // 画中画悬浮面板
     private var pipActive = false
+    private var frameBeforePip: NSRect?   // 进入 PiP 前的 frame：返回时恢复原位（半截修复，2026-12-09）
     #endif
     private var dragStrip: DragStripView?  // 顶栏拖动条（窗口 resize 时手动重排，见 windowDidResize）
     private var meeting: MeetingWindowController?   // 一起看独立会议窗口（共享模式）
@@ -918,6 +921,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
         }
 
+        // 自检：IPTV_PIP_AT=<秒> 起播后自动「进画中画 → 4 秒后返回」，走网页 togglePip
+        // 真实路径（含清 rect 缓存重发），复现「画中画返回后画面半截」（2026-12-09）。
+        // 配合 IPTV_PLAY_URL 起播、IPTV_DUMP_AT 抓渲染原图一起用。
+        // mpvOn=true 必须先补：IPTV_PLAY_URL 自检走原生直连起播，网页侧不知道在播，
+        // 不补的话 togglePip 第一行就以「还没有在播的频道」return。
+        if let atStr = ProcessInfo.processInfo.environment["IPTV_PIP_AT"],
+           let at = Double(atStr), at > 0 {
+            let enterJS = "try { mpvOn = true } catch (e) {}; typeof togglePip==='function' && togglePip()"
+            DispatchQueue.main.asyncAfter(deadline: .now() + at) {
+                NSLog("[IPTV] 自检: 进入画中画 @%.0fs", at)
+                self.webView?.evaluateJavaScript(enterJS) { _, e in
+                    if let e { NSLog("[IPTV] pip 进入失败: %@", e.localizedDescription) }
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + at + 4) {
+                NSLog("[IPTV] 自检: 返回主窗口（原生直返，模拟 PipBar 双击）@%.0fs", at + 4)
+                // 模拟 PipBar 双击的原生直返：不经网页 togglePip → 网页 pipOn 卡 true、
+                // rect 缓存不清 —— 这是与按钮路径的唯一差异（2026-12-09 半截复现）
+                self.setPip(false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    NSApp.activate(ignoringOtherApps: true)
+                    self.window?.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
+
         // 自检：IPTV_BRIDGE_TEST=1 探测 JS 桥；IPTV_BRIDGE_URL=... 真的调外部播放器；
         // IPTV_EVAL="<js>" 直接跑一段自定义 JS（用来点真实按钮，验证接线）
         if ProcessInfo.processInfo.environment["IPTV_BRIDGE_TEST"] != nil {
@@ -999,6 +1028,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if on == pipActive { return }
         pipActive = on
         if on {
+            frameBeforePip = player.frame   // 记住原位（rect 已同步过的全幅 frame）
             let panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.pipSize),
                                 styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
@@ -1017,6 +1047,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             player.removeFromSuperview()
             player.frame = NSRect(x: 0, y: 0,
                                   width: Self.pipSize.width, height: Self.pipSize.height - 22)
+            NSLog("[pip] 进入：player 移入悬浮面板 %.0fx%.0f", Self.pipSize.width, Self.pipSize.height - 22)
             panel.contentView?.addSubview(player)
 
             // 挂在主窗口所在屏幕的右下角（visibleFrame 已排除 Dock 与菜单栏）
@@ -1028,10 +1059,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         } else {
             guard let host = contentHost else { return }
             player.removeFromSuperview()
-            player.frame = NSRect(x: 0, y: 0, width: 960, height: 540)  // 占位，网页马上重发 rect
+            // 恢复 PiP 前的真实 frame（替代硬编码 960×540 占位——占位与实际 #screen
+            // 无关，rect 又可能被卡死的网页 pipOn 拦住不重发 → 画面停在错误的半截位置）
+            let restored = frameBeforePip ?? NSRect(x: 0, y: 0, width: 960, height: 540)
+            player.frame = restored
+            NSLog("[pip] 返回：恢复 frame=(%.0f,%.0f) %.0fx%.0f host=%.0fx%.0f",
+                  restored.origin.x, restored.origin.y, restored.width, restored.height,
+                  host.bounds.width, host.bounds.height)
             host.addSubview(player, positioned: .above, relativeTo: host.subviews.first)
+            frameBeforePip = nil
             pipPanel?.orderOut(nil)
             pipPanel = nil
+            // 直返兜底（PipBar 双击不经网页 togglePip，网页 pipOn 会卡 true → rect 重发
+            // 被拦）：若网页还自认为在 PiP，让它走完整恢复（翻状态 + 清 rect 缓存 + 重发）。
+            // 按钮路径网页 pipOn 已是 false，此调用为 no-op。
+            webView?.evaluateJavaScript(
+                "try { if (typeof pipOn !== 'undefined' && pipOn && typeof togglePip === 'function') togglePip(); } catch (e) {}"
+            ) { _, _ in }
         }
     }
     #endif

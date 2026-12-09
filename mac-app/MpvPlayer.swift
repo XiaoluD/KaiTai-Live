@@ -68,6 +68,9 @@ final class MpvPlayerView: NSView {
     private var gotFirstFrame = false
     private var dumpedFrame = false
     private var dumpedFrame2 = false
+    private var dumpedAtFrame = false   // IPTV_DUMP_AT 定时 dump（半截诊断）
+    private var lastRenderW = 0         // 渲染尺寸变化日志（半截诊断）
+    private var lastRenderH = 0
     private var playStart = Date()
     private var loadTimeout: DispatchWorkItem?
     private let renderQueue = DispatchQueue(label: "kaitai.mpv.render")
@@ -629,6 +632,11 @@ final class MpvPlayerView: NSView {
         var w = Int(bounds.width * scale)
         var h = Int(bounds.height * scale)
         guard w > 8, h > 8 else { return }
+        if w != lastRenderW || h != lastRenderH {
+            NSLog("[mpv] render size → %dx%d（bounds %.0fx%.0f scale %.0f）",
+                  w, h, bounds.width, bounds.height, scale)
+            lastRenderW = w; lastRenderH = h
+        }
 
         // 上限 1080p：再高的分辨率也不值得每帧多写一倍内存
         let maxW = 1920, maxH = 1080
@@ -731,6 +739,16 @@ final class MpvPlayerView: NSView {
             // 切到 sharp 档（等价于用户点按钮两次）
             applyHQRuntime(mpv!, "sharp")
             dumpPNG(w, h, mem: mem, path: path2, label: "切档后")
+        }
+
+        // 定时 dump：IPTV_DUMP_AT=<秒> + IPTV_DUMP_AT_PATH —— 复现窗口期抓 mpv 渲染原图，
+        // 区分「mpv 输出本身半截」vs「view.frame 位置错」（2026-12-09 画中画半截诊断）
+        if let atStr = ProcessInfo.processInfo.environment["IPTV_DUMP_AT"],
+           let at = Double(atStr), !dumpedAtFrame, elapsed >= at,
+           let pathAt = ProcessInfo.processInfo.environment["IPTV_DUMP_AT_PATH"],
+           !pathAt.isEmpty {
+            dumpedAtFrame = true
+            dumpPNG(w, h, mem: mem, path: pathAt, label: "定时@\(Int(at))s")
         }
 
         guard !dumpedFrame,
