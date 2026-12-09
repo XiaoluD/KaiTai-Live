@@ -31,7 +31,7 @@
 | P4 ✅ | 抽屉（设置/录制/预约/EPG/AI/一起看） | 六个抽屉结构逐节点与改造前基线一致（372 个元素）；`DRAWER_IDS` 仍由 00-core 单点维护 |
 | P5a ✅ | 主题层落地：`web-next/src/theme/theme.css` → `web/vendor/b-theme.css`（token + 顶栏）；`styles.css` 交还顶栏外观 | 顶栏 58 个元素位形（浅色+深色）计算样式与 `af73bb9` **0 处差异**；`theme-wiring.test.js` 6 例绿 |
 | P5b ✅ | 侧栏 / 信息条 / 抽屉同一套做法搬进主题层 | 三面 2323 个元素位形（浅色+深色）与 `3aabd7a` **0 处差异**；`topbar-style.js` 通用化成 `face-style.js`；`theme-wiring.test.js` 8 例绿 |
-| P5c | 删 `styles.css` 对应规则、A 版词汇表退场、`App.vue` 的目标视觉逐面接真实状态 | `styles.css` 只剩布局/响应式；`--fs-*`/`--bg` 那套旧名全站零引用 |
+| P5c ✅ | 删 `styles.css` 对应规则、A 版词汇表退场、修 `--danger` 自引用 | `styles.css` 1954 → **263 行**（只剩 reset/布局/响应式）；A 版旧名（`--bg`/`--accent`/`--fs-*`/`--r-*`/`--tx2`…）**全站零引用**；五面快照（含新增的 stage/chrome）0 处差异 |
 
 ## 工程约定
 
@@ -466,6 +466,115 @@ fixture 全部由 `git worktree add /tmp/kt-p5b 3aabd7a` 跑 `--write` 采（真
 
 `topbar-props.js` 现在是**四份快照共用**的比对口径（`STRICT` 25 条严格 + `LOOSE` 5 条 ±1px），
 加属性只改这一处。
+
+## P5c 记录（A 版退场，2026-12-10）
+
+P5a/P5b 把「外观」搬进主题层、把「色板」留在 A 版 `:root` 当兜底。P5c 干两件事：
+**把剩下的外观全搬走**，然后**把兜底拆了**——A 版 `:root` 那 95 行 token 定义整段删除，
+`web/styles.css` 从 793 行降到 **263 行**。
+
+### 搬什么、留什么
+
+147 条顶层规则里 **104 条搬走 / 42 条留下 / 2 条删除**（token 两段）。判定标准只有一条：
+**这条规则管的是「长什么样」，还是「在哪、多大、什么时候显示」**。
+
+| 留下（A 版） | 为什么 |
+|---|---|
+| `*` / `html,body` / `body` | reset，`styles.css` 是唯一 reset 来源（主题层不引 preflight） |
+| `.topbar` / `.brand` / `.layout` / `.stage` / `.screen` | 窗口拖拽区、52px 高、红绿灯避让、**mpv 观察器的绑定点** |
+| `html.native` 三条 | 原生壳的层级翻转与 `100vmax` 铺底 |
+| 全部 `@media` + `body.touch` + safe-area + `body.fs-mode` | 响应式与「什么情况下显示」 |
+| `[hidden] { display:none !important }` | 兜底，author 的 `display:grid` 会压过 UA 样式 |
+| `.stage-top` | 顶栏工具区布局 + `-webkit-app-region: no-drag` |
+
+其余 13 节（按钮 / 画面浮层 / 访问门 / toast / 节目单面板 / 一起看浮层 / 数字键 OSD）
+连注释一起整块搬进 `theme.css`，**保序**——`.epg-tl .eg-block` 这类覆盖规则必须排在
+`.eg-block` 基础规则之后。
+
+### 38 个 token 全局改名，未登记就报错
+
+`var(--bg)` → `var(--color-bg)`、`var(--tx2)` → `var(--color-ink-3)`、`var(--fs-brand)` →
+`var(--text-brand)`…… 一共 38 个。改名脚本按**名字长度降序**替换（否则 `--line` 会吃掉
+`--line-strong`），并且**遇到未登记的 `var(--x)` 直接退出**——宁可中断，不许猜。
+这次跑出来「未登记：无」，说明 A 版词汇表已经被摸全了。
+
+### 修 `--danger` 自引用（P5 唯一一处有意改视觉）
+
+A 版 `:root` 里写着 `--danger: var(--danger)`——CSS 变量环，等于**无效值**。
+后果不是报错，而是浅色下所有 `var(--danger)` **静默失效**：
+
+| 位置 | 之前（浅色） | 现在 |
+|---|---|---|
+| 控制条顶缘的直播红线 | 不显示（`border-top: 2px solid` 无效） | 红色 2px，条高 76 → 78 |
+| 节目单「正在播」格子文字 | 继承正文黑 | `#d93025` |
+| 进度条 / 录制角标 / 删除确认 | 透明或继承 | `#d93025` |
+| 访问门报错文字、通话条「离开」 | 灰/黑 | `#d93025` |
+
+选 `#d93025`：白底上作文字 4.83:1、作底配白字 4.83:1，都过 AA；深色沿用原来的 `#ff5c5c`。
+深色侧本来就是对的（那里有真值），所以深色面 **0 处差异**，只有浅色面报变化——
+这也顺便验证了「差异确实只来自 danger 这一个变量」。
+
+### 补两个面：stage + chrome
+
+P5b 的四个面（rail / now / drawers / 顶栏）覆盖不到 P5c 搬的东西，所以新增：
+
+| 面 | 元素数 | 覆盖 |
+|---|---|---|
+| `stage` | 42 | `.overlay` / `.ov-*` / `.play-state` / `.screen-chip` / `.watch-share-tag` / `#watchShareVideo` |
+| `chrome` | auth 8 / watchbar 12 / **epg 28** / toast 1 | 访问门 / 通话条 / 节目单面板 / toast |
+
+**节目单面板那 28 个元素是注入出来的**：面板内容由 `36-epg-ui.js` 按真实 EPG 数据生成，
+冒烟环境没有 EPG → 默认是空壳（只采到 1 个元素，等于 P5c 搬的那 40 条 `.tl-*` 规则
+一条都没被验证）。所以 step 里注入一段**同构标记**，两个版本注入同一段 HTML，
+比的仍然是「同一批选择器的计算样式」。不这么做就是自欺。
+
+### 验收
+
+```
+$ node tools/smoke/face-style.js --face stage  --against http://127.0.0.1:39119   # P5c 前的 worktree
+$ node tools/smoke/face-style.js --face chrome --against http://127.0.0.1:39119
+```
+
+| 项 | 结果 |
+|---|---|
+| 搬迁本身的零变化（`--against a80d571`） | 四面（顶栏 / rail / now / stage / chrome）**0 处差异** |
+| 修 danger 后的差异分布 | 全部落在 danger 使用点（stage 6 / auth 4 / watchbar 4 / epg 227 / playbar 5 / settings 4），深色面全 0 |
+| 五面快照（新基线） | rail 274 / now 25+27 / drawers 1997 / stage 42 / chrome 49，浅色 + 深色共 **4 828 位形，0 处差异** |
+| 冒烟全量 | **158 条 OK**（148 → 158，新增两面的 10 条） |
+| 单测 | **78 例**（theme-wiring 8 → 9） |
+| 真机 WKWebView | 顶栏 452 项 0 差异；**24 个颜色 token 逐值正确**；浅色/深色 danger `#d93025 / #ff5c5c` |
+| `b-theme.css` | 51.65KB → **63.9KB / gzip 11.86KB**；`styles.css` 793 → **263 行** |
+
+### 闸门也跟着改了两处
+
+1. **`tokens.lint.js` 从扫一个文件改成扫两个**（`web/styles.css` + `web-next/src/theme/theme.css`）。
+   外观搬到新家以后只看 `styles.css`，等于新家没人管：字号六档、圆角三档、动效 180ms
+   这些 ratchet 全都会漏。token 定义取两边并集。
+2. **`theme-wiring.test.js` 重写**：A 版 `:root` 没了，「逐值对照」失去对照物，
+   于是把 `PAIRS` 从「对照表」改成**黑名单**（theme.css 里出现旧名就红），
+   并新增三条：浅色词表齐全、深色块只许换颜色、`styles.css` 不许再定义 token + 行数上限 300。
+
+### `App.vue` 这条待办的处置
+
+阶段表原写「`App.vue` 的目标视觉逐面接真实状态」。核对后**不做，留给 P6**，理由：
+
+- `App.vue` 只在 `npm run dev` 里跑（`src/main.js` → 根 `index.html`），
+  `npm run build:lib` 只打包 `entries/` 下四个面，**它不进 `web/` 产物**；
+- 它接的已经是真实数据（`loadChannels()` 走 `/legacy/*` 中间件 + M3U 解析），
+  缺的不是「真实状态」而是「把 demo 的 Tailwind 类写回线上组件」——那是换皮，属 P6；
+- 现在这一版正好是 P6 的**参照物**：同一批数据下「目标形态长什么样」的活样本。
+  改它就等于把参照物拆了。
+
+### 踩坑
+
+1. **`playbar` 的高度会跟着 `border-top` 变**：直播红线从「不显示」变成 2px 后，
+   `box-sizing: border-box` 让高度 76 → 78、y 765 → 763。这是**合理连带**，不是错位——
+   但第一次看到「位置/尺寸」也报差异时容易误判成布局塌了。
+2. **`@keyframes` 要跟着动画使用者一起搬**：`authShake` / `recPulse` 搬晚了，
+   `.shake .auth-card` 会引用一个不存在的动画（表现是「不抖」，不报错）。
+3. **`.overlay` 同时是「画面契约」的一部分**：`.screen video, .screen .overlay { inset: 0 }`
+   留在 A 版（它是布局），但 `.overlay` 本体搬走了。退场断言因此要能识别
+   「`body.touch` / `body.fs-mode` / `.screen` 前缀下的例外」，逐条写理由，不许空放。
 
 ## 视觉判定（P0.5，2026-12-09 第一轮）
 

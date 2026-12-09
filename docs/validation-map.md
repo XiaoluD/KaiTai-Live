@@ -32,7 +32,7 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 | 新增/改菜单项 | §2.5 `menu-wiring.js` + `IPTV_MENU_ACT=1` 端到端 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
 | 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 闸门是「双向依赖 = 0 对」，出现任何一对都会红 |
 | 抽屉开关 / 录制规则 tick / 预约写盘 | §2.5 `drawer-probe.js` + 手检：开抽屉时画面层收起、关抽屉恢复 | 浏览器下无原生桥，覆盖层恢复要手检 |
-| 视觉 / 主题层（`web-next/src/theme/`、`web/vendor/b-theme.css`、`web/styles.css` 的搬家） | §2.5 `theme-wiring.test.js` + §2.6e 顶栏样式快照 + §2.6f 逐面快照（侧栏 / 信息条 / 六个抽屉）+ 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用 |
+| 视觉 / 主题层（`web-next/src/theme/`、`web/vendor/b-theme.css`、`web/styles.css` 的搬家） | §2.5 `theme-wiring.test.js` + `tokens.lint.js`（P5c 起同时扫 styles.css 与 theme.css）+ §2.6e 顶栏快照 + §2.6f 五个面的快照 + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用；往 styles.css 加外观规则会被「行数上限 300」和根词汇退场断言同时拦住 |
 | 拆文件 / 挪函数（再平衡） | §2.5 全部 + `coupling.js` + `fn-coupling.js` | 文件级要 0 对；函数级环要在白名单里且写明原因 |
 | mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |
 | 发版前 | §2.9 冒烟全量 + 双 tag + release 资产核对 | |
@@ -274,6 +274,8 @@ node tools/smoke/topbar-style-app.js                        # 真机（WKWebView
 node tools/smoke/face-style.js --face rail                  # 侧栏（分类行 / 频道卡片 / 页脚计数）
 node tools/smoke/face-style.js --face now                   # 播放信息条 + 控制条
 node tools/smoke/face-style.js --face drawers               # 六个抽屉，逐个打开后采
+node tools/smoke/face-style.js --face stage                 # 画面区浮层（空状态 / 暂停徽标 / 角标）
+node tools/smoke/face-style.js --face chrome                # 访问门 / 通话条 / 节目单面板 / toast
 node tools/smoke/face-style.js --face drawers --write       # 故意改视觉后重采基线（慎用）
 node tools/smoke/face-style.js --face rail --against http://127.0.0.1:39118   # 与另一份代码 A/B 比
 ```
@@ -283,6 +285,16 @@ node tools/smoke/face-style.js --face rail --against http://127.0.0.1:39118   # 
 | `rail` | 274 | `face-style-rail.json`（180KB） |
 | `now` | 25（`#nowbar`）+ 27（`.playbar`） | `face-style-now.json` |
 | `drawers` | settings 182 / rec 127 / book 91 / ai 28 / epggrid 1514 / watch 55 | `face-style-drawers.json` |
+| `stage` | 42（`#screen` 整棵） | `face-style-stage.json` |
+| `chrome` | auth 8 / watchbar 12 / epg 28 / toast 1 | `face-style-chrome.json` |
+
+两步要用 `step.pre`（一段 JS，采样前执行）才能采到东西：
+
+- `#authGate` / `#watchBar` / `#epg` 在静态标记里是 `hidden`，先 `hidden = false`；
+- **节目单面板的内容是 `36-epg-ui.js` 按真实 EPG 生成的，冒烟环境没有 EPG → 默认空壳**
+  （只采到 1 个元素，等于那 40 条 `.tl-*` 规则一条都没验）。所以 `pre` 里注入一段**同构标记**，
+  两个版本注入同一段 HTML，比的仍然是「同一批选择器的计算样式」。这条别省——
+  省了就是拿「1 个元素 0 处差异」冒充「整块零变化」。
 
 口径与顶栏那份完全同源：属性表在 `tools/smoke/topbar-props.js` 单点维护（`STRICT` 25 条严格相等、
 `LOOSE` 5 条 ±1px），三份 fixture 共用；元素身份 = `id`，没 id 用「序号 + tag + 第一个 class」。
@@ -297,10 +309,16 @@ EPG 时间轴按「现在」排布、正在播的进度条按当前时刻算宽�
 （没冻的第一版：2010 个元素刷出上千条假红）。但**不能用 `page.clock.install()`**——那会连
 `setTimeout` 一起冻住，App 的渲染轮询不跑，闸门空转。
 
-★ **P5c 预演法**：拿不准某面是否还在借 A 版 `:root` 兜底时，把 `styles.css` 里那几行旧 token
-（`--surface-2` / `--accent-weak` / `--warn`）临时注释掉再跑一遍该面——**应该仍然 0 处差异**。
-2026-12-10 就是这么抓出 `.epg-day-label`（画面侧 `#epg` 面板与 EPG 网格抽屉共用同一个 class，
-分类脚本按「面成员表」把它整块跳过了，深色下背景会从 `rgba(255,122,84,.15)` 掉成写死的蓝）。
+★ **P5c 预演法**（P5c 之前用）：拿不准某面是否还在借 A 版 `:root` 兜底时，把 `styles.css` 里那几行旧
+token 临时注释掉再跑一遍该面——**应该仍然 0 处差异**。2026-12-10 就是这么抓出 `.epg-day-label`
+（画面侧 `#epg` 面板与 EPG 网格抽屉共用同一个 class，分类脚本按「面成员表」把它整块跳过了，
+深色下背景会从 `rgba(255,122,84,.15)` 掉成写死的蓝）。A 版 `:root` 已在 P5c 删掉，这个方法
+以后只在「有人又把 token 定义写回 styles.css」时才用得上（`theme-wiring.test.js` 会先红）。
+
+★ **搬完一批规则怎么自查**：`--against` 指向**改造前那个 commit 的 worktree**
+（`git worktree add /tmp/kt-x <sha>` + 另起端口），比的是「真的前后」，不是「自己和自己」。
+若这一批里故意改了视觉（如 P5c 修 `--danger`），先看差异清单：**只落在预期元素上**才继续，
+然后 `--write` 重采基线——重采是「确认无害」之后的动作，不是「差异太多就重采」。
 
 ### 2.7 一起看音视频链路
 
