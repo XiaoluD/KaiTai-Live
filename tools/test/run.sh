@@ -32,4 +32,9 @@ echo
 echo "== 词汇表静态闸门（DESIGN.md 档位 ratchet）"
 node tools/test/tokens.lint.js || FAIL=1
 
+# 3) B 版（web-next）：同一份档位，扫 .vue 里的 Tailwind 任意值
+echo
+echo "== B 版词汇表闸门（web-next/src）"
+node tools/test/b-visual.lint.js || FAIL=1
+
 exit $FAIL

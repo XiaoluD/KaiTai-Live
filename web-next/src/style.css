@@ -14,9 +14,9 @@
   --color-line: #e3e5ea;
   --color-line-strong: #d2d5dc;
   --color-ink: #1d1d1f;
-  --color-ink-2: #6e6e73;
-  --color-ink-3: #737378;
-  --color-brand: #c94a08;
+  --color-ink-2: #52525a;
+  --color-ink-3: #6e6e73;   /* 原来的 ink-3 与 ink-2 几乎同色；改成「ink-2 压深、ink-3 保持 4.4:1 以上」 */
+  --color-brand: #b8400a;   /* #c94a08 在 brand-soft 底上只有 4.2:1，13px 正文不达标；压深到 5.0:1 */
   --color-brand-soft: rgba(232, 89, 12, 0.09);
   --color-brand-from: #ff9f45;
   --color-brand-to: #ff4e6b;
@@ -26,6 +26,14 @@
 }
 
 html, body, #app { height: 100%; }
+
+/* 细滚动条：侧栏频道墙用，默认隐藏、hover 显形（macOS overlay 风格） */
+.scroll-thin { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.scroll-thin:hover { scrollbar-color: var(--color-line-strong) transparent; }
+.scroll-thin::-webkit-scrollbar { width: 8px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+.scroll-thin:hover::-webkit-scrollbar-thumb { background: var(--color-line-strong); background-clip: content-box; }
+::selection { background: rgba(232, 89, 12, .18); }
 body {
   margin: 0;
   background: var(--color-bg);
@@ -36,7 +44,7 @@ body {
 }
 
 @theme inline {
-  --font-sans: 'Geist Variable', sans-serif;
+  --font-sans: -apple-system, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
