@@ -70,6 +70,21 @@ const TOKEN_COLORS = [...new Set([...Object.keys(THEME_LIGHT), ...Object.keys(TH
 
 const evalJS = `const wait = (ms) => new Promise(r => setTimeout(r, ms));
   const prev = document.documentElement.dataset.theme || 'light';
+  /* 采样前先把过渡关掉（P6 修）。
+   *
+   * 为什么：「.screen-btn」 有 transition: all .12s，「.iconbtn」 有 .15s。切主题那一刻
+   * getComputedStyle 读到的是**过渡起点**——等 320ms 本来能躲过去，但前提是 App 在前台：
+   * 实测 WebView 处于 visibilityState=hidden 时（App 刚启动、没抢到焦点），WebKit 根本
+   * **不推进 CSS 过渡**，等 1.2 秒也还是旧值。症状是深色下三个按钮 + gridBtn（连它里面的
+   * svg/path/circle 继承色）报成浅色值，看着像「主题没生效」。
+   *
+   * 判据应该是「层叠算出来的终值」，不是「过渡到一半的值」。所以这里注入一段
+   * transition:none，读完再撤——终值与过渡无关，读数也就不再受窗口可见性影响。
+   * transition/animation 本身不在 PROPS 里，不会污染比对。 */
+  const nt = document.createElement('style');
+  nt.id = '__no-transition';
+  nt.textContent = '*,*::before,*::after{transition:none!important;animation-duration:0s!important}';
+  document.head.appendChild(nt);
   const grab = () => {
     const root = document.getElementById('topbar');
     if (!root) return null;
@@ -96,6 +111,7 @@ const evalJS = `const wait = (ms) => new Promise(r => setTimeout(r, ms));
   document.documentElement.dataset.theme = 'dark'; await wait(320);
   const dark = grab(), tokDark = tok(), tokMapDark = toks();
   document.documentElement.dataset.theme = prev;
+  nt.remove();
   return { light, dark, tokLight, tokDark, tokMapLight, tokMapDark,
     sheets: [...document.styleSheets].map(s => (s.href || '').split('/').pop()).filter(Boolean).join(',') };`;
 

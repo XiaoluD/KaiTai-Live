@@ -232,6 +232,12 @@ node tools/smoke/topbar-style.js --against http://127.0.0.1:39117   # 与另一�
 node tools/smoke/topbar-style-app.js                        # 真机（WKWebView）复核，需先构建 App
 ```
 
+⚠️ **真机那份的取样前提**：WebKit 在 `document.visibilityState === 'hidden'`（App 刚启动、
+没抢到前台）时**不推进 CSS 过渡**，带 `transition` 的属性（`.screen-btn` 的 `.12s`、
+`.iconbtn` 的 `.15s`）读到的永远是过渡起点——表现是「深色下几个按钮报成浅色」，
+很像主题没生效。脚本已改成注入 `*{transition:none!important}` 再读、读完撤掉。
+以后再遇到「真机某个颜色不对、Chrome 对」，先看 `visibilityState`，别急着怀疑 token。
+
 顶栏**不改标记**、只把外观从 `web/styles.css` 换成 `theme.css` 里的 `--color-*` token，
 所以抽屉那套结构快照看不见这类风险。判据只能是「每个元素的计算样式与换之前逐字相等」。
 

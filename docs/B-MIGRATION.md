@@ -749,12 +749,25 @@ reset、窗口契约（拖拽区 52px / 红绿灯 84px / safe-area）、三条�
 | 对比度审计 | 仍全绿（合并没动任何颜色） |
 | 单测 | 78 例；`theme-wiring` 改成「只引一份样式」「styles.css 不许复活」「产物只有一份 reset」三条 |
 | `tokens.lint` | 只扫一个文件（`theme.css`），五类 ratchet 仍全 0 |
-| 真机 WKWebView | 样式表断言从 `b-theme.css,styles.css` 改成 `b-theme.css`（**未跑**，见下） |
+| 真机 WKWebView | 顶栏 **452 项同值 0 差异**；24 个颜色 token 逐值正确；样式表断言改成 `b-theme.css` 一份 |
+
+### 真机复核顺手修掉了闸门自己的一个缺陷
+
+第一次跑真机是红的：深色下三个 `.screen-btn`、`gridBtn`（连它里面的 `svg/path/circle` 继承色）
+一共 35 处报成**浅色值**，看着像「主题没生效」。
+
+查下来不是代码问题，是**取样方式**问题：那一刻 `document.visibilityState === 'hidden'`
+（App 刚启动、没抢到前台），而 **WebKit 在不可见的 WebView 里根本不推进 CSS 过渡**——
+`.screen-btn` 有 `transition: all .12s`、`.iconbtn` 有 `.15s`，等 320ms（脚本原来的做法）
+甚至等 1.2s，`getComputedStyle` 读到的都还是**过渡起点**。改成注入
+`*{transition:none!important}` 再读、读完撤掉，立刻全绿——说明代码本来是对的。
+
+教训记在这里：**闸门读的应该是「层叠算出来的终值」，任何带 transition 的属性在
+不可见 WebView 里都是不可测的。** 以后再有「真机某个颜色不对、Chrome 对」的现象，
+先看 `visibilityState`，别急着怀疑 token。
 
 ### 没做的
 
-- **真机 `topbar-style-app.js` 没重跑**：它要先 `./mac-app/build.sh` 打出新包，
-  而本地包必须带 `APP_VERSION=9.9.9` 才不会被自更新换回旧快照；这一步等发版时一起做。
 - **macOS 的滚动条本身是 overlay**：不滚动时宽度为 0，所以「细滚动条」在 headless 和
   真机上都不改变布局（响应式几何 0 处差异就是这个原因）。规则的作用是「滚动时别用 15px 粗条」，
   以及 Windows 端（非 overlay）不会再多挤一道槽。
