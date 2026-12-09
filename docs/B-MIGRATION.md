@@ -28,7 +28,7 @@
 | P1 ✅ | 顶栏（品牌 + 居中搜索 + 工具） | `onSearchInput()` 抽出；`sendHeaderControls` 仍能收集到 5 个控件；App 内点击/输入可用 |
 | P2 ✅ | 侧栏分类 + 频道卡片 | 卡片数/分类计数/收藏/键盘导航（↑↓ Enter）对齐 A 版 |
 | P3 ✅ | 画面 + 控制条 + 信息条 | mpv 层级（`html.native`）不破；PiP 返回半截的回归用例（`IPTV_PIP_AT`）仍通过 |
-| P4 | 抽屉（设置/录制/预约/EPG/AI/一起看） | 每个抽屉一条冒烟断言；`DRAWER_IDS` 仍由 00-core 单点维护 |
+| P4 ✅ | 抽屉（设置/录制/预约/EPG/AI/一起看） | 六个抽屉结构逐节点与改造前基线一致（372 个元素）；`DRAWER_IDS` 仍由 00-core 单点维护 |
 | P5 | 收口 | 删除 `web/js/*` 中已无人调用的渲染函数；`web-next` 构建产物进 `web/`，`build.sh` 一并打包；A/B 双跑一周后下线 A |
 
 ## 工程约定
@@ -46,10 +46,11 @@ cd web-next && npm run build:lib
 #   web/vendor/b-topbar.js   2.95KB / gzip 1.26KB  顶栏
 #   web/vendor/b-sidebar.js  5.93KB / gzip 2.46KB  侧栏：分类 + 卡片 + 页脚计数
 #   web/vendor/b-stage.js    5.05KB / gzip 1.93KB  画面 + 信息条（纯静态骨架）
+#   web/vendor/b-drawers.js 29.22KB / gzip 6.87KB  六个抽屉（纯静态骨架）
 ```
 
-一个 mode 一个面（`--mode topbar` / `--mode sidebar`），`vite.lib.config.js` 里 `FACES` 表登记
-入口 + 产物名 + 源文件，新增一面只加一行。
+一个 mode 一个面（`--mode topbar` / `--mode sidebar` / `--mode stage` / `--mode drawers`），
+`vite.lib.config.js` 里 `FACES` 表登记入口 + 产物名 + 源文件，新增一面只加一行。
 
 - **产物提交进仓库**，和 `vendor/livekit-client.umd.js` 同样待遇。`web/` 零构建是硬约束，
   不能要求部署机跑 npm；产物第一行有 banner 写明源文件与重建命令。
@@ -204,6 +205,76 @@ playState / overlay / screenChip / playbar）搬进 `Screen.vue`，`.nowbar` 的
    把 P2 的 `web/` 用 `git worktree` 单独拉出来跑 5 次，实测 140/122/128/131/134（中位 131），
    P3 是 129/145/136/121/141（中位 136）——真实差异 **+3.8%**，在噪声内。
    以后这类闸门统一按「同机 median-of-5 对比」，不要拿一次的数当基线。
+
+## P4 记录（六个抽屉，2026-12-09）
+
+做了什么：`web/index.html` 里 440 行抽屉标记（六个 `div.settings-scrim`，含 115 个内部 id）
+搬进 `web-next/src/components/drawers/*.vue` 六个组件，一个产物 `b-drawers.js` 挂六个点。
+
+**外壳刻意留给 HTML**：`index.html` 保留
+`<div class="settings-scrim" id="settingsScrim" hidden></div>`，组件只渲染它的**子节点**。
+理由是外壳上的 `hidden` 就是开关状态本身——`closeDrawer(id)` 干的事就是 `el.hidden = true`，
+`openDrawer` 那头散在各模块（`setSettingsOpen` / `openRecDrawer` / `openBookDrawer` /
+`openAiDrawer` / `openEpgGrid` / `openWatchDrawer`）。外壳节点连同 id/class/hidden 都由 HTML 持有，
+`hidden` 翻转作用的对象与迁移前是**同一个节点**，连 `drawerClosed` 事件的粒度都不用变。
+
+模板是**脚本从 index.html 原样抽出来的**（不是手抄）。439 行手抄必错一个 id 或一个 class，
+而这类错误的表现是「面板能开但某项设置点了没反应」——冒烟里最难发现的一类。
+
+验收：
+
+| 项 | 结果 |
+|---|---|
+| 结构逐节点对比（基线 `tools/test/fixtures/drawers.json`） | **372 个元素全等，0 处差异**（tag / id / class / hidden 初值 / 直接文本） |
+| 抽屉内 id | 115 个，无重复 |
+| 几何逐元素对比（P3 版 worktree vs P4 同机） | **2010 个元素位形 0 处差异**（rect ≤1px 容差；字号/前景/背景/display/position 逐字相等） |
+| 打开函数 | 六个各用自己的入口，`before.hidden === true` → 打开 → `closeDrawer` 关闭，全绿 |
+| `DRAWER_IDS` | 仍是那六个，仍只在 `00-core.js` 单点维护 |
+| 内容真渲染 | 打开后旧代码填上了：`#srcList` 1 项 / `#ruleChannel` 63 项 / `#bookChannel` 63 项 / `#aiQuick` 3 项 / `#egScroll` 1 项 / `#watchLobby` 8 项 |
+| 旧代码写 Vue 节点 | 点 `#setTheme` 的「深色」→ `.on` 从浅色挪到深色，`settings.theme === 'dark'` |
+| Escape / 点遮罩 | Esc 关最上层；点设置遮罩空白处关闭（历史 bug 回归） |
+| pageerror | 0 |
+| 单测 | **69/69**（新增「抽屉只有一处标记源」，从组件源码反向扫 id，不硬编码那 115 个） |
+| 首屏（同机 median-of-6 交错采样） | P3 232ms vs P4 241ms，**+3.7%**，与 P2→P3 的 +3.8% 同量级 |
+| 体积账 | `index.html` 33027 → 8414 字节（−74.5%，gzip 9721 → 3450）；新增 `b-drawers.js` gzip 6771 → **总量净增约 500 字节 / 5%** |
+| App 重建 | `APP_VERSION=9.9.9 ./mac-app/build.sh`，`diff -r web` 与包内资源一致，版本 9.9.9 |
+
+真机（App 9.9.9，六抽屉逐个真点）：
+
+| 抽屉 | 打开 | 关闭 | 备注 |
+|---|---|---|---|
+| 设置 | ⌘, ✅ | 点遮罩空白处 ✅ | **Esc 关不掉（见下方「既有问题」）** |
+| 录制任务 | ⇧⌘T ✅ | Esc ✅ | 内容「立即录制」开了就在、关了就没 |
+| 预约节目 | ⇧⌘B ✅ | Esc ✅ | 同上（「添加预约」） |
+| 节目指南 | ⇧⌘G ✅ | Esc ✅ | 同上（「缩放」） |
+| AI 节目管家 | 点控制条 ✅ | Esc ✅ | 标题 + 引导语 + 三个快捷问句全部渲染出来 |
+| 一起看 | ⛔ 按设计拒绝 | — | 本机未配 watchApi，`openWatchDrawer` toast「未配置「一起看服务地址」—请到 设置>服务端点 填写」；浏览器内注入端点后已验证可开 |
+
+### 踩坑：三个假红，一个真发现
+
+1. **`openDrawer` 根本不存在**。我按记忆写了 `openDrawer(id)`，冒烟直接 `ReferenceError`。
+   `00-core.js` 只有 `closeDrawer` 是通用的（配 `DRAWER_IDS` / `anyDrawerOpen` / `closeTopDrawer` /
+   `hideAllDrawers`），打开一律各模块自己来。**测试走真实入口才有意义**——绕过它直接翻 `hidden`
+   就等于没验「旧模块能不能操作 Vue 渲染的抽屉」。
+2. **`setSettingsOpen()` 不传参会静默不动**：它有幂等闸 `if (sc.hidden === !open) return`，
+   `open` 是 `undefined` 时 `!open === true`，恰好等于「已关」状态 → 直接 return。
+   看着就是「点了没反应」。
+3. **拿标题当 OCR 判据会被 tooltip 骗**：鼠标悬停在顶栏按钮上，WKWebView 会弹原生 tooltip，
+   OCR 把人话文字也读进去 → 「Esc 之后标题还在」全是假红。换成**抽屉内容独有文字**
+   （频道列表密度 / 立即录制 / 添加预约 / 缩放 / 今晚看点）后，rec/book/epggrid/ai 四条立刻转绿。
+4. **`closeTopDrawer()` 一次只关一个**（`DRAWER_IDS` 里第一个开着的）。测试脚本上一轮留下的
+   未关抽屉会让下一轮的 Esc 去关「别人」，症状是「这轮怎么关不掉」。测试开头必须连按 Esc 清场。
+5. **几何对比要放 1px 容差**：节目指南的时间轴按「现在」滚动，跨两次测量 x 差 1px，
+   2010 个元素里能刷出上千条 DIFF。位置给 ≤1px 容差、样式字段逐字相等，才是对的判据。
+
+### 既有问题（不是 P4 引入，但该知道）
+
+- **设置面板在 App 里 Esc 关不掉**：`⌘,` 打开后按 Esc 无效，点遮罩可以。同一份代码在浏览器里
+  Esc 正常。把 P3 的旧包从废纸篓拉回来同条件复测，表现**完全一致** —— 是 WKWebView 壳层的既有差异，
+  与本次迁移无关。要修的话单独开一条。
+- **⇧⌘A / ⇧⌘W 到不了 App**：`main.swift` 的 `cmdShortcut` 表里这两条映射到 `ai` / `watch`，
+  但真机按下去日志里连 `快捷键拦截: ai` 都没有（T / B / G 都有）。CGEvent 与人工按键是两条路，
+  这里先记为疑点，建议单独排查（可能是系统级或第三方工具的快捷键冲突）。
 
 ## 视觉判定（P0.5，2026-12-09 第一轮）
 

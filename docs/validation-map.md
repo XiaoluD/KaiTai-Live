@@ -180,6 +180,36 @@ python3 tools/smoke/measure_screen.py diff a.png b.png --rect 528,104,2892,1808 
 
 判据：在播时整体变化占比 0.7~0.9 且上下半接近；PiP 半截的指纹是「上半高、下半≈0」。
 
+### 2.6d 六个抽屉（B 版 P4 起）
+
+```bash
+node tools/smoke/drawers-shape.js                          # 与基线比对
+node tools/smoke/drawers-shape.js --write                  # 改造前重新采基线（慎用）
+```
+
+19 条断言。核心是**结构快照**：`tools/test/fixtures/drawers.json` 存了改造前六个 scrim 展开后的
+372 个元素（含自身），每个元素记 depth / tag / id / class / hidden / 直接文本。迁移后逐节点比对，
+0 处差异才算过——抽屉里 115 个 id 全被旧代码按 id 取节点在用，搬错一个的症状是
+「面板能开但某项设置点了没反应」，冒烟里最难发现的一类，只有逐节点对比能一次兜住。
+
+其余断言：
+
+- **id 无重复**（115 个）。重复的挂载点会让 `getElementById` 只拿到第一个，另一份是死 DOM。
+- **六个抽屉各用自己的真实打开函数**（`setSettingsOpen(true)` / `openRecDrawer` / `openBookDrawer` /
+  `openAiDrawer` / `openEpgGrid` / `openWatchDrawer`），再用通用 `closeDrawer` 关。
+  注意**没有**通用的 `openDrawer`。一起看的打开函数有前置闸（无 watchApi 直接 toast 返回），
+  脚本用 `addInitScript` 注入一个不可达端点把闸门放过去。
+- **内容真渲染**：打开后 `#srcList` / `#ruleChannel` / `#bookChannel` / `#aiQuick` / `#egScroll` /
+  `#watchLobby` 必须被旧代码填上子节点。这一条防的是「容器搬丢了，打开是空白」。
+- **旧代码能写 Vue 渲染的控件**：点 `#setTheme` 的「深色」，`.on` 要从浅色挪到深色。
+  这条是「静态组件契约」的运行期证据。
+- Escape 关最上层、点设置遮罩空白处关闭。
+
+真机侧只能靠截图 + OCR，判据要用**抽屉内容独有文字**（频道列表密度 / 立即录制 / 添加预约 /
+缩放 / 今晚看点），不要用标题——鼠标悬停在顶栏按钮上时 WKWebView 会弹原生 tooltip，
+标题会被读出第二次，制造「关不掉」的假红。另外 `closeTopDrawer()` 一次只关一个抽屉，
+测试脚本开头要连按 Esc 清场。
+
 ### 2.7 一起看音视频链路
 
 ```bash
@@ -207,7 +237,7 @@ node tools/smoke/ysp-retry.js
 ### 2.9 发版全量清单
 
 1. `bash tools/test/run.sh`（单测 + 分层契约 + 耦合上限 + 菜单接线，秒级）
-2. `bash tools/smoke/run-all.sh`（健康 + 按钮 + 分层链路 + 抽屉/规则 tick，一次跑完）
+2. `bash tools/smoke/run-all.sh`（健康 + 按钮 + 顶栏/侧栏/画面/抽屉四套 B 版契约 + 分层链路 + 抽屉/规则 tick，一次跑完）
 3. `node tools/smoke/watch-pair.js && node tools/smoke/watch-audio.js`（若动了 watch 或桥）
 4. `node tools/smoke/ysp-retry.js`（若动了播放/中继）
 5. 构建 + 核对产物 js 清单与 mtime + 装包人工冒烟（播放一个频道 / 开一次抽屉）
