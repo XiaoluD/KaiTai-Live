@@ -7,8 +7,10 @@ cd "$(dirname "$0")/../.."
 FAIL=0
 
 # 时区固定为 Asia/Shanghai（2026-12-08）：产品面向中国用户，EPG XMLTV 时间戳常带 +0800，
-# catchup 回看参数也按北京时间拼。GitHub Actions runner 默认 UTC，不固定会让 epgTime/catchupUrl
-# 两例在 CI 上差 8 小时（本地 Asia/Shanghai 恰好过、CI 挂）——测试环境对齐产品环境。
+# catchup 回看参数也按北京时间拼。GitHub Actions runner 默认 UTC。
+# ⚠️ 但**不要依赖这个变量**：2026-12-09 实测 Windows runner 上 `export TZ` 对 node 不生效，
+# 两例涉时区的用例照样红。测试本身必须与 TZ 无关（断墙钟字段/本地格式化，不写死某个时区的
+# 期望串），这里设它只是让本地跑起来与产品环境一致。
 export TZ=Asia/Shanghai
 
 # 1) 纯函数与分层契约

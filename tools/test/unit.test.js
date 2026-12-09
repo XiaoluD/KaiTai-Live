@@ -79,12 +79,17 @@ test('qualTag 提取清晰度标记', () => {
 
 /* ---------- XMLTV 时间 ---------- */
 
-test('epgTime 解析 XMLTV 时间戳并正确处理时区', () => {
+test('epgTime 解析 XMLTV 时间戳：取墙钟字段，忽略时区后缀', () => {
   const epgTime = g('epgTime');
-  // 2026-12-07 12:00:00 +0800 = UTC 04:00
-  const t = epgTime('20261207120000 +0800');
-  assert.strictEqual(new Date(t).toISOString(), '2026-12-07T04:00:00.000Z');
-  // 无时区按本地解析，不返回 NaN
+  // 产品语义：XMLTV 的 "YYYYMMDDHHMMSS +0800" 按**本地墙钟**建成 Date（epgTime 用本地
+  // 构造函数，故意不换算 UTC——EPG 是给人看的节目表，跟用户机器的时区走）。
+  // 所以这里断言墙钟字段，而不是断言某个 UTC 瞬时：后者要求 runner 在 +0800，
+  // 2026-12-09 Windows runner 上 `export TZ` 不生效，两例 CI 假红就是这么来的。
+  const d = new Date(epgTime('20261207120000 +0800'));
+  assert.deepStrictEqual(
+    [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()],
+    [2026, 12, 7, 12, 0, 0]);
+  // 无时区同样可行，不返回 NaN
   assert.ok(Number.isFinite(epgTime('20261207120000')));
   // 脏数据不能让整份 EPG 崩掉
   assert.ok(Number.isFinite(epgTime('bad-input')));
@@ -148,10 +153,19 @@ test('catchupUrl 按模板替换起止时间', () => {
   const ch = { url: 'http://live.example/cctv1.m3u8?channel=cctv1' };
   const start = new Date('2026-12-07T12:00:00+08:00').getTime();
   const end = start + 3600 * 1000;
+  // 模板按**本地**时间拼（stamp 走 getFullYear/getHours…）。期望值也用本地格式化算，
+  // 不写死 20261207120000——那等于要求 runner 就在 +0800，Windows runner 上必红。
+  const local14 = (ts) => {
+    const d = new Date(ts);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}` +
+      `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  };
   const url = catchupUrl(ch, start, end);
   assert.ok(url, '应生成回看地址');
-  assert.ok(url.includes('20261207120000'), '起始时间应为本地 14 位格式: ' + url);
-  assert.ok(url.includes('20261207130000'), '结束时间应为本地 14 位格式: ' + url);
+  assert.match(local14(start), /^\d{14}$/);
+  assert.ok(url.includes(local14(start)), '起始时间应为本地 14 位格式，期望 ' + local14(start) + '：' + url);
+  assert.ok(url.includes(local14(end)), '结束时间应为本地 14 位格式，期望 ' + local14(end) + '：' + url);
 });
 
 /* ---------- 存储层 ---------- */
