@@ -1,0 +1,217 @@
+// 逐面计算样式快照闸门（B 版 P5 起，P5b 通用化）。
+//
+// 与 drawers-shape.js 的分工：那个比**结构**（节点/id/class/text），这个比**外观**（计算样式）。
+// 搬迁一个面的样式时标记不动，结构快照看不出来；风险全在「值搬错了」「某条规则被覆盖了」，
+// 只有逐元素比计算样式能一次兜住。
+//
+// 用法：
+//   node tools/smoke/face-style.js --face rail --write            # 改造前采基线
+//   node tools/smoke/face-style.js --face rail                   # 改造后比对
+//   node tools/smoke/face-style.js --face rail --against http://127.0.0.1:39118
+//                                                               # 直接与另一份代码 A/B 比
+//
+// 口径（和顶栏那份同一套，属性表在 topbar-props.js 单点维护）：
+//   · 元素身份 = id；没 id 的用「序号 + tag + 第一个 class」，DOM 顺序必须一致
+//   · 主题类属性严格相等；布局类给 ±1px（字体度量有亚像素差）
+//   · 浅色 + 深色各跑一轮
+//   · 一个面可以有多个步骤（抽屉要一个个打开），每步记一组
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('./pw-launch.js');
+const { STRICT, LOOSE } = require('./topbar-props.js');
+
+const PROPS = [...STRICT, ...LOOSE];
+const argv = process.argv.slice(2);
+
+// 面定义：root 是取样根，open 是「先调哪个全局函数把这块打开」
+const FACES = {
+  rail: {
+    desc: '侧栏（分类行 / 频道卡片 / 页脚计数）',
+    steps: [{ name: 'rail', root: '#rail' }],
+  },
+  now: {
+    desc: '播放信息条 + 控制条按钮',
+    steps: [
+      { name: 'nowbar', root: '#nowbar' },
+      { name: 'playbar', root: '.playbar' },   // 控制条与信息条共用 .ctl / .volwrap 一族
+    ],
+  },
+  drawers: {
+    desc: '六个抽屉',
+    steps: [
+      { name: 'settings', root: '#settingsScrim', open: ['setSettingsOpen', [true]] },
+      { name: 'rec', root: '#recScrim', open: ['openRecDrawer', []] },
+      { name: 'book', root: '#bookScrim', open: ['openBookDrawer', []] },
+      { name: 'ai', root: '#aiScrim', open: ['openAiDrawer', []] },
+      { name: 'epggrid', root: '#epgGridScrim', open: ['openEpgGrid', []] },
+      { name: 'watch', root: '#watchScrim', open: ['openWatchDrawer', []] },
+    ],
+  },
+};
+
+const face = (argv[argv.indexOf('--face') + 1] || '').replace(/^-+/, '');
+if (!FACES[face]) {
+  console.error('用法: node tools/smoke/face-style.js --face <' + Object.keys(FACES).join('|') + '> [--write] [--against <url>]');
+  process.exit(2);
+}
+const DEF = FACES[face];
+const WRITE = argv.includes('--write');
+const againstIdx = argv.indexOf('--against');
+const AGAINST = againstIdx >= 0 ? argv[againstIdx + 1] : null;
+const urlArg = argv.find((a, i) => !a.startsWith('--') && argv[i - 1] !== '--face' && argv[i - 1] !== '--against');
+const BASE = urlArg || 'http://127.0.0.1:39107';
+const FIXTURE = path.join(__dirname, '..', 'test', 'fixtures', 'face-style-' + face + '.json');
+const VIEWPORT = { width: 1440, height: 900 };
+// 固定一个「现在」：基线采集与比对必须看到同一个时刻（见 grab() 里的说明）
+const FIXED_TIME = new Date('2026-12-10T01:30:00+08:00');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fail = 0;
+const ok = (cond, label, extra) => {
+  console.log((cond ? 'OK  ' : 'FAIL') + ' ' + label + (extra !== undefined ? ' → ' + extra : ''));
+  if (!cond) fail = 1;
+};
+
+const norm = (v) => String(v).replace(/\s+/g, ' ').trim()
+  .replace(/rgba?\(([^)]+)\)/g, (m, inner) => {
+    const p = inner.split(',').map((s) => s.trim());
+    return 'rgb(' + p.slice(0, 3).join(',') + (p[3] && p[3] !== '1' ? ',' + p[3] : '') + ')';
+  });
+
+/** 数字片段允许 ±1（布局派生值），其余逐字比 */
+function looseEqual(a, b) {
+  const tok = (s) => String(s).match(/[-\d.]+|[^\d.]+/g) || [];
+  const x = tok(a), y = tok(b);
+  if (x.length !== y.length) return false;
+  for (let i = 0; i < x.length; i++) {
+    const nx = Number(x[i]), ny = Number(y[i]);
+    if (!Number.isNaN(nx) && !Number.isNaN(ny) && x[i].trim() !== '' && y[i].trim() !== '') {
+      if (Math.abs(nx - ny) > 1) return false;
+    } else if (x[i] !== y[i]) return false;
+  }
+  return true;
+}
+
+async function grab(browser, base, theme) {
+  const ctx = await browser.newContext({ viewport: VIEWPORT });
+  const page = await ctx.newPage();
+  // 冻住墙上时间：节目指南的时间轴按「现在」排布，「正在播」进度条按当前时刻算宽度，
+  // 所以两次测量只要隔几分钟，位置就会差几像素（P4 那次是 2010 个元素刷出上千条假红）。
+  // 只固定 Date.now()/new Date() 的返回值，不动定时器——用 clock.install() 会连 setTimeout
+  // 一起冻住，App 的渲染轮询就不跑了，闸门直接空转。
+  await page.clock.setFixedTime(FIXED_TIME);
+  await ctx.addInitScript((t) => {
+    try {
+      document.cookie = 'kaitai-auth-ok=ok; path=/';
+      localStorage.setItem('kaitai-theme', t);
+    } catch (e) { /* 隐私模式：下面会如实失败 */ }
+  }, theme);
+  // 一起看的打开函数有前置闸（无 watchApi 直接 toast 返回），注入不可达端点把闸门放过去
+  await ctx.addInitScript(() => {
+    try {
+      localStorage.setItem('kaitai-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' }));
+    } catch (e) { /* 同上 */ }
+  });
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await sleep(1900);
+  if (theme === 'dark') {
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await sleep(320);   // 等 transition 走完，否则读到过渡起点的值
+  }
+
+  const out = {};
+  for (const step of DEF.steps) {
+    if (step.open) {
+      await page.evaluate(([fn, args]) => {
+        const f = window[fn];
+        if (typeof f !== 'function') throw new Error('缺打开函数 ' + fn);
+        f(...args);
+      }, step.open).catch((e) => { console.log('  打开 ' + step.name + ' 失败: ' + e.message.slice(0, 120)); });
+      await sleep(450);
+    }
+    out[step.name] = await page.evaluate(({ rootSel, props }) => {
+      const root = document.querySelector(rootSel);
+      if (!root) return null;
+      return [root, ...root.querySelectorAll('*')].map((el, i) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        const first = (el.getAttribute('class') || '').trim().split(/\s+/)[0] || '';
+        const key = el.id || `#${i}:${el.tagName.toLowerCase()}.${first}`;
+        return [key, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height),
+          ...props.map((p) => cs[p])];
+      });
+    }, { rootSel: step.root, props: PROPS });
+    if (step.open) {
+      // closeDrawer 是通用的（DRAWER_IDS 单点维护），没它就直接按 Esc 清场
+      await page.evaluate((id) => {
+        if (typeof window.closeDrawer === 'function') window.closeDrawer(id);
+        else window.hideAllDrawers && window.hideAllDrawers();
+      }, step.root.slice(1)).catch(() => { /* 关不掉下一步会自己覆盖 */ });
+      await sleep(220);
+    }
+  }
+  await ctx.close();
+  return out;
+}
+
+function compare(label, a, b) {
+  let diffs = 0;
+  const note = (m) => { if (diffs < 20) console.log('  ' + m); diffs += 1; };
+  if (!a || !b) { ok(false, label + '：有一侧没抓到'); return 1; }
+  if (a.length !== b.length) note(`元素数 ${a.length} → ${b.length}`);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i], y = b[i];
+    if (!x || !y) { note(`${i} 一侧缺元素`); continue; }
+    if (x[0] !== y[0]) { note(`${i} 元素身份 ${x[0]} → ${y[0]}`); continue; }
+    for (let k = 1; k <= 4; k++) {
+      if (Math.abs(x[k] - y[k]) > 1) { note(`${x[0]} 位置/尺寸 ${x.slice(1, 5)} → ${y.slice(1, 5)}`); break; }
+    }
+    for (let k = 5; k < x.length; k++) {
+      const p = PROPS[k - 5];
+      const same = LOOSE.includes(p) ? looseEqual(x[k], y[k]) : norm(x[k]) === norm(y[k]);
+      if (!same) note(`${x[0]}.${p}: ${JSON.stringify(x[k])} → ${JSON.stringify(y[k])}`);
+    }
+  }
+  ok(diffs === 0, `${label}（${a.length} 个元素）`, diffs === 0 ? '0 处差异' : diffs + ' 处差异');
+  return diffs;
+}
+
+(async () => {
+  const browser = await chromium.launch({
+    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    headless: true, args: ['--no-first-run'],
+  });
+  console.log(`== ${face}：${DEF.desc}（${DEF.steps.length} 步，浅色 + 深色）`);
+  let diffs = 0;
+
+  if (WRITE) {
+    const out = {
+      note: '由 tools/smoke/face-style.js --write 生成；口径见该文件头部注释',
+      face, at: new Date().toISOString().slice(0, 10), __props: PROPS,
+    };
+    for (const theme of ['light', 'dark']) out[theme] = await grab(browser, BASE, theme);
+    const missing = DEF.steps.filter((s) => !out.light[s.name] || !out.light[s.name].length);
+    ok(missing.length === 0, '每步都取到元素', DEF.steps.map((s) => s.name + ':' + ((out.light[s.name] || []).length)).join(' '));
+    if (!fail) {
+      fs.mkdirSync(path.dirname(FIXTURE), { recursive: true });
+      fs.writeFileSync(FIXTURE, JSON.stringify(out) + '\n');
+      const kb = (fs.statSync(FIXTURE).size / 1024).toFixed(0);
+      console.log('基线已写入 ' + path.relative(path.join(__dirname, '..', '..'), FIXTURE) + `（${kb}KB）`);
+    }
+  } else if (AGAINST) {
+    for (const theme of ['light', 'dark']) {
+      const a = await grab(browser, AGAINST, theme);
+      const b = await grab(browser, BASE, theme);
+      for (const s of DEF.steps) diffs += compare(`${theme}/${s.name}`, a[s.name], b[s.name]);
+    }
+  } else {
+    const base = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+    for (const theme of ['light', 'dark']) {
+      const b = await grab(browser, BASE, theme);
+      for (const s of DEF.steps) diffs += compare(`${theme}/${s.name}`, base[theme][s.name], b[s.name]);
+    }
+  }
+
+  await browser.close();
+  console.log('\nFACE-STYLE(' + face + '): ' + (diffs || fail ? 'FAIL' : 'OK'));
+  process.exit(diffs || fail ? 1 : 0);
+})();

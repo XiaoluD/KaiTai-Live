@@ -15,6 +15,12 @@ echo "== smoke/topbar.js（B 版 P1：顶栏归 Vue 后的契约）"
 node tools/smoke/topbar.js "$BASE" || FAIL=1
 echo "== smoke/topbar-style.js（B 版 P5a：顶栏外观搬进主题层后的计算样式快照）"
 node tools/smoke/topbar-style.js "$BASE" || FAIL=1
+# P5b 三面：侧栏 / 信息条+控制条 / 六个抽屉。搬样式时标记一个不动，结构快照看不见风险，
+# 判据只能是逐元素计算样式（口径见 docs/validation-map.md §2.6f）。
+for FACE in rail now drawers; do
+  echo "== smoke/face-style.js --face $FACE"
+  node tools/smoke/face-style.js --face "$FACE" "$BASE" || FAIL=1
+done
 echo "== smoke/sidebar.js（B 版 P2：侧栏分类 + 频道卡片归 Vue 后的契约）"
 node tools/smoke/sidebar.js "$BASE" || FAIL=1
 echo "== smoke/sidebar-race.js（P2：脚本顺序竞态，故意延迟 31/32 的加载）"

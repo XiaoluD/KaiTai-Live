@@ -36,6 +36,38 @@ const EXCLUDE = [
   [/^(svg|path|circle|rect|line)\.:font/, '内联 SVG 图标不渲染文字，字号只反映继承链上的 UA 默认值'],
 ];
 
+// ---------- 从 theme.css 取「被引用的颜色 token」清单（P5b 起） ----------
+// 为什么要自动取而不是手写一份：加 token 时没人会记得回来改这个脚本，而漏掉的恰好是
+// 新加的那个——真机解析不出来的症状是「App 里某一面色不对」，Chrome 侧看不出来。
+const THEME_SRC = fs.readFileSync(path.join(ROOT, 'web-next', 'src', 'theme', 'theme.css'), 'utf8');
+
+function blockAt(src, marker) {
+  const i = src.indexOf(marker);
+  if (i < 0) return '';
+  const open = src.indexOf('{', i);
+  let depth = 0;
+  for (let j = open; j < src.length; j++) {
+    if (src[j] === '{') depth += 1;
+    else if (src[j] === '}' && --depth === 0) return src.slice(open + 1, j);
+  }
+  return '';
+}
+
+function decls(src) {
+  const clean = src.replace(/\/\*[\s\S]*?\*\//g, '') + ';';
+  const out = {};
+  for (const m of clean.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out[m[1]] = m[2].trim();
+  return out;
+}
+
+const REFERENCED = new Set([...THEME_SRC.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
+const THEME_LIGHT = decls(blockAt(THEME_SRC, '@theme'));
+const THEME_DARK = decls(blockAt(THEME_SRC, "html[data-theme='dark']"));
+const isColorVal = (v) => /^(#[0-9a-f]{3,8}|rgba?\()/i.test(String(v || '').trim());
+const TOKEN_COLORS = [...new Set([...Object.keys(THEME_LIGHT), ...Object.keys(THEME_DARK)])]
+  .filter((k) => REFERENCED.has(k) && isColorVal(THEME_LIGHT[k] || THEME_DARK[k]))
+  .sort();
+
 const evalJS = `const wait = (ms) => new Promise(r => setTimeout(r, ms));
   const prev = document.documentElement.dataset.theme || 'light';
   const grab = () => {
@@ -51,12 +83,21 @@ const evalJS = `const wait = (ms) => new Promise(r => setTimeout(r, ms));
     const cs = getComputedStyle(document.documentElement);
     return cs.getPropertyValue('--color-surface').trim() + ' / ' + cs.getPropertyValue('--color-ink').trim();
   };
+  // P5b 起：把「被 var() 引用的颜色 token」全读一遍。真机只读两个 token 的话，
+  // 侧栏 / 抽屉新加的那十几个 token 在 WKWebView 里解析不出来也没人知道
+  const toks = () => {
+    const cs = getComputedStyle(document.documentElement);
+    const out = {};
+    for (const name of ${JSON.stringify(TOKEN_COLORS)}) out[name] = cs.getPropertyValue(name).trim();
+    return out;
+  };
   document.documentElement.dataset.theme = 'light'; await wait(320);
-  const light = grab(), tokLight = tok();
+  const light = grab(), tokLight = tok(), tokMapLight = toks();
   document.documentElement.dataset.theme = 'dark'; await wait(320);
-  const dark = grab(), tokDark = tok();
+  const dark = grab(), tokDark = tok(), tokMapDark = toks();
   document.documentElement.dataset.theme = prev;
-  return { light, dark, tokLight, tokDark, sheets: [...document.styleSheets].map(s => (s.href || '').split('/').pop()).filter(Boolean).join(',') };`;
+  return { light, dark, tokLight, tokDark, tokMapLight, tokMapDark,
+    sheets: [...document.styleSheets].map(s => (s.href || '').split('/').pop()).filter(Boolean).join(',') };`;
 
 // 真机读到的颜色写法与 Chrome 略有出入（空格、rgba 的 alpha 省略），归一后再比。
 const norm = (v) => String(v).replace(/\s+/g, ' ').trim()
@@ -113,6 +154,41 @@ const norm = (v) => String(v).replace(/\s+/g, ' ').trim()
   ok(dev.sheets === 'b-theme.css,styles.css', '样式表顺序', dev.sheets);
   ok(dev.tokLight === '#fff / #1d1d1f', '浅色 token 在 WKWebView 里解析成期望值', dev.tokLight);
   ok(dev.tokDark === '#171b22 / #e9ecf0', '深色 token 在 WKWebView 里解析成期望值', dev.tokDark);
+
+  // 颜色归一成 #rrggbb(aa)：压缩器会把 #ffffff 压成 #fff、rgba(255,255,255,.09) 压成 #ffffff17，
+  // 真机读到的是**产物**里的写法，与 theme.css 源码不同但同值。
+  const hex2 = (n) => Math.round(n).toString(16).padStart(2, '0');
+  const colorKey = (v) => {
+    const s = String(v).toLowerCase().replace(/\s+/g, '');
+    let m = /^#([0-9a-f]{3})$/.exec(s);
+    if (m) return '#' + m[1].split('').map((c) => c + c).join('');
+    if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/.test(s)) return s;
+    m = /^rgba?\(([\d.]+),([\d.]+),([\d.]+)(?:,([\d.]+))?\)$/.exec(s);
+    if (m) {
+      const a = m[4] === undefined ? 1 : Number(m[4]);
+      const base = '#' + hex2(+m[1]) + hex2(+m[2]) + hex2(+m[3]);
+      return a >= 1 ? base : base + hex2(a * 255);
+    }
+    return s;
+  };
+  const badTok = [];
+  const checkToks = (label, srcMap, gotMap) => {
+    for (const name of TOKEN_COLORS) {
+      if (!(name in srcMap)) continue;      // 浅色下没定义的不算漏（--color-danger 是故意的）
+      const got = (gotMap || {})[name];
+      const want = colorKey(srcMap[name]);
+      if (!got) badTok.push(`${label} ${name}: WKWebView 读不到值`);
+      else if (colorKey(got) !== want) badTok.push(`${label} ${name}: 源码 ${want} → 真机 ${got}`);
+    }
+  };
+  checkToks('浅色', THEME_LIGHT, dev.tokMapLight);
+  checkToks('深色', { ...THEME_LIGHT, ...THEME_DARK }, dev.tokMapDark);
+  ok(badTok.length === 0, `颜色 token 在 WKWebView 里逐值正确（${TOKEN_COLORS.length} 个）`,
+    badTok.length ? badTok.join('; ') : '0 处差异');
+  // A 版浅色里 `--danger: var(--danger)` 是自引用（变量环 → 无效值）。P5b 复刻了这个语义，
+  // 所以浅色下 `--color-danger` 必须**读不到值**——补一个真值会改变浅色下的实心红。
+  ok(!(dev.tokMapLight || {})['--color-danger'], '浅色下 --color-danger 仍未定义（复刻 A 版无效值语义）',
+    JSON.stringify((dev.tokMapLight || {})['--color-danger'] || '(空)'));
 
   let same = 0, diffs = 0, skipped = 0;
   for (const theme of ['light', 'dark']) {
