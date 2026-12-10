@@ -32,7 +32,8 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 | 新增/改菜单项 | §2.5 `menu-wiring.js` + `IPTV_MENU_ACT=1` 端到端 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
 | 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 闸门是「双向依赖 = 0 对」，出现任何一对都会红 |
 | 抽屉开关 / 录制规则 tick / 预约写盘 | §2.5 `drawer-probe.js` + 手检：开抽屉时画面层收起、关抽屉恢复 | 浏览器下无原生桥，覆盖层恢复要手检 |
-| 视觉 / 主题层（`web-next/src/theme/theme.css`，全站**唯一**手写 CSS，P7 起含 reset/布局/响应式） | §2.5 `theme-wiring.test.js` + `tokens.lint.js` + §2.6e 顶栏快照 + §2.6f 六面快照 + **§2.6g 对比度审计** + **§2.6h 响应式几何** + **§2.6j 视觉体检** + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用；重建 `web/styles.css` 会被「不许复活」断言拦下（样式只有一份源）；改色后不跑对比度审计 = 没验；改字号/间距/对齐必须重跑体检，**并且** `--inject sabotage.css` 确认闸门还红 |
+| 视觉 / 主题层（`web-next/src/theme/theme.css`，全站**唯一**手写 CSS，P7 起含 reset/布局/响应式） | §2.5 `theme-wiring.test.js` + `tokens.lint.js` + §2.6e 顶栏快照 + §2.6f 六面快照 + **§2.6g 对比度审计** + **§2.6h 响应式几何** + **§2.6j 视觉体检** + **§2.6k 设计四维（字体/图标/动效/空态）** + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用；重建 `web/styles.css` 会被「不许复活」断言拦下（样式只有一份源）；改色后不跑对比度审计 = 没验；改字号/间距/对齐必须重跑体检，**并且** `--inject sabotage.css` 确认闸门还红 |
+| 界面文案 / 图标（任何面向用户的字符串） | §2.5 `icons.lint.js` + `tokens.lint.js` | 字符不许当图标用（★ ✕ 🎙 …），注释不计；要保留的键位/方向/序号字符得进白名单并写理由。新增图标加进 `ICON_PATHS`（`00-core.js`）或模板内联 `<svg class="ico">`，描边 1.8 |
 | 拆文件 / 挪函数（再平衡） | §2.5 全部 + `coupling.js` + `fn-coupling.js` | 文件级要 0 对；函数级环要在白名单里且写明原因 |
 | mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |
 | 发版前 | §2.9 冒烟全量 + 双 tag + release 资产核对 | |
@@ -497,6 +498,46 @@ M4 变 WARN）。不会变红的闸门等于没有闸门。
 M1 加 18/22 两档标题字号 → 九面全 OK；M2 清掉主题层 28 处奇数间距 → 九面 100% 落在
 2px 步长；M4/M5/M6 在口径修正后全 OK；M3 按 kind 分档后 5 个面板全 OK（实测覆盖率
 84/80/73/22/64%，左右留白 20/21 对称）。**九面 ❌ 0 条。**
+
+### 2.6k 设计四维：字体 / 图标 / 动效 / 空态（2026-12-11 起）
+
+这四样是六指标**量不出来**的部分（指标只能判"字号有几档""间距是否成节奏"，
+判不出"这套字体在 Windows 上是不是散架了"）。处理方式与六指标一致：先出选项让人挑，
+选中后**落地成 token 或闸门**，保证不会被下一次改动无意抹掉。
+
+| 维度 | 选型 | 落地位置 | 闸门 |
+|---|---|---|---|
+| 字体 | 系统字体 · 双端锁定 | `--font-sans`（`theme.css` 的 `:root`） | 无静态卡（取值唯一）；改动靠 §2.6e/§2.6f 快照发现 |
+| 图标 | 线性 1.8px + 清掉符号字形 | `ICON_PATHS`（`web/js/00-core.js`）+ `.ico` 规则 | `tools/test/icons.lint.js` |
+| 动效 | 三档时长 + 只用 ease-out | `--dur-*` / `--ease-out` | `tools/test/tokens.lint.js` 第 6 条 |
+| 空态 | 文字 + 一枚线性图标 | `.empty-block`（`theme.css`） | 无（结构在 Vue 模板里，由 §2.6d 抽屉结构快照守） |
+
+```bash
+# 三条静态闸门（都挂在 tools/test/run.sh 里，跟单测一起跑）
+node tools/test/icons.lint.js     # 代码里不许再把字符当图标
+node tools/test/tokens.lint.js    # 过渡曲线/时长归位
+bash tools/smoke/run-all.sh       # 结构 + 计算样式 + 对比度 + 响应式 + 焦点环
+```
+
+**样张**：`docs/audit/design-samples.html`（自包含，四维各一段，改动前后同屏）。
+视觉模型读不了图，所以这四项的"好不好看"只能由人看样张拍板 —— 这也是为什么
+每条选型都配了闸门：人只判断一次，之后机器保证不再跑偏。
+
+#### 两条纪律（与六指标共用）
+
+1. **闸门必须能红**。新增的 `icons.lint.js` 用"往 `70-epg-ai.js` 塞一个 ✓ 与 🎙"
+   验证过会 FAIL；`tokens.lint.js` 第 6 条用"塞 `transition: color .3s ease-in`"
+   验证过会 FAIL（3 条同时报）。不会变红的闸门等于没有闸门。
+2. **重采基线前逐条核对差异**。这次四个改动后重采了 `topbar-style` / 五面
+   `face-style` / `responsive` / `drawers-shape` 四类基线，每处差异都归到具体原因：
+   - `fontFamily` 全站变化 → 字体栈；
+   - `.fav` 从字符变 `<svg>`、`svg.ico` 新增节点 → 元素数与身份位移（侧栏 274→334）；
+   - `★ 收藏` / `↺ 最近观看` 去掉字形 → `gname` 宽 42.6→26、63.4→52；
+   - `div.controls` 宽 +2、`#pause` 宽 +5 → 图标 13px 比字符 8.2px 宽；
+   - `settings-title` / `ov-title` 宽 −5% → 这是**Chrome 专属**变化（`-apple-system`
+     不生效，旧栈拉丁走苹方；新栈走 SF），WKWebView 内两者一致；
+   - `recEmpty` / `bookEmpty` 元素数 +5 → 空态三层结构。
+
 
 ### 2.7 一起看音视频链路
 

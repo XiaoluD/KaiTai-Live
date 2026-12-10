@@ -394,27 +394,27 @@ function watchSyncBar() {
     if (share) {
       share.hidden = false;
       share.disabled = true;
-      share.textContent = '🖥 会议窗口接管中';
+      share.innerHTML = icon('screen', 14) + ' 会议窗口接管中';
       share.classList.add('on');
     }
     const mem = $('watchBarMembers');
-    if (mem) mem.textContent = '👥 房间 ' + WATCH.code + ' · 节目照常播放';
+    if (mem) mem.innerHTML = icon('users', 14) + ' 房间 ' + esc(WATCH.code) + ' · 节目照常播放';
     return;
   }
   if (share) share.disabled = false;
   if (share) {
     const active = WATCH.screenOn;
-    share.textContent = active ? '■ 停止共享' : '🖥 共享';
+    share.innerHTML = active ? icon('stop', 14) + ' 停止共享' : icon('screen', 14) + ' 共享';
     share.classList.toggle('on', active);
     share.hidden = !WATCH.isHost;   // 最小权限：只有房主能发起共享
   }
-  if (mic) { mic.hidden = false; mic.textContent = WATCH.micOn ? '🎙 关麦' : '🎙 开麦'; mic.classList.toggle('on', WATCH.micOn); }
-  if (cam) { cam.hidden = false; cam.textContent = WATCH.camOn ? '📷 关' : '📷'; cam.classList.toggle('on', WATCH.camOn); }
+  if (mic) { mic.hidden = false; mic.innerHTML = icon('mic', 14) + (WATCH.micOn ? ' 关麦' : ' 开麦'); mic.classList.toggle('on', WATCH.micOn); }
+  if (cam) { cam.hidden = false; cam.innerHTML = icon('cam', 14) + (WATCH.camOn ? ' 关' : ''); cam.classList.toggle('on', WATCH.camOn); }
   const mem = $('watchBarMembers');
   if (mem && WATCH.room) {
     const names = [WATCH.identity + (WATCH.isHost && !WATCH.identity.endsWith('·房主') ? '（房主）' : '')]
       .concat(Array.from(WATCH.room.remoteParticipants.keys()));
-    mem.textContent = '👥 ' + names.length + ' · ' + names.join('、');
+    mem.innerHTML = icon('users', 14) + ' ' + names.length + ' · ' + esc(names.join('、'));
   }
 }
 
@@ -433,7 +433,7 @@ function watchFilm() {
   // 全屏按钮（屏11规则5）：网页端全屏 #screen，胶片条作为 overlay 仍在
   const fs = document.createElement('button');
   fs.className = 'watch-film-fs';
-  fs.textContent = '⛶';
+  fs.innerHTML = icon('fullscreen', 14);
   fs.title = '全屏';
   fs.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -444,12 +444,12 @@ function watchFilm() {
   // 收起按钮（屏12）：共享全屏时胶片条收成只露名字的细条
   const cl = document.createElement('button');
   cl.className = 'watch-film-fs';
-  cl.textContent = '⇤';
+  cl.innerHTML = icon('collapse', 14);
   cl.title = '收起大窗 / 展开';
   cl.addEventListener('click', (e) => {
     e.stopPropagation();
     watchFilmEl.classList.toggle('collapsed');
-    cl.textContent = watchFilmEl.classList.contains('collapsed') ? '⇥' : '⇤';
+    cl.innerHTML = watchFilmEl.classList.contains('collapsed') ? icon('expand', 14) : icon('collapse', 14);
   });
   watchFilmEl.appendChild(cl);
   sc.appendChild(watchFilmEl);
@@ -610,37 +610,50 @@ function watchToggleFocus(sid) {
   bar.className = 'watch-focus-bar';
   const name = tile.querySelector('.watch-tile-label');
   const title = document.createElement('span');
-  title.textContent = (name ? name.textContent : '屏幕共享') + ' · 点击画面或 ✕ 收起';
+  title.textContent = (name ? name.textContent : '屏幕共享') + ' · 点击画面或右上角关闭收起';
   bar.appendChild(title);
   // 屏幕 6/8：看共享时语音/视频/全屏控制就在手边，不用收起大窗摸通话条
-  const mkBtn = (txt, title2, fn) => {
+  /* mkBtn 收 HTML 串（2026-12-11）：原先收纯文本，于是这排按钮只能用 emoji 当图标。
+     改成 innerHTML 后按钮内容统一是 icon(name) + 可选文案；aria-label 单独给，
+     因为图标对读屏是不可见的（aria-hidden），光有 title 不算可靠的可访问名。 */
+  const mkBtn = (html, label, fn) => {
     const b = document.createElement('button');
-    b.className = 'watch-focus-cb'; b.textContent = txt; b.title = title2;
+    b.className = 'watch-focus-cb'; b.innerHTML = html;
+    b.title = label; b.setAttribute('aria-label', label.split('（')[0]);
     b.addEventListener('click', (e) => { e.stopPropagation(); fn(b); });
     bar.appendChild(b);
     return b;
   };
-  const micB = mkBtn('🎙', '开麦 / 静音', () => { watchToggleMic(); micB.textContent = WATCH.micOn ? '🎙 开' : '🎙'; micB.classList.toggle('on', WATCH.micOn); });
-  const camB = mkBtn('📷', '摄像头', () => { watchToggleCam(); camB.textContent = WATCH.camOn ? '📷 开' : '📷'; camB.classList.toggle('on', WATCH.camOn); });
-  micB.textContent = WATCH.micOn ? '🎙 开' : '🎙';
-  camB.textContent = WATCH.camOn ? '📷 开' : '📷';
+  const syncMic = () => {
+    micB.innerHTML = icon('mic', 14) + (WATCH.micOn ? ' 开' : '');
+    micB.classList.toggle('on', WATCH.micOn);
+    micB.setAttribute('aria-label', WATCH.micOn ? '关麦' : '开麦');
+  };
+  const syncCam = () => {
+    camB.innerHTML = icon('cam', 14) + (WATCH.camOn ? ' 开' : '');
+    camB.classList.toggle('on', WATCH.camOn);
+    camB.setAttribute('aria-label', WATCH.camOn ? '关摄像头' : '开摄像头');
+  };
+  const micB = mkBtn(icon('mic', 14), '开麦 / 静音', () => { watchToggleMic(); syncMic(); });
+  const camB = mkBtn(icon('cam', 14), '摄像头', () => { watchToggleCam(); syncCam(); });
+  syncMic(); syncCam();
   const fsTarget = () => nativeBridge ? box : document.documentElement;
   const fsToggle = () => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else { const t = fsTarget(); t.requestFullscreen && t.requestFullscreen().catch(() => toast('此环境不支持全屏')); }
   };
-  mkBtn('⛶', '全屏（或双击画面）', fsToggle);
+  mkBtn(icon('fullscreen', 14), '全屏（或双击画面）', fsToggle);
   // AirPlay（屏幕 8：可投到电视）：仅 webkit 支持时显示
   const v0 = tile.querySelector('video');
   if (v0 && v0.webkitShowPlaybackTargetPicker) {
-    mkBtn('📺', '投放到电视（AirPlay）', () => { try { v0.webkitShowPlaybackTargetPicker(); } catch (e) {} });
+    mkBtn(icon('cast', 14), '投放到电视（AirPlay）', () => { try { v0.webkitShowPlaybackTargetPicker(); } catch (e) {} });
   }
   box.addEventListener('dblclick', (e) => {
     if (e.target.closest && e.target.closest('.watch-focus-bar')) return;
     fsToggle();
   });
   const x = document.createElement('button');
-  x.className = 'watch-focus-x'; x.textContent = '✕'; x.title = '收起';
+  x.className = 'watch-focus-x'; x.innerHTML = icon('close', 14); x.title = '收起';
   x.addEventListener('click', (e) => { e.stopPropagation(); watchUnfocus(); });
   bar.appendChild(x);
   box.appendChild(bar);
@@ -1022,7 +1035,7 @@ async function watchConnect(info) {
   watchChatLine('系统', WATCH.isHost
     ? '房间已创建，把邀请链接发给朋友即可加入'
     : '已加入房间，会跟随房主切台', false);
-  if (WATCH.e2eeOn) watchChatLine('系统', '🔒 端到端加密已开启：服务器只转密文', false);
+  if (WATCH.e2eeOn) watchChatLine('系统', '端到端加密已开启：服务器只转密文', false);
   watchRenderMembers();
   watchSetRoomUI(true);
   watchApplyMode(WATCH.mode, false);
@@ -1085,7 +1098,7 @@ async function watchCreateOrJoin(path) {
     if (path === '/create' && WATCH.mode === 'share') {
       // 共享模式（原型屏4）：独立会议窗口接管；无原生桥（网页版）退回应用内共享
       if (nativeBridge && await watchDelegateToMeeting()) return;
-      toast('房间已建好：点底部通话条的「🖥 共享」把画面推给朋友');
+      toast('房间已建好：点底部通话条的「共享」把画面推给朋友');
     }
   } catch (e) {
     hint.textContent = '失败：' + e.message;

@@ -31,7 +31,29 @@ colors:
 
 ## Typography
 
-系统字体栈（PingFang SC / SF Pro），不引入外部字体。
+系统字体栈，不引入外部字体。**双端显式锁定**（2026-12-11）：
+
+```css
+--font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+  "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Hiragino Sans GB",
+  "Noto Sans CJK SC", system-ui, sans-serif;
+```
+
+顺序的规则是**拉丁优先、中文兜底**：前四个是拉丁族（Mac 的 SF、Windows 的 Segoe），
+`Segoe UI` 排在中文族前面 —— 它没有汉字，逐字回退后中文自然落到苹方/雅黑。
+
+改之前用的栈是 `-apple-system, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif`，
+**里面没有一个 Windows 字体**：Windows 上三个 Apple 字体全部落空，掉进 `sans-serif`
+（拉丁多半变 Arial、中文变雅黑），同一个 App 两端不是一套观感。
+
+> 实测（2026-12-11，canvas 量宽）：Chrome 里 `-apple-system` **不生效**（量出的宽度等于
+> 兜底值），所以旧栈在 Chrome 上其实是"苹方排所有字"；`BlinkMacSystemFont` 才落到真 SF
+> （137.19 vs 137.75，0.4% 差）。新栈把第二条给了它，Chrome 版这才和 WKWebView 内一致。
+> 这也是这次重采视觉基线时几处文字宽度变化 4–5% 的唯一原因（`·` 从苹方的全角间距
+> 变成 SF 的半角间距）。
+
+正文 14px/1.5 拆开写（`font-family` / `font-size` / `line-height` 三条），
+不用 `font:` 简写 —— 简写的 family 段不能混 `var()`，一改栈就得回来改这行。
 
 **八档，分三层**（2026-12-10 加 18/22）。为什么必须分层：原先最大字号 17，
 任何两个元素最多差 2px，视觉上等于只有一级信息 —— 这是「信息平铺、看着累」的结构性原因，
@@ -94,6 +116,34 @@ elevation:            # 四档，一层一值（2026-12-10 收敛，原先 31 �
 4. **播放器**：**贴边全幅**（full-bleed：画面直接顶到侧栏与窗口边缘，无圆角、无投影，与全屏同构）；底部控制条走渐变 scrim + 反白胶囊按钮，只放悬浮控制（播放/暂停、音量、重试、画质、画中画、全屏），常驻信息交给画面下方的 nowbar。
    - 原生壳例外：不能对画面层用 backdrop-filter（网页层采不到自身下方的原生 mpv 层，只会糊成一块死色），一律用半透明白 + 渐变压暗。
 5. **状态色**：失败红、成功绿只用于文字与 8px 圆点，不做大面积色块。
-6. **动效**：只允许 120–180ms ease-out 的 transform/opacity，禁止宽度/高度动画。
+6. **动效**：三档时长（120 / 150 / 180ms）+ 单一曲线 `--ease-out: cubic-bezier(.2,0,0,1)`。
+   只动 transform / opacity / 颜色类属性，禁止宽度/高度动画（进度条除外）。
+   - 为什么只留 ease-out：界面里 90% 的过渡是"东西已经到了，正在停稳"（按钮变色、
+     抽屉滑入、按下回弹），ease 会在收尾时再"蹭"一下，观感是"黏"。原来 31 处过渡里
+     有 4 种曲线（不写 = ease、ease、ease-out、linear）加 1 处 ease-in-out，单看每处
+     都不明显，累积起来就是"整块界面不够利落"。
+   - `linear` 仅两处进度条（音量 80ms、节目进度 180ms）：进度是匀速的，套 ease-out
+     会变成"越走越慢"的假动画。
+   - 闸门：`tools/test/tokens.lint.js` 第 6 条 —— 曲线必须是 `var(--ease-out)`、时长必须
+     来自三档 token，`linear` 只许出现在 width/height 上。@keyframes 不在此列
+     （关键帧的手感由帧间值决定，`authShake` 左右往复天然需要 ease-in-out）。
 7. **键盘焦点**：一律品牌色 2px 环 + 2px 间隙（`outline-offset: 2px`）。三处输入框（顶栏搜索、源地址、访问密码）用「边框变品牌色」表达，不再套外环；贴着滚动容器边缘的列表行改用**内缩环**（`-2px`），否则会被裁成半个。判据是 `tools/smoke/focus-ring.js`（Tab 真走一遍，含六个抽屉）。
 8. **深色的层次不用黑影**：黑底上的黑投影等于没有。深色卡片靠「1px 内高光（受光面）+ 极淡微投影」，层次主要由 surface / surface-2 / border 三档色阶承担。
+9. **图标**：线性，24 网格、描边 **1.8**、`currentColor`、圆角端点。A 版用
+   `icon('name')`（表在 `web/js/00-core.js` 的 `ICON_PATHS`），Vue 模板里内联
+   `<svg class="ico" …>`。
+   - **不许拿字符当图标**（★ ✕ ✓ ● ↺ ▶ ⏸ ■ ⇤ ⇥ ✦ ☰ ↻ ✗ ✘ 与 emoji）。理由不是好不好看，
+     是不可控：字形跟着字体走（Windows 上 emoji 还变彩色、不吃 `color`）、`font-size`
+     不能当尺寸用（13px 字里的 ✕ 笔画与 1px 边框同粗）、带 U+FE0F 的 emoji 少一个字符
+     就退化成黑白字形。闸门 `tools/test/icons.lint.js`（注释不计）。
+   - 1.8 而不是 2：2px 描边在 16px 图标上占 12.5% 边长，圆角处会糊成实心；1.8 在 2x 屏
+     取整到 2 个物理像素，浅色底上更接近 macOS 原生控件。全部 round 端点，1.8px 下的
+     90° 尖角会比旁边 1px 的边框更"硬"。
+   - 例外：`starFill`（已收藏）与 `stop`（停止共享）用实心 —— 这两个需要"按下去了"的重量。
+10. **空态**：三层固定结构 —— 图标（28px、`opacity .55` 压低）+ 标题（13px/600、ink-2）
+    + 说明（12px、ink-3）。`class="rec-empty empty-block"`。
+    - 为什么结构化：原来是"一句话 + `<br>` 硬换行"，换行位置由容器宽度决定，窄一点就把
+      "标题"折成两行、说明只剩半句；三处的行数/语气/缩进还各不相同。
+    - 图标压到 `.55` 是刻意的：空态是"这里本来该有东西"的空间占位，不该比真实内容抢眼。
+    - 标题与说明只差 1px，层级靠**字重 + 色阶**，不靠字号。
+

@@ -118,12 +118,13 @@ const skip = (label, why) => console.log(`SKIP ${label} — ${why}`);
   const favAfter = await page.evaluate(() => ({
     favs: state.favs.length,
     n: document.querySelector('#groups .gitem .gn').textContent,
-    star: document.querySelectorAll('#list .chan')[2].querySelector('.fav').textContent.trim(),
+    // 2026-12-11：星标从字符 ★/☆ 换成 SVG，判据从"文字等于 ★"改成"fill 被切成 currentColor"
+    starFilled: !!document.querySelectorAll('#list .chan')[2].querySelector('.fav svg[fill="currentColor"]'),
     modelFav: listModel(document.getElementById('q').value).rows[2].fav,
   }));
   ok(favAfter.favs === favBefore.favs + 1 && favAfter.n === String(Number(favBefore.n) + 1),
-    '点星标 → 收藏 +1 且「★ 收藏」计数 +1', `${favBefore.favs} → ${favAfter.favs}`);
-  ok(favAfter.star === '★' && favAfter.modelFav === true, '星形变实心，模型同步为已收藏');
+    '点星标 → 收藏 +1 且「收藏」分组计数 +1', `${favBefore.favs} → ${favAfter.favs}`);
+  ok(favAfter.starFilled && favAfter.modelFav === true, '星形变实心（fill 切 currentColor），模型同步为已收藏');
   await page.evaluate(() => document.querySelectorAll('#list .chan')[2].querySelector('.fav').click());
   await sleep(400);
   const favBack = await page.evaluate(() => ({ favs: state.favs.length, n: document.querySelector('#groups .gitem .gn').textContent }));

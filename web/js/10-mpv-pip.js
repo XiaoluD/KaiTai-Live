@@ -260,9 +260,9 @@ function curVol() {
 
 /* 平面风格的音量图标（线性 SVG，跟随文字色，替代 emoji） */
 const VOL_ON =
-  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
 const VOL_OFF =
-  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
 
 function applyVolume(v, persist) {
   if (persist) {
@@ -306,7 +306,11 @@ function showPlayState(paused) {
 }
 
 function setPauseUI(paused) {
-  $('pause').textContent = paused ? '▶ 播放' : '⏸ 暂停';
+  /* 原来是 `textContent = '▶ 播放' / '⏸ 暂停'`（2026-12-11 换成图标）：
+     ▶ 与 ⏸ 在不同字体里宽度差 30%，切换时按钮会横向抖一下；而且 ⏸ 需要 U+FE0F
+     才不至于退化成两竖。改成固定 13px 的 SVG + 独立 span 文案，宽度只由文案决定。 */
+  $('pause').innerHTML = '<span class="ctl-ico">' + icon(paused ? 'play' : 'pause', 13) + '</span>'
+    + '<span class="ctl-label">' + (paused ? '播放' : '暂停') + '</span>';
   showPlayState(paused);
 }
 

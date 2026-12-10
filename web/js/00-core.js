@@ -12,6 +12,64 @@
 
 const $ = (id) => document.getElementById(id);
 
+/* ---------- 线性图标表（2026-12-11 图标选型） ----------
+ *
+ * 原先界面上的"图标"有 21 处是字符：符号字形（★ ✕ ✓ ● ↺ ▶ ⏸ ■ ⇤ ⇥ ✦ ☰ ↻ ✗）与
+ * emoji（🎙 📷 🖥 🔗 ⛶ 📺 👥 🔒 ⚠️ ℹ️）。问题不在"好不好看"，而在**不可控**：
+ *   - 字形随字体走。同一个 `font-size: 13px`，Mac 上是 SF 般纤细的线条，Windows 上是
+ *     彩色 emoji（还不吃 color）或 → 这种全角箭头，字重/基线/宽度三者都不同。
+ *   - 字号不能当尺寸用。13px 字里的 ✕ 实际笔画只有 1px 出头，和旁边 1px 的按钮边框
+ *     一样粗，看着像随手打的字而不是控件。
+ *   - 有 5 处 emoji 带 U+FE0F（变体选择符），少一个字符就退化成黑白字形，另一端不显。
+ * SVG 的三个属性（24 网格 / 1.8 描边 / currentColor）让尺寸与颜色重新回到 CSS 手里。
+ *
+ * 为什么 1.8 而不是 2：2px 描边在 16px 图标上占 12.5% 边长，圆角处容易糊成实心；
+ * 1.8 在 2x 屏上取整到 2 个物理像素，浅色底上更接近 macOS 原生控件的观感。
+ * 为什么全部 round：1.8px 下的 90° 尖角会比旁边 1px 的边框显得更"硬"。
+ * 为什么 fill 一律 none：线性图标混入实心块，两套视觉重量会互相拉扯；只有
+ * starFill（已收藏）与 stop（停止共享，需要"按下去了"的实心感）例外。
+ *
+ * 用 `icon('close')` 生成字符串，`el.innerHTML = icon('close')` 落进 DOM。
+ * 文字与图标并排时不要把图标塞进 textContent 里——那正是要清掉的做法。
+ */
+const ICON_PATHS = {
+  menu: '<path d="M3.5 7h17M3.5 12h17M3.5 17h17"/>',
+  close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  check: '<path d="m5 12.5 4.4 4.4L19 6.6"/>',
+  play: '<path d="M8.5 5.8v12.4L19 12z"/>',
+  pause: '<path d="M9.5 5.5v13M14.5 5.5v13"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>',
+  mic: '<rect x="9.25" y="2.75" width="5.5" height="10.5" rx="2.75"/><path d="M5.5 11.25a6.5 6.5 0 0 0 13 0M12 17.75V21M9 21h6"/>',
+  cam: '<rect x="2.75" y="6.75" width="12.5" height="10.5" rx="2.25"/><path d="m15.25 11.25 5.5-3.25v8l-5.5-3.25z"/>',
+  screen: '<rect x="2.75" y="4.25" width="18.5" height="12.5" rx="2"/><path d="M9 20.5h6M12 16.75V20.5"/>',
+  monitor: '<rect x="2.75" y="4.25" width="18.5" height="12.5" rx="2"/><path d="M9 20.5h6M12 16.75V20.5"/>',
+  link: '<path d="M10.2 13.8a4.2 4.2 0 0 0 6 0l2.6-2.6a4.25 4.25 0 0 0-6-6L11.4 6.6"/><path d="M13.8 10.2a4.2 4.2 0 0 0-6 0l-2.6 2.6a4.25 4.25 0 0 0 6 6l1.4-1.4"/>',
+  fullscreen: '<path d="M4.25 9V5.5A1.25 1.25 0 0 1 5.5 4.25H9M15 4.25h3.5A1.25 1.25 0 0 1 19.75 5.5V9M19.75 15v3.5a1.25 1.25 0 0 1-1.25 1.25H15M9 19.75H5.5A1.25 1.25 0 0 1 4.25 18.5V15"/>',
+  collapse: '<path d="M13.5 6 8 12l5.5 6"/><path d="M6.25 6v12"/>',
+  expand: '<path d="M10.5 6 16 12l-5.5 6"/><path d="M17.75 6v12"/>',
+  cast: '<path d="M6 18.75H4.75A1.25 1.25 0 0 1 3.5 17.5v-10A1.25 1.25 0 0 1 4.75 6.25h14.5a1.25 1.25 0 0 1 1.25 1.25v10a1.25 1.25 0 0 1-1.25 1.25H18"/><path d="m12 13.5 4.25 5.25h-8.5z"/>',
+  retry: '<path d="M19.75 12a7.75 7.75 0 1 1-2.55-5.75"/><path d="M19.75 4.5v5.25H14.5"/>',
+  sparkle: '<path d="M12 3.5c.7 3.9 2.6 5.8 6.5 6.5-3.9.7-5.8 2.6-6.5 6.5-.7-3.9-2.6-5.8-6.5-6.5 3.9-.7 5.8-2.6 6.5-6.5z"/><path d="M17.5 16.5c.3 1.7 1.1 2.5 2.75 2.75-1.65.35-2.45 1.15-2.75 2.75-.3-1.6-1.1-2.4-2.75-2.75 1.65-.25 2.45-1.05 2.75-2.75z"/>',
+  star: '<path d="M12 3.9l2.55 5.3 5.7.8-4.15 4.05 1 5.65L12 16.9l-5.1 2.8 1-5.65L3.75 10l5.7-.8z"/>',
+  starFill: '<path d="M12 3.9l2.55 5.3 5.7.8-4.15 4.05 1 5.65L12 16.9l-5.1 2.8 1-5.65L3.75 10l5.7-.8z" fill="currentColor"/>',
+  users: '<circle cx="9.25" cy="8.25" r="3.4"/><path d="M3.5 19a5.75 5.75 0 0 1 11.5 0"/><path d="M16.25 5.4a3.1 3.1 0 0 1 0 5.7M17.75 14.6a5.4 5.4 0 0 1 3 4.4"/>',
+  lock: '<rect x="4.75" y="10.25" width="14.5" height="9.5" rx="2.25"/><path d="M8.5 10.25V7.75a3.5 3.5 0 0 1 7 0v2.5"/>',
+  warn: '<path d="M12 4.25 20.75 19.5H3.25z"/><path d="M12 9.75v4.5"/><circle cx="12" cy="16.9" r=".9" fill="currentColor" stroke="none"/>',
+  info: '<circle cx="12" cy="12" r="8.25"/><path d="M12 11.25V16"/><circle cx="12" cy="8.2" r=".9" fill="currentColor" stroke="none"/>'
+};
+
+/* icon(name, size)：size 缺省 16（=文字 13px 时的视觉平衡值）。
+ * title 传了就带 <title>，用于"图标是唯一标签"的按钮（可访问名不落空）。 */
+function icon(name, size, title) {
+  const d = ICON_PATHS[name];
+  if (!d) { console.warn('[icon] 未知图标：' + name); return ''; }
+  const s = size || 16;
+  return '<svg class="ico" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none"'
+    + ' stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"'
+    + ' aria-hidden="' + (title ? 'false' : 'true') + '" focusable="false">'
+    + (title ? '<title>' + escapeHtml(title) + '</title>' : '') + d + '</svg>';
+}
+
 /* HTML 转义：清单里的频道名可能带 & < > " '，直接拼 innerHTML 会破坏结构 */
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (m) => ({

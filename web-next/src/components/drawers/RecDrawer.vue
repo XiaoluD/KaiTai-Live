@@ -24,7 +24,7 @@
     <div class="settings-head">
       <span class="settings-title">录制任务</span>
       <button class="iconbtn" id="recClose" aria-label="关闭">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </div>
     <div class="settings-body">
@@ -34,7 +34,13 @@
         <input id="recSearch" aria-label="搜索录制任务" class="src-input" type="text" autocomplete="off"
                placeholder="搜索历史录制（节目标题 / 频道名）">
         <div class="rec-list" id="recList" style="margin-top:8px"></div>
-        <div class="rec-empty" id="recEmpty">还没有录制任务。<br>在节目单里点「录」即可创建，或点下方立即录制。</div>
+        <!-- 空态（2026-12-11）：原来是一句话 + <br> 硬换行，容器一窄"标题"就折成两行、
+             说明只剩半句。改成 图标 / 标题 / 说明 三层固定结构，换行由 max-width 决定。 -->
+        <div class="rec-empty empty-block" id="recEmpty">
+          <svg class="empty-ico" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+          <div class="empty-title">还没有录制任务</div>
+          <div class="empty-desc">在节目单里点「录」即可创建，<br>或点下方立即录制。</div>
+        </div>
       </div>
       <div class="settings-section">
         <div class="section-label">立即录制</div>

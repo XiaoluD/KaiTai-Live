@@ -68,7 +68,7 @@ window.__L.ok = true;
   // ⚠️ P2（2026-12-09）后 renderGroups() 不再同步重建 DOM：它只把 Vue 的版本号 ref 置脏，
   // 真正的 patch 在 nextTick（微任务）里。所以这里**必须让出一个宏任务**再读 DOM，
   // 否则读到的是上一帧 —— 不是链路坏了。断言本身不放松，反而更严：
-  // 「收藏」分组行是**恒在**的（空的时候也画 0 条），所以「出现 ★ 收藏」永远为真、等于没验。
+  // 「收藏」分组行是**恒在**的（空的时候也画 0 条），所以「出现 收藏」永远为真、等于没验。
   // 改成直接读那一行 `.gn` 的计数，要求 0 → 1。
   const fav = await L(`(async () => {
     const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -76,7 +76,7 @@ window.__L.ok = true;
     const favN = () => {
       const btn = Array.from(document.querySelectorAll('#groups .gitem')).find((el) => {
         const n = el.querySelector('.gname');
-        return n && n.textContent === ${JSON.stringify('★ 收藏')};
+        return n && n.textContent === ${JSON.stringify('收藏')};
       });
       return btn ? btn.querySelector('.gn').textContent : null;
     };

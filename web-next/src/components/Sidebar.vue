@@ -133,13 +133,19 @@ onUpdated(() => {
           <div class="prog-fill" :style="{ width: (r.pct || 0) + '%' }"></div>
         </div>
       </div>
+      <!-- 收藏星（2026-12-11）：原来是字符 ★/☆。两者在不同平台字重不同，
+           实心/空心切换时还会横向跳 1px（★ 与 ☆ 字形宽度不等）；改成同一路径
+           只切 fill，尺寸固定 14px。 -->
       <span
         class="fav"
         :class="{ on: r.fav }"
         :title="r.fav ? '取消收藏' : '收藏'"
+        :aria-label="r.fav ? '取消收藏' : '收藏'"
         role="button"
         @click.stop="star(r)"
-      >{{ r.fav ? '★' : '☆' }}</span>
+      ><svg class="ico" width="14" height="14" viewBox="0 0 24 24" :fill="r.fav ? 'currentColor' : 'none'"
+             stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"
+      ><path d="M12 3.9l2.55 5.3 5.7.8-4.15 4.05 1 5.65L12 16.9l-5.1 2.8 1-5.65L3.75 10l5.7-.8z"/></svg></span>
     </button>
   </div>
 

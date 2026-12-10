@@ -40,6 +40,7 @@ const BASELINE = {
   offScaleFont: 0,   // 步3 已清零：字号只许 DESIGN.md 六档
   offScaleRadius: 0, // 步3 已清零：圆角只许 10/14/16/999
   overlongDur: 0,    // 步3 已清零：过渡 >180ms 违规（infinite 循环动画豁免）
+  offCurve: 0,       // 2026-12-11 新卡：曲线只许 ease-out（linear 仅进度条），时长只许三档 token
 };
 
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
@@ -108,6 +109,55 @@ for (const { file, line, text } of lines) {
   }
 }
 
+/* ---- 6) 过渡曲线与时长（2026-12-11 动效选型：三档时长 + 只用 ease-out） ----
+ *
+ * 为什么这是闸门而不是"风格建议"：31 处 transition 里原来存在 4 种曲线
+ * （不写 = ease、ease、ease-out、linear）加 1 处 ease-in-out。它们不是口味的差别，
+ * 是四种不同的物理直觉：
+ *   ease      前快后慢、结尾还带一点加速 —— 传达"东西正从外面飞来"；
+ *   ease-out  一开始就快、越走越慢 —— 传达"东西已经到了，正在停稳"。
+ * 界面里 90% 的过渡属于后者（按钮变色、抽屉滑入、按下回弹）。用 ease 会在收尾时
+ * 再"蹭"一下，观感就是"黏"，而这种黏是逐处累积的——单看一处都不明显。
+ *
+ * `linear` 只允许出现在 width/height 上：那是进度条在匀速前进，套 ease-out 会变成
+ * "越走越慢"的假动画（音量条 80ms 与节目进度条 180ms 两处）。
+ *
+ * 时长必须来自 --dur-fast/base/slow 三档；唯一例外同上（进度条 80ms 落在三档之外，
+ * 因为它要的是"几乎立刻跟上"而不是"动画"）。
+ */
+const CURVES_BAD = new Set(['ease', 'ease-in', 'ease-in-out']);
+const DUR_OK_RE = /^var\(--dur-(fast|base|slow)\)$/;
+const CURVE_TOK = 'var(--ease-out)';
+const offCurve = [];
+for (const { file, line, text } of lines) {
+  /* 只查 transition，不查 @keyframes 的 animation：关键帧动画的"手感"由各帧的
+     transform 值分布决定，曲线只改帧间插值。登录框抖一下（authShake 左右往复）
+     天然需要 ease-in-out，套 ease-out 会变成"越抖越慢"；它和按钮变色不是一类东西。 */
+  if (!/transition\s*:/.test(text)) continue;
+  if (/\binfinite\b/.test(text)) continue;
+  const decl = text.match(/transition\s*:\s*([^;}]+)/);
+  if (!decl) continue;
+  for (const seg of decl[1].split(',')) {
+    const toks = seg.trim().split(/\s+/).filter(Boolean);
+    if (!toks.length || toks[0] === 'none') continue;
+    const prop = toks[0];
+    const curve = toks.find((t) => CURVES_BAD.has(t) || t === 'ease-out' || t === CURVE_TOK || t === 'linear');
+    const dur = toks.find((t) => DUR_OK_RE.test(t) || /^\d*\.?\d+m?s$/.test(t));
+    const isProgress = prop === 'width' || prop === 'height';
+    const linearOk = curve === 'linear' && isProgress;
+    const bad = [];
+    if (!curve) bad.push('缺曲线（浏览器默认 ease）');
+    else if (CURVES_BAD.has(curve)) bad.push(`曲线 ${curve}`);
+    else if (curve === 'ease-out') bad.push('曲线写了裸 ease-out，应走 var(--ease-out)');
+    else if (curve === 'linear' && !isProgress) bad.push('非进度属性用了 linear');
+    if (!dur) bad.push('缺时长');
+    else if (!DUR_OK_RE.test(dur) && !(isProgress && curve === 'linear')) bad.push(`时长 ${dur} 不走 token`);
+    if (bad.length) {
+      offCurve.push({ where: `${file}:${line}`, val: bad.join(' / '), src: seg.trim().slice(0, 80) });
+    }
+  }
+}
+
 /* ---- 汇总比对 ---- */
 const checks = [
   ['undefinedVar', '未定义 var(--x)（P0 硬卡）', undefVar],
@@ -115,6 +165,7 @@ const checks = [
   ['offScaleFont', '档外 font-size（规范 11/12/13/14/15/17/18/22）', offFont],
   ['offScaleRadius', '档外 border-radius（规范 10/14/16）', offRadius],
   ['overlongDur', '超限动效（>180ms）', overDur],
+  ['offCurve', '过渡曲线/时长不合规（只许 ease-out；linear 仅进度条）', offCurve],
 ];
 
 console.log('== 词汇表静态闸门（ratchet：每类只许少、不许多）');

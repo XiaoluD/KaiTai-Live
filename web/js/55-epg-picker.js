@@ -32,7 +32,7 @@ function fillChannelSelect(selId) {
       return i < 0 ? 0 : 30 - i;
     };
     const cats = categoryOrder().filter((c) => state.aggregated.some((a) => a.cat === c));
-    let html = common.length ? '<optgroup label="★ 收藏">' +
+    let html = common.length ? '<optgroup label="收藏">' +
       common.map((c) => '<option value="' + esc(normName(c.name)) + '">' + esc(c.name) + '</option>').join('') +
       '</optgroup>' : '';
     cats.forEach((cat) => {

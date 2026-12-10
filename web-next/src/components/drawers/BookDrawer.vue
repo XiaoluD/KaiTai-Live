@@ -24,7 +24,7 @@
     <div class="settings-head">
       <span class="settings-title">预约节目</span>
       <button class="iconbtn" id="bookClose" aria-label="关闭">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </div>
     <div class="settings-body">
@@ -32,7 +32,12 @@
         <div class="section-label">预约列表（按时间线，到点自动切台）</div>
         <div class="book-gantt" id="bookGantt" hidden></div>
         <div class="rec-list" id="bookList" hidden></div>
-        <div class="rec-empty" id="bookEmpty">还没有预约。<br>下面选频道 → 点节目行 → 添加，到点自动切台播放。</div>
+        <!-- 空态（2026-12-11）：与录制任务抽屉同一套三层结构（图标 / 标题 / 说明）。 -->
+        <div class="rec-empty empty-block" id="bookEmpty">
+          <svg class="empty-ico" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="M12 7.5V12l3.25 2"/></svg>
+          <div class="empty-title">还没有预约</div>
+          <div class="empty-desc">下面选频道 → 点节目行 → 添加，<br>到点自动切台播放。</div>
+        </div>
       </div>
       <div class="settings-section">
         <div class="section-label">添加预约</div>

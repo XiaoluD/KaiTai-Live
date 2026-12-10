@@ -36,5 +36,8 @@ node tools/test/tokens.lint.js || FAIL=1
 echo
 echo "== B 版词汇表闸门（web-next/src）"
 node tools/test/b-visual.lint.js || FAIL=1
+echo
+echo "== 图标字形闸门（字符不许当图标用）"
+node tools/test/icons.lint.js || FAIL=1
 
 exit $FAIL

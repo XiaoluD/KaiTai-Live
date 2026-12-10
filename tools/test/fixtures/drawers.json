@@ -1566,12 +1566,52 @@
    "depth": 4,
    "tag": "div",
    "id": "recEmpty",
-   "cls": "rec-empty",
+   "cls": "rec-empty empty-block",
    "hidden": false,
-   "text": "还没有录制任务。在节目单里点「录」即可创建，或点下方立即录制。"
+   "text": ""
   },
   {
    "depth": 5,
+   "tag": "svg",
+   "id": "",
+   "cls": "empty-ico",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "circle",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "circle",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "empty-title",
+   "hidden": false,
+   "text": "还没有录制任务"
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "empty-desc",
+   "hidden": false,
+   "text": "在节目单里点「录」即可创建，或点下方立即录制。"
+  },
+  {
+   "depth": 6,
    "tag": "br",
    "id": "",
    "cls": "",
@@ -2072,12 +2112,52 @@
    "depth": 4,
    "tag": "div",
    "id": "bookEmpty",
-   "cls": "rec-empty",
+   "cls": "rec-empty empty-block",
    "hidden": false,
-   "text": "还没有预约。下面选频道 → 点节目行 → 添加，到点自动切台播放。"
+   "text": ""
   },
   {
    "depth": 5,
+   "tag": "svg",
+   "id": "",
+   "cls": "empty-ico",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "circle",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "empty-title",
+   "hidden": false,
+   "text": "还没有预约"
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "empty-desc",
+   "hidden": false,
+   "text": "下面选频道 → 点节目行 → 添加，到点自动切台播放。"
+  },
+  {
+   "depth": 6,
    "tag": "br",
    "id": "",
    "cls": "",

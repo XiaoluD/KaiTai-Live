@@ -111,7 +111,7 @@ function aiChatRender(msgs) {
         };
         list.push(entry);
         saveBook(list);
-        el.textContent = '✓ 已创建预约任务';
+        el.innerHTML = icon('check', 13) + ' 已创建预约任务';
         renderBookList();
         updateRecBadge();
         toast('已创建预约：' + entry.title + '（' + entry.channel + ' ' + (days === 'once' ? dayLabel(startTs) + ' ' : REC_DAYS_LABEL[days] + ' ') + timeHM + '）');
@@ -121,7 +121,7 @@ function aiChatRender(msgs) {
       const [, err] = await recCreate(rec.url, rec.channel || '录制', rec.title || rec.channel,
         rec.startAt || Date.now(), rec.durMin ? rec.durMin * 60000 : 0);
       if (err) { el.disabled = false; toast('创建失败：' + err); return; }
-      el.textContent = '✓ 已创建录制任务';
+      el.innerHTML = icon('check', 13) + ' 已创建录制任务';
       updateRecBadge();
     });
   });
@@ -317,7 +317,7 @@ function setupAI() {
     $('aiTestBtn').addEventListener('click', async () => {
       const st = $('aiTestStatus');
       const url = iu.value.trim(), key = ik.value.trim(), model = im.value.trim();
-      if (!url || !model) { st.textContent = '✗ 请先填接口地址和模型名'; st.className = 'ai-test-status bad'; return; }
+      if (!url || !model) { st.innerHTML = icon('close', 13) + ' 请先填接口地址和模型名'; st.className = 'ai-test-status bad'; return; }
       persist();
       st.textContent = '测试中…'; st.className = 'ai-test-status';
       const t0 = Date.now();
@@ -326,16 +326,16 @@ function setupAI() {
         payload: { model, messages: [{ role: 'user', content: '回复OK' }], max_tokens: 8 },
       });
       const ms = Date.now() - t0;
-      if (!r) { st.textContent = '✗ 原生桥无响应'; st.className = 'ai-test-status bad'; return; }
-      if (r.__error) { st.textContent = '✗ 失败：' + r.__error.slice(0, 160); st.className = 'ai-test-status bad'; return; }
+      if (!r) { st.innerHTML = icon('close', 13) + ' 原生桥无响应'; st.className = 'ai-test-status bad'; return; }
+      if (r.__error) { st.innerHTML = icon('close', 13) + ' 失败：' + esc(r.__error.slice(0, 160)); st.className = 'ai-test-status bad'; return; }
       let ok = false;
       try {
         const j = JSON.parse(r.text);
         ok = !!(j.choices && j.choices[0] && j.choices[0].message);
-        if (!ok && j.error) { st.textContent = '✗ 接口报错：' + (j.error.message || '').slice(0, 140); st.className = 'ai-test-status bad'; return; }
+        if (!ok && j.error) { st.innerHTML = icon('close', 13) + ' 接口报错：' + esc((j.error.message || '').slice(0, 140)); st.className = 'ai-test-status bad'; return; }
       } catch (e) { ok = false; }
-      if (ok) { st.textContent = '✓ 连接成功 · ' + ms + 'ms · ' + model; st.className = 'ai-test-status good'; }
-      else { st.textContent = '✗ 响应不是 OpenAI 兼容格式（确认地址是 /v1 而非 /anthropic 等专用端点）'; st.className = 'ai-test-status bad'; }
+      if (ok) { st.innerHTML = icon('check', 13) + ' 连接成功 · ' + ms + 'ms · ' + esc(model); st.className = 'ai-test-status good'; }
+      else { st.innerHTML = icon('close', 13) + ' 响应不是 OpenAI 兼容格式（确认地址是 /v1 而非 /anthropic 等专用端点）'; st.className = 'ai-test-status bad'; }
     });
     syncPresets();
 

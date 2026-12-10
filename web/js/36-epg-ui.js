@@ -25,7 +25,7 @@ function epgTimelineHtml(list, canReplay, now) {
     const w = right - left;
     if (w < 8) continue;
     const cls = p.stop <= now ? 'past' : (p.start <= now ? 'now' : 'next');
-    const live = cls === 'now' ? '<span class="eg-live">● 正在播放</span>' : '';
+    const live = cls === 'now' ? '<span class="eg-live">正在播放</span>' : '';
     const replayTag = cls === 'past' && canReplay ? '<span class="epg-tag re">回看</span>' : '';
     let bar = '';
     if (cls === 'now') {

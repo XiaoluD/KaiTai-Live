@@ -80,7 +80,7 @@ function renderSourceList() {
       const del = document.createElement('button');
       del.className = 'src-del';
       del.type = 'button';
-      const label = () => { del.textContent = '✕'; del.classList.remove('armed'); del.title = '删除这个源'; };
+      const label = () => { del.innerHTML = icon('close', 12); del.classList.remove('armed'); del.title = '删除这个源'; };
       label();
       del.addEventListener('click', () => {
         if (!del.classList.contains('armed')) {

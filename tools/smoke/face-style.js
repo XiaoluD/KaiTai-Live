@@ -74,7 +74,7 @@ const EG_GRID_HTML = [
   '<div class="eg-track" style="width:1400px">',
   '<div class="eg-block past" style="left:0px;width:150px"><span class="eg-bt">午夜剧场</span></div>',
   '<div class="eg-block now has-ops" style="left:153px;width:240px">',
-  '<span class="eg-live">● 正在播放</span>',
+  '<span class="eg-live">正在播放</span>',
   '<span class="eg-ops"><button class="eg-ic" data-act="book"></button>',
   '<button class="eg-ic" data-act="rec"></button></span>',
   '<span class="eg-bt">新闻联播</span></div>',

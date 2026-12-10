@@ -63,8 +63,8 @@ function historyRows() {
    ============================================================ */
 const FAV_KEY = STORE_KEYS.favs;
 const HIS_KEY = STORE_KEYS.history;
-const FAV_CAT = '★ 收藏';
-const HIS_CAT = '↺ 最近观看';
+const FAV_CAT = '收藏';
+const HIS_CAT = '最近观看';
 
 /* 收藏 / 最近观看的持久化（2026-11-30 改造）
  *

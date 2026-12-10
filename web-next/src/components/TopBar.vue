@@ -26,14 +26,14 @@ const brandIcon = './icons/icon-192.png'
 <template>
   <div class="brand">
     <button id="railToggle" class="iconbtn rail-toggle" title="频道列表" aria-label="频道列表">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
     </button>
     <img class="brand-mark" :src="brandIcon" alt="">
     <span class="brand-name">开台直播</span>
   </div>
 
   <div class="top-search-wrap" role="search">
-    <svg class="top-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+    <svg class="top-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
     <input id="q" aria-label="搜索频道或节目" class="top-search" type="search" placeholder="搜索频道或节目" autocomplete="off">
   </div>
 

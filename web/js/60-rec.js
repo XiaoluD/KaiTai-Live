@@ -437,8 +437,8 @@ async function refreshNotifBanner() {
   const denied = st === 'denied';
   box.hidden = false;
   box.innerHTML = denied
-    ? '⚠️ 系统通知已被关闭——录制完成不会有任何提醒。请到 <b>系统设置 → 通知 → 开台直播</b> 打开「允许通知」。<button class="btn" id="notifTest" style="margin-left:8px">发测试通知验证</button>'
-    : 'ℹ️ 通知权限还没确认。录制完成想收到提醒的话，点这里验证：<button class="btn" id="notifTest" style="margin-left:8px">发测试通知</button>';
+    ? '<span class="notif-ico bad">' + icon('warn', 15) + '</span>系统通知已被关闭——录制完成不会有任何提醒。请到 <b>系统设置 → 通知 → 开台直播</b> 打开「允许通知」。<button class="btn" id="notifTest" style="margin-left:8px">发测试通知验证</button>'
+    : '<span class="notif-ico">' + icon('info', 15) + '</span>通知权限还没确认。录制完成想收到提醒的话，点这里验证：<button class="btn" id="notifTest" style="margin-left:8px">发测试通知</button>';
   const btn = $('notifTest');
   if (btn) btn.addEventListener('click', () => recCall('rec-notif-test'));
 }

@@ -136,8 +136,10 @@ const ok = (cond, label, extra) => {
   // 4b 暂停键：未起播时点了也不该抛错（disabled），起播后由 setPauseUI 接管
   // 暂停键：没在播时 togglePause 本来就 no-op，所以不拿「点击」当状态切换的证据，
   // 而是直接调 setPauseUI ——要验的是「旧代码还能往 Vue 渲染出来的节点里写」。
-  // ⚠️ 别断言 .ctl-label 还在：setPauseUI 是 $('pause').textContent = '⏸ 暂停'，
-  // 它本来就会把按钮里那两个 span 抹平成纯文本（A 版同样如此，不是 P3 引入的）。
+  // 2026-12-11 起这条能验得更多：setPauseUI 从 textContent 改成 innerHTML，写回的是
+  // 结构相同的两个 span（.ctl-ico 图标 + .ctl-label 文案），不再把按钮抹平成纯文本。
+  // 于是「图标节点还在」「文案还是两档」都能一起断言 —— 这正好是 B 版最脆的那类契约
+  // （旧代码往 Vue 节点里写内容，写坏了结构就再也认不出来）。
   const pauseOk = await page.evaluate(() => {
     const p = document.getElementById('pause');
     p.disabled = false;                       // 模拟已起播
@@ -145,12 +147,14 @@ const ok = (cond, label, extra) => {
     const clicked = p.textContent.trim();
     setPauseUI(true);
     const paused = p.textContent.trim();
+    const keptLabel = !!p.querySelector('.ctl-label');
+    const keptIco = !!p.querySelector('.ctl-ico svg');
     setPauseUI(false);
-    return { clicked, paused, resumed: p.textContent.trim() };
+    return { clicked, paused, resumed: p.textContent.trim(), keptLabel, keptIco };
   });
-  ok(pauseOk.paused === '▶ 播放' && pauseOk.resumed === '⏸ 暂停',
-    '旧代码可改写 Vue 渲染的暂停键文案（setPauseUI 双向）',
-    pauseOk.paused + ' / ' + pauseOk.resumed);
+  ok(pauseOk.paused === '播放' && pauseOk.resumed === '暂停' && pauseOk.keptLabel && pauseOk.keptIco,
+    '旧代码可改写 Vue 渲染的暂停键（文案两档 + 图标与文案两个 span 都还在）',
+    pauseOk.paused + ' / ' + pauseOk.resumed + '，结构 ' + (pauseOk.keptLabel && pauseOk.keptIco ? '完整' : '被抹平'));
 
   // 4c 全屏：点 #fullscreen 应进 body.fs-mode（App 外走 requestFullscreen，headless 下只验 class）
   const fs = await page.evaluate(() => {

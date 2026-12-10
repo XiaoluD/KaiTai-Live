@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>字体 / 图标 / 动效 / 空态 — 落地样张（2026-12-11）</title>
+<style>
+  /* 这套页面自己就用新字体栈渲染：你看到的字，就是 App 里会变成的字。
+     旧栈对照区刻意写死旧栈，两边同屏才比得出来。 */
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+      "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Hiragino Sans GB",
+      "Noto Sans CJK SC", system-ui, sans-serif;
+    --font-old: -apple-system, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface-2: #f0f0f3;
+    --line: #e3e5ea;
+    --line-strong: #d2d5dc;
+    --ink: #1d1d1f;
+    --ink-2: #52525a;
+    --ink-3: #6b6b70;
+    --brand: #b8400a;
+    --brand-soft: rgba(232, 89, 12, .09);
+    --ok: #137333;
+    --danger: #d93025;
+    --warn: #a86300;
+
+    --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px;
+    --radius-btn: 10px; --radius-card: 14px; --radius-player: 16px;
+    --dur-fast: 120ms; --dur-base: 150ms; --dur-slow: 180ms;
+    --ease-out: cubic-bezier(.2, 0, 0, 1);
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, .07);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 40px 24px 80px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; }
+
+  h1 { font-size: 22px; font-weight: 700; letter-spacing: -.2px; margin: 0 0 6px; }
+  .lede { color: var(--ink-2); font-size: 13px; line-height: 1.7; margin: 0 0 8px; max-width: 78ch; }
+  .meta { color: var(--ink-3); font-size: 12px; margin: 0 0 32px; }
+  .meta code { background: var(--surface-2); border-radius: 4px; padding: 1px 5px; font-size: 11px; }
+
+  section { margin-bottom: 40px; }
+  .sec-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+  .sec-num {
+    flex: none; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--brand); color: #fff;
+    font-size: 12px; font-weight: 700; line-height: 22px; text-align: center;
+  }
+  h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  .sec-tag {
+    font-size: 11px; font-weight: 600; color: var(--brand);
+    background: var(--brand-soft); border-radius: 999px; padding: 1px 8px;
+  }
+  .sec-note { color: var(--ink-3); font-size: 12px; line-height: 1.7; margin: 0 0 16px 32px; max-width: 82ch; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius-card); box-shadow: var(--shadow-card);
+    padding: 18px 20px;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; }
+  .tag.old { color: var(--ink-3); background: var(--surface-2); border: 1px solid var(--line); }
+  .tag.new { color: var(--ok); background: rgba(19, 115, 51, .08); border: 1px solid rgba(19, 115, 51, .2); }
+
+  /* ---- 字体 ---- */
+  .type-title { font-size: 18px; font-weight: 600; margin: 12px 0 6px; }
+  .type-body { font-size: 14px; margin: 0 0 10px; }
+  .type-small { font-size: 12px; color: var(--ink-3); margin: 0; }
+  .type-num { font-size: 22px; font-weight: 600; letter-spacing: -.4px; }
+  .stack { font-size: 11px; color: var(--ink-3); line-height: 1.6; word-break: break-all; margin: 10px 0 0; }
+  .stack b { color: var(--ink-2); font-weight: 600; }
+  .oldface { font-family: var(--font-old); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--ink-3); font-weight: 600; font-size: 11px; }
+  td:first-child { color: var(--ink-2); }
+  tr:last-child td { border-bottom: none; }
+  .ok { color: var(--ok); font-weight: 600; }
+  .no { color: var(--danger); font-weight: 600; }
+
+  /* ---- 图标 ---- */
+  .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px; }
+  .icon-cell {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; border-radius: var(--radius-btn);
+  }
+  .icon-cell:hover { background: var(--surface-2); }
+  .icon-cell .new-ico { color: var(--ink); display: flex; }
+  .icon-cell .old-glyph {
+    flex: none; width: 24px; text-align: center;
+    font-size: 15px; line-height: 1; color: var(--ink-3);
+  }
+  .icon-cell .nm { font-size: 12px; color: var(--ink-2); }
+  .icon-cell .bash { font-size: 11px; color: var(--ink-3); }
+  .stroke-demo { display: flex; align-items: flex-end; gap: 28px; margin-top: 6px; }
+  .stroke-item { text-align: center; }
+  .stroke-item .cap { font-size: 11px; color: var(--ink-3); margin-top: 6px; }
+  .stroke-item svg { color: var(--ink); }
+
+  /* ---- 动效 ---- */
+  .motion-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .motion-row .lbl { flex: none; width: 88px; font-size: 12px; color: var(--ink-2); }
+  .track {
+    position: relative; flex: 1; height: 32px; border-radius: var(--radius-btn);
+    background: var(--surface-2); border: 1px solid var(--line); overflow: hidden;
+  }
+  .dot {
+    position: absolute; top: 3px; left: 3px; width: 26px; height: 24px;
+    border-radius: 8px; background: var(--brand);
+  }
+  .track.run .dot { left: calc(100% - 29px); }
+  .t-fast .dot { transition: left var(--dur-fast) var(--ease-out); }
+  .t-base .dot { transition: left var(--dur-base) var(--ease-out); }
+  .t-slow .dot { transition: left var(--dur-slow) var(--ease-out); }
+  .ease-ease .dot { transition: left var(--dur-slow) ease; }
+  .ease-out .dot { transition: left var(--dur-slow) var(--ease-out); }
+  .ease-in .dot { transition: left var(--dur-slow) ease-in; }
+  .curve-label { flex: none; width: 74px; font-size: 11px; color: var(--ink-3); text-align: right; }
+
+  button {
+    font-family: inherit; font-size: 12px; font-weight: 600;
+    height: 30px; padding: 0 14px; border-radius: var(--radius-btn);
+    border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  }
+  button:hover { background: var(--surface-2); }
+  button:active { transform: scale(.97); }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button.primary:hover { filter: brightness(1.08); }
+  button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .btn-row { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
+
+  /* ---- 空态 ---- */
+  .empty-block {
+    display: flex; flex-direction: column; align-items: center;
+    padding: 24px 12px; text-align: center;
+  }
+  .empty-block .empty-ico { color: var(--ink-3); opacity: .55; margin-bottom: 10px; }
+  .empty-block .empty-title { font-size: 13px; font-weight: 600; color: var(--ink-2); line-height: 1.5; }
+  .empty-block .empty-desc { font-size: 12px; color: var(--ink-3); line-height: 1.7; margin-top: 4px; }
+  .rec-empty { color: var(--ink-3); font-size: 12px; line-height: 1.7; padding: 6px 0; }
+
+  .checklist { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 12px; line-height: 1.9; }
+  .checklist b { color: var(--ink); }
+  footer { color: var(--ink-3); font-size: 11px; line-height: 1.7; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>字体 / 图标 / 动效 / 空态 — 落地样张</h1>
+  <p class="lede">这四项按你选的推荐项已经写进代码，并且各配了一道闸门。剩下的是「看着对不对」——这一页把改动前后放在同一屏，你只需要看，不需要判断参数。</p>
+  <p class="meta">2026-12-11 · 每一项后面都标了「已落地 / 闸门在哪」，改坏了会被测试拦住</p>
+
+  <!-- ========== 1 字体 ========== -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-num">1</span>
+      <h2>字体：系统字体 · 双端锁定</h2>
+      <span class="sec-tag">已落地 + 闸门</span>
+    </div>
+    <p class="sec-note">同一段中英混排，左边是你现在看到的（旧栈），右边是改后的（新栈）。<b>在 Mac 上两者几乎一样</b>——这次改的不是 Mac 的观感，而是让 Windows 也落到"系统正文字体"上。</p>
+
+    <div class="grid2">
+      <div class="card oldface">
+        <span class="tag old">旧栈</span>
+        <div class="type-title">设置 · 节目指南</div>
+        <p class="type-body">CCTV1综合 20:00–21:30 · 正在播放 1080p</p>
+        <p class="type-small">共 21 个频道，已收藏 3 个 · 剩余 42 分钟</p>
+        <div class="type-num" style="margin-top:12px">1,284.5 万</div>
+        <p class="stack"><b>font-family:</b><br>-apple-system, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif</p>
+      </div>
+
+      <div class="card">
+        <span class="tag new">新栈</span>
+        <div class="type-title">设置 · 节目指南</div>
+        <p class="type-body">CCTV1综合 20:00–21:30 · 正在播放 1080p</p>
+        <p class="type-small">共 21 个频道，已收藏 3 个 · 剩余 42 分钟</p>
+        <div class="type-num" style="margin-top:12px">1,284.5 万</div>
+        <p class="stack"><b>font-family:</b><br>-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif</p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <table>
+        <tr><th>平台</th><th>拉丁 / 数字</th><th>中文</th><th>旧栈的结果</th></tr>
+        <tr><td>macOS（App / WKWebView）</td><td>SF Pro</td><td>苹方 PingFang SC</td><td class="ok">✓ 本来就对</td></tr>
+        <tr><td>Windows</td><td>Segoe UI</td><td>微软雅黑</td><td class="no">✗ 三个 Apple 字体全落空 → filler</td></tr>
+        <tr><td>Chrome（Mac）</td><td>SF Pro（BlinkMacSystemFont）</td><td>苹方</td><td class="no">✗ 只认不出 -apple-system → 拉丁也走苹方</td></tr>
+      </table>
+      <p class="stack" style="margin-top:10px"><b>实测：</b>Chrome 里 <code>-apple-system</code> 不生效（canvas 量宽等于兜底值 137.75），<code>BlinkMacSystemFont</code> 才是 137.19 的真 SF。旧栈在 Chrome 上其实一直是"苹方排全部字"；新栈把第二条给了 BlinkMacSystemFont，Chrome 版这才和 App 内一致。这也是这次重采基线时几处文字宽度变了 4–5% 的唯一原因。</p>
+    </div>
+  </section>
+
+  <!-- ========== 2 图标 ========== -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-num">2</span>
+      <h2>图标：线性 1.8px + 清掉符号字形</h2>
+      <span class="sec-tag">21 处字符 → SVG</span>
+    </div>
+    <p class="sec-note">左边是新的 SVG，右边灰字是它原来的样子。<b>重点看右侧那些"字符"</b>——它们在 Mac 上还算勉强，在 Windows 上会变成彩色 emoji 或全角箭头，字号完全不听话。</p>
+
+    <div class="card">
+      <div class="icons" id="icons"></div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <p class="type-small" style="margin-bottom:14px">描边宽度统一到 1.8（放大到 64px 才看得出差别，正常尺寸下它的作用是"同一个图标集合"的观感一致性）</p>
+      <div class="stroke-demo">
+        <div class="stroke-item">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+          <div class="cap">1.7（改前 1 个）</div>
+        </div>
+        <div class="stroke-item">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+          <div class="cap">2（改前 15 个）</div>
+        </div>
+        <div class="stroke-item">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+          <div class="cap" style="color:var(--brand);font-weight:600">1.8（现在全部）</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 3 动效 ========== -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-num">3</span>
+      <h2>动效：维持 3 档 + 只用 ease-out</h2>
+      <span class="sec-tag">36 处过渡归位</span>
+    </div>
+    <p class="sec-note">上面三行是时长档（120 / 150 / 180ms），下面三行是同一时长下三种曲线的对比。点「重放」连看几遍——<b>它们的差别在收尾那 30%</b>，不在速度。</p>
+
+    <div class="card">
+      <div class="motion-row"><span class="lbl">120ms 快档</span><div class="track t-fast" data-run><div class="dot"></div></div><span class="curve-label">hover 变色</span></div>
+      <div class="motion-row"><span class="lbl">150ms 中档</span><div class="track t-base" data-run><div class="dot"></div></div><span class="curve-label">抽屉/按钮</span></div>
+      <div class="motion-row"><span class="lbl">180ms 慢档</span><div class="track t-slow" data-run><div class="dot"></div></div><span class="curve-label">浮层淡入</span></div>
+
+      <div style="height:1px;background:var(--line);margin:18px 0"></div>
+
+      <div class="motion-row"><span class="lbl">ease</span><div class="track ease-ease" data-run><div class="dot"></div></div><span class="curve-label" style="color:var(--danger)" id="cap-ease">改前默认</span></div>
+      <div class="motion-row"><span class="lbl">ease-out</span><div class="track ease-out" data-run><div class="dot"></div></div><span class="curve-label" style="color:var(--ok)" id="cap-out">现在唯一</span></div>
+      <div class="motion-row"><span class="lbl">ease-in</span><div class="track ease-in" data-run><div class="dot"></div></div><span class="curve-label" style="color:var(--danger)" id="cap-in">基本不该出现</span></div>
+
+      <div class="btn-row">
+        <button class="primary" id="replay">重放一遍</button>
+        <span class="type-small" style="margin:0">看收尾：ease 会在最后再"蹭"一下，ease-out 是到位置就停稳</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 4 空态 ========== -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-num">4</span>
+      <h2>空态：文字 + 一枚线性图标</h2>
+      <span class="sec-tag">3 处统一</span>
+    </div>
+    <p class="sec-note">左边是原来的一句话（靠 <code>&lt;br&gt;</code> 硬换行，容器一窄就把标题折成两行），右边是现在的三层结构：图标 / 标题 / 说明。</p>
+
+    <div class="grid2">
+      <div class="card">
+        <span class="tag old">旧</span>
+        <div class="rec-empty" style="margin-top:10px">还没有录制任务。<br>在节目单里点「录」即可创建，或点下方立即录制。</div>
+      </div>
+      <div class="card">
+        <span class="tag new">新</span>
+        <div class="rec-empty empty-block">
+          <svg class="empty-ico" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+          <div class="empty-title">还没有录制任务</div>
+          <div class="empty-desc">在节目单里点「录」即可创建，<br>或点下方立即录制。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 验收 ========== -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-num">✓</span>
+      <h2>你只需要看这四件事</h2>
+    </div>
+    <div class="card">
+      <ol class="checklist">
+        <li><b>字体</b>：左右两栏的标题、数字、正文，你觉得哪一栏更好读？（差异很小是正常的——Mac 上本来就该差不多）</li>
+        <li><b>图标</b>：新的线性图标跟界面里原有的图标（顶栏、控制条）是同一个"重量"吗？有没有哪个画得不像？</li>
+        <li><b>动效</b>：连点几次「重放」，ease 与 ease-out 的收尾你更喜欢哪个？现在全站是 ease-out。</li>
+        <li><b>空态</b>：三层结构的留白够不够？图标是不是太淡（opacity .55，刻意压低的）。</li>
+      </ol>
+      <p class="type-small" style="margin-top:14px">任何一项不满意，告诉我"第几项 / 往哪个方向调"就行，不需要给具体数值。</p>
+    </div>
+    <footer>样张自包含、无外部依赖；渲染用的就是新字体栈，所以你看到的字即 App 里的字。</footer>
+  </section>
+
+</div>
+
+<script>
+  /* 图标表：与 web/js/00-core.js 的 ICON_PATHS 同源（同一份路径数据）。 */
+  const P = {
+    menu: '<path d="M3.5 7h17M3.5 12h17M3.5 17h17"/>',
+    close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    check: '<path d="m5 12.5 4.4 4.4L19 6.6"/>',
+    play: '<path d="M8.5 5.8v12.4L19 12z"/>',
+    pause: '<path d="M9.5 5.5v13M14.5 5.5v13"/>',
+    stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>',
+    mic: '<rect x="9.25" y="2.75" width="5.5" height="10.5" rx="2.75"/><path d="M5.5 11.25a6.5 6.5 0 0 0 13 0M12 17.75V21M9 21h6"/>',
+    cam: '<rect x="2.75" y="6.75" width="12.5" height="10.5" rx="2.25"/><path d="m15.25 11.25 5.5-3.25v8l-5.5-3.25z"/>',
+    screen: '<rect x="2.75" y="4.25" width="18.5" height="12.5" rx="2"/><path d="M9 20.5h6M12 16.75V20.5"/>',
+    link: '<path d="M10.2 13.8a4.2 4.2 0 0 0 6 0l2.6-2.6a4.25 4.25 0 0 0-6-6L11.4 6.6"/><path d="M13.8 10.2a4.2 4.2 0 0 0-6 0l-2.6 2.6a4.25 4.25 0 0 0 6 6l1.4-1.4"/>',
+    fullscreen: '<path d="M4.25 9V5.5A1.25 1.25 0 0 1 5.5 4.25H9M15 4.25h3.5A1.25 1.25 0 0 1 19.75 5.5V9M19.75 15v3.5a1.25 1.25 0 0 1-1.25 1.25H15M9 19.75H5.5A1.25 1.25 0 0 1 4.25 18.5V15"/>',
+    collapse: '<path d="M13.5 6 8 12l5.5 6"/><path d="M6.25 6v12"/>',
+    expand: '<path d="M10.5 6 16 12l-5.5 6"/><path d="M17.75 6v12"/>',
+    cast: '<path d="M6 18.75H4.75A1.25 1.25 0 0 1 3.5 17.5v-10A1.25 1.25 0 0 1 4.75 6.25h14.5a1.25 1.25 0 0 1 1.25 1.25v10a1.25 1.25 0 0 1-1.25 1.25H18"/><path d="m12 13.5 4.25 5.25h-8.5z"/>',
+    retry: '<path d="M19.75 12a7.75 7.75 0 1 1-2.55-5.75"/><path d="M19.75 4.5v5.25H14.5"/>',
+    sparkle: '<path d="M12 3.5c.7 3.9 2.6 5.8 6.5 6.5-3.9.7-5.8 2.6-6.5 6.5-.7-3.9-2.6-5.8-6.5-6.5 3.9-.7 5.8-2.6 6.5-6.5z"/><path d="M17.5 16.5c.3 1.7 1.1 2.5 2.75 2.75-1.65.35-2.45 1.15-2.75 2.75-.3-1.6-1.1-2.4-2.75-2.75 1.65-.25 2.45-1.05 2.75-2.75z"/>',
+    star: '<path d="M12 3.9l2.55 5.3 5.7.8-4.15 4.05 1 5.65L12 16.9l-5.1 2.8 1-5.65L3.75 10l5.7-.8z"/>',
+    starFill: '<path d="M12 3.9l2.55 5.3 5.7.8-4.15 4.05 1 5.65L12 16.9l-5.1 2.8 1-5.65L3.75 10l5.7-.8z" fill="currentColor"/>',
+    users: '<circle cx="9.25" cy="8.25" r="3.4"/><path d="M3.5 19a5.75 5.75 0 0 1 11.5 0"/><path d="M16.25 5.4a3.1 3.1 0 0 1 0 5.7M17.75 14.6a5.4 5.4 0 0 1 3 4.4"/>',
+    lock: '<rect x="4.75" y="10.25" width="14.5" height="9.5" rx="2.25"/><path d="M8.5 10.25V7.75a3.5 3.5 0 0 1 7 0v2.5"/>',
+    warn: '<path d="M12 4.25 20.75 19.5H3.25z"/><path d="M12 9.75v4.5"/><circle cx="12" cy="16.9" r=".9" fill="currentColor" stroke="none"/>',
+    info: '<circle cx="12" cy="12" r="8.25"/><path d="M12 11.25V16"/><circle cx="12" cy="8.2" r=".9" fill="currentColor" stroke="none"/>'
+  };
+  const OLD = {
+    menu: '☰', close: '✕', check: '✓', play: '▶', pause: '⏸', stop: '■',
+    mic: '🎙', cam: '📷', screen: '🖥', link: '🔗', fullscreen: '⛶',
+    collapse: '⇤', expand: '⇥', cast: '📺', retry: '↻', sparkle: '✦',
+    star: '☆', starFill: '★', users: '👥', lock: '🔒', warn: '⚠️', info: 'ℹ️'
+  };
+  const LABEL = {
+    menu: '菜单 / 节目单', close: '关闭 / 删除', check: '成功', play: '播放',
+    pause: '暂停', stop: '停止共享', mic: '麦克风', cam: '摄像头',
+    screen: '屏幕共享', link: '复制链接', fullscreen: '全屏', collapse: '收起',
+    expand: '展开', cast: 'AirPlay', retry: '重试', sparkle: 'AI 管家',
+    star: '未收藏', starFill: '已收藏', users: '成员', lock: '加密',
+    warn: '警告', info: '提示'
+  };
+  const svg = (n, s) => '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+    + ' stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + P[n] + '</svg>';
+
+  document.getElementById('icons').innerHTML = Object.keys(P).map((k) =>
+    '<div class="icon-cell"><span class="new-ico">' + svg(k, 20) + '</span>'
+    + '<span class="old-glyph">' + OLD[k] + '</span>'
+    + '<span><span class="nm">' + LABEL[k] + '</span><br><span class="bash">' + k + '</span></span></div>'
+  ).join('');
+
+  /* 动效重放：先把"回左端"变成瞬间完成，再开跑。
+     只删 class 是不够的——删 .run 会让 dot 带着 transition 从右往左**动画**回来，
+     紧接着加 .run 时它才走到半路，看起来就是"第二次只跑了一半"。 */
+  const replay = document.getElementById('replay');
+  const tracks = [...document.querySelectorAll('[data-run]')];
+  const run = () => {
+    for (const t of tracks) {
+      const d = t.querySelector('.dot');
+      d.style.transition = 'none';       // 回左端不带动画
+      t.classList.remove('run');
+      void d.offsetWidth;                // 强制 reflow，让 3px 立刻生效
+      d.style.transition = '';           // 恢复 CSS 里的 transition
+    }
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => { for (const t of tracks) t.classList.add('run'); });
+    });
+  };
+  replay.addEventListener('click', run);
+  document.querySelectorAll('.motion-row').forEach((r) => r.addEventListener('click', run));
+  setTimeout(run, 400);
+</script>
+</body>
+</html>

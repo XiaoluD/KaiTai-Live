@@ -363,7 +363,7 @@ function renderBookList() {
       '<span class="rec-state book-st ' + stCls + '">' + st + '</span></div>' +
       '<div class="rec-meta">' + esc(b.channel) + ' · ' + rangeTxt + '</div>' +
       ((st === '已跳过' || st === '今天被跳过') && b.skippedBy ? '<div class="rec-meta rec-err">被「' + esc(b.skippedBy) + '」覆盖</div>' : '') +
-      (conflicts.length && (st === '待播放' || st === '即将开始') ? '<div class="rec-meta rec-err">⚠ 与「' + esc(conflicts[0].title || conflicts[0].channel) + '」时段重叠，到点将播后添加的这条' + (conflicts.length > 1 ? ' 等' + conflicts.length + '条' : '') + '</div>' : '') +
+      (conflicts.length && (st === '待播放' || st === '即将开始') ? '<div class="rec-meta rec-err">' + icon('warn', 12) + ' 与「' + esc(conflicts[0].title || conflicts[0].channel) + '」时段重叠，到点将播后添加的这条' + (conflicts.length > 1 ? ' 等' + conflicts.length + '条' : '') + '</div>' : '') +
       '<div class="rec-acts">' +
       '<button class="rec-act" data-bop="play" data-bid="' + esc(b.id) + '">切到该节目</button>' +
       '<button class="rec-act stop" data-bop="del" data-bid="' + esc(b.id) + '">删除</button>' +
@@ -538,7 +538,7 @@ function setupBooking() {
       const cfs = bookConflicts(entry);
       toast('已预约：' + entry.title + '（' + (REC_DAYS_LABEL[days] || '仅一次') + '）' +
         ' ' + dayLabel(bookNextTs(entry)) + ' ' + hm(bookNextTs(entry)) +
-        (cfs.length ? ' ⚠ 与「' + (cfs[0].title || cfs[0].channel) + '」重叠，到点播这条' : '，到点自动切台'));
+        (cfs.length ? '（与「' + (cfs[0].title || cfs[0].channel) + '」时段重叠，到点播这条）' : '，到点自动切台'));
       renderBookList();
     });
     setInterval(bookTick, 30000);

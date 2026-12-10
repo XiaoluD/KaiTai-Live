@@ -35,7 +35,7 @@
        那是既有行为，P3 不改它；这里的初始内容只负责第一帧。 -->
   <div class="overlay" id="overlay">
     <div class="ov-ico">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="M10 9.6v4.8l4.4-2.4z" fill="currentColor" stroke="none"/></svg>
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="M10 9.6v4.8l4.4-2.4z" fill="currentColor" stroke="none"/></svg>
     </div>
     <div class="ov-title">选一个频道开始</div>
     <div class="ov-sub">左侧挑选频道 · 视频流由本机直连源站</div>
@@ -46,7 +46,7 @@
        按钮 id 与原先完全一致，50-bindings 的绑定不用改；自动隐藏逻辑见 pbWake。 -->
   <div class="playbar" id="playbar">
     <button id="pause" class="ctl" disabled>
-      <span class="ctl-ico">⏸</span><span class="ctl-label">暂停</span>
+      <span class="ctl-ico"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9.5 5.5v13M14.5 5.5v13"/></svg></span><span class="ctl-label">暂停</span>
     </button>
     <div class="volwrap" id="volwrap">
       <span id="volico" role="button" tabindex="0" title="静音（M）" aria-label="静音"></span>
@@ -54,16 +54,16 @@
     </div>
     <span class="pb-flex"></span>
     <button id="retry" class="ctl" title="重试当前频道">
-      <span class="ctl-ico">↻</span><span class="ctl-label">重试</span>
+      <span class="ctl-ico"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.75 12a7.75 7.75 0 1 1-2.55-5.75"/><path d="M19.75 4.5v5.25H14.5"/></svg></span><span class="ctl-label">重试</span>
     </button>
     <button id="hqBtn" class="ctl" title="画质增强：关 → 标准 → 锐化（点击切换）">
-      <span class="ctl-ico">✦</span><span class="ctl-label" id="hqLabel">画质</span>
+      <span class="ctl-ico"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5c.7 3.9 2.6 5.8 6.5 6.5-3.9.7-5.8 2.6-6.5 6.5-.7-3.9-2.6-5.8-6.5-6.5 3.9-.7 5.8-2.6 6.5-6.5z"/><path d="M17.5 16.5c.3 1.7 1.1 2.5 2.75 2.75-1.65.35-2.45 1.15-2.75 2.75-.3-1.6-1.1-2.4-2.75-2.75 1.65-.25 2.45-1.05 2.75-2.75z"/></svg></span><span class="ctl-label" id="hqLabel">画质</span>
     </button>
     <button id="pipBtn" class="ctl" title="画中画：悬浮小窗边看边干活（⇧⌘P）">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
     </button>
     <button id="fullscreen" class="ctl" title="全屏 / 退出全屏（F）">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/></svg>
     </button>
   </div>
 </template>
