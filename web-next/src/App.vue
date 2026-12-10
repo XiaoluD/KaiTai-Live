@@ -159,7 +159,7 @@ const isCur = (ch) => current.value?.url === ch.url
           <!-- 播放中：左上角频道胶囊 -->
           <div v-if="current" class="absolute top-3.5 left-3.5 z-10 flex items-center gap-1.5 px-2.5 h-6 rounded-full bg-black/55 backdrop-blur-sm">
             <Play class="w-[11px] h-[11px] text-white fill-white shrink-0" />
-            <span class="text-[11px] font-semibold text-white/90">正在播放</span>
+            <span class="text-[11px] font-semibold text-white/90">直播</span>
             <span class="text-[11px] text-white/55">·</span>
             <span class="text-[11px] text-white/75 truncate max-w-[180px]">{{ current.name }}</span>
           </div>

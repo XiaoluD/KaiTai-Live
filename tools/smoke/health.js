@@ -24,6 +24,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       hasLivekit: typeof window.LivekitClient !== 'undefined',
       railList: !!$('list'),
       groups: !!$('groups'),
+      catSel: !!$('catSel'),          // 分类下拉（2026-12-11 起分类区的主体控件）
+      catView: !!$('catView'),
       watchBtn: !!$('watchBtn'),
       bookBtn: !!$('bookBtn'),
       scrimPattern: !!$('bookScrim') && !!$('recScrim') && !!$('aiScrim') && !!$('watchScrim'),

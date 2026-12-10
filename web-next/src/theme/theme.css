@@ -351,47 +351,104 @@ html[data-theme='dark'] .sources .src:hover { background: var(--color-surface-2)
   background: linear-gradient(180deg, var(--color-brand-from), var(--color-brand-to));
 }
 .sources .src.on .kind { background: transparent; color: var(--color-brand); }
+/* ---------- 分类区（2026-12-11 重设计） ----------
+   原来是 7 行竖列表（收藏 / 最近观看 / 央视频 / 卫视 / 地方台 / 港澳台 / 全部频道），
+   每行 34px = 238px；侧栏总宽只有 264px，于是「分类」一个人占掉了一屏的三分之一，
+   频道区只剩三四张卡。现在拆成三段，总高 34+6+34 = 74px，省下 164px 全给频道列表：
+     ① .quick-row  收藏 / 最近观看两个图标按钮 —— 最常点，给 34px 的大目标
+     ② .cat-sel    原生 <select>，7 个分类收进一行；窄侧栏也放得下三个字的标签
+     ③ .view-row   列表 / 网格两个图标按钮 —— 频道区的两种形态
+   条数（收藏 4 / 央视频 40）两处都留：图标旁的小字与选项文字。删掉它就没人知道
+   哪一类是空的，用户会在空列表里找原因。 */
 .groups {
   flex: 0 0 auto;
-  max-height: 214px;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
 }
-.groups .gitem {
+
+/* ① 快捷图标 */
+.quick-row { display: flex; gap: 6px; }
+.qbtn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 34px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  text-align: left;
-  padding: 8px 12px;
-  border: none;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-btn);
+  background: var(--color-surface);
+  color: var(--color-ink-2);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.qbtn:hover { background: var(--color-surface-2); color: var(--color-ink); }
+.qbtn.on {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+/* icon() 产出的是一段 HTML 字符串（v-html），外面这层负责把它变成 flex 项 */
+.qbtn .qi, .vbtn > span, .sel-caret { display: inline-flex; flex: none; }
+.qbtn .qn {
+  font-size: 12px; font-weight: 600;
+  color: var(--color-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.qbtn.on .qn { color: var(--color-brand); }
+
+/* ② 分类下拉 + ③ 视图切换 */
+.cat-row { display: flex; align-items: center; gap: 6px; }
+.sel-wrap { position: relative; display: flex; flex: 1 1 auto; min-width: 0; }
+/* appearance:none 干掉原生箭头：WKWebView 里它是不受控的深灰三角，深色主题下几乎看不见，
+   而 Chrome 的又带一圈浅灰底，两端长得不一样。换成右侧那枚 15px 线性 caret。
+   color-scheme 决定**下拉弹层**的配色 —— 不加的话深色主题里弹出来是一张白菜单。 */
+.cat-sel {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 26px 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-btn);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: 13px; font-weight: 500;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.cat-sel:hover { background: var(--color-surface-2); border-color: var(--color-line-strong); }
+html[data-theme='dark'] .cat-sel { color-scheme: dark; }
+.cat-sel option { background: var(--color-surface); color: var(--color-ink); }
+.sel-caret {
+  position: absolute;
+  right: 8px; top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-ink-3);
+  pointer-events: none;
+}
+.view-row { flex: 0 0 auto; display: flex; gap: 2px; }
+.vbtn {
+  width: 32px; height: 34px;
+  display: inline-flex;
+  align-items: center; justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-btn);
   background: transparent;
-  color: var(--color-ink-2);
-  font-size: 13px; font-weight: 500;
+  color: var(--color-ink-3);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.groups .gitem .gname {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.groups .gitem .gn {
-  flex: 0 0 auto;
-  font-size: var(--text-micro); font-weight: 600;
-  color: var(--color-ink-3);
-  min-width: 20px;
-  text-align: center;
-}
-.groups .gitem:hover { background: rgba(0,0,0,.05); color: var(--color-ink); }
-html[data-theme='dark'] .groups .gitem:hover { background: var(--color-surface-2); }
-.groups .gitem.on {
-  background: var(--color-brand-soft);
-  color: var(--color-brand);
-  font-weight: 600;
-}
-.groups .gitem.on .gn { color: var(--color-brand); }
+.vbtn:hover { background: var(--color-surface-2); color: var(--color-ink); }
+.vbtn.on { background: var(--color-brand-soft); color: var(--color-brand); }
 .rail-foot {
   flex: 0 0 auto;
   padding-top: 10px;
@@ -468,18 +525,29 @@ body.compact .chan { padding: 4px 10px; }
   box-shadow: 0 0 0 1px var(--color-brand), var(--shadow-card-hover);
 }
 .chan.on .nm { color: var(--color-brand); font-weight: 600; }
-.chan.on::after {
-  content: '正在播放';
-  position: absolute;
-  top: -8px; right: 8px;
-  padding: 0 8px;
+
+/* 「直播」胶囊（2026-12-11）
+   原来是 .chan.on::after 挂的「正在播放」：绝对定位在卡片上边框**外侧**（top:-8px），
+   第一张卡因此挤进上方「频道」标题的底部（实测胶囊顶边到标题底边只剩 8px，加上自身
+   阴影就贴在一起），同时盖住卡片自己的 1px 上边框。
+   挪到卡片内的分组行右侧，而不是名字行：侧栏最窄 224px（卡片 199px）时，名字行放进
+   38px 的胶囊会把 "CCTV1综合" 截成 "CCTV1…" —— 一列里只有正在播的那张名字变短，
+   看着像数据出错。分组行本来就短，放这儿不动名字。
+   顺带把文字从「正在播放」缩成「直播」：4 个字在窄侧栏里占 50px，2 个字只要 26px。 */
+.meta-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.meta-row .meta { min-width: 0; }
+
+/* 字号 11 → 13（两级）：11px 的胶囊和 13px 的频道名并排时像脚注，不像标签。 */
+.live-chip {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
   border-radius: var(--radius-pill);
   background: var(--color-brand);
   color: var(--color-on-brand);
-  font-size: var(--text-micro);
+  font-size: 13px;
   font-weight: 600;
-  line-height: 16px;
-  box-shadow: var(--shadow-card);
+  line-height: 20px;
 }
 .chan img {
   flex: 0 0 auto;
@@ -557,6 +625,59 @@ body.touch .chan { min-height: 48px; }
 }
 .chan:hover .fav, .fav.on { opacity: 1; }
 .fav.on { color: var(--color-warn); }
+
+/* ---------- 频道区两种形态（2026-12-11） ----------
+   `.chans` 单列时用 flex 最省事，网格形态直接换成 grid。列数用
+   `repeat(auto-fill, minmax(92px, 1fr))` 而不是写死 2 列 —— 断点是算出来的，不是猜的：
+     · 侧栏 264px：可用 240px → (240+8)/(92+8) = 2.48 → 2 列，每列 116px
+     · 侧栏 224px（≤960px 断点）：可用 199px → (199+8)/(92+8) = 2.07 → 2 列，每列 95.5px
+   下限取 92 是这 3.5px 余量的原因：下限 96 时 2*96+8 = 200 > 199，**差 1px 就掉回单列**
+   （2026-12-11 首个版本写的就是 96，900px 视口实测列数=1、卡片被拉成 199px 宽）。
+   上限方向也够用：3 列要 3*92+16 = 292 > 240，所以宽屏不会突然变成三列把台标压扁。 */
+.chans.grid-mode {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  align-content: start;
+}
+/* 网格卡片竖排：台标在上，台名与分类居中一行一个。
+   节目行与「直播」胶囊在这里都放不下：96px 宽的卡片减掉内边距只剩 80px，
+   「直播」两字加内边距就 36px，台名会被挤成 "CCTV…"。所以网格形态里
+   正在播改由卡片左上角一枚 6px 圆点表示 —— 品牌色边框本来就在，圆点只是补强。
+   这里刻意不用文字胶囊：它会把台名挤成省略号，而圆点不占台名的宽度。 */
+.chans.grid-mode .chan {
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px 8px;
+  text-align: center;
+}
+.chans.grid-mode .chan img { width: 44px; height: 28px; }
+.chans.grid-mode .chan .col {
+  flex: 0 0 auto;
+  width: 100%;
+  align-items: center;
+  gap: 2px;
+}
+.chans.grid-mode .chan .nm { flex: 0 0 auto; width: 100%; text-align: center; }
+.chans.grid-mode .chan .meta-row { justify-content: center; width: 100%; }
+.chans.grid-mode .chan .prog,
+.chans.grid-mode .chan .live-chip { display: none; }
+.chans.grid-mode .chan .fav {
+  position: absolute;
+  top: 6px; right: 6px;
+  width: 16px;
+  opacity: .55;
+}
+.chans.grid-mode .chan:hover .fav,
+.chans.grid-mode .chan .fav.on { opacity: 1; }
+.chans.grid-mode .chan.on::after {
+  content: '';
+  position: absolute;
+  top: 7px; left: 7px;
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--color-brand);
+}
 
 /* ---------- P5b：控制条 + 播放信息条 ----------
    同上：等价搬迁，数值未改。.playbar 的定位/层级属舞台契约，留在 styles.css。 */
@@ -1991,11 +2112,11 @@ html, body { height: 100%; }
  */
 :where(:focus-visible) { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 
-/* 侧栏这两个滚动列表里的行是**贴着容器左缘**的（.groups 连左右 padding 都没有，
-   .chans 只有 2px），外扩 2px 的环会被容器裁掉——实测 .gitem 被裁 4px、.chan 被裁 2px，
-   画出来只剩「⌐」形。这类贴边元素改成**内缩**环（offset -2px）：环落在自己的背景上，
-   不会被裁，也不会压到相邻行上显得脏。 */
-.groups :where(:focus-visible),
+/* 频道列表里的行是**贴着容器左缘**的（.chans 只有 2px padding），外扩 2px 的环会被容器
+   裁掉——实测 .chan 被裁 2px，画出来只剩「⌐」形。这类贴边元素改成**内缩**环（offset -2px）：
+   环落在自己的背景上，不会被裁，也不会压到相邻行上显得脏。
+   2026-12-11：分类区不再是贴边的行（.qbtn / .cat-sel / .vbtn 都有边框与圆角，且 .groups
+   已无 overflow），所以 .groups 从这条规则里移出——内缩环压在按钮自己的边框上会糊成一圈。 */
 .chans :where(:focus-visible) { outline-offset: -2px; }
 
 /* 高度由 flex 接管（2026-12-10 界面优化 3）。
@@ -2237,20 +2358,10 @@ body.mac .topbar { padding-left: 84px; padding-top: 0; height: 52px; }
     -webkit-overflow-scrolling: touch;
     padding: 12px 12px 12px;
   }
-  /* 分组改横滑 chips（省空间 + iOS 习惯） */
-  .groups {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    gap: 6px;
-    padding: 0 4px 10px;
-    -webkit-overflow-scrolling: touch;
-  }
-  .groups .gitem {
-    flex: 0 0 auto;
-    white-space: nowrap;
-  }
+  /* 分类区已是「两行定高」（快捷图标 + 下拉 + 视图按钮），2026-12-11 前那套
+     「分组横滑 chips」随之作废：它靠的是 N 个小胶囊，现在只有 2 个图标和 1 个下拉。
+     窄屏反而更需要下拉 —— 手机宽度够，选项不用挤。 */
+  .groups { padding: 0 0 10px; }
   /* 频道列表吃掉剩余高度（rail 本身已可滚，列表自然延展） */
   .chans { flex: 0 0 auto; overflow: visible; }
 }

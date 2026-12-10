@@ -44,13 +44,14 @@ window.__R.ok = true;
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
 
   // 等侧栏真的把数据填出来（最多 5s）。填不出来就是初始化丢了，不用管它内部怎么等
+  // 分类区 2026-12-11 改成「2 个快捷图标 + 下拉」，所以判「填出来了」看的是下拉选项数。
   let rows = 0;
   for (let i = 0; i < 50; i++) {
-    rows = await page.evaluate(() => document.querySelectorAll('#groups .gitem').length);
+    rows = await page.evaluate(() => document.querySelectorAll('#catSel option').length);
     if (rows > 0) break;
     await sleep(100);
   }
-  ok(rows > 0, '延迟加载下侧栏分类行仍然渲染出来', rows + ' 行');
+  ok(rows > 0, '延迟加载下侧栏分类区仍然渲染出来', rows + ' 个选项');
   ok(errors.length === 0, '延迟加载下 pageerror 为 0', errors.length ? errors.join(' | ') : '0');
 
   const bridged = await page.addScriptTag({ content: BRIDGE }).then(() => true).catch((e) => e.message);
@@ -58,14 +59,18 @@ window.__R.ok = true;
   if (bridged === true) {
     const m = await page.evaluate(`(() => {
       const R = window.__R;
-      const g = document.querySelectorAll('#groups .gitem').length;
+      /* 分类区的 DOM 总数 = 快捷图标数 + 下拉选项数：railModel() 仍是扁平的全量序列，
+         这两段加起来必须正好等于它（少一段就说明快捷项或分类漏渲染了）。 */
+      const g = document.querySelectorAll('.quick-row .qbtn').length
+              + document.querySelectorAll('#catSel option:not([data-quick])').length;
       const c = document.querySelectorAll('#list .chan').length;
-      const on = document.querySelectorAll('#groups .gitem.on').length;
+      const on = document.querySelectorAll('.quick-row .qbtn.on').length
+               + document.querySelectorAll('#catSel option:checked:not([data-quick])').length;
       const cnt = document.getElementById('count').textContent;
       return { g, c, on, cnt, rg: R.railModel().length, rc: R.listModel('').rows.length,
                wantCnt: R.listModel('').countText };
     })()`);
-    ok(m.g === m.rg, '分类行数与 railModel() 一致', m.g + ' / ' + m.rg);
+    ok(m.g === m.rg, '快捷图标 + 下拉选项数 = railModel() 长度', m.g + ' / ' + m.rg);
     ok(m.c === m.rc, '卡片数与 listModel() 一致', m.c + ' / ' + m.rc);
     ok(m.on === 1, '恰好一个分类选中', m.on);
     ok(m.cnt === m.wantCnt, '计数行已不是「加载中…」', m.cnt);

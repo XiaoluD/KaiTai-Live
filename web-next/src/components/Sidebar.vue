@@ -1,52 +1,92 @@
 <script setup>
-/* 侧边栏（B 版迁移 P2，2026-12-09）：分类行 + 频道卡片 + 底部计数。
+/* 侧边栏（B 版迁移 P2，2026-12-09）：分类区 + 频道卡片 + 底部计数。
  *
  * 分工与顶栏一致：**算归旧模块，画归这里**。
- *   railModel() / listModel()（web/js/31-sources-ui.js）认识 state / EPG / 收藏；
+ *   railParts() / railModel() / listModel()（web/js/31-sources-ui.js）认识 state / EPG / 收藏；
  *   本组件只负责把它们摊成 DOM。旧代码里几十处 renderGroups()/renderList() 调用点
  *   一行没改——那两个函数现在只 bump 版本号，订阅在这里。
  *
  * 三个刻意的选择：
- * 1. **不引 style.css**：沿用 web/styles.css 的 .chan/.gitem 词汇，外观与 A 版一模一样。
- *    换 Tailwind 视觉留到视觉收口那一步（见 docs/B-MIGRATION.md）。
+ * 1. **不引 style.css**：沿用 theme.css 的 .chan/.qbtn 词汇。
  * 2. **不深度响应式**：state 是旧模块持有的裸对象，reactive() 观察不到旧代码对原对象的写入。
  *    这里用 onSideRender 订阅版本号，任何旧代码触发的重画都会走到。
  * 3. **id 全保留**（groups / list / count / updStatus / updSourcesBtn / settingsBtn）：
  *    旧代码按 id 取节点，#count 与 #updStatus 的写法差别见下面各自的注释。
+ *
+ * 2026-12-11 分类区重设计（用户要求）：7 行竖列表 → 2 个快捷图标 + 下拉 + 2 个视图按钮。
+ * 理由见 railParts() 上方注释。图标一律走 00-core.js 的 icon()（唯一的图标表），
+ * 不在这里抄第二份 path —— 抄了就会「改一处、另一处不变」。
  */
-import { onMounted, onUnmounted, onUpdated, ref } from 'vue'
+import { computed, onMounted, onUnmounted, onUpdated, ref } from 'vue'
 import ChanLogo from './ChanLogo.vue'
 
 // 页脚台标走运行期字符串：静态 src="./icons/…" 会被 Vite 当模块解析，lib 构建直接失败
 const brandIcon = './icons/icon-192.png'
 
-/* 初值是空壳：本 bundle 排在所有 js/ 之前，mount 那一刻 railModel/listModel 还不存在。
+/* 初值是空壳：本 bundle 排在所有 js/ 之前，mount 那一刻 railParts/listModel 还不存在。
  * 但 DOM 必须先出来 —— 17-settings-ui 顶层要 $('settingsBtn')、20-pwa-boot 要 $('catTitle')，
  * 节点缺席就是静默死键。所以先渲染空壳（count 显示"加载中…"，与原静态标记一致），
  * 等依赖真正就绪（见下面 ready()）再订阅重算并填第一批数据。
  * 这中间如果漏掉了一次 bump 也没关系：init() 自己会 refresh 一次。 */
-const rail = ref([])
+const parts = ref({ quick: [], cats: [] })
 const list = ref({ rows: [], countText: '加载中…' })
 let off = null
 
+/* icon() 是 00-core.js 的图标函数（function 声明 → window 上的属性，全局可见）。
+ * ⚠️ 模板里的标识符会被编译器判成「不在 setup 里 → _ctx.xxx」，直接写 icon(…) 会得到
+ * 「_ctx.icon is not a function」（2026-12-11 实测整个侧栏 mount 失败）。所以在这里接一层。
+ * 另外本 bundle 排在所有 js/ 之前，首次渲染时 icon 还不存在 —— 返回空串，等 init() 成功后
+ * refresh() 改 parts 触发的那次重绘再补上图标。 */
+const ico = (name, size) => (typeof icon === 'function' ? icon(name, size) : '')
+
+/* 频道区形态：'list' 一列大卡 / 'grid' 两列小卡。
+ * 存 settings.chanView（localStorage），不存内存 —— 刷新就跳回列表等于按钮没生效。 */
+const view = ref('list')
+/* 快捷图标再点一次时回到哪一类。空串 = 全部频道（与 state.activeCat 的口径一致）。 */
+let lastReal = ''
+
+/* 下拉的选项序列 = 各真实分类 + 全部频道，**不含收藏 / 最近观看**（那两个只走图标）。
+ * 唯一的例外见 selVal 下面：正在看收藏时，下拉里临时多出一项「收藏」，否则下拉会显示
+ * 一个与列表内容不符的分类 —— 那是谎报，比多一项更糟。 */
+/* ⚠️ 这是普通函数，**不是 computed**：state 是旧模块持有的裸对象，`state.activeCat` 没有
+ * 任何响应式依赖 —— 写成 computed 的话它读一次就永久缓存，首次算出「央视频」后再也不变
+ * （2026-12-11 实测：切到卫视后下拉被强行改回央视频、点收藏图标下拉不动）。
+ * 失效由外层 allOpts/selVal 负责：它们依赖 parts，而每次重算都会换一个新对象。 */
+const curCat = () => (typeof state === 'object' && state ? state.activeCat : '')
+const allOpts = computed(() => {
+  const q = parts.value.quick.find((o) => o.val === curCat())
+  return q ? [q].concat(parts.value.cats) : parts.value.cats
+})
+
+/* 下拉当前值：临时项与真实分类都算（都在 allOpts 里），其余情况退回全部频道 */
+const selVal = computed(() => {
+  const cur = curCat()
+  return allOpts.value.some((o) => o.val === cur) ? cur : ''
+})
+
 function refresh() {
-  if (typeof railModel !== 'function' || typeof listModel !== 'function') return;
-  rail.value = railModel();
+  if (typeof railParts !== 'function' || typeof listModel !== 'function') return;
+  const p = railParts();          // 先算分类（它会兜底改写 activeCat）…
+  parts.value = p;
+  /* lastReal 由模型回填而不是只在 pickCat 里记：首屏的 activeCat 是启动流程定的、
+     分类整类消失时是 railParts 兜底改的、设置面板也能改它 —— 只在点击入口记，
+     会漏掉这三种情况（实测：首屏点快捷图标再点回来，落到了「全部频道」而不是原分类）。 */
+  if (p.cats.some((o) => o.val === state.activeCat)) lastReal = state.activeCat;
   const q = document.getElementById('q');
-  list.value = listModel(q ? q.value : '');
+  list.value = listModel(q ? q.value : '');   // …再算列表，否则列表按旧分类算
 }
 
 /* 就绪判定：本 bundle 排在所有 js/ 之前，mount 那一刻这些符号都还不存在。
  *
  * ⚠️ 光判 railModel 不够 —— 它只是**函数本身**到位了，它依赖的数据推导函数还在下一个文件：
- *   railModel()（31-sources-ui.js）→ categoryOrder() / historyRows()（32-prefs-domain.js）
+ *   railParts()（31-sources-ui.js）→ categoryOrder() / historyRows()（32-prefs-domain.js）
  * 2026-12-09 实测翻车：`setTimeout(init, 0)` 不保证「所有 js/ 已执行完」。阻塞脚本等网络
  * 的那一小段空档里主线程是空闲的，已到期的定时器就会跑 —— 于是 init 抢在 32 之前执行，
  * railModel() 里 categoryOrder 未定义 → pageerror，且 init 没有幂等闸，侧栏永久停在
  * 「加载中…」（表现为 topbar/sidebar/layer-probe 三套冒烟一起红，但单跑又绿）。
  * 结论：**不能靠时间猜脚本顺序**。改成 ① 先试一次 ② 不行就等 window load（所有经典脚本
  * 都执行完才触发，确定性）③ 外加 16ms 轮询兜底（load 因故不触发也不至于卡死）。 */
-const ready = () => typeof railModel === 'function' && typeof listModel === 'function'
+const ready = () => typeof railParts === 'function' && typeof listModel === 'function'
   && typeof onSideRender === 'function' && typeof categoryOrder === 'function'
 
 let inited = false
@@ -56,18 +96,35 @@ function init() {
   if (inited) return
   if (!ready()) {
     if (tries++ < 400) setTimeout(init, 16)
-    else console.error('[sidebar] 依赖迟迟未就绪（railModel/categoryOrder 缺席），侧栏停在空壳')
+    else console.error('[sidebar] 依赖迟迟未就绪（railParts/categoryOrder 缺席），侧栏停在空壳')
     return
   }
   inited = true
+  view.value = settings.chanView === 'grid' ? 'grid' : 'list'
   off = onSideRender(() => refresh())
   refresh()
   if (typeof startProgTicker === 'function') startProgTicker()   // 30s 一轮刷新「正在播」
 }
 
+/* 分类切换的唯一入口（下拉的 change 与两个快捷图标都走这里）。
+ * lastReal 不在这里记 —— 它由 refresh() 从模型回填，见那里注释。 */
 function pickCat(val) {
-  stateW.activeCat(val);
+  stateW.activeCat(val == null ? '' : val);
   renderList();          // 旧入口：内部 bump，分类与列表一起重算（.on 由模型给出）
+}
+
+function toggleQuick(q) {
+  pickCat(q.on ? lastReal : q.val);
+}
+
+function setView(v) {
+  if (view.value === v) return;
+  view.value = v;
+  if (typeof saveSettings === 'function') saveSettings({ chanView: v });
+}
+
+function onSel(e) {
+  pickCat(e.target.value);
 }
 
 function star(row) {
@@ -104,20 +161,64 @@ onUpdated(() => {
   <div class="rail-title rail-title-sub" id="catTitle">分类</div>
 
   <nav class="groups" id="groups">
-    <button
-      v-for="it in rail"
-      :key="it.val || '__all'"
-      class="gitem"
-      :class="{ on: it.on }"
-      @click="pickCat(it.val)"
-    >
-      <span class="gname">{{ it.label }}</span><span class="gn">{{ it.n }}</span>
-    </button>
+    <!-- ① 两个快捷图标（收藏 / 最近观看）：不带文字标签，只留图标 + 条数。
+         可访问名走 aria-label，`:aria-pressed` 让读屏知道当前在不在这一档。 -->
+    <div class="quick-row">
+      <button
+        v-for="q in parts.quick"
+        :key="q.val"
+        class="qbtn"
+        :class="{ on: q.on }"
+        :title="q.label"
+        :aria-label="q.label"
+        :aria-pressed="q.on ? 'true' : 'false'"
+        @click="toggleQuick(q)"
+      ><span class="qi" v-html="ico(q.ico, 17)"></span><span class="qn">{{ q.n }}</span></button>
+    </div>
+
+    <!-- ② 分类下拉 + ③ 视图切换。
+         下拉里 7 个分类（含 收藏 / 最近观看 / 全部频道）挤在 34px 高的一行里，
+         侧栏最窄 224px 也放得下三个字的标签；快捷图标点下去，这里的选中项跟着走。 -->
+    <div class="cat-row">
+      <div class="sel-wrap">
+        <select
+          id="catSel"
+          class="cat-sel"
+          :value="selVal"
+          aria-label="选择分类"
+          @change="onSel"
+        ><option
+          v-for="o in allOpts"
+          :key="o.val || '__all'"
+          :value="o.val"
+          :data-quick="o.ico ? '1' : null"
+        >{{ o.label }} · {{ o.n }}</option></select>
+        <span class="sel-caret" v-html="ico('chevD', 15)"></span>
+      </div>
+      <div class="view-row" id="catView" role="group" aria-label="频道显示方式">
+        <button
+          class="vbtn"
+          :class="{ on: view === 'list' }"
+          title="列表显示"
+          aria-label="列表显示"
+          :aria-pressed="view === 'list' ? 'true' : 'false'"
+          @click="setView('list')"
+        ><span v-html="ico('list', 16)"></span></button>
+        <button
+          class="vbtn"
+          :class="{ on: view === 'grid' }"
+          title="网格显示"
+          aria-label="网格显示"
+          :aria-pressed="view === 'grid' ? 'true' : 'false'"
+          @click="setView('grid')"
+        ><span v-html="ico('grid', 16)"></span></button>
+      </div>
+    </div>
   </nav>
 
   <div class="rail-title rail-title-sub">频道</div>
 
-  <div class="chans" id="list">
+  <div class="chans" id="list" :class="{ 'grid-mode': view === 'grid' }">
     <button
       v-for="r in list.rows"
       :key="r.key"
@@ -128,7 +229,18 @@ onUpdated(() => {
       <ChanLogo :logo="r.logo" :fallback="r.fallback" />
       <div class="col">
         <div class="nm">{{ r.name }}</div>
-        <div class="meta">{{ r.meta }}</div>
+        <!-- 「直播」胶囊（2026-12-11）：原来是 .chan.on::after，绝对定位挂在卡片上边框外侧
+             （top:-8px），于是第一张卡的胶囊挤进了上方「频道」标题的底部，还盖住自己那条
+             1px 上边框。挪进卡片内以后有两个候选位：名字行右侧 / 分组行右侧。
+             选后者是因为侧栏最窄只有 224px（卡片 199px），名字行放下胶囊后 "CCTV1综合"
+             会被截成 "CCTV1…" —— 一列里只有正在播的那张卡名字变短，看着像数据出错。
+             分组行（如「央视频」）本来就短，胶囊放这儿不动名字，读起来也顺：央视频 · 直播。
+             网格形态放不下胶囊（96px 宽的卡片减掉内边距只剩 80px，两字胶囊 36px，
+             名字就没地方了），那里改由卡片左上角一枚 6px 圆点表示在播，见 theme.css。 -->
+        <div class="meta-row">
+          <div class="meta">{{ view === 'grid' ? r.cat : r.meta }}</div>
+          <span v-if="r.playing && view !== 'grid'" class="live-chip">直播</span>
+        </div>
         <div v-show="r.pct !== null" class="prog">
           <div class="prog-fill" :style="{ width: (r.pct || 0) + '%' }"></div>
         </div>

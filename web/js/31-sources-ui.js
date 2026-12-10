@@ -36,9 +36,15 @@ function bumpSideRender() {
  * renderChannelList() 会把 note 清掉，用最终计数取代它。 */
 let __countNote = null;
 
-/* ---------- 分类行模型 ---------- */
-function railModel() {
-  const items = [];
+/* ---------- 分类行模型 ----------
+ * 2026-12-11 重设计：分类行从「7 行竖列表」变成「2 个快捷图标 + 1 个下拉 + 2 个视图按钮」。
+ * 模型跟着拆成两段，但**只算一次**（railParts 出结构，railModel 拼回扁平数组）：
+ *   quick  收藏 / 最近观看 —— 界面上是两个大图标按钮，不带文字标签
+ *   cats   各真实分类 + 全部频道 —— 界面上是一个 <select>
+ * railModel() 保留原来的扁平形状（收藏 + 最近观看 + 分类… + 全部频道），它现在**正好等于**
+ * 下拉框的选项序列，所以冒烟仍可以「DOM 与模型逐项一致」验，不用写死条数。
+ */
+function railParts() {
   const favOnly = !!settings.favOnly;
   // 「只看收藏」开着时，分类行数字要跟着过滤 —— 否则出现「写着最近观看 13、
   // 点进去只有 3 条」的矛盾（2026-11-30 用户反馈的正是这个）
@@ -60,15 +66,20 @@ function railModel() {
     stateW.activeCat(order.find((c) => counts.get(c) > 0) || '');
   }
 
-  const push = (label, val, n) => items.push({ label, val, n, on: state.activeCat === val });
-  push(FAV_CAT, FAV_CAT, state.favs.length);
-  push(HIS_CAT, HIS_CAT, nOf(historyRows()));
-  order.forEach((c) => {
-    const n = counts.get(c) || 0;
-    if (n > 0) push(c, c, n);
-  });
-  push('全部频道', '', nOf(state.aggregated));
-  return items;
+  const item = (label, val, n, ico) => ({ label, val, n, ico: ico || '', on: state.activeCat === val });
+  const quick = [
+    item(FAV_CAT, FAV_CAT, state.favs.length, 'star'),
+    item(HIS_CAT, HIS_CAT, nOf(historyRows()), 'clock'),
+  ];
+  const cats = order.filter((c) => counts.get(c) > 0).map((c) => item(c, c, counts.get(c) || 0));
+  cats.push(item('全部频道', '', nOf(state.aggregated)));
+  return { quick, cats };
+}
+
+/* 扁平形状：快捷项在前、真实分类在后。按钮组的顺序就是这条序列，别的地方别再自己拼。 */
+function railModel() {
+  const p = railParts();
+  return p.quick.concat(p.cats);
 }
 
 /* ---------- 频道卡片模型 ---------- */

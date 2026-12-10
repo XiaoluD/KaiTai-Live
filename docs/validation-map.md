@@ -24,6 +24,7 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 | web/*.js 任何改动 | `node --check` + `bash tools/test/run.sh` + 构建 + 无头 Chrome 冒烟（§2.1） | |
 | 顶栏 / 控制条 / header 布局 | §2.2 按钮可点性 | 确认 `sendHeaderControls` 仍覆盖新按钮 |
 | 频道列表 / EPG 渲染 | §2.1 + 人工看一眼列表渲染 | 大清单（5k+ 频道）滚动流畅性 |
+| 侧栏分类区（快捷图标 / 下拉 / 列表·网格切换） | **§2.6l**（`sidebar.js` 9b/9c）+ §2.6f rail 快照 | 视图形态存 `settings.chanView`；网格列数由 `minmax(92px,1fr)` 算，改这个数要复测 224px 档 |
 | 一起看 watch | §2.3 双端链路 9 断言 + §2.7 音视频链路 6 断言 | 依赖服务端端点存活（ECS 自建 `curl http://101.132.78.110:7882/healthz`，或 Worker `https://…workers.dev`） |
 | 央视频中继 / 播放失败处理 | §2.1 + §2.8 中继失败自愈 5 断言 | 原生侧重编译后手检一次真实频道 |
 | 抽屉（新增/改动） | §2.2 + 手检：打开时 mpv 画面层收起、关闭恢复 | 抽屉同构见 docs/ui-contract.md |
@@ -537,6 +538,40 @@ bash tools/smoke/run-all.sh       # 结构 + 计算样式 + 对比度 + 响应�
    - `settings-title` / `ov-title` 宽 −5% → 这是**Chrome 专属**变化（`-apple-system`
      不生效，旧栈拉丁走苹方；新栈走 SF），WKWebView 内两者一致；
    - `recEmpty` / `bookEmpty` 元素数 +5 → 空态三层结构。
+
+
+### 2.6l 侧栏分类区：快捷图标 + 下拉 + 视图切换（2026-12-11 起）
+
+```bash
+node tools/smoke/sidebar.js        # 含 9b 快捷图标、9c 视图切换共 33 条
+node tools/smoke/sidebar-race.js   # 延迟加载下两段都渲染出来
+```
+
+分类区从 178px 的 7 行竖列表收成 74px 的三段控件（原因与取舍见 `docs/B-MIGRATION.md`
+的 P2b）。新增的三条断言验的是**这一段独有的失败模式**，别处看不出来：
+
+| 断言 | 守的是什么 |
+|---|---|
+| 快捷图标（`aria-label` + 计数）与 `railModel()` 里的 `ico` 项逐项一致 | 两段各自算一遍就会漂：改了一处忘了另一处 |
+| 下拉选项与 `railModel()` 里的分类项逐项一致；`option[data-quick]` 恰好等于「快捷项正被选中」的个数 | 下拉**只列真实分类**；收藏 / 最近观看生效时临时补一项显示当前值，多补或少补都是谎报 |
+| 下拉当前值 = `state.activeCat` | 模型改了、下拉没跟上（`curCat` 写成 `computed` 就会这样，见下） |
+| 点收藏图标 → 只列收藏的台 + 下拉显示「收藏」；再点一次回到**原分类**而不是全部频道 | `lastReal` 由 `refresh()` 从模型回填，不在点击入口记（首屏 / 兜底 / 设置面板都会改 `activeCat`） |
+| 切网格 → `.grid-mode` + 至少两列 + `settings.chanView` 落盘；切回还原 | 形态必须持久化，否则刷新就跳回列表 |
+
+**`curCat` 不许写成 `computed`**：`state` 是旧模块持有的裸对象，`state.activeCat` 没有响应式
+依赖，`computed` 读一次就永久缓存 —— 症状是「切到卫视后下拉被强行改回央视频、点收藏图标
+下拉不动」。它必须是普通函数，失效交给依赖 `parts` 的 `allOpts` / `selVal`。
+
+**网格列数是算出来的**：`repeat(auto-fill, minmax(92px, 1fr))`。下限写 96 时 224px 侧栏
+可用 199px，`2*96+8 = 200` 差 1px 就掉回单列（900px 视口实测列数=1、卡片被拉成 199px 宽）。
+
+#### 这一轮的基线重采（逐条归因）
+
+| 基线 | 差异 | 归因 |
+|---|---|---|
+| `face-style-rail.json` | 334 → 383 元素；`groups` 178→74、`overflow auto→visible`、`gap 2→6` | 结构换掉（`.gitem` 全没了），后续元素身份整体位移 |
+| `face-style-drawers.json` | 仅 `span.eg-live` 宽 60.56→38.78、x +22 | 「正在播放」→「直播」（4 字变 2 字），上一轮遗留 |
+| `responsive.json` | `.chans.y` 313→209、`.chans.h` +104、`.groups.h` 178→74；390px 档 `groups` 44→84 且 `flexDirection row→column` | 分类区省下 104px 全给了列表；移动端不再是横滑 chips |
 
 
 ### 2.7 一起看音视频链路

@@ -73,12 +73,10 @@ window.__L.ok = true;
   const fav = await L(`(async () => {
     const tick = () => new Promise((r) => setTimeout(r, 0));
     // 收藏分组行恒在，读它的计数才是有效证据
+    // 2026-12-11：分类区改成「快捷图标 + 下拉」，收藏的计数在第一个快捷图标上
     const favN = () => {
-      const btn = Array.from(document.querySelectorAll('#groups .gitem')).find((el) => {
-        const n = el.querySelector('.gname');
-        return n && n.textContent === ${JSON.stringify('收藏')};
-      });
-      return btn ? btn.querySelector('.gn').textContent : null;
+      const btn = document.querySelector('.quick-row .qbtn');
+      return btn ? btn.querySelector('.qn').textContent : null;
     };
     const a = L.state.aggregated[0];
     if (!a) return { err: 'no aggregated' };

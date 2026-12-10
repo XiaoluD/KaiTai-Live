@@ -22,7 +22,11 @@
 const SET_KEY = STORE_KEYS.settings;
 const settings = Object.assign(
   { theme: 'light', density: 'normal', resume: true, hwdec: true, hq: 'off',
-    hotkeys: true, autoCheck: true, autoInstall: true, favOnly: false },
+    hotkeys: true, autoCheck: true, autoInstall: true, favOnly: false,
+    // chanView：频道区形态，'list'（一列大卡，带节目行）| 'grid'（两列小卡，只有台名+分类）。
+    // 2026-12-11 加，入口在侧栏分类行右侧的两个图标。必须持久化：不存的话
+    // 刷新页面 / 重开 App 就跳回列表，用户会以为按钮没生效。
+    chanView: 'list' },
   store.json(SET_KEY, {})
 );
 // hq 早期是布尔开关（true=标准、false=关），归一成三档的字符串，兼容已存的旧值
