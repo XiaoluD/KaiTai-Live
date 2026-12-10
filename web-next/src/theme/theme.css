@@ -1922,7 +1922,16 @@ html, body { height: 100%; }
 .groups :where(:focus-visible),
 .chans :where(:focus-visible) { outline-offset: -2px; }
 
+/* 高度由 flex 接管（2026-12-10 界面优化 3）。
+   原来 .layout 写的是 `height: calc(100% - 52px)`，而顶栏在 safe-area 那段被改成
+   `box-sizing: content-box`，于是「52px」只算了内容不算 1px 下边框 —— 顶栏实测 53px，
+   .layout 却按 52 算 → 底边 901，窗口 900。**每一档宽度、桌面与手机都在多 1px**
+   （桌面 / 1080 / 700 / 390 实测全是 +1px，doc.scrollHeight 也跟着 +1）。
+   改用 flex：body 竖排，顶栏不伸缩，.layout 吃剩下的高度。这样「顶栏到底多高」
+   只由顶栏自己决定，不需要任何地方记住 52 这个数——也就没有第二个地方会记错。 */
 body {
+  display: flex;
+  flex-direction: column;
   background: var(--color-bg);
   color: var(--color-ink);
   font: 14px/1.5 -apple-system, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
@@ -1945,6 +1954,7 @@ body {
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-line);
   -webkit-app-region: drag;
+  flex: none;
 }
 .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
 /* .brand-mark / .brand-name 的外观已搬到 B 版主题层（web/vendor/b-theme.css，P5a）。
@@ -1952,7 +1962,9 @@ body {
 @media (max-width: 1080px) { .brand-name { display: none; } }
 
 /* ---------- 布局 ---------- */
-.layout { display: flex; height: calc(100% - 52px); }
+/* 不给高度：作为 body 的 flex 子项吃掉顶栏之外的全部（min-height:0 才能让内部的
+   .chans / .eg-scroll 正常收缩，否则 flex 子项的自动最小尺寸会把它们撑破）。 */
+.layout { display: flex; flex: 1 1 auto; min-height: 0; }
 
 /* ---------- 舞台 ---------- */
 .stage {
@@ -2004,7 +2016,6 @@ body.fs-mode .screen-chip:not([hidden]) { display: block; }
 /* ---------- 播放器全屏模式：画面铺满整个屏幕，UI 淡出 ---------- */
 body.fs-mode .topbar,
 body.fs-mode aside { display: none; }
-body.fs-mode .layout { height: 100%; }
 body.fs-mode .stage { padding: 0; gap: 0; }
 body.fs-mode .screen {
   border-radius: 0;
@@ -2042,20 +2053,18 @@ body.touch .rail-toggle { width: 40px; height: 40px; margin-left: 4px; }
 .topbar {
   padding: 0 12px;                       /* 触屏/移动无红绿灯，左右对称 12px */
   padding-top: env(safe-area-inset-top);
+  /* 不再写 box-sizing: content-box：那会让 1px 下边框落在 52px 之外，顶栏变 53px，
+     而 .layout 仍按 52 算 → 整页多 1px。这里用默认的 border-box，52px 就是顶栏
+     的总高（含边框），与窗口契约的「拖拽区 52px」是同一个数。 */
   height: calc(52px + env(safe-area-inset-top));
-  box-sizing: content-box;
 }
-.layout { height: calc(100% - 52px - env(safe-area-inset-top)); }
 
 /* macOS App 保留红绿灯避让（body 上由 JS 加 .mac） */
 body.mac .topbar { padding-left: 84px; padding-top: 0; height: 52px; }
-body.mac .layout { height: calc(100% - 52px); }
 
-/* 全屏修正（2026-11-30）：上面这条 body.mac .layout 与第 316 行的
-   body.fs-mode .layout { height: 100% } 特异性相同（都是 0,2,1）却写在后面，
-   会把全屏时的 height:100% 盖掉 —— App 全屏后画面底部空出 52px 黑带。
-   这里用更高特异性（0,3,1）把它补回来。 */
-body.mac.fs-mode .layout { height: 100%; }
+/* 全屏修正（2026-11-30 的 body.mac.fs-mode 补丁）已随 flex 布局作废：
+   全屏时 .topbar 是 display:none，.layout 的 flex:1 自然就是满高，
+   不再有「body.mac .layout 的 calc 盖掉 height:100%」这条特异性冲突。 */
 
 /* ---------- iPhone 窄屏：侧边栏变抽屉 ---------- */
 .rail-toggle { display: none; }
@@ -2076,10 +2085,7 @@ body.mac.fs-mode .layout { height: 100%; }
     position: static; transform: none;
     width: 100%; max-width: none;
   }
-  .layout {
-    flex-direction: column;
-    height: calc(100% - 46px - env(safe-area-inset-top));
-  }
+  .layout { flex-direction: column; }
   .stage {
     order: 1;
     flex: 0 0 auto;
