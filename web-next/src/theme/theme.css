@@ -894,10 +894,15 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-line);
 }
+/* EPG 三处半像素字号（12.5 / 11.5 / 13.5）2026-12-10 归位到六档，**统一向下取整**：
+   12.5→12、11.5→11、13.5→13。为什么不向上取：这三处都在「内容极密的网格」里，
+   向上会让频道名与节目块**更早触发 ellipsis**（本来就是靠截断容纳长名字），
+   向下则是纯收益——去掉半像素、缩小截断风险、跨引擎 rounding 一致。
+   根因在闸门：tokens.lint 的正则只认整数，所以它们一直"合规"。已在 lint 里修掉。 */
 .eg-chan {
   flex: 0 0 216px; width: 216px;
   padding: 6px 10px;
-  font-size: 12.5px; font-weight: 600; color: var(--color-ink);
+  font-size: 12px; font-weight: 600; color: var(--color-ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   border-right: 1px solid var(--color-line);
   background: var(--color-surface);
@@ -944,7 +949,7 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   position: absolute; top: 4px; bottom: 4px;
   border-radius: var(--radius-btn);
   padding: 0 9px;
-  font-size: 11.5px; line-height: 32px;
+  font-size: 11px; line-height: 32px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   cursor: pointer;
   background: var(--color-surface-2);
@@ -1007,7 +1012,7 @@ html[data-theme='dark'] .eg-block.now {
   padding: 10px 16px 12px;
   background: var(--color-surface);
 }
-.egd-title { font-size: 13.5px; font-weight: 700; color: var(--color-ink); }
+.egd-title { font-size: 13px; font-weight: 700; color: var(--color-ink); }
 .egd-sub { font-size: 11px; font-weight: 400; color: var(--color-ink-3); margin-left: 8px; }
 .egd-ops { display: flex; gap: 6px; margin-top: 8px; }
 .egd-ops .ec-btn { padding: 5px 12px; border-radius: var(--radius-btn); }

@@ -15,6 +15,9 @@
 //   · 主题类属性严格相等；布局类给 ±1px（字体度量有亚像素差）
 //   · 浅色 + 深色各跑一轮
 //   · 一个面可以有多个步骤（抽屉要一个个打开），每步记一组
+//   · 每步可选 pre（open 之前跑）/ open（调全局函数打开）/ post（open 之后跑）：
+//     内容由远端数据生成的容器（#egGrid、#eg 面板）必须靠 pre/post 注入同构标记，
+//     否则基线不可复现（详见 EG_GRID_POST 上面那段）。
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('./pw-launch.js');
@@ -43,6 +46,63 @@ const EPG_STUB = [
 ].join('');
 const EPG_PRE = "const e = document.getElementById('epg');"
   + ' e.innerHTML = ' + JSON.stringify(EPG_STUB) + '; e.hidden = false;';
+
+// 节目指南**抽屉**（#egGrid）比上面那个面板更麻烦：它的内容由 85-epggrid.js 的
+// renderEpgGrid() 按**真实 EPG 数据**生成——有几行取决于远端 XMLTV 覆盖到哪些台，
+// 画哪个时间窗取决于「现在」，块有多宽取决于节目时长。冻时钟（FIXED_TIME）只能冻住
+// Date.now()，冻不住「有没有节目」。
+//
+// 2026-12-10 实测：同一份代码连跑两次，egGrid 的高度就在 1161px / 961px 之间跳，
+// 一次刷出 1200+ 处假红；`git stash` 回到改动前同样复现，所以不是哪次改动弄坏的，
+// 而是这一步的采样天生不可复现（同 validation-map.md §2.6f：拿不可靠的输入当基线，
+// 等于给自己发一张「随便改都能红」的告示）。
+//
+// 修法同 EPG_STUB：注入一段**同构标记**，两个版本注入同一段 HTML，比的仍然是
+// 「同一批选择器的计算样式」(.eg-headrow/.eg-chan/.eg-no/.eg-cname/.eg-track/.eg-tick/
+// .eg-block 的 past|now|next|has-ops/.eg-bt/.eg-ops/.eg-ic/.eg-live/.eg-nowline/.egd-*)。
+//
+// 必须挂在 post（open 之后）而不是 pre：openEpgGrid() 里那句 renderEpgGrid() 会把
+// #egGrid 的 innerHTML 整个重写，pre 写进去的会被当场冲掉。
+const EG_GRID_HTML = [
+  '<div class="eg-headrow"><div class="eg-chan eg-chan-head">频道 / 时间</div>',
+  '<div class="eg-track" style="width:1400px">',
+  '<div class="eg-tick" style="left:0px"><span>01:00</span></div>',
+  '<div class="eg-tick" style="left:360px"><span>03:00</span></div>',
+  '<div class="eg-tick" style="left:720px"><span>05:00</span></div></div></div>',
+  '<div class="eg-row" data-idx="0"><div class="eg-chan"><span class="eg-no">1</span>',
+  '<img class="eg-logo" alt=""><span class="eg-cname">CCTV-1 综合</span></div>',
+  '<div class="eg-track" style="width:1400px">',
+  '<div class="eg-block past" style="left:0px;width:150px"><span class="eg-bt">午夜剧场</span></div>',
+  '<div class="eg-block now has-ops" style="left:153px;width:240px">',
+  '<span class="eg-live">● 正在播放</span>',
+  '<span class="eg-ops"><button class="eg-ic" data-act="book"></button>',
+  '<button class="eg-ic" data-act="rec"></button></span>',
+  '<span class="eg-bt">新闻联播</span></div>',
+  '<div class="eg-block next" style="left:396px;width:120px"><span class="eg-bt">焦点访谈</span></div>',
+  '</div></div>',
+  '<div class="eg-row" data-idx="1"><div class="eg-chan"><span class="eg-no">2</span>',
+  '<img class="eg-logo" alt=""><span class="eg-cname">湖南卫视 · 很长的频道名用来试截断</span></div>',
+  '<div class="eg-track" style="width:1400px">',
+  '<div class="eg-block next has-ops" style="left:0px;width:300px">',
+  '<span class="eg-ops"><button class="eg-ic" data-act="book"></button></span>',
+  '<span class="eg-bt">综艺大观</span></div></div></div>',
+  '<div class="eg-nowline" style="left:260px"></div>',
+].join('');
+const EG_DETAIL_HTML = '<div class="egd-main"><div class="egd-title">新闻联播'
+  + '<span class="egd-sub">CCTV-1 综合 · 01:00–03:00</span></div>'
+  + '<div class="egd-ops"><button class="ec-btn book" id="egBook">预约</button>'
+  + '<button class="ec-btn" id="egRec">录制</button>'
+  + '<button class="ec-btn" id="egWatch">看这个台</button></div></div>';
+const EG_GRID_POST = [
+  "const g = document.getElementById('egGrid'); if (!g) throw new Error('缺 #egGrid');",
+  // renderEpgGrid() 会把宽度写死成 (216+track+20)px，清掉让它回到 CSS 的 min-width:100%
+  ' g.style.width = "";',
+  ' g.innerHTML = ' + JSON.stringify(EG_GRID_HTML) + ';',
+  // 详情条同理：真实渲染只会在「有节目」时填 #egDetail，这里固定成一份可见的
+  " const d = document.getElementById('egDetail');",
+  ' if (d) { d.innerHTML = ' + JSON.stringify(EG_DETAIL_HTML) + '; d.hidden = false; }',
+  " const s = document.getElementById('egScroll'); if (s) s.scrollLeft = 0;",
+].join('');
 
 // 面定义：root 是取样根，open 是「先调哪个全局函数把这块打开」
 const FACES = {
@@ -81,7 +141,7 @@ const FACES = {
       { name: 'rec', root: '#recScrim', open: ['openRecDrawer', []] },
       { name: 'book', root: '#bookScrim', open: ['openBookDrawer', []] },
       { name: 'ai', root: '#aiScrim', open: ['openAiDrawer', []] },
-      { name: 'epggrid', root: '#epgGridScrim', open: ['openEpgGrid', []] },
+      { name: 'epggrid', root: '#epgGridScrim', open: ['openEpgGrid', []], post: EG_GRID_POST },
       { name: 'watch', root: '#watchScrim', open: ['openWatchDrawer', []] },
     ],
   },
@@ -170,6 +230,13 @@ async function grab(browser, base, theme) {
         f(...args);
       }, step.open).catch((e) => { console.log('  打开 ' + step.name + ' 失败: ' + e.message.slice(0, 120)); });
       await sleep(450);
+    }
+    // post：**open 之后**再把内容固定下来。pre 是 open 之前跑；凡是「打开函数自己会
+    // 重写 innerHTML」的容器（#egGrid 就是），pre 写进去的会被当场冲掉，只能靠 post。
+    if (step.post) {
+      await page.evaluate('(() => { ' + step.post + ' })()')
+        .catch((e) => { console.log('  后处理 ' + step.name + ' 失败: ' + e.message.slice(0, 120)); });
+      await sleep(260);
     }
     out[step.name] = await page.evaluate(({ rootSel, props }) => {
       const root = document.querySelector(rootSel);

@@ -66,11 +66,16 @@ for (const { file, line, text } of lines) {
   }
 }
 
-/* ---- 3) 档外 font-size ---- */
+/* ---- 3) 档外 font-size ----
+   ⚠️ 2026-12-10 修：这里原来是 `(\d+)px`，**只认整数**，于是 12.5px / 11.5px / 13.5px
+   三处一直活在闸门下面（`tokens.lint` 连续三个月报「档外字号 0」，实际渲染出来是 12.5px）。
+   半像素字号是最容易漏的一类：它不像 18px 那样一眼看出档外，肉眼也几乎无感，
+   但会让「六档」这个约定变成一句空话，而且跨引擎的 rounding 不一致。
+   现在改成 `(\d+(?:\.\d+)?)px` 并按数值比对——12.5 不等于 12，会被判为档外。 */
 const offFont = [];
 for (const { file, line, text } of lines) {
-  for (const m of text.matchAll(/font-size:\s*(\d+)px/g)) {
-    if (!FS_OK.has(+m[1])) offFont.push({ where: `${file}:${line}`, val: m[1] + 'px', src: text.trim().slice(0, 90) });
+  for (const m of text.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)) {
+    if (!FS_OK.has(Number(m[1]))) offFont.push({ where: `${file}:${line}`, val: m[1] + 'px', src: text.trim().slice(0, 90) });
   }
 }
 
@@ -79,8 +84,9 @@ const offRadius = [];
 for (const { file, line, text } of lines) {
   if (!/border-radius\s*:/.test(text)) continue;
   for (const m of text.matchAll(/border-radius\s*:([^;]+)/g)) {
-    for (const n of m[1].matchAll(/(\d+)px/g)) {
-      const v = +n[1];
+    // 同样支持小数：12.5px 与 999.5px（胶囊用）都得能被判出来，不能只认整数
+    for (const n of m[1].matchAll(/(\d+(?:\.\d+)?)px/g)) {
+      const v = Number(n[1]);
       if (v !== 0 && v !== 999 && !RADIUS_OK.has(v)) offRadius.push({ where: `${file}:${line}`, val: v + 'px', src: text.trim().slice(0, 90) });
     }
   }
