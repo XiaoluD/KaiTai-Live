@@ -77,8 +77,20 @@
   --text-now: 15px;
   --text-brand: 17px;
 
+  /* 四档阴影（2026-12-10 界面优化 4）。改之前全站 31 种 box-shadow 写法，其中
+     「同一个意思」的有 8 种近似值：抽屉 `0 30px 80px .28`、toast `0 10px 30px .28`、
+     气泡 `0 6px 24px .35`、暂停徽标 `0 8px 30px .35`、共享画面块 `0 4px 16px .45`……
+     差别全在「谁比谁高一点」这种没人说得清的地方。
+     现在按**浮起高度**分四档，一层一值：
+       card    贴着页面的静态卡片与控件（列表项、卡片、按钮、图标键）
+       hover   悬停抬起（卡片 hover / 节目块 hover）
+       overlay 页面上的浮层（抽屉、toast、气泡、画面上的小标签）
+       player  画面浮层（播放器、共享画面块、访问门卡片）
+     **不动的两类**：彩色语义光晕（.rec-badge 的红、.eg-block.now 的「正在播」红晕）——
+     颜色跟状态绑着，不是层次；以及描边/焦点环（0 0 0 Npx …）——那不是阴影。 */
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05), 0 4px 14px rgba(0, 0, 0, 0.05);
   --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.08), 0 10px 26px rgba(0, 0, 0, 0.09);
+  --shadow-overlay: 0 12px 34px rgba(0, 0, 0, 0.26), 0 2px 8px rgba(0, 0, 0, 0.1);
   --shadow-player: 0 24px 60px rgba(30, 34, 45, 0.18), 0 4px 14px rgba(30, 34, 45, 0.1);
 }
 
@@ -129,8 +141,13 @@ html[data-theme='dark'] {
   --color-sidebar: #12151b;
   --color-danger: #ff5c5c;
   --color-on-danger: #0e1014;
-  --shadow-card: none;
+  /* 深色的「浮起」不能靠黑影：黑底上的黑投影等于没有。原来 --shadow-card 直接给
+     none，于是卡片与页面底 1.10:1、卡片边框 1.44:1 —— 三层结构在深色下几乎看不出边界
+     （浅色有双层阴影补，所以不明显）。改成**一道内高光 + 一层微投影**：内高光把卡片
+     上沿提亮 1px（等价于「受光面」，不是黑影），微投影负责把它从底上抬起一点点。 */
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 3px rgba(0, 0, 0, 0.35);
   --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.4), 0 10px 26px rgba(0, 0, 0, 0.35);
+  --shadow-overlay: 0 12px 34px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
   --shadow-player: 0 24px 60px rgba(0, 0, 0, 0.5);
 }
 
@@ -378,13 +395,13 @@ html[data-theme='dark'] .groups .gitem:hover { background: var(--color-surface-2
   flex: 0 0 auto;
   display: block;
   /* 白底图标在深浅两种主题里都压得住：细描边 + 轻投影 */
-  box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.18);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.08), var(--shadow-card);
   transition: transform .15s ease-out;
   cursor: default;
   user-select: none;
 }
 html[data-theme='dark'] .brand-logo {
-  box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 1px 4px rgba(0,0,0,.45);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.14), var(--shadow-card);
 }
 .brand-logo:hover { transform: scale(1.08); }
 .chans {
@@ -434,7 +451,7 @@ body.compact .chan { padding: 5px 10px; }
   font-size: var(--text-micro);
   font-weight: 600;
   line-height: 16px;
-  box-shadow: 0 2px 6px rgba(0,0,0,.18);
+  box-shadow: var(--shadow-card);
 }
 .chan img {
   flex: 0 0 auto;
@@ -615,7 +632,7 @@ body.fs-mode .nowbar { display: none; }
   font-size: 12px; font-weight: 600;
   cursor: pointer;
   text-decoration: none;
-  box-shadow: 0 1px 1px rgba(0,0,0,.03);
+  box-shadow: var(--shadow-card);
   transition: all .12s ease-out;
 }
 .ctl:hover { border-color: var(--color-brand); color: var(--color-brand); }
@@ -648,7 +665,7 @@ body.fs-mode .nowbar { display: none; }
   border-radius: var(--radius-btn);
   background: var(--color-surface);
   font-size: 13px;
-  box-shadow: 0 1px 1px rgba(0,0,0,.03);
+  box-shadow: var(--shadow-card);
   user-select: none;
 }
 .volwrap input[type='range'] { width: 90px; accent-color: var(--color-brand); cursor: pointer; }
@@ -678,7 +695,7 @@ body.ios .volwrap { display: none; }
   scroll-padding: 6px;
   background: var(--color-bg);
   border-radius: 16px;
-  box-shadow: 0 30px 80px rgba(0,0,0,.28), 0 2px 8px rgba(0,0,0,.10);
+  box-shadow: var(--shadow-overlay);
 }
 html[data-theme='dark'] .settings { background: var(--color-surface); border: 1px solid var(--color-line); }
 .settings-head {
@@ -822,7 +839,7 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   background: var(--color-surface);
   color: var(--color-ink);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0,0,0,.12);
+  box-shadow: var(--shadow-card);
 }
 .switch {
   width: 40px; height: 24px;
@@ -840,7 +857,7 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   width: 20px; height: 20px;
   border-radius: 50%;
   background: var(--color-surface);
-  box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  box-shadow: var(--shadow-card);
   transition: transform .15s ease-out;
 }
 .switch[aria-checked='true'] span { transform: translateX(16px); }
@@ -950,7 +967,7 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
 }
 .eg-tick span { font-size: var(--text-micro); color: var(--color-ink-3); font-variant-numeric: tabular-nums; }
 .eg-headrow .eg-tick span { font-size: 11px; color: var(--color-ink-2); font-weight: 600; }
-.eg-headrow { box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+.eg-headrow { box-shadow: var(--shadow-card); }
 .eg-block {
   position: absolute; top: 4px; bottom: 4px;
   border-radius: var(--radius-btn);
@@ -968,7 +985,7 @@ html[data-theme='dark'] .eg-block { background: var(--color-surface-2); }
 .eg-block:hover {
   border-color: var(--color-brand);
   transform: translateY(-1px);
-  box-shadow: 0 3px 10px rgba(0,0,0,.12);
+  box-shadow: var(--shadow-card-hover);
   z-index: 2;
 }
 .eg-block.now {
@@ -1226,7 +1243,7 @@ html[data-theme='dark'] .eg-block.now {
   position: absolute; z-index: 5; width: 280px;
   background: var(--color-surface); border: 1px solid var(--color-brand); border-radius: 10px;
   padding: 10px 12px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
+  box-shadow: var(--shadow-overlay);
 }
 .book-pop-title { font-size: 13px; font-weight: 700; color: var(--color-ink); margin-bottom: 4px; word-break: break-all; }
 .book-pop-meta { font-size: 11px; color: var(--color-ink-2); line-height: 1.7; }
@@ -1416,7 +1433,7 @@ body.touch .btn:active { transform: scale(.96); }
   font-size: 12px; font-weight: 600;
   cursor: pointer;
   transition: all .12s ease-out;
-  box-shadow: 0 1px 1px rgba(0,0,0,.03);
+  box-shadow: var(--shadow-card);
 }
 .btn:hover { border-color: var(--color-brand); color: var(--color-brand); }
 .btn.ok { background: var(--color-brand); border-color: var(--color-brand); color: var(--color-on-brand); }
@@ -1427,7 +1444,7 @@ body.touch .btn:active { transform: scale(.96); }
 .watch-share-tag {
   position: absolute; top: 12px; left: 12px; z-index: 5;
   padding: 5px 11px; border-radius: var(--radius-btn); font-size: 12px; font-weight: 600;
-  color: var(--color-on-danger); background: var(--color-danger); box-shadow: 0 2px 12px rgba(0,0,0,.25);
+  color: var(--color-on-danger); background: var(--color-danger); box-shadow: var(--shadow-overlay);
   pointer-events: none;
 }
 .watch-share-tag[hidden] { display: none; }
@@ -1488,7 +1505,7 @@ body.touch .btn:active { transform: scale(.96); }
   display: grid; place-items: center;
   color: var(--color-ink-inv);
   backdrop-filter: blur(8px);
-  box-shadow: 0 8px 30px rgba(0,0,0,.35);
+  box-shadow: var(--shadow-player);
 }
 .play-state svg { width: 30px; height: 30px; }
 
@@ -1534,7 +1551,7 @@ body.touch .btn:active { transform: scale(.96); }
   width: 56px;
   height: 56px;
   border-radius: var(--radius-card);
-  box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 2px 8px rgba(0,0,0,.25);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.14), var(--shadow-card);
 }
 .auth-title { font-size: 17px; font-weight: 700; }
 .auth-sub { font-size: 12px; color: var(--color-ink-3); margin-bottom: 6px; }
@@ -1576,7 +1593,7 @@ body.touch .btn:active { transform: scale(.96); }
   color: var(--color-ink-inv);
   font-size: 13px;
   line-height: 1.5;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--shadow-overlay);
   opacity: 0;
   transform: translateY(8px);
   transition: opacity var(--dur-slow) ease, transform var(--dur-slow) ease;
@@ -1683,7 +1700,7 @@ body.touch .btn:active { transform: scale(.96); }
   width: 14px; height: 14px; padding: 0;
   border: none; border-radius: var(--radius-btn); cursor: pointer;
   background: var(--color-surface); color: var(--color-ink-2);
-  box-shadow: 0 1px 4px rgba(0,0,0,.18);
+  box-shadow: var(--shadow-card);
   transition: background .12s, color .12s, transform .12s;
 }
 .tl-ic:hover, .eg-ic:hover { background: var(--color-brand); color: var(--color-on-brand); transform: scale(1.08); }
@@ -1806,7 +1823,7 @@ body.touch .btn:active { transform: scale(.96); }
 }
 #watchFloat .watch-tile {
   width: 168px; pointer-events: auto; cursor: grab;
-  box-shadow: 0 4px 16px rgba(0,0,0,.45);
+  box-shadow: var(--shadow-player);
 }
 #watchFloat .watch-tile:active { cursor: grabbing; }
 /* 拖拽脱离列布局时定位到画面任意位置 */
@@ -1822,7 +1839,7 @@ body.touch .btn:active { transform: scale(.96); }
 #watchFilm[hidden] { display: none; }
 #watchFilm .watch-tile {
   width: 160px; flex: none; cursor: zoom-in;
-  border: 1px solid rgba(255,255,255,.18); box-shadow: 0 4px 14px rgba(0,0,0,.4);
+  border: 1px solid rgba(255,255,255,.18); box-shadow: var(--shadow-player);
 }
 #watchFilm .watch-tile-label { font-size: 11px; }
 .watch-film-fs {

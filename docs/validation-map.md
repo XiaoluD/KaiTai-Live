@@ -376,6 +376,30 @@ node tools/smoke/responsive.js --against http://127.0.0.1:39119   # 与另一份
 fixture 是 `tools/test/fixtures/responsive.json`（20KB）。判据来源：P7 把 `styles.css`
 整份并入主题层时，先拿它对 `e16e434` 做 A/B（五档全 0 差异），**再** `--write` 入库。
 
+### 2.6i 键盘焦点环（2026-12-10 界面优化 2 起）
+
+```bash
+node tools/smoke/focus-ring.js            # 主界面，浅色 + 深色
+node tools/smoke/focus-ring.js --deep     # 再加六个抽屉（控件最多，发版前跑）
+```
+
+焦点环是唯一**鼠标用户一辈子看不见**的状态：改了 CSS 不会在任何截图里露出来，
+所以它会安静地退化——要么整块没有环（全靠浏览器默认的 1px 系统蓝），要么画了环
+但被 `overflow` 容器裁成「⌐」形。这条没有基线，判的是三条不变量：
+
+- 键盘 Tab 到的每个可聚焦元素，要么有**品牌色 2px 实线环**，要么属于自带焦点态的
+  输入框（`.top-search` / `.src-input` / `#authInput`，登记在脚本的 `SELF_STYLED` 里，
+  新增一个就得登记）
+- 环的**外接矩形完整可见**：不许被任何 `overflow` 容器或视口裁掉（容差 0.5px）
+- 每个面至少走到 4 个元素——否则「0 个元素 0 处违规」是自欺（见 §2.6f 同样的教训）
+
+两个真踩过的坑写在脚本头注释里：`outline` 会跟着 `transition` 插值（刚按完 Tab 读到的是
+中间值，所以不匹配要等 320ms 复读，否则闸门自己造假红）；贴边元素要用内缩环
+（`outline-offset: -2px`），外扩的环在贴容器左缘时必被裁。
+
+实测覆盖：light/dark ×（主界面 + 六抽屉）= **124 个可聚焦元素**，品牌环 96 个、
+自带焦点态 28 个。
+
 ### 2.7 一起看音视频链路
 
 ```bash
@@ -403,7 +427,7 @@ node tools/smoke/ysp-retry.js
 ### 2.9 发版全量清单
 
 1. `bash tools/test/run.sh`（单测 + 分层契约 + 耦合上限 + 菜单接线 + 两套词汇表 ratchet，秒级）
-2. `bash tools/smoke/run-all.sh`（健康 + 按钮 + 顶栏/侧栏/画面/抽屉四套 B 版契约 + 分层链路 + 抽屉/规则 tick + 六面快照 + **对比度审计** + **五档响应式几何**，一次跑完）
+2. `bash tools/smoke/run-all.sh`（健康 + 按钮 + 顶栏/侧栏/画面/抽屉四套 B 版契约 + 分层链路 + 抽屉/规则 tick + 六面快照 + **对比度审计** + **五档响应式几何** + **键盘焦点环**，一次跑完）
 3. `node tools/smoke/watch-pair.js && node tools/smoke/watch-audio.js`（若动了 watch 或桥）
 4. `node tools/smoke/ysp-retry.js`（若动了播放/中继）
 5. 构建 + 核对产物 js 清单与 mtime + 装包人工冒烟（播放一个频道 / 开一次抽屉）
