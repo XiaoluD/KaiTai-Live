@@ -708,7 +708,10 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   padding: 16px 20px 10px;
 }
 .settings-title { font-size: var(--text-brand); font-weight: 700; }
-.settings-body { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 18px; }
+/* 区块之间 24px 呼吸（2026-12-10 M3）：原来 18px 是孤值，且每个区块都是带边框+底色的
+   卡片，18px 的间隙放在两张卡片之间显不出"分组"，看着就是一张连续的大表。24 在 2px
+   网格上、等于行内衬的两倍，分组关系靠"空白 > 内衬"就能读出来，不必再加装饰。 */
+.settings-body { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 24px; }
 .settings-section {
   background: var(--color-surface);
   border: 1px solid var(--color-line-strong);
@@ -730,7 +733,9 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
 .row {
   display: flex; align-items: center; justify-content: space-between;
   gap: 16px;
-  padding: 12px 16px;
+  /* 行内衬 14px（2026-12-10 M3）：12px 时一行 13px 字上下只有 12px，行距与"行间距"
+     几乎相等，整块读起来像表格而不是清单。14 让行高 52px 上下留白比文字高更多。 */
+  padding: 14px 16px;
   border-top: 1px solid var(--color-line);
 }
 .settings-section .row:first-of-type { border-top: none; }
@@ -1193,6 +1198,12 @@ html[data-theme='dark'] .eg-block.now {
 #recSearch { height: 30px; font-size: 12px; }
 #recScrim .settings-section > *:not(.section-label):not(.row),
 #bookScrim .settings-section > *:not(.section-label):not(.row) { margin-left: 16px; margin-right: 16px; }
+/* 上一行的左右 16px 外边距遇上 `width: 100%` 的 .src-input 会溢出 32px：100% 量的是
+   section 内容宽（718），再加 32 外边距就跑出去了，而 section 是 `overflow: hidden`，
+   于是右边框被裁掉 —— 实测录制面板那个输入框右边框距面板边缘只剩 5px，看起来像残缺。
+   加了外边距的满宽控件必须改用 calc，否则"满宽"和"内缩"永远互相打架。 */
+#recScrim .settings-section > .src-input,
+#bookScrim .settings-section > .src-input { width: calc(100% - 32px); }
 #recScrim .section-label, #bookScrim .section-label { padding-left: 16px; padding-right: 16px; }
 #recRules .rec-item {
   border: none; border-bottom: 1px dashed var(--color-line);

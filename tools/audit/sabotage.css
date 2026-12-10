@@ -9,3 +9,5 @@
 .settings .row { gap: 7px !important; margin-top: 3px !important; }   /* M2：混进奇数间距 */
 .settings .row-label { margin-left: 5px !important; }                 /* M4：左列整体偏移 */
 .settings .row-label { color: #b8400a !important; }                   /* M5：品牌橙铺到每个行标题 */
+.settings-body { padding: 0 !important; gap: 0 !important; }         /* M3：区块无间隙、内容贴边 */
+.settings .row { padding: 2px 4px !important; }

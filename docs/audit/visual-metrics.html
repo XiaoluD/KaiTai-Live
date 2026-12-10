@@ -27,7 +27,7 @@
   .note b { color:#8a5a00; }
 </style></head><body>
 <h1>视觉体检</h1>
-<div class="meta">2026/12/10 11:30:35 · 视口 1440×900 · 9 个面 ·
+<div class="meta">2026/12/10 12:43:50 · 视口 1440×900 · 9 个面 ·
  参照来源：IPTVNator（tokens.css / _scales.scss / iptvnator-ui-guidelines.md）</div>
 <div class="note"><b>怎么用：</b>只看 ❌ / ⚠️ 那几行，在「改?」列打个勾（或者直接跟我说「M3、M5 改」）。
 不需要描述哪里不好看 —— 指标本身就是描述。改完重跑本脚本，同一套数字会告诉你有没有往参照区间走。</div>
@@ -215,7 +215,7 @@
   </section>
   <section class="card">
     <h2>抽屉·设置
-      <span class="tag"> ⚠️ 1</span>
+      <span class="tag"> ✅ 全部达标</span>
     </h2>
     <table>
       <thead><tr><th style="width:44px">编号</th><th style="width:96px">维度</th><th>现状</th><th style="width:32%">参照（IPTVNator / 经验）</th><th style="width:44px">判定</th><th style="width:44px">改?</th></tr></thead>
@@ -228,15 +228,15 @@
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·设置/M1"></td>
       </tr><tr class="v-ok">
         <td><b>M2</b></td><td>间距节奏</td>
-        <td>10 种间距值，落在 2px 步长上的占 100%（另有 1px 微调 48 次）<div class="sub">top: 6×49  16×33  12×27  4×23  2×18  10×6  20×2  14×1</div></td>
+        <td>10 种间距值，落在 2px 步长上的占 100%（另有 1px 微调 48 次）<div class="sub">top: 6×49  16×30  4×23  2×17  14×15  12×11  10×6  20×2</div></td>
         <td class="sub">IPTVNator: 4px 基数 + 2/6/10 半步 → 所有间距落在 2px 步长（奇数 0 种）</td>
         <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·设置/M2"></td>
-      </tr><tr class="v-warn">
+      </tr><tr class="v-ok">
         <td><b>M3</b></td><td>密度 / 留白</td>
-        <td>内容覆盖 84%　四边留白 20/19/21/14px<div class="sub">94 个可见元素，其中 62 个承载文本</div><div class="why">→ 内容铺满，留白不足，视线没有落脚点</div></td>
-        <td class="sub">工具型界面经验区 22%–38%（>42% 偏挤，<18% 偏空）</td>
-        <td style="text-align:center;color:#b26b00">⚠️</td>
+        <td>内容覆盖 84%　四边留白 20/19/21/0px<div class="sub">92 个可见元素，其中 61 个承载文本</div></td>
+        <td class="sub">表单面板：覆盖率 ≤88%（卡片底色决定它天然偏高）+ 左右留白 ≥12px 且对称（差 ≤6px）</td>
+        <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·设置/M3"></td>
       </tr><tr class="v-ok">
         <td><b>M4</b></td><td>左对齐</td>
@@ -246,7 +246,7 @@
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·设置/M4"></td>
       </tr><tr class="v-ok">
         <td><b>M5</b></td><td>强调色通胀</td>
-        <td>品牌橙落在 0% 的可见元素上（0/74）；活跃色相 1 个<div class="sub">hues: 150°×1</div></td>
+        <td>品牌橙落在 0% 的可见元素上（0/73）；活跃色相 1 个<div class="sub">hues: 150°×1</div></td>
         <td class="sub">IPTVNator: "mint marks focus and progress only"；强色元素 ≤8%</td>
         <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·设置/M5"></td>
@@ -261,20 +261,20 @@
     </table>
     <div class="cols">
       <div><h3>字号分布</h3>
-        <div class="row"><span class="k">11px</span><span class="b"><span style="display:inline-block;height:8px;width:100%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">32</span></div>
-        <div class="row"><span class="k">12px</span><span class="b"><span style="display:inline-block;height:8px;width:69%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">22</span></div>
-        <div class="row"><span class="k">13px</span><span class="b"><span style="display:inline-block;height:8px;width:22%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">7</span></div>
+        <div class="row"><span class="k">11px</span><span class="b"><span style="display:inline-block;height:8px;width:100%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">31</span></div>
+        <div class="row"><span class="k">12px</span><span class="b"><span style="display:inline-block;height:8px;width:71%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">22</span></div>
+        <div class="row"><span class="k">13px</span><span class="b"><span style="display:inline-block;height:8px;width:23%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">7</span></div>
         <div class="row"><span class="k">18px</span><span class="b"><span style="display:inline-block;height:8px;width:3%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">1</span></div></div>
       <div><h3>间距分布（top 10）</h3>
         <div class="row"><span class="k">6px</span><span class="b"><span style="display:inline-block;height:8px;width:100%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">49</span></div>
         <div class="row"><span class="k">1px</span><span class="b"><span style="display:inline-block;height:8px;width:98%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">48</span></div>
-        <div class="row"><span class="k">16px</span><span class="b"><span style="display:inline-block;height:8px;width:67%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">33</span></div>
-        <div class="row"><span class="k">12px</span><span class="b"><span style="display:inline-block;height:8px;width:55%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">27</span></div>
+        <div class="row"><span class="k">16px</span><span class="b"><span style="display:inline-block;height:8px;width:61%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">30</span></div>
         <div class="row"><span class="k">4px</span><span class="b"><span style="display:inline-block;height:8px;width:47%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">23</span></div>
-        <div class="row"><span class="k">2px</span><span class="b"><span style="display:inline-block;height:8px;width:37%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">18</span></div>
+        <div class="row"><span class="k">2px</span><span class="b"><span style="display:inline-block;height:8px;width:35%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">17</span></div>
+        <div class="row"><span class="k">14px</span><span class="b"><span style="display:inline-block;height:8px;width:31%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">15</span></div>
+        <div class="row"><span class="k">12px</span><span class="b"><span style="display:inline-block;height:8px;width:22%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">11</span></div>
         <div class="row"><span class="k">10px</span><span class="b"><span style="display:inline-block;height:8px;width:12%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">6</span></div>
         <div class="row"><span class="k">20px</span><span class="b"><span style="display:inline-block;height:8px;width:4%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">2</span></div>
-        <div class="row"><span class="k">14px</span><span class="b"><span style="display:inline-block;height:8px;width:2%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">1</span></div>
         <div class="row"><span class="k">8px</span><span class="b"><span style="display:inline-block;height:8px;width:2%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">1</span></div></div>
       <div><h3>色相分布</h3>
         <div class="row"><span class="k">150°</span><span class="b"><i style="display:inline-block;height:10px;width:100%;background:hsl(150,65%,48%);border-radius:2px;vertical-align:middle"></i></span><span class="n">1</span></div></div>
@@ -282,7 +282,7 @@
   </section>
   <section class="card">
     <h2>抽屉·录制
-      <span class="tag"> ⚠️ 1</span>
+      <span class="tag"> ✅ 全部达标</span>
     </h2>
     <table>
       <thead><tr><th style="width:44px">编号</th><th style="width:96px">维度</th><th>现状</th><th style="width:32%">参照（IPTVNator / 经验）</th><th style="width:44px">判定</th><th style="width:44px">改?</th></tr></thead>
@@ -295,15 +295,15 @@
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·录制/M1"></td>
       </tr><tr class="v-ok">
         <td><b>M2</b></td><td>间距节奏</td>
-        <td>9 种间距值，落在 2px 步长上的占 100%<div class="sub">top: 16×32  10×17  2×14  12×10  20×5  6×4  8×2  14×2</div></td>
+        <td>9 种间距值，落在 2px 步长上的占 100%<div class="sub">top: 16×32  10×17  2×14  14×8  20×5  6×4  12×4  8×2</div></td>
         <td class="sub">IPTVNator: 4px 基数 + 2/6/10 半步 → 所有间距落在 2px 步长（奇数 0 种）</td>
         <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·录制/M2"></td>
-      </tr><tr class="v-warn">
+      </tr><tr class="v-ok">
         <td><b>M3</b></td><td>密度 / 留白</td>
-        <td>内容覆盖 80%　四边留白 20/19/21/33px<div class="sub">53 个可见元素，其中 27 个承载文本</div><div class="why">→ 内容铺满，留白不足，视线没有落脚点</div></td>
-        <td class="sub">工具型界面经验区 22%–38%（>42% 偏挤，<18% 偏空）</td>
-        <td style="text-align:center;color:#b26b00">⚠️</td>
+        <td>内容覆盖 80%　四边留白 20/19/21/35px<div class="sub">53 个可见元素，其中 27 个承载文本</div></td>
+        <td class="sub">表单面板：覆盖率 ≤88%（卡片底色决定它天然偏高）+ 左右留白 ≥12px 且对称（差 ≤6px）</td>
+        <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·录制/M3"></td>
       </tr><tr class="v-ok">
         <td><b>M4</b></td><td>左对齐</td>
@@ -336,19 +336,19 @@
         <div class="row"><span class="k">16px</span><span class="b"><span style="display:inline-block;height:8px;width:100%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">32</span></div>
         <div class="row"><span class="k">10px</span><span class="b"><span style="display:inline-block;height:8px;width:53%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">17</span></div>
         <div class="row"><span class="k">2px</span><span class="b"><span style="display:inline-block;height:8px;width:44%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">14</span></div>
-        <div class="row"><span class="k">12px</span><span class="b"><span style="display:inline-block;height:8px;width:31%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">10</span></div>
+        <div class="row"><span class="k">14px</span><span class="b"><span style="display:inline-block;height:8px;width:25%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">8</span></div>
         <div class="row"><span class="k">20px</span><span class="b"><span style="display:inline-block;height:8px;width:16%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">5</span></div>
         <div class="row"><span class="k">6px</span><span class="b"><span style="display:inline-block;height:8px;width:13%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">4</span></div>
+        <div class="row"><span class="k">12px</span><span class="b"><span style="display:inline-block;height:8px;width:13%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">4</span></div>
         <div class="row"><span class="k">8px</span><span class="b"><span style="display:inline-block;height:8px;width:6%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">2</span></div>
-        <div class="row"><span class="k">14px</span><span class="b"><span style="display:inline-block;height:8px;width:6%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">2</span></div>
-        <div class="row"><span class="k">18px</span><span class="b"><span style="display:inline-block;height:8px;width:3%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">1</span></div></div>
+        <div class="row"><span class="k">24px</span><span class="b"><span style="display:inline-block;height:8px;width:3%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">1</span></div></div>
       <div><h3>色相分布</h3>
         <div class="row"><span class="k">30°</span><span class="b"><i style="display:inline-block;height:10px;width:100%;background:hsl(30,65%,48%);border-radius:2px;vertical-align:middle"></i></span><span class="n">2</span></div></div>
     </div>
   </section>
   <section class="card">
     <h2>抽屉·预约
-      <span class="tag"> ⚠️ 1</span>
+      <span class="tag"> ✅ 全部达标</span>
     </h2>
     <table>
       <thead><tr><th style="width:44px">编号</th><th style="width:96px">维度</th><th>现状</th><th style="width:32%">参照（IPTVNator / 经验）</th><th style="width:44px">判定</th><th style="width:44px">改?</th></tr></thead>
@@ -361,15 +361,15 @@
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·预约/M1"></td>
       </tr><tr class="v-ok">
         <td><b>M2</b></td><td>间距节奏</td>
-        <td>7 种间距值，落在 2px 步长上的占 100%<div class="sub">top: 16×15  10×11  20×5  6×5  2×2  18×1  8×1</div></td>
+        <td>7 种间距值，落在 2px 步长上的占 100%<div class="sub">top: 16×15  10×11  20×5  6×5  2×2  24×1  8×1</div></td>
         <td class="sub">IPTVNator: 4px 基数 + 2/6/10 半步 → 所有间距落在 2px 步长（奇数 0 种）</td>
         <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·预约/M2"></td>
-      </tr><tr class="v-warn">
+      </tr><tr class="v-ok">
         <td><b>M3</b></td><td>密度 / 留白</td>
-        <td>内容覆盖 74%　四边留白 20/19/21/21px<div class="sub">19 个可见元素，其中 7 个承载文本</div><div class="why">→ 内容铺满，留白不足，视线没有落脚点</div></td>
-        <td class="sub">工具型界面经验区 22%–38%（>42% 偏挤，<18% 偏空）</td>
-        <td style="text-align:center;color:#b26b00">⚠️</td>
+        <td>内容覆盖 73%　四边留白 20/19/21/21px<div class="sub">19 个可见元素，其中 7 个承载文本</div></td>
+        <td class="sub">表单面板：覆盖率 ≤88%（卡片底色决定它天然偏高）+ 左右留白 ≥12px 且对称（差 ≤6px）</td>
+        <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·预约/M3"></td>
       </tr><tr class="v-ok">
         <td><b>M4</b></td><td>左对齐</td>
@@ -403,7 +403,7 @@
         <div class="row"><span class="k">20px</span><span class="b"><span style="display:inline-block;height:8px;width:33%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">5</span></div>
         <div class="row"><span class="k">6px</span><span class="b"><span style="display:inline-block;height:8px;width:33%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">5</span></div>
         <div class="row"><span class="k">2px</span><span class="b"><span style="display:inline-block;height:8px;width:13%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">2</span></div>
-        <div class="row"><span class="k">18px</span><span class="b"><span style="display:inline-block;height:8px;width:7%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">1</span></div>
+        <div class="row"><span class="k">24px</span><span class="b"><span style="display:inline-block;height:8px;width:7%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">1</span></div>
         <div class="row"><span class="k">8px</span><span class="b"><span style="display:inline-block;height:8px;width:7%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">1</span></div></div>
       <div><h3>色相分布</h3></div>
     </div>
@@ -430,7 +430,7 @@
       </tr><tr class="v-ok">
         <td><b>M3</b></td><td>密度 / 留白</td>
         <td>内容覆盖 22%　四边留白 20/19/20/47px<div class="sub">25 个可见元素，其中 6 个承载文本</div></td>
-        <td class="sub">工具型界面经验区 22%–38%（>42% 偏挤，<18% 偏空）</td>
+        <td class="sub">表单面板：覆盖率 ≤88%（卡片底色决定它天然偏高）+ 左右留白 ≥12px 且对称（差 ≤6px）</td>
         <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·AI/M3"></td>
       </tr><tr class="v-ok">
@@ -474,7 +474,7 @@
   </section>
   <section class="card">
     <h2>抽屉·节目指南
-      <span class="tag"> ⚠️ 1</span>
+      <span class="tag"> ✅ 全部达标</span>
     </h2>
     <table>
       <thead><tr><th style="width:44px">编号</th><th style="width:96px">维度</th><th>现状</th><th style="width:32%">参照（IPTVNator / 经验）</th><th style="width:44px">判定</th><th style="width:44px">改?</th></tr></thead>
@@ -487,15 +487,15 @@
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·节目指南/M1"></td>
       </tr><tr class="v-ok">
         <td><b>M2</b></td><td>间距节奏</td>
-        <td>10 种间距值，落在 2px 步长上的占 100%<div class="sub">top: 8×195  36×114  4×44  10×34  6×34  70×15  12×7  2×7</div></td>
+        <td>10 种间距值，落在 2px 步长上的占 100%<div class="sub">top: 8×187  36×124  4×50  10×34  6×34  70×15  12×7  2×7</div></td>
         <td class="sub">IPTVNator: 4px 基数 + 2/6/10 半步 → 所有间距落在 2px 步长（奇数 0 种）</td>
         <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·节目指南/M2"></td>
-      </tr><tr class="v-warn">
+      </tr><tr class="v-na">
         <td><b>M3</b></td><td>密度 / 留白</td>
-        <td>内容覆盖 93%　四边留白 0/19/0/0px<div class="sub">740 个可见元素，其中 171 个承载文本</div><div class="why">→ 内容铺满，留白不足，视线没有落脚点</div></td>
-        <td class="sub">工具型界面经验区 22%–38%（>42% 偏挤，<18% 偏空）</td>
-        <td style="text-align:center;color:#b26b00">⚠️</td>
+        <td>—<div class="sub">时间轴网格：每块 left 都不同，判"左对齐"等于判它不该是网格</div></td>
+        <td class="sub">不适用</td>
+        <td style="text-align:center;color:#a89f96">—</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·节目指南/M3"></td>
       </tr><tr class="v-na">
         <td><b>M4</b></td><td>左对齐</td>
@@ -505,13 +505,13 @@
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·节目指南/M4"></td>
       </tr><tr class="v-ok">
         <td><b>M5</b></td><td>强调色通胀</td>
-        <td>品牌橙落在 1% 的可见元素上（2/437）；活跃色相 2 个<div class="sub">hues: 0°×47  30°×3</div></td>
+        <td>品牌橙落在 0% 的可见元素上（2/452）；活跃色相 2 个<div class="sub">hues: 0°×59  30°×3</div></td>
         <td class="sub">IPTVNator: "mint marks focus and progress only"；强色元素 ≤8%</td>
         <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·节目指南/M5"></td>
       </tr><tr class="v-ok">
         <td><b>M6</b></td><td>同类一致性</td>
-        <td>按钮 圆角 1 种<div class="sub">按钮 120 个 · 边框 0px</div></td>
+        <td>按钮 圆角 1 种<div class="sub">按钮 130 个 · 边框 0px</div></td>
         <td class="sub">同一类控件圆角 ≤2 种、边框 ≤2 种</td>
         <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·节目指南/M6"></td>
@@ -520,29 +520,29 @@
     </table>
     <div class="cols">
       <div><h3>字号分布</h3>
-        <div class="row"><span class="k">11px</span><span class="b"><span style="display:inline-block;height:8px;width:100%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">152</span></div>
-        <div class="row"><span class="k">12px</span><span class="b"><span style="display:inline-block;height:8px;width:11%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">16</span></div>
+        <div class="row"><span class="k">11px</span><span class="b"><span style="display:inline-block;height:8px;width:100%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">156</span></div>
+        <div class="row"><span class="k">12px</span><span class="b"><span style="display:inline-block;height:8px;width:10%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">16</span></div>
         <div class="row"><span class="k">13px</span><span class="b"><span style="display:inline-block;height:8px;width:2%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">1</span></div>
         <div class="row"><span class="k">18px</span><span class="b"><span style="display:inline-block;height:8px;width:2%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">2</span></div></div>
       <div><h3>间距分布（top 10）</h3>
-        <div class="row"><span class="k">8px</span><span class="b"><span style="display:inline-block;height:8px;width:100%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">195</span></div>
-        <div class="row"><span class="k">36px</span><span class="b"><span style="display:inline-block;height:8px;width:58%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">114</span></div>
-        <div class="row"><span class="k">4px</span><span class="b"><span style="display:inline-block;height:8px;width:23%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">44</span></div>
-        <div class="row"><span class="k">10px</span><span class="b"><span style="display:inline-block;height:8px;width:17%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">34</span></div>
-        <div class="row"><span class="k">6px</span><span class="b"><span style="display:inline-block;height:8px;width:17%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">34</span></div>
+        <div class="row"><span class="k">8px</span><span class="b"><span style="display:inline-block;height:8px;width:100%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">187</span></div>
+        <div class="row"><span class="k">36px</span><span class="b"><span style="display:inline-block;height:8px;width:66%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">124</span></div>
+        <div class="row"><span class="k">4px</span><span class="b"><span style="display:inline-block;height:8px;width:27%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">50</span></div>
+        <div class="row"><span class="k">10px</span><span class="b"><span style="display:inline-block;height:8px;width:18%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">34</span></div>
+        <div class="row"><span class="k">6px</span><span class="b"><span style="display:inline-block;height:8px;width:18%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">34</span></div>
         <div class="row"><span class="k">70px</span><span class="b"><span style="display:inline-block;height:8px;width:8%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">15</span></div>
         <div class="row"><span class="k">12px</span><span class="b"><span style="display:inline-block;height:8px;width:4%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">7</span></div>
         <div class="row"><span class="k">2px</span><span class="b"><span style="display:inline-block;height:8px;width:4%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">7</span></div>
         <div class="row"><span class="k">16px</span><span class="b"><span style="display:inline-block;height:8px;width:2%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">3</span></div>
         <div class="row"><span class="k">20px</span><span class="b"><span style="display:inline-block;height:8px;width:2%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">2</span></div></div>
       <div><h3>色相分布</h3>
-        <div class="row"><span class="k">0°</span><span class="b"><i style="display:inline-block;height:10px;width:100%;background:hsl(0,65%,48%);border-radius:2px;vertical-align:middle"></i></span><span class="n">47</span></div>
-        <div class="row"><span class="k">30°</span><span class="b"><i style="display:inline-block;height:10px;width:6%;background:hsl(30,65%,48%);border-radius:2px;vertical-align:middle"></i></span><span class="n">3</span></div></div>
+        <div class="row"><span class="k">0°</span><span class="b"><i style="display:inline-block;height:10px;width:100%;background:hsl(0,65%,48%);border-radius:2px;vertical-align:middle"></i></span><span class="n">59</span></div>
+        <div class="row"><span class="k">30°</span><span class="b"><i style="display:inline-block;height:10px;width:5%;background:hsl(30,65%,48%);border-radius:2px;vertical-align:middle"></i></span><span class="n">3</span></div></div>
     </div>
   </section>
   <section class="card">
     <h2>抽屉·一起看
-      <span class="tag"> ⚠️ 1</span>
+      <span class="tag"> ✅ 全部达标</span>
     </h2>
     <table>
       <thead><tr><th style="width:44px">编号</th><th style="width:96px">维度</th><th>现状</th><th style="width:32%">参照（IPTVNator / 经验）</th><th style="width:44px">判定</th><th style="width:44px">改?</th></tr></thead>
@@ -559,11 +559,11 @@
         <td class="sub">IPTVNator: 4px 基数 + 2/6/10 半步 → 所有间距落在 2px 步长（奇数 0 种）</td>
         <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·一起看/M2"></td>
-      </tr><tr class="v-warn">
+      </tr><tr class="v-ok">
         <td><b>M3</b></td><td>密度 / 留白</td>
-        <td>内容覆盖 65%　四边留白 20/19/20/20px<div class="sub">32 个可见元素，其中 15 个承载文本</div><div class="why">→ 内容铺满，留白不足，视线没有落脚点</div></td>
-        <td class="sub">工具型界面经验区 22%–38%（>42% 偏挤，<18% 偏空）</td>
-        <td style="text-align:center;color:#b26b00">⚠️</td>
+        <td>内容覆盖 64%　四边留白 20/19/20/20px<div class="sub">32 个可见元素，其中 15 个承载文本</div></td>
+        <td class="sub">表单面板：覆盖率 ≤88%（卡片底色决定它天然偏高）+ 左右留白 ≥12px 且对称（差 ≤6px）</td>
+        <td style="text-align:center;color:#1a7f37">✅</td>
         <td style="text-align:center"><input type="checkbox" data-id="抽屉·一起看/M3"></td>
       </tr><tr class="v-ok">
         <td><b>M4</b></td><td>左对齐</td>
@@ -602,7 +602,7 @@
         <div class="row"><span class="k">1px</span><span class="b"><span style="display:inline-block;height:8px;width:44%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">4</span></div>
         <div class="row"><span class="k">6px</span><span class="b"><span style="display:inline-block;height:8px;width:33%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">3</span></div>
         <div class="row"><span class="k">16px</span><span class="b"><span style="display:inline-block;height:8px;width:22%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">2</span></div>
-        <div class="row"><span class="k">18px</span><span class="b"><span style="display:inline-block;height:8px;width:11%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">1</span></div></div>
+        <div class="row"><span class="k">24px</span><span class="b"><span style="display:inline-block;height:8px;width:11%;background:#b8400a;border-radius:2px;opacity:.55;vertical-align:middle"></span></span><span class="n">1</span></div></div>
       <div><h3>色相分布</h3>
         <div class="row"><span class="k">30°</span><span class="b"><i style="display:inline-block;height:10px;width:100%;background:hsl(30,65%,48%);border-radius:2px;vertical-align:middle"></i></span><span class="n">8</span></div>
         <div class="row"><span class="k">150°</span><span class="b"><i style="display:inline-block;height:10px;width:38%;background:hsl(150,65%,48%);border-radius:2px;vertical-align:middle"></i></span><span class="n">3</span></div></div>

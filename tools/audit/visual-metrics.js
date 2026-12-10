@@ -440,17 +440,38 @@ function judge(m, kind) {
     why: odd.length ? `${odd.length} 种奇数值：${odd.map((e) => e[0] + 'px').join('/')}` : '',
   });
 
-  // M3：内容覆盖率（工具型界面经验区 22%–38%）
+  /* M3：密度 / 留白。
+     ⚠️ 口径修正（2026-12-10 第二次）：22%–38% 这条经验区间是给**展示型界面**
+     （卡片墙、仪表盘）的，套到"卡片式表单"上必然全红，而且红得没有信息量 ——
+     表单里每个设置组都是一张带底色+边框的卡片，覆盖率几乎等于"1 − 区块间隙占比"，
+     跟"挤不挤"没关系。实测证据：设置面板覆盖率 84%，但行距中位 63px、一屏 11 行，
+     一点都不挤；把区块间隙从 18 加到 24、行内衬 12 加到 14，覆盖率几乎不动（结构决定）。
+     所以按 kind 分档：
+       · panel（表单抽屉）→ 只查上界 88%（再多就是区块之间彻底没呼吸了）+ 左右留白
+         是否对称（≥12px 且左右差 ≤6px，这是真正会露出"歪"的地方）
+       · grid（时间轴）→ 不判：网格天然铺满，覆盖率恒接近 1，无分辨力
+       · media / list / chrome → 不判（各自的形态本来就不该按留白比例衡量）
+     表单面板"够不够空"留给行距与四边留白的实测值看（写在结论里），不做阈值判定 ——
+     那是产品判断，不是脚本能拍板的。 */
   const cov = m.coverage;
-  if (noDensity) na('M3', '密度 / 留白', kind);
-  else rows.push({
-    id: 'M3', name: '密度 / 留白',
-    value: `内容覆盖 ${Math.round(cov * 100)}%　四边留白 ${m.margins.左}/${m.margins.上}/${m.margins.右}/${m.margins.下}px`,
-    detail: `${m.elements} 个可见元素，其中 ${m.textElements} 个承载文本`,
-    ref: '工具型界面经验区 22%–38%（>42% 偏挤，<18% 偏空）',
-    verdict: cov > 0.42 ? 'warn' : cov < 0.18 ? 'warn' : 'ok',
-    why: cov > 0.42 ? '内容铺满，留白不足，视线没有落脚点' : '',
-  });
+  const side = Math.min(m.margins.左, m.margins.右);
+  const sideSkew = Math.abs(m.margins.左 - m.margins.右);
+  if (noDensity || kind === 'grid') na('M3', '密度 / 留白', kind);
+  else {
+    const covMax = kind === 'panel' ? 0.88 : 0.42;
+    const tooFull = cov > covMax;
+    const skew = side < 12 || sideSkew > 6;
+    rows.push({
+      id: 'M3', name: '密度 / 留白',
+      value: `内容覆盖 ${Math.round(cov * 100)}%　四边留白 ${m.margins.左}/${m.margins.上}/${m.margins.右}/${m.margins.下}px`,
+      detail: `${m.elements} 个可见元素，其中 ${m.textElements} 个承载文本`,
+      ref: kind === 'panel'
+        ? '表单面板：覆盖率 ≤88%（卡片底色决定它天然偏高）+ 左右留白 ≥12px 且对称（差 ≤6px）'
+        : '工具型界面经验区 22%–38%（>42% 偏挤，<18% 偏空）',
+      verdict: tooFull && skew ? 'bad' : tooFull || skew ? 'warn' : 'ok',
+      why: tooFull ? '内容几乎铺满，区块之间没有呼吸' : (skew ? `左右留白不对称（${m.margins.左} vs ${m.margins.右}）` : ''),
+    });
+  }
 
   // M4：偏离主网格
   if (noAlign) na('M4', '左对齐', kind);

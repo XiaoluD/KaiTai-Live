@@ -32,7 +32,7 @@
         <div class="section-label">任务列表</div>
         <div class="rec-empty" id="notifBanner" hidden style="text-align:left;line-height:1.7"></div>
         <input id="recSearch" aria-label="搜索录制任务" class="src-input" type="text" autocomplete="off"
-               placeholder="搜索历史录制（节目标题 / 频道名）" style="width:100%">
+               placeholder="搜索历史录制（节目标题 / 频道名）">
         <div class="rec-list" id="recList" style="margin-top:8px"></div>
         <div class="rec-empty" id="recEmpty">还没有录制任务。<br>在节目单里点「录」即可创建，或点下方立即录制。</div>
       </div>
