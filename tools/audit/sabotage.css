@@ -1,0 +1,11 @@
+/* 体检自检夹具：故意违例，用来证明「尺子还能量出红」。
+   用法：node tools/audit/visual-metrics.js --deep --inject tools/audit/sabotage.css
+   实测结果：抽屉·设置的 M1 / M2 / M5 变 BAD，M4 变 WARN（7 簇）。
+   指标改过口径就重跑一次这个 —— 不会变红的指标等于没有指标。
+
+   M6 不在这里造：它的「红」有真实数据背书 —— 修「无形按钮」之前，侧栏真实报过
+   「按钮 圆角 3 种」WARN，第三种来自卡片里 ☆ 的 0px（画在空气上的圆角）。 */
+.settings-title { font-size: 14px !important; }                      /* M1：抹掉标题档 */
+.settings .row { gap: 7px !important; margin-top: 3px !important; }   /* M2：混进奇数间距 */
+.settings .row-label { margin-left: 5px !important; }                 /* M4：左列整体偏移 */
+.settings .row-label { color: #b8400a !important; }                   /* M5：品牌橙铺到每个行标题 */

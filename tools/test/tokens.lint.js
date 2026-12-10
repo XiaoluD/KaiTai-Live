@@ -25,7 +25,11 @@ const FILES = [
 const SOURCES = FILES.map((f) => ({ ...f, css: fs.readFileSync(path.join(ROOT, f.rel), 'utf8') }));
 
 /* DESIGN.md 规范档位（步2 扩 token 后引用应逐步换成 var，数字档位是最后防线） */
-const FS_OK = new Set([11, 12, 13, 14, 15, 17]);          // typography 六档
+/* typography 八档（2026-12-10 加 18/22）：
+   11/12/13/14/15 是 UI 密档（每 1px 一档，用于正文、标签、元信息），
+   18/22 是**标题档**——加它们的原因见 DESIGN.md Typography：
+   全站最大字号只有 17 时，任何元素之间最多差 2px，视觉上等于没有层级。 */
+const FS_OK = new Set([11, 12, 13, 14, 15, 17, 18, 22]);   // typography 八档
 const RADIUS_OK = new Set([10, 14, 16]);                   // button/card/player（pill=999/50% 另行豁免）
 const DUR_MAX_MS = 180;                                    // 组件规则 6：120–180ms
 
@@ -108,7 +112,7 @@ for (const { file, line, text } of lines) {
 const checks = [
   ['undefinedVar', '未定义 var(--x)（P0 硬卡）', undefVar],
   ['rawHex', '区外裸 hex', rawHex],
-  ['offScaleFont', '档外 font-size（规范 11/12/13/14/15/17）', offFont],
+  ['offScaleFont', '档外 font-size（规范 11/12/13/14/15/17/18/22）', offFont],
   ['offScaleRadius', '档外 border-radius（规范 10/14/16）', offRadius],
   ['overlongDur', '超限动效（>180ms）', overDur],
 ];
