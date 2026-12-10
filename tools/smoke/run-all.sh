@@ -40,6 +40,10 @@ node tools/smoke/drawers-shape.js "$BASE" || FAIL=1
 # P7：六面快照都在 1440×900 采，@media 里的规则一条都没进闸门。这条按五档宽度比布局几何。
 echo "== smoke/responsive.js（五档宽度布局几何：1440/1080/960/700/390）"
 node tools/smoke/responsive.js "$BASE" || FAIL=1
+# 键盘焦点环：唯一「鼠标用户一辈子看不见、改了也不在截图里露出」的状态，
+# 所以只能用 Tab 真走一遍（含六个抽屉，抽屉里控件最多）。
+echo "== smoke/focus-ring.js --deep（焦点环：每个可聚焦元素都要有品牌色 2px 环且不被裁）"
+node tools/smoke/focus-ring.js --deep "$BASE" || FAIL=1
 echo "== smoke/perf.js"
 node tools/smoke/perf.js "$BASE" || true   # 只记录不卡门禁
 

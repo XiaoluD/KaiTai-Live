@@ -522,10 +522,11 @@ body.touch .chan { min-height: 48px; }
   cursor: pointer;
   transition: background .15s, color .15s, transform .1s;
 }
+/* 音量按钮的焦点环原来单写在这里（2px 品牌色 / offset 1px），已由文件末尾那条
+   `:where(:focus-visible)` 全站规则接管（同色同宽，offset 统一成 2px），删掉免留两份。 */
 #volico svg { display: block; }
 #volico:hover { background: rgba(127,127,127,.16); }
 #volico:active { transform: scale(.9); }
-#volico:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
 .volwrap.muted #volico { color: var(--color-brand); }
 html.native #watchBar,
 html.native .nowbar { position: relative; z-index: 1; }
@@ -670,6 +671,11 @@ body.ios .volwrap { display: none; }
   width: 520px;
   max-height: 78vh;
   overflow-y: auto;
+  /* 键盘 Tab 到列表靠下的控件时，浏览器只滚「刚好露出来」的那一点，控件底边贴着
+     面板下沿（实测设置面板里的「立即更新」按钮距边缘 0.5px），外扩 2px 的焦点环
+     就被切掉 3.5px。scroll-padding 让焦点滚动留出 6px —— 这正是它存在的用途，
+     而且不改变布局（只影响滚动落点）。 */
+  scroll-padding: 6px;
   background: var(--color-bg);
   border-radius: 16px;
   box-shadow: 0 30px 80px rgba(0,0,0,.28), 0 2px 8px rgba(0,0,0,.10);
@@ -1890,6 +1896,31 @@ body.touch .btn:active { transform: scale(.96); }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
+
+/* ---------- 键盘焦点环（全站统一；2026-12-10 界面优化 2） ----------
+ * 现状：除了四处特别写过的地方，其余可聚焦元素全靠浏览器默认，实测是 Chrome 的
+ * 系统焦点蓝（#005FCC 一族，还会按背景亮度自调 —— #retry 是 66,136,217、#watchBtn
+ * 是 12,68,133），1px 的细线放在品牌橙的界面里既看不清也不像这套设计的一部分。
+ * 这里统一成品牌色 2px 环 + 2px 间隙。
+ *
+ * 为什么套 `:where()` 把特异性压到 0：下面这三处输入框已经自己画了焦点态，必须让它们赢 ——
+ *   · `.top-search`  outline:none，焦点态是外层 .top-search-wrap:focus-within 的
+ *                  品牌边框 + 图标变色（搜索胶囊的形状由外层负责）
+ *   · `.src-input`  品牌边框 + 3px 品牌软色环
+ *   · `#authInput`  品牌边框
+ * 同一个控件上同时出现「外层胶囊变色 + 一圈外框」是比没有焦点环更糟的结果。
+ *
+ * 2px offset 的用意：环与控件之间露出父背景。品牌色按钮（.ec-btn.book / .seg.on）
+ * 上只画一圈品牌色环等于没画 —— 同色相邻是焦点环最经典的失效场景，这道间隙负责分开。
+ */
+:where(:focus-visible) { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+
+/* 侧栏这两个滚动列表里的行是**贴着容器左缘**的（.groups 连左右 padding 都没有，
+   .chans 只有 2px），外扩 2px 的环会被容器裁掉——实测 .gitem 被裁 4px、.chan 被裁 2px，
+   画出来只剩「⌐」形。这类贴边元素改成**内缩**环（offset -2px）：环落在自己的背景上，
+   不会被裁，也不会压到相邻行上显得脏。 */
+.groups :where(:focus-visible),
+.chans :where(:focus-visible) { outline-offset: -2px; }
 
 body {
   background: var(--color-bg);
