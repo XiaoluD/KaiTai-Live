@@ -53,7 +53,13 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 1. `mac-app/main.swift` 的 `buildMenu` 加 `menuItem("…", action: "命令名")`
 2. 实现该动作的功能文件里 `cmds.on('命令名', 处理函数)`
 
-第 3 步只在实际要绑定全局快捷键时才需要：`cmdShortcut` 表加 `(keyCode, shift)` 映射。
+第 3 步只在实际要绑定全局快捷键时才需要：`cmdKeys` 表加一行（`code` / `chars` / `shift` / `control` / `act`）。
+
+**`cmdKeys` 是 ⌘ 快捷键的唯一清单**（2026-12-10 起）：`cmdShortcut` 查它、真机自检也遍历它，
+所以「表里有、自检没覆盖」这种裂缝不会再出现。此前是手写 switch + 自检手抄 12 条用例，
+结果 19 条里有 7 条（⇧⌘A / ⇧⌘W / ⇧⌘B / ⇧⌘G / ⇧⌘P / ⇧⌘T / ⌃⌘F）从未被真机验过 ——
+文档里那句「⇧⌘A / ⇧⌘W 到不了 App」就靠这个裂缝活了一个月。
+有副作用的动作（重新载入 / 在浏览器打开 / 全屏）标 `skipInTest`，自检跳过但要打一行说明。
 
 入口文件 `web/js/15-menu.js` 只有一个 `cmds.run(action)`，**不认识任何具体模块**，
 所以加菜单项不再需要改入口。命令表在 `web/js/05-bus.js` 的 `cmds`：
@@ -66,6 +72,7 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 
 - `node tools/test/menu-wiring.js`：静态比对 `main.swift` 的 action 与 `cmds.on` 登记（当前 34 ↔ 34 一一对应）
 - `IPTV_MENU_ACT=1 ./mac-app/build/开台直播.app/Contents/MacOS/KaiTai`：真的按菜单路径触发音量+/收藏/设置，判定标准是**网页状态真的变了**
+- `IPTV_HOTKEY_TEST=1 …`：整张 ⌘ 表逐条投递 + Esc 三态（没在输入 / 正在输入 / 焦点被抢走），自动判通过数（见 validation-map §2.4b）
 
 ## 四、构建与发布
 

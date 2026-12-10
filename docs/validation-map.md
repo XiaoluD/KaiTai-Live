@@ -27,7 +27,7 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 | 一起看 watch | §2.3 双端链路 9 断言 + §2.7 音视频链路 6 断言 | 依赖服务端端点存活（ECS 自建 `curl http://101.132.78.110:7882/healthz`，或 Worker `https://…workers.dev`） |
 | 央视频中继 / 播放失败处理 | §2.1 + §2.8 中继失败自愈 5 断言 | 原生侧重编译后手检一次真实频道 |
 | 抽屉（新增/改动） | §2.2 + 手检：打开时 mpv 画面层收起、关闭恢复 | 抽屉同构见 docs/ui-contract.md |
-| 快捷键 / 菜单 | `IPTV_MENU_ACT=1` 自检（§2.4） | 三步法缺一即静默失效（docs/architecture.md §3） |
+| 快捷键 / 菜单 | `IPTV_MENU_ACT=1` 自检（§2.4）+ **§2.4b 键盘自检（⌘ 全表 + Esc 三态）** | 三步法缺一即静默失效（docs/architecture.md §3）；加键只改 `cmdKeys` + `buildMenu` 两处，自检自动覆盖 |
 | 源/收藏/EPG 逻辑（30/32/33/34 domain、31/35/36 UI） | §2.5 分层契约 + §2.6 事件链路 | 越层调用 `render*` 会被静态测试直接拦下 |
 | 新增/改菜单项 | §2.5 `menu-wiring.js` + `IPTV_MENU_ACT=1` 端到端 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
 | 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 闸门是「双向依赖 = 0 对」，出现任何一对都会红 |
@@ -84,6 +84,37 @@ IPTV_MENU_ACT=1 /Applications/开台直播.app/Contents/MacOS/KaiTai
 ```
 
 判定标准：网页状态真的变了（不是菜单能点）。
+
+### 2.4b 键盘自检（App 内，⌘ 全表 + Esc 三态）
+
+```bash
+IPTV_HOTKEY_TEST=1 ./mac-app/build/开台直播.app/Contents/MacOS/KaiTai
+```
+
+不需要人工配合，也不需要辅助功能权限：自检用 `NSApp.postEvent` 把合成的键事件塞进**真实事件队列**，
+路径与真人按键一致（本地监视器 → 菜单 performKeyEquivalent → 响应链）。输出形如：
+
+```
+热键自检 通过 W key=13 mask=1179648 期望=watch 实得=watch
+热键自检 ⌘ 段: 16/16 通过
+Esc 自检 空白焦点: 抽屉已关（webIsEditing=false）
+Esc 自检 输入框焦点: 抽屉已关（webIsEditing=true）
+Esc 自检 焦点被抢走: 抽屉已关（webIsEditing=true）
+热键自检总结: 全绿
+```
+
+- **⌘ 段覆盖 `cmdKeys` 全表**（19 条，跳过 3 条有副作用的：重新载入 / 在浏览器打开 / 全屏）。
+  判定是 `runShortcutAction` 记下的动作名 vs 期望值，**不是人读日志**。
+  2026-12-10 之前这里是手抄的 12 条，⇧⌘A / ⇧⌘W / ⇧⌘B / ⇧⌘G / ⇧⌘P / ⇧⌘T / ⌃⌘F 七条从未被验过。
+- **Esc 段必须三轮全绿**，对应 Esc 在 App 里的三种处境（少一轮就会出现「假绿」）：
+  1. 没在输入（`webIsEditing=false`）→ 监视器吞掉事件，走 `window.__kaitaiKey('Escape')`；
+  2. 正在输入（`=true`）→ 监视器放行，事件进 webview 走 `document` keydown；
+  3. 正在输入但 first responder 被抢走 → 监视器放行**之前**先 `takeWebFocus()` 把焦点交回网页。
+  第 3 轮是唯一能抓住「Esc 关不掉面板」的闸门：把 `takeWebFocus()` 注释掉，它立刻红
+  （实测 `焦点还在——Esc 没关掉`），另外两轮照样绿。
+- 想确认「按键到底有没有进 App」：正常使用中按一次 ⌘ 组合，日志里有
+  `⌘ 键无人认领: key=… chars=…` ＝ 事件到了但表里没有；**没有这一行 ＝ 事件根本没进来**
+  （App 不是前台窗口，或被系统/输入法吃了）。
 
 ### 2.5 纯函数单测（node --test，秒级，不用起 App）
 
@@ -434,6 +465,21 @@ node tools/smoke/ysp-retry.js
 6. 双 tag → CI 绿 → release 资产核对 → `gh release edit <tag> --latest` 确认
 
 ## 3. 已知坑位（验证时要特别盯的）
+
+- **⚠️「快捷键到不了 App」先分清三种情况（2026-12-10）**：同一个抱怨背后至少三种成因，处理方式完全不同——
+  ① **事件根本没进 App**：App 不是前台窗口（自动化脚本按键时最容易踩，键全给了前台那个程序）。
+  日志里不会有 `⌘ 键无人认领` 这一行。
+  ② **事件到了但表里没有**：有那一行，加 `cmdKeys` 即可。
+  ③ **事件到了、命令也执行了，但业务层拒绝**：⇧⌘W 就是这一类 —— 本机没填「一起看服务地址」时
+  `openWatchDrawer` 只飘一条 4 秒 toast 就返回，看起来和「按键失灵」一模一样。
+  已改成「打开设置并聚焦输入框」，并给 `tools/smoke/buttons.js` 加了断言。
+  **判据：先看日志有没有那一行，再谈改代码。**
+- **合成的键事件能验链路，不能验物理键盘**：`NSApp.postEvent` 走的是真实事件队列，足以证明
+  「监视器收不收、动作跑不跑」；但输入法与键盘布局在更前面，真人不灵而自检全绿时，
+  要往 IME / 前台窗口 / 系统快捷键（被别的 App 抢）三个方向查，别反复改拦截表。
+- **`webIsEditing` 会卡在 true**：它由网页 `focusin`/`focusout` 上报。Vue 重绘把正在聚焦的元素换掉时
+  `focusout` 不会触发 → `webIsEditing` 一直是 true → 裸键全被「放行」给网页。
+  放行前必须确保 first responder 真是 webview（`takeWebFocus()`），否则事件落进窗口黑洞。
 
 - **build.sh 管道吞退出码**：`| grep` 后 grep 匹配 error 也返回 0 → 必须核对产物 mtime
 - **⚠️ 本地构建版本号陷阱（2026-12-07 踩了两小时）**：`APP_VERSION` 不显式传就取 `git describe`

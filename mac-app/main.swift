@@ -676,6 +676,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var keyMonitor: Any?
     /// 最近一次由菜单触发的动作名，只给热键自检用（区分「菜单没绑对」和「事件被抢走」）
     private var lastMenuAction = ""
+    /// 最近一次由 ⌘ 拦截层触发的动作名，只给热键自检用（runShortcutAction 写、自检读）
+    private var lastShortcutAction = ""
     private var hotkeyTestDone = false
     /// 网页上报的设置状态（主题 / 密度 / 只看收藏 / 恢复上次频道 / 硬解），用于菜单打勾
     private var uiState: [String: Any] = [:]
@@ -1330,64 +1332,129 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
-    /// 热键自检（2026-11-30）：用户在界面上反馈「含 ⌘ 的菜单快捷键不生效」。
-    /// 用 NSApp.postEvent 把合成的 ⌘ 事件塞进真实事件队列 —— 这样会依次经过
+    /// 热键自检（2026-11-30 建，2026-12-10 扩成全表 + 加 Esc 相位）。
+    /// 用 NSApp.postEvent 把合成的键事件塞进真实事件队列 —— 这样会依次经过
     /// 本地监视器（installKeyFallback）→ 菜单 performKeyEquivalent → 响应链，
     /// 和真人按键的路径基本一致（而且不需要辅助功能权限）。
-    /// 判定方式：看日志里 「快捷键拦截: <动作>」 是否按投递顺序一条条出现。
+    ///
+    /// 判定不再靠人读日志：runShortcutAction 把动作名写进 lastShortcutAction，
+    /// 每条投递后隔一拍比对「期望 vs 实得」，最后打一行通过数。
+    /// 收录范围 = cmdKeys 全表，加键自动进闸门。
     private func runHotkeyTest() {
-        // (字符, shift, control, keyCode, 期望动作)
-        let cases: [(String, Bool, Bool, UInt16, String)] = [
-            ("p", false, false, 35, "pause"),
-            ("R", true, false, 15, "retry"),
-            ("D", true, false, 2, "fav"),
-            ("=", false, false, 24, "volup"),
-            ("-", false, false, 27, "voldown"),
-            ("C", true, false, 8, "copy"),
-            ("O", true, false, 31, "openbrowser"),
-            ("F", false, false, 3, "search"),
-            ("U", false, false, 32, "checkupd"),
-            ("U", true, false, 32, "update"),
-            (",", false, false, 43, "settings"),
-            ("f", false, true, 3, "fullscreen"),
-        ]
-        NSLog("[IPTV] 热键自检开始（窗口 #%ld, key=%@）",
-              window?.windowNumber ?? -1, window?.isKeyWindow == true ? "yes" : "no")
-        for (i, c) in cases.enumerated() {
-            let (ch, shift, ctl, code, expect) = c
-            var mods: NSEvent.ModifierFlags = [.command]
-            if shift { mods.insert(.shift) }
-            if ctl { mods.insert(.control) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 * Double(i + 1)) { [weak self] in
-                guard let self, let win = self.window else { return }
-                // 真机按键的 charactersIgnoringModifiers 带 Shift 的大写形态
-                guard let ev = NSEvent.keyEvent(
-                    with: .keyDown, location: .zero, modifierFlags: mods,
-                    timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: win.windowNumber, context: nil,
-                    characters: ch, charactersIgnoringModifiers: ch,
-                    isARepeat: false, keyCode: code) else { return }
-                self.lastMenuAction = ""
-                NSApp.postEvent(ev, atStart: false)
-                NSLog("[IPTV] 热键自检 投递 %@ key=%u mask=%lu 期望动作=%@",
-                      ch, code, mods.rawValue, expect)
+        let cases = Self.cmdKeys.filter { !$0.skipInTest }
+        NSLog("[IPTV] 热键自检开始（窗口 #%ld, key=%@, ⌘ 表 %ld 条，其中跳过副作用 %ld 条）",
+              window?.windowNumber ?? -1, window?.isKeyWindow == true ? "yes" : "no",
+              Self.cmdKeys.count, Self.cmdKeys.count - cases.count)
+
+        var fails: [String] = []
+        var idx = 0
+
+        func postCase() {
+            guard idx < cases.count else {
+                NSLog("[IPTV] 热键自检 ⌘ 段: %ld/%ld 通过%@",
+                      cases.count - fails.count, cases.count,
+                      fails.isEmpty ? "" : "，失败: " + fails.joined(separator: " / "))
+                self.runEscPhase { escFails in
+                    let all = fails + escFails
+                    NSLog("[IPTV] 热键自检总结: %@", all.isEmpty ? "全绿" : "失败 " + all.joined(separator: " / "))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NSApp.terminate(nil) }
+                }
+                return
+            }
+            let k = cases[idx]
+            idx += 1
+            lastShortcutAction = ""
+            postKey(code: k.code, chars: k.chars, flags: k.modifiers)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                let got = self.lastShortcutAction
+                let ok = got == k.act
+                if !ok {
+                    fails.append("\(k.chars)(\(k.code)) 期望 \(k.act) 实得 \(got.isEmpty ? "无" : got)")
+                }
+                NSLog("[IPTV] 热键自检 %@ %@ key=%u mask=%lu 期望=%@ 实得=%@",
+                      ok ? "通过" : "失败", k.chars, k.code, k.modifiers.rawValue,
+                      k.act, got.isEmpty ? "（无，事件没人接）" : got)
+                postCase()
             }
         }
-        let wait = 0.4 * Double(cases.count) + 2.0
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-            // 收尾：确认网页侧还活着、⌘F 之后焦点确实落在搜索框
-            // toast 有字说明 ⇧⌘D 真的执行到了 favCurrent（不是「派发了但网页没反应」）
-            self?.webView?.evaluateJavaScript(
-                "JSON.stringify({act:document.activeElement&&document.activeElement.id," +
-                "toast:(document.getElementById('toast')||{}).textContent||''," +
-                "menu:typeof window.__kaitaiMenu,key:typeof window.__kaitaiKey})") { r, _ in
-                NSLog("[IPTV] 热键自检 收尾: %@", String(describing: r))
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    NSLog("[IPTV] 热键自检结束，退出")
-                    NSApp.terminate(nil)
+        postCase()
+    }
+
+    /// Esc 相位（2026-12-10）：设置面板开着时投递一次**裸 Esc**，看抽屉是否真的关掉。
+    /// Esc 在 App 里有两条路，两条都必须能关：
+    ///   ① 焦点不在输入框 → 本地监视器吞掉事件，走 window.__kaitaiKey('Escape')
+    ///   ② 焦点在输入框（webIsEditing=true）→ 监视器放行，事件进 webview 走 document keydown
+    /// 用户报的「App 里 Esc 关不掉设置面板、浏览器里正常」就落在这一段，
+    /// 而浏览器没有原生监视器，所以浏览器正常这件事本身不能证明网页逻辑没问题。
+    private func runEscPhase(_ done: @escaping ([String]) -> Void) {
+        var fails: [String] = []
+        let hiddenJS = "String((document.getElementById('settingsScrim')||{}).hidden)"
+
+        func round(_ name: String, focusJS: String,
+                   preEsc: (() -> Void)? = nil, next: @escaping () -> Void) {
+            self.js("window.hideAllDrawers && window.hideAllDrawers();"
+                    + "window.__kaitaiMenu && window.__kaitaiMenu('settings');" + focusJS) { _ in
+                self.js(hiddenJS) { r in
+                    guard (r as? String) == "false" else {
+                        fails.append("\(name): 设置面板没打开（后续 Esc 无从判断）")
+                        NSLog("[IPTV] Esc 自检 %@: 设置面板没打开，跳过", name)
+                        return next()
+                    }
+                    preEsc?()          // 摆好现场再按键（比如把 first responder 抢走）
+                    self.postKey(code: 53, chars: "\u{1b}", flags: [])
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                        self.js(hiddenJS) { r2 in
+                            let closed = (r2 as? String) == "true"
+                            NSLog("[IPTV] Esc 自检 %@: %@（webIsEditing=%@）",
+                                  name, closed ? "抽屉已关" : "抽屉还在——Esc 没关掉",
+                                  self.webIsEditing ? "true" : "false")
+                            if !closed { fails.append("\(name): Esc 没关掉设置面板") }
+                            next()
+                        }
+                    }
                 }
             }
         }
+
+        // 轮次 1 必须先把焦点从输入框里赶出来，否则测的还是轮次 2 那条路：
+        // ⌘F / ⇧⌘A 之类会把焦点留在搜索框或输入框里，webIsEditing 一直是 true，
+        // 「监视器吞掉事件」这条路就永远没被跑到过（第一版就这么假绿了一轮）。
+        round("空白焦点", focusJS: "if (document.activeElement) document.activeElement.blur();") {
+            round("输入框焦点", focusJS: "document.getElementById('q').focus();") {
+                /* 轮次 3（2026-12-10 补的一脚）：网页说自己在输入，但 first responder
+                   被拿走了（这里还原成窗口本身）。监视器原来直接 `return ev` 放行，
+                   事件就落进窗口 → 没人处理 → Esc 消失。
+                   修法见 takeWebFocus()：放行前先把焦点交回网页。
+                   去掉那一脚，这一轮必然红 —— 它就是那条「Esc 关不掉」的闸门。 */
+                round("焦点被抢走", focusJS: "document.getElementById('q').focus();",
+                      preEsc: { self.window?.makeFirstResponder(nil) }) {
+                    done(fails)
+                }
+            }
+        }
+    }
+
+    /// 自检专用：跑一段 JS，等网页把这一帧画完再回调（抽屉过渡 180ms，0.45s 足够）
+    private func js(_ code: String, then: @escaping (Any?) -> Void) {
+        webView?.evaluateJavaScript(code) { r, err in
+            if let err { NSLog("[IPTV] 自检 JS 失败: %@", err.localizedDescription) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { then(r) }
+        }
+    }
+
+    /// 自检专用：把一次按键塞进真实事件队列，走和真人按键同一条路
+    private func postKey(code: UInt16, chars: String, flags: NSEvent.ModifierFlags) {
+        guard let win = window,
+              let ev = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: win.windowNumber, context: nil,
+                characters: chars, charactersIgnoringModifiers: chars,
+                isARepeat: false, keyCode: code) else {
+            NSLog("[IPTV] 自检造事件失败 key=%u", code)
+            return
+        }
+        NSApp.postEvent(ev, atStart: false)
     }
 
     /// 从别的 App 切回来时，焦点可能停在窗口本身而不是网页上，
@@ -1396,6 +1463,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func windowDidBecomeKey(_ notification: Notification) {
         guard let w = notification.object as? NSWindow,
               let wv = webView, w.firstResponder === w else { return }
+        w.makeFirstResponder(wv)
+    }
+
+    /// 把键盘焦点交回网页。只在「网页明确说自己正在输入」时调用 —— 那种时刻
+    /// 任何落在别处的焦点都是错的（窗口本身和顶栏拖动条都没有输入能力）。
+    private func takeWebFocus() {
+        guard let w = window, let wv = webView, w.firstResponder !== wv else { return }
         w.makeFirstResponder(wv)
     }
 
@@ -1415,14 +1489,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             //    ⌘F/⌘= 这类，菜单那条路太不可控。这里统一在进程内拦截：
             //    精确匹配 keyCode + 修饰键 → 直接走网页已有的 window.__kaitaiMenu。
             if ev.modifierFlags.contains(.command) {
-                guard let act = Self.cmdShortcut(for: ev) else { return ev }
+                guard let act = Self.cmdShortcut(for: ev) else {
+                    // 诊断（2026-12-10）：「快捷键到不了 App」这类反馈以前只能靠人肉复现。
+                    // 日志里这两行的区别就是答案 ——
+                    //   有这一行 = 事件确实进了 App，只是表里没这个组合（该加键）
+                    //   没这一行 = 事件根本没进来（App 不是前台窗口 / 被系统或输入法吃了）
+                    NSLog("[IPTV] ⌘ 键无人认领: key=%u chars=%@ mask=%lu",
+                          ev.keyCode, ev.charactersIgnoringModifiers ?? "nil",
+                          ev.modifierFlags.rawValue)
+                    return ev
+                }
                 self.runShortcutAction(act)
                 return nil
             }
 
             // ② 裸键（空格 / 方向键 / 数字 / f m r e）。
             //    搜索框在输入时必须全部放行，否则拼音的字母键会被当快捷键吞掉。
-            guard !self.webIsEditing else { return ev }
+            guard !self.webIsEditing else {
+                /* 放行之前先确认键盘焦点真的落在网页上（2026-12-10）。
+                   这条 return ev 一直隐含一个假设：「网页说自己正在输入 ⇒ 它一定是
+                   first responder」。假设一旦不成立，事件就被丢进黑洞 ——
+                   焦点停在窗口本身或顶栏拖动条、而 webIsEditing 又是 true 时
+                   （focusout 在元素被 Vue 重绘替换掉时不会触发，会卡在 true），
+                   用户看到的就是「App 里 Esc 关不掉设置面板」。
+                   这里补一脚：网页敢说自己正在输入，keydown 的落点就该是它。 */
+                self.takeWebFocus()
+                return ev
+            }
             guard let key = Self.shortcutKey(for: ev.keyCode) else { return ev }
             self.webView?.evaluateJavaScript(
                 "window.__kaitaiKey && window.__kaitaiKey('\(key)');", completionHandler: nil)
@@ -1430,46 +1523,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
+    /// ⌘ 组合键**唯一清单**：拦截层（cmdShortcut）与自检（runHotkeyTest）都从这张表取，
+    /// 不再一处手写 switch、另一处手抄用例。
+    ///
+    /// 为什么要合并（2026-12-10）：自检原先手抄了 12 条用例，而拦截表有 19 条 ——
+    /// ⇧⌘A / ⇧⌘W / ⇧⌘B / ⇧⌘G / ⇧⌘P / ⇧⌘T / ⌃⌘F 七条从没被真机验过，
+    /// 于是「⇧⌘A / ⇧⌘W 到不了 App」这种说法在文档里躺了一个月也没人去证伪。
+    ///
+    /// chars 是真机按键的 charactersIgnoringModifiers（带 Shift 的字母打印为大写），
+    /// 自检造事件时照抄；skipInTest 的是会改全局状态、跑一次就回不来的动作。
+    struct CmdKey {
+        let code: UInt16
+        let chars: String
+        let shift: Bool
+        let control: Bool
+        let act: String
+        var skipInTest = false
+
+        var modifiers: NSEvent.ModifierFlags {
+            var m: NSEvent.ModifierFlags = [.command]
+            if shift { m.insert(.shift) }
+            if control { m.insert(.control) }
+            return m
+        }
+    }
+
+    static let cmdKeys: [CmdKey] = [
+        .init(code: 35, chars: "p", shift: false, control: false, act: "pause"),        // ⌘P 暂停/继续
+        .init(code: 35, chars: "P", shift: true, control: false, act: "pip"),          // ⇧⌘P 画中画
+        .init(code: 15, chars: "r", shift: false, control: false, act: "reload", skipInTest: true), // ⌘R
+        .init(code: 15, chars: "R", shift: true, control: false, act: "retry"),        // ⇧⌘R 重试
+        .init(code: 2, chars: "D", shift: true, control: false, act: "fav"),           // ⇧⌘D 收藏
+        .init(code: 24, chars: "=", shift: false, control: false, act: "volup"),       // ⌘= 音量+
+        .init(code: 27, chars: "-", shift: false, control: false, act: "voldown"),     // ⌘- 音量−
+        .init(code: 8, chars: "C", shift: true, control: false, act: "copy"),          // ⇧⌘C 复制直链
+        .init(code: 3, chars: "f", shift: false, control: false, act: "search"),       // ⌘F 搜索
+        .init(code: 32, chars: "u", shift: false, control: false, act: "checkupd"),    // ⌘U 检查更新
+        .init(code: 32, chars: "U", shift: true, control: false, act: "update"),       // ⇧⌘U 更新清单
+        .init(code: 43, chars: ",", shift: false, control: false, act: "settings"),    // ⌘, 设置
+        // 打开系统浏览器：自检里跑一次就会把 Safari/Chrome 拽到前台，跳过
+        .init(code: 31, chars: "O", shift: true, control: false, act: "openbrowser", skipInTest: true),
+        .init(code: 17, chars: "T", shift: true, control: false, act: "rec"),          // ⇧⌘T 录制任务
+        .init(code: 0, chars: "A", shift: true, control: false, act: "ai"),            // ⇧⌘A AI 管家
+        .init(code: 11, chars: "B", shift: true, control: false, act: "book"),         // ⇧⌘B 预约
+        .init(code: 13, chars: "W", shift: true, control: false, act: "watch"),        // ⇧⌘W 一起看
+        .init(code: 7, chars: "G", shift: true, control: false, act: "epggrid"),       // ⇧⌘G 节目指南
+        .init(code: 3, chars: "f", shift: false, control: true, act: "fullscreen", skipInTest: true), // ⌃⌘F
+    ]
+
     /// ⌘ 组合键 → 动作名。只认精确的修饰键组合，其余（⌘Q / ⌘H / ⌘C / ⌘V / ⌘A …）一律放行，
     /// 免得把系统与输入框行为一起改坏。
     ///
     /// ⚠️ 这张表是「真机上唯一生效的 ⌘ 快捷键来源」：菜单里的 keyEquivalent 只负责在菜单上
-    /// 显示提示，实际按键走这里（原因见 installKeyFallback 的注释）。加键时三处要一起改：
-    /// ① 这张表 ② buildMenu 里对应的 menuItem(key:) ③ web/index.html 的快捷键说明。
+    /// 显示提示，实际按键走这里（原因见 installKeyFallback 的注释）。加键时两处要一起改：
+    /// ① cmdKeys ② buildMenu 里对应的 menuItem(key:)，外加 ③ web/index.html 的快捷键说明。
+    /// 自检会自动覆盖 ①，不用再单独补用例。
     private static func cmdShortcut(for ev: NSEvent) -> String? {
         let m = ev.modifierFlags.intersection([.command, .shift, .option, .control])
         guard m.contains(.command), !m.contains(.option) else { return nil }
-        let shift = m.contains(.shift)
-        if m.contains(.control) {
-            // ⌃⌘F 全屏
-            return (ev.keyCode == 3 && !shift) ? "fullscreen" : nil
-        }
-        switch (ev.keyCode, shift) {
-        case (35, false): return "pause"        // ⌘P
-        case (35, true): return "pip"           // ⇧⌘P 画中画
-        case (15, false): return "reload"       // ⌘R
-        case (15, true): return "retry"         // ⇧⌘R
-        case (2, true): return "fav"            // ⇧⌘D
-        case (24, false): return "volup"        // ⌘=
-        case (27, false): return "voldown"      // ⌘-
-        case (8, true): return "copy"           // ⇧⌘C
-        case (3, false): return "search"        // ⌘F
-        case (32, false): return "checkupd"     // ⌘U
-        case (32, true): return "update"        // ⇧⌘U
-        case (43, false): return "settings"     // ⌘,
-        case (31, true): return "openbrowser"   // ⇧⌘O
-        case (17, true): return "rec"           // ⇧⌘T 录制任务
-        case (0, true): return "ai"             // ⇧⌘A AI 节目管家
-        case (11, true): return "book"          // ⇧⌘B 预约节目
-        case (13, true): return "watch"         // ⇧⌘W 一起看
-        case (7, true): return "epggrid"        // ⇧⌘G 节目指南（多频道时间轴）
-        default: return nil
-        }
+        let shift = m.contains(.shift), ctl = m.contains(.control)
+        return cmdKeys.first { $0.code == ev.keyCode && $0.shift == shift && $0.control == ctl }?.act
     }
 
     /// 执行一个动作名：大部分直接转给网页的 __kaitaiMenu（和菜单点选走同一套实现），
     /// 少数必须原生做的（全屏 / 重新载入 / 交给浏览器）在这里分流。
     private func runShortcutAction(_ act: String) {
+        lastShortcutAction = act      // 自检读这一条判定「按键有没有走完拦截层」
         NSLog("[IPTV] 快捷键拦截: %@", act)
         switch act {
         case "fullscreen":

@@ -60,6 +60,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const bareClosed = await bare.evaluate(() => document.getElementById('watchScrim').hidden === true);
   console.log(`${bareClosed ? 'OK  ' : 'FAIL'} 未配端点 → 不开面板（提示而非空抽屉）`);
 
+  /* 2026-12-10 补：光「不开面板」还不够 —— 用户按 ⇧⌘W / 点一起看，看到的是
+     「什么都没发生」，会被记成「快捷键失灵」。这里要求**设置面板被打开、
+     光标停在「一起看服务地址」输入框**，也就是「按键必有可见反应」这条不变量。 */
+  const guidedOk = await bare.evaluate(() => {
+    const sc = document.getElementById('settingsScrim');
+    const act = document.activeElement;
+    return sc && sc.hidden === false && act && act.id === 'epWatchApi';
+  });
+  console.log(`${guidedOk ? 'OK  ' : 'FAIL'} 未配端点 → 打开设置并聚焦服务地址输入框`);
+
   /* 2026-12-08 补：从「设置面板界面」配一遍，走完整条链路。
      上一版只做了 localStorage / 源码注入，界面上根本没地方填 —— 用户点了
      一起看只看到一句「未配置」，等于功能不可用。这条断言防止

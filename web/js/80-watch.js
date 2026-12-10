@@ -1032,8 +1032,23 @@ async function watchConnect(info) {
 function openWatchDrawer() {
   /* 未配端点就别打开一个「按了必然失败」的面板：直接说缺什么、去哪儿配。
      比让用户点完「创建房间」再吃一个网络错误清楚得多。
-     文案由 ENDPOINTS.missingHint 统一给（含「设置 › 服务端点」的去处），这里不再拼。 */
-  if (!WATCH.api) { toast(ENDPOINTS.missingHint('一起看服务地址')); return; }
+     文案由 ENDPOINTS.missingHint 统一给（含「设置 › 服务端点」的去处），这里不再拼。
+
+     ⚠️ 2026-12-10 改：原来这里只飘一条 4 秒 toast 就返回。按 ⇧⌘W 的用户看到的是
+     「什么都没打开」——写成 bug 就是「快捷键到不了 App」，实际是按键到了、被这里挡了。
+     现在把设置面板直接开到「服务端点」并把光标放进输入框：按键必有可见反应，
+     下一步就落在该填的那一格上（和 toast 并存，toast 说原因、面板给出路）。 */
+  if (!WATCH.api) {
+    toast(ENDPOINTS.missingHint('一起看服务地址'));
+    if (typeof setSettingsOpen === 'function') setSettingsOpen(true);
+    const input = $('epWatchApi');
+    if (input) {
+      input.scrollIntoView({ block: 'center' });
+      input.focus();
+      input.select();
+    }
+    return;
+  }
   try {
     $('watchScrim').hidden = false;
     // （原 mpvCall('overlay') 已退役：层级翻转后网页盖在 mpv 之上，抽屉天然可见）
