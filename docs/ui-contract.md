@@ -23,15 +23,120 @@
 - 关闭一律走 `closeDrawer('xxxScrim')`（它负责 emit `ui:drawerClosed`），不许手写 `hidden = true`
 - 新抽屉 id **必须加入 `00-core` 的 `DRAWER_IDS` 数组**（`hideAllDrawers` / `closeTopDrawer` / `anyDrawerOpen` 共用同一清单），漏加的症状：到点切台后抽屉还挂着
 
-现有抽屉共 **6 个**，全部在 `DRAWER_IDS` 里：`recScrim`（录制）/ `bookScrim`（预约）/
+现有抽屉共 **5 个**，全部在 `DRAWER_IDS` 里：`notifyScrim`（提醒浮层：预约 + 录制两份清单）/
 `aiScrim`（AI 管家）/ `watchScrim`（一起看）/ `epgGridScrim`（节目单九宫格）/ `settingsScrim`（设置）。
 
 > 2026-12-08 订正：本节原清单漏了 `epgGridScrim`，且把设置面板写成无 id 的
 > `settings`「独立实现」——照着旧文案核对，会让 `settingsScrim` 看起来不归本条管，
 > 它就是这样漏出 `hideAllDrawers` 的（唯一的漏网者）。
-> 实际情况：6 个抽屉都是 `.settings-scrim` 结构；**打开**设置面板走 `setSettingsOpen(true)`
+> 实际情况：5 个抽屉都是 `.settings-scrim` 结构；**打开**设置面板走 `setSettingsOpen(true)`
 > （额外同步按钮态与持久化），**关闭**走 `closeDrawer('settingsScrim')` 与之等价，
 > 因此统一收抽屉时可以把它当普通抽屉处理，不会反向依赖 `17-settings-ui.js`。
+
+### 提醒浮层（`notifyScrim`，2026-12-13 十五改：从居中抽屉改成贴着铃铛的弹出框）
+
+用户原话：「提醒那里太复杂了，其实只需要点击图标后，挨着图标打开一个右侧弹出框。
+长宽恒定，适当长一点。在这里列出预约和录制清单就好。」
+
+**外壳变了，有三条硬约束：**
+
+- **尺寸恒定 400×600**（`#notifyScrim .settings-notify`）。宽度只要放得下「标题一行 +
+  元信息两行」；高度 600 ≈ 12 条清单，比设置面板（680）矮一档 —— 两者的关系是
+  「看一眼就走」与「坐下来改」。别为了「不滚动」把高度改成 vh：那就不恒定了。
+- **位置不是 CSS 一个人算的**：`left` 取决于可拖宽的 `--rail-w`，`top` 取决于侧栏头顶
+  那一行的实际排版，所以 `openNotifyDrawer()` 里先跑 `placeNotifyPopup()` 按铃铛
+  `getBoundingClientRect()` 写内联值，再 `setNotifyPane()` 滚动定位（顺序不能反：
+  位置没定下来时 `scrollIntoView` 算的视口是错的）。CSS 里那两个值是 JS 失效时的兜底。
+  侧栏收起时铃铛 `rect` 全 0，`placeNotifyPopup` 退到左上角（贴着顶栏下沿）。
+- **遮罩保留但完全透明**：它只负责「点外面关掉」（`e.target === scrim`），不再压暗画面 ——
+  弹出框不是模态。
+
+**内容只留两份清单**，三段表单与两段长说明全部搬进设置面板：
+
+| 搬走的 | 现在在哪 | id 有没有改 |
+|---|---|---|
+| 添加预约（频道/重复/时间/添加 + 节目预览） | 设置 → **预约**页 | 全保留 |
+| 甘特时间线 `#bookGantt` | 设置 → 预约页 | 保留 |
+| 立即录制（时长档位 + 开始） | 设置 → **录制**页 | 全保留 |
+| 定时录制（频道/重复/时间/时长/添加 + 预览） | 设置 → 录制页 | 全保留 |
+
+- **分段条（`#notifyTabs` / `data-nseg` / `data-npane` / `.npane`）已删**：两份清单一屏内
+  上下摞着，用 `data-nsec` 只做「菜单点名要看那段时滚过去」。`setNotifyPane()` 因此从
+  「切显示」退化成「滚到位」（`block:'nearest'`，已在视野内则不动）。
+- **两个域都不再按 pane 过滤重画**：`bus.on(EV.notifyOpened)` 里原来的
+  `if (pane === 'book')` / `if (pane === 'rec')` 已去掉 —— 两份清单同时可见，
+  「不是当前分段」这个条件不存在了。
+- **打开走 `openNotifyDrawer(pane)`**（`'rec'` / `'book'`，缺省沿用上次）；`openRecDrawer()` /
+  `openBookDrawer()` 保留为薄包装，两个入口进同一个壳。关闭走 `closeNotifyDrawer()`。
+- **红点归属要拆**：`notifyCount = { rec, book }` 由两个业务模块各自报数，
+  `refreshNotifyBadge()` 合成后才同时写 `#notifyBadge`（总数）与 `[data-ncnt]`（各段的数，
+  现在挂在两个 `.section-label` 后面）。业务模块**不许**直接写 badge。
+- 打开面板会 emit `ui:notifyOpened`，两个域各订阅一次、各刷自己那份清单。
+
+### 设置面板（`settingsScrim`，2026-12-12 改成左侧分类栏，2026-12-13 加「预约」页）
+
+照标准应用程序的形状做：左边一列分类，右边是当前分类的内容。
+
+```
+.settings.settings-tabbed (860 宽 / 固定 680 高 → min(680px,82vh) / overflow:hidden)
+  .settings-head                      ← 标题 + 关闭
+  .set-shell (flex)
+    nav#setNav (172px)                ← 七颗 [data-stab]：general/appearance/play/book/rec/conn/about
+    .settings-body (688px, 自己滚)
+      .spane[data-spane=…] × 7        ← 一个分类一页
+```
+
+- **`data-stab` / `data-spane` 是两套属性**：一个给导航键、一个给内容页，
+  写成同一个会连导航一起隐藏。`.spane[hidden]{display:none}` 必须显式写
+  （`.spane` 自带 `display:flex`）。
+- **切换只走 `showSettingsTab(id)`**：它做四件事 —— 切 `hidden`、同步导航键 `.on` 与
+  `aria-selected`、把 `.settings-body` 滚回顶部、emit `ui:settingsTabChanged(id)`。
+  漏滚回顶部：从长页切到短页，内容贴着底边看不见。找不到对应页时**不改状态**
+  （`hit` 判据），否则会切出一片空白。最后那个事件是给「只在该页可见时才需要重画」的
+  东西用的：预约页的甘特（`#bookGantt`）由 `62-book` 画，它只在数据变/tick/浮层打开时重画，
+  切到这一页不补一刀就会看到十几分钟前的时间线。
+- **深层入口要先 `showSettingsTab`**：服务地址在「连接」页、节目源在「播放」页。
+  `openSourcePanel()` 补 `showSettingsTab('play')`；`80-watch.js` 的「未配端点」引导补
+  `showSettingsTab('conn')` —— 不切就直接 `focus()`，焦点打在一个 `hidden` 的输入框上，
+  静默无效（`buttons.js` 抓的）。
+- **导航栏刻意不放图标**：bundle 排在所有 `js/` 之前，静态模板首帧 `icon()` 不存在；
+  导航键是七颗纯文字按钮，没有第二次渲染机会去补图标（页脚那组是例外，因为它去掉了 `v-once`）。
+- **`.set-nav` 的上内衬至少 4px**（现为 6）：导航键的焦点环是 `outline` 2px + offset 2px，
+  画在盒子外，容器 `overflow` 一裁就少一截（`focus-ring.js` 报「环被 setNav 裁掉 2px」）。
+  右侧 `.settings-body` 的 `padding-top` 要跟着同值，两列首项才在同一条线上。
+- **配置 vs 状态的分线**（2026-12-13 十五改定稿）：**配置**留在设置里（预约：添加表单 +
+  时间线；录制：三行设置 + 立即录制 + 定时录制），**状态**（待播预约、录制任务两份清单）
+  只在提醒浮层。十改把配置也一起搬进浮层，直接后果是用户问「设置里面预约的配置清单怎么没了」
+  —— 清单该搬，表单不该搬：表单是「怎么弄」，清单是「现在有什么」。
+- **表单进设置页要自己补内衬**：`.rec-rule-add` / `.rec-quick` / `.rule-epg` / `#bookGantt`
+  这批控件原来长在抽屉里，靠 `#notifyScrim .settings-section > *` 那层 16px 外边距兜着；
+  搬进设置面板后没有那层容器，必须包一层 `.set-form`（`padding: 6px 16px 14px`），
+  否则控件直接贴到卡片边。
+- **一句指引不值一个 `.row`**（2026-12-13）：「任务清单在提醒里」原本是独立的一节
+  （`section-label` + `row` ≈ 74px），把录制页顶到 639 > 622 非滚不可。改成节内
+  `.set-note`（24px）后录制页 548，七页全部不滚。**加内容前先算这一页还剩多少**：
+  `.settings-body` 在 680 面板里只有 622。
+- **选项卡形态要单独定宽，不能跟着 `.settings` 一起收**：`.settings` 在 `≤960` 收到
+  `min(520px,92vw)`，但左边还有 172 的导航栏 —— 520 只剩 348 内容，比原型论证过的
+  「760 − 172 = 548」还窄。所以 `≤960` 给 `.settings-tabbed` 单独写 `min(760px,94vw)`
+  （App 最小窗口 900 宽 → 760 面板 / 588 内容）。
+- **`≤640`（手机竖屏）分类栏改成横排**：竖栏会把内容挤到 195px。`.set-shell` 转 column、
+  `.set-nav` 转 row + 横向滚动 + 去掉 `border-right` 换 `border-bottom`。竖排时的上内衬 6
+  （让焦点环）在横排要改成左右内衬 8，否则首项的环仍被裁。
+- **面板高度是固定值，不跟内容走**（2026-12-12 十四改，用户「设置一个固定大小，要比连接页面
+  大一些」）：原 `max-height:82vh` 让六页把面板撑成 278~501 不等，切分类时整块**跳高跳低**，
+  鼠标还没动目标就跑了。现在 `height:min(680px,82vh)`。
+  ⚠️ **680 是按 App 量的，不是按网页版**：连接页在 App 里有两个播放源时内容高 605
+  （网页版没有源，只有 209 —— 照网页版定尺寸会在真机上少 23px，露一条滚动条），
+  加上 58 的面板头 = 663，取 680 留 17px 余量。真机探针口径：逐页 `.click()` 后量
+  `[data-spane]` 的最大 `scrollHeight`，要求 `<= .settings-body.clientHeight`（582…622 随面板高度变）。
+  源特别多时仍会滚 —— 那是设计内的降级，「分类栏钉住、只滚 `.settings-body`」的分工不变。
+- **「配置文件」区块在「通用」页末尾**（2026-12-12 十四改）：`#cfgPath`（只读路径）+
+  `#cfgExport` / `#cfgImport` / `#cfgReveal` 三颗 28px 高的 `.btn`，收在**一行**里。
+  为什么不摆两行：这个面板的高度是按最高那一页（通用页，17 条快捷键说明）定死的，
+  多一行就多 30px，六页全都不够。
+  网页版没有原生桥时三颗按钮 `disabled` + 路径写「仅在桌面 App 内可用」——
+  **不做成 hidden**，灰着比消失更诚实（用户能看出这是 App 才有的功能）。
 
 ## 2. 选中态配方（全局唯一）
 
@@ -41,6 +146,12 @@
 - 分类区（2026-12-11）：`.qbtn.on`（收藏 / 最近观看）、`.vbtn.on`（列表 / 网格）走**同一配方**——
   brand-soft 底 + brand 字；本身有边框的控件（`.qbtn`）同时把边框转成 brand，与 `.chan.on` 一致。
   不许给它们另造第三套选中语言（左侧色条 / 实心块 / 加粗下划线）
+- **网格形态的 `.chan.on` 是唯一例外，而且是「减法」**：文字网格里没有边框可转、没有投影可抬，
+  底色仍走 brand-soft，再把左侧那条 2px 品牌竖条当作「在播」的定位标记（`::after`，绝对定位，
+  不占台名宽度）。竖条不属于「第二套选中语言」——它替代的是列表形态里那个「直播」胶囊。
+- **互斥的两个按钮要收成一个分段控件**（2026-12-12，`.view-row > .vbtn`）：外圈一圈边框 + 2px
+  内缩 + `.vbtn + .vbtn` 一条 1px 分隔线，内部两段方角、`:first-child` / `:last-child` 各只圆
+  外侧两角。不要用 `overflow:hidden` 让容器裁圆角——焦点环是 `outline`（画在盒子外），会被裁掉
 - **实心底上的文字必须用 `--on-accent` / `--on-danger`，不许写 `color: #fff`**：
   两套主题的 accent 明暗相反（亮色 `#C94A08` 深、暗色 `#FF7A54` 亮），
   写死白字会让暗色下变成 2.57:1，几乎读不出（2026-12-08 实测）。
@@ -60,6 +171,54 @@
 - 正文级文字 **≥ 4.5:1**；≥18.66px 粗体或 ≥24px 可放宽到 3:1。改配色后用同一公式复算，别凭眼睛看。
 - `--ink-3` 是**最弱一级文字**，不要再拿它当"装饰色"随手用——它承载元信息（时间、说明），
   低于 4.5 就是真读不清。层次靠字号/字重区分，不靠把颜色调得更淡。
+
+#### 配色皮肤：`data-skin` 与 `data-theme` 是两条正交的轴（2026-12-13 十五改）
+
+用户：「换成宣纸和石墨主题保存下来，支持切换。三档『默认』、『石墨』、『宣纸』。」
+
+```
+data-theme = light | dark            ← 明暗（浅色 / 深色 / 跟随系统）
+data-skin  = default | graphite | paper  ← 配色（中性灰 / 冷灰 / 米黄纸感）
+```
+
+- **不许合并成一档六个值**：合并后「跟随系统」无解 —— 系统切深色时该用哪个皮肤？
+  现在系统切深浅只改 `data-theme`，皮肤自己不动。
+- **一个皮肤 = 两块 CSS**：`html[data-skin='x']`（浅色值）+ `html[data-skin='x'][data-theme='dark']`
+  （深色值）。靠特异性收口：后者的 (0,2,1) 必然压过前者 (0,1,1)，也压过默认的
+  `html[data-theme='dark']`。**因此两块必须覆盖同一组 token** —— 深色块少写一个，
+  那个 token 就掉回浅色皮肤块的值（黑底上出现白卡）。
+- **取值必须过同一套对比度口径**（正文 ≥4.5 / `ink-2` on sidebar ≥6.4 / `ink-3` on surface-2 ≥4.6 /
+  on-brand on brand ≥4.5）。四组 20 条读数全过，脚本口径写在 `theme.css` 皮肤块上方的注释里；
+  改任何一个值都要重跑，别看「差不多了」。
+- **三档之间必须「看得出来」——这条比对比度更容易漏**（2026-12-13 十六改）。
+  十五改交付当天用户的第一句话是「我这边切换主题，怎么没有变化？」：功能链路全通
+  （`data-skin` 写对了、`settings` 存下来了、`pageerror` 0），但三档的主要面积几乎同色 ——
+  页面底 `#f5f5f7` vs `#f6f6f7`（ΔE **0.6**）、侧栏 `#eeeff2` vs `#f1f2f4`（**1.1**）、
+  卡片内区块 `#f0f0f3` vs `#eff0f2`（**0.6**）、品牌色 `#b8400a` vs `#b8400a`（**0.0**）。
+  **ΔE < 3 就是肉眼不可辨**，整屏最大的四块全在这个区间。
+  现有取值（改任何一格都要重跑 `tools/test/skin-palette.test.js`）：
+
+  | 档 | 浅色 bg / sidebar / brand | 深色 bg / surface / brand |
+  |---|---|---|
+  | 默认 | `#f5f5f7` / `#eeeff2` / `#b8400a` | `#0e1014` / `#171b22` / `#ff7a54` |
+  | 石墨 | `#e4e9f1` / `#dde3ec` / `#a83a0f` | `#1a1d22` / `#242830` / `#ff8a5c` |
+  | 宣纸 | `#faf3e4` / `#f4ebda` / `#9a3412` | `#221a0d` / `#2b2114` / `#e8834a` |
+
+  两档之间 bg 的 ΔE 实测最小 5.6（默认↔石墨浅色），整屏截图逐像素比对：六种组合两两之间
+  **93% 以上的像素变化超过 12/255**。
+- **判据要挑「该模式下的主导色块」**：浅色看 `bg` + `sidebar` + `brand`，深色看 `bg` + `surface` + `brand`。
+  深色下侧栏 `#12151b → #15181d` 已经是「明显不一样」的取值，ΔE 却只有 1.6 —— 暗部 L 值域只有
+  0–15，ΔE 在这个区间被压扁。拿它当判据只会逼人去调一个看不出来的数（同 §「量了眼睛看不见的东西」）。
+- **对比度判据必须对准真实落点**：`danger on bg` / `danger on surface-2` 两条都是凭想象写的，
+  实测 4.38 / 4.20，而 `danger` 作前景的四处（`.eg-live` / `.src-msg` / `.rec-err` / `.notif-ico.bad`）
+  全落在 surface 或卡片面上，没有一处在页面底。造一条没有落点的判据，结果只会是
+  「为了让它变绿去改一个看不出来的数」。
+- **入口只有设置 → 外观里的 `#setSkin`**（默认 / 石墨 / 宣纸），走通用的 `seg(id,key)`
+  绑定与 `saveSettings({skin})`，落地在 `applySettings()`：`documentElement.dataset.skin = …`。
+  **非法值归一成 `default`**（`01-settings.js` 里 `SKINS` 与 hq 同一个位置）：配置文件可能被手改，
+  写一个没有任何 CSS 块匹配的值，症状是「点了一下什么都没发生」。
+- 持久化不需要额外代码：`settings` 整个对象进配置文件（`v:2` 的 `settings` 键），
+  `skin` 跟着一起落盘。
 
 #### 已知未清理项（2026-12-08 盘点：15 处硬编码 `color:#…`，其中 9 处 `#fff`）
 
@@ -86,6 +245,305 @@
 - `<header class="topbar">` 高 52px，处于原生 DragStripView 覆盖区（x≥80）
 - 顶栏内**所有**可交互元素（button/input/select/[role=button]/.volwrap）会被 `sendHeaderControls` 收集上报——新加控件无需登记，但**必须**是可见状态（hidden/offsetParent=null 的元素不上报）
 - 隐藏类切换（全屏 fs-mode/fs-idle）由 body class MutationObserver 自动重发；**如果**你新增了其他方式动态显隐顶栏控件，必须在显隐后调 `sendHeaderControlsSoon()`
+- **顶栏只剩一段：左「回程键 + 品牌」**（2026-12-12 十三改）：`.top-tools`（一起看）与
+  `.stage-top`（节目指南）整组删掉，`<header class="topbar">` 现只有一个兄弟节点 `.brand`，
+  右侧永远是空的。**不要再往顶栏加工具键**——顶栏在 DragStripView 覆盖区里，每加一颗就多一处
+  「点了没反应」的风险，而侧栏页脚与分类区已经装得下这些入口。
+  判据在 `topbar.js`：`kids.length === 1`、`.topbar` 内可见控件 **0 个**、
+  `sendHeaderControls` 上报 **3**（= 侧栏头顶的收起 / 外观 / 提醒）。
+- **节目指南有三个入口，顶栏那颗是重复的**：侧栏分类区 `.qbtn[data-guide]`、⇧⌘G、菜单。
+  删掉顶栏那颗时**必须连带删 `.stage-top` 容器与 `60-rec.js` 里的 `$('stageTop').hidden = false`**
+  —— 那个容器默认 `hidden`，是录制/节目单模块把它露出来的「画面上方工具条」，
+  留一个空壳在画面上只会挡住画面点按。`85-epggrid.js` 的 `$('gridBtn')` 必须先取再判空
+  （它在 `try` 块第一行，`null.addEventListener` 会被自己的 `catch` 吞掉，
+  连带把关闭键、翻日键、行渲染全部静默跳过）。
+- **「一起看」住在侧栏页脚，排在 AI 管家右边、设置左边**（2026-12-12 十三改）：
+  `.foot-btns > #aiBtn, #watchBtn, #settingsBtn`。判据三条：`watchInFoot`
+  （`.foot-btns #watchBtn`）、`watchLeftOfSettings`、`footOrder === 'aiBtn,watchBtn,settingsBtn'`。
+  页脚这一排**不能加 `v-once`**：bundle 排在 `js/` 之前，首帧 `icon()` 还不存在，
+  `v-once` 会把空字符串固化，按钮变成点得到的空方块（不报错）。
+- ⚠️ **页脚装不下会顶掉频道列表的高度**：236 宽的窄侧栏里 `.foot-row` 一行要
+  26(logo)+8+128(读数)+8+66(两键) = 236，可用只有 211（236 − 24 内衬 − 1 边框）。
+  折行会把 `.foot-row` 从 32 撑到 39，整条 `.chans` 跟着矮 7px（`responsive` 的
+  `.chans` 锚点就是这么红的）。所以 `.count` 写死 `white-space:nowrap`（宁可截断，
+  截断不改别的面的几何；截断只会切尾巴「个频道」，两个数字在前面），
+  并在 `≤960` 把品牌 logo 让出去。
+- **`.count` 的内衬是 2px，不是 6px**（2026-12-12 十三改实测，十四改保留）：页脚三颗键时
+  默认 300 宽在 **App 里**多一颗可见的 AI 键（网页端 `aiBtn` 是 hidden），页脚盒只剩
+  `275 − 26 − 100 − 16 = 133`，而「显示 40 / 623 个频道」量出来 123.26 —— 内衬 6 时内容盒
+  121，整句被切成「显示 40 / 623 个频…」。浏览器端量不出来（那里少一颗键），只能真机量。
+  十四改页脚回到两键（AI 搬去搜索行），空间富裕了，但内衬**不回退到 6**：`≤960` 档与
+  窄侧栏仍要靠这 4px，闸门（`countClipped === false`）也不认「现在够用」。
+  闸门在 `topbar.js`：`countClipped === false` + `footRowH <= 一颗按钮的高度`（Range 量文字宽度 vs 内容盒；
+  判折行不能写死数字——`.rail-foot` 是横排 flex，`.foot-row` 会被拉到和 `.foot-btns` 一样高，
+  十四改按钮 32→36 时行也跟着 36，那不是折行），因为**截断是绘制结果，计算样式快照里只有
+  一个 `ellipsis` 声明，看不见它有没有真的切**。
+- **左右内衬都是 18px**（`body.mac` 收起侧栏时左侧变 84 让红绿灯）。2026-12-12 发现
+  `.topbar{padding:0 12px}` 少了 `body.touch` 前缀，把桌面右内衬压成 12、左右不对称
+  —— 靠 `topbar-style.js` 的快照抓出来的。改内衬前先想这条。⚠️ 十三改把右端工具组删空后，
+  「工具组贴住右内衬」这条断言没了对象，右内衬**只剩快照在守**（`.topbar` 的 `padding` 值
+  在 `topbar-style.json` 里），别以为顶栏清空了就不必跑它。
+- **顶栏按钮只放图标**（2026-12-12）：合法尺寸只有 32×32（`.iconbtn` / `.screen-btn` 同一套
+  透明底 + hover 面）。**唯一例外是侧栏 `.rail .iconbtn` 36×36**（十四改「边栏按钮大一点」，
+  规则带 `.rail` 前缀，不外溢）。文字标签一律不加；`title` + `aria-label` 是唯一的名字，**不能连它一起删**
+
+### 画面内的浮层与控件叠放（2026-12-12）
+
+`#screen` 里的元素靠 **z-index 分层 + 绝对定位**排布，没有流可以依赖。右上角是唯一有多枚控件
+竞争的位置，次序如下：
+
+| 元素 | z-index | 位置 | 出现时机 |
+|---|---|---|---|
+| `#streamInfoBtn`（流信息） | 7 | `top:20%; right:20%`，26×26 圆形 | 鼠标在画面里（静置 5s 后隐身） |
+| `#streamInfoPop`（面板） | 8 | `top:calc(20% + 34px); right:20%` | 点按钮展开 |
+| `#screenChip`（台名角标） | 5 | `top:12; right:12` | **仅全屏**（`body.fs-mode`） |
+
+- **信息按钮与台名角标不再是「同一行的邻居」**（2026-12-12 用户要求挪到「整体图像右上角五分一处」）。
+  按钮钉在 20%/20% 后与角标是**斜对角**关系，判据从「间隙 6–12px」换成 **矩形不相交**：
+  `stage.js` 的三条断言（不压角标 / 不压控制条 / 四边都在画面内）守的就是这个。
+  别再把它挪回 `top/right:10px` —— 那样又变成与角标抢同一行，`right` 得跟着算。
+- **`20%` 是百分比不是固定值**：窗口 1280×760 时按钮落在 `(998,144)`，全屏后画面铺满，
+  按钮跟着走到新的五分一处。所以断言必须量「距 `#screen` 四边」而不是量绝对坐标。
+- **5s 隐身是产品要求，不是装饰**：常驻的按钮盖在画面上就是一块擦不掉的污点。
+  `.idle` = `opacity:0` + **`pointer-events:none`**（后者必需：看不见却能被点，表现为
+  「画面右上那块点不动、暂停失灵」）。唤醒走 `#screen` 的 mousemove（`siWake()`），
+  **不靠按钮自己的 `:hover`** —— 那要求鼠标先精确压到一枚已经看不见的按钮上。
+  面板开着时 `siWake` 见到 `siOpen` 就不起计时器，按钮保持常显。
+- 这些元素都在 `#screen` 内，点击会冒泡成「点画面 = 暂停」。新增任何画面内控件，**必须**同时
+  加进 `screenClickTarget()` 的选择器白名单，并自己 `stopPropagation`。漏了不报错，表现是
+  「点一下控件，视频暂停了」。
+- 全屏（`fs-mode`）下 `#nowbar` 隐藏，台名改由 `#screenChip` 承载 —— 两个东西来源同一份数据
+  （`#now` 的文本），改一处文案要同步另一处。
+
+### 画面内控制条：裸图标，学标准播放器（2026-12-12 五改 → 六改）
+
+```
+#pause / #retry / #hqBtn / #pipBtn / #fullscreen
+  →  36×36 点击区（8px 内边距 + 20px 图形），border:0 / background:transparent / box-shadow:none
+  →  只有 hover 才出现圆形高亮 rgba(255,255,255,.16)
+音量：.volwrap 同样没有壳，只留 36×36 的喇叭键 + 74px 滑条
+```
+
+- **画面上不该有框**。`.ctl` 是给浅色面板上的文字按钮用的（1px 边框 + 面板底 + 阴影），
+  搬到画面里必须**这三条全部抵消**。上一版只去掉文字、留着框，五个方框并排贴在画面上
+  像一条工具栏 —— 用户原话「还加了个框，更丑了」。`stage.js` 有一条断言逐键量
+  `borderTopWidth / backgroundColor / boxShadow`，就是给这个写的。
+- **图标 20px、点击区 36×36**：34 是旧 `.ctl` 的高度，20px 图形塞进去只剩 7px 边；
+  36 让四周各 8px，鼠标好点、视觉也不挤。图标再大就得抬 `.ctl` 高度 → 连带改
+  `.now-main` 的 `min-height:34` 与 `#screen` 高度（连锁反应见下条）。
+- **传输键用实心字形**：播放是实心三角、暂停是两根圆角实心竖条。20px 下 1.8 描边
+  会糊成一团，标准播放器（YouTube / IINA / QuickTime）也都是实心块。
+  `ICON_PATHS.play` / `pause` 已改成 `fill="currentColor"` 的单条/双条结构
+  （path 上的 fill 会覆盖 `<svg fill="none">`，所以 `icon()` 的包装不用动）。
+  图标表的通用纪律（24 网格 / 1.8 描边 / 半描边不得出界）见 §8。
+- **画质档位只剩颜色**：`.playbar .ctl.on` = 白色实心药丸 + 深图标（这颗药丸的底恒为白，
+  所以文字色写 `rgba(0,0,0,.86)` 而不是 `--color-ink`，后者在深色主题下会白底白图标）；
+  `.hq-sharp` = 品牌色。`syncHqButton()` 里**不许再写 textContent / hqLabel** ——
+  `#hqLabel` 已不存在，往 36×36 的键里塞两个字会把 20px 图形挤歪。
+- **暂停键靠图形表达状态**：`setPauseUI()` 整段重写 `innerHTML` 为 `icon(play|pause, 20)`，
+  并同步 `aria-label` / `title`（继续 / 暂停）。
+- ⚠️ **`pipBtn` 与 `hqBtn` 是有条件隐藏的**：前者按 `hasEmbeddedPlayer`（网页/PWA 没有原生
+  悬浮窗），后者在无硬件加速时也隐藏。隐藏键的 rect 是 0×0 —— 量尺寸的断言必须先判
+  `offsetParent !== null`，否则「没显示」会被读成「图太小」，那条断言永远红。
+
+### 信息条的四个槽位（2026-12-12）
+
+```
+[台名 + 收藏星]  [节目单图标 + 滚动节目名]  [源切换]  [外部播放器]
+   now-main              now-prog            src-switch  controls
+```
+
+- **条高由 `.now-main` / `.now-prog` 的 `min-height: 34px` 兜住**（34 = `.ctl` 的行高）。
+  不设的话，外部播放器没探测到时 `.controls` 是空的，整条会矮 7px，**连带把 `#screen` 撑高 7px** ——
+  这个连锁反应在 `face-style` 的 stage 面里会表现为 40 处「位置变了」，很难一眼看出根因。
+- **台名右侧的星是按钮不是装饰**：点了走 `favCurrent()`，与菜单收藏、侧栏卡片上的星同一条路径。
+  未播放时隐藏（`hidden`），否则台名后面会挂一颗无意义的空心星。
+- **走马灯只有两份同文副本 + `translateX(-50%)` 一种写法**：第二份在 `.pt + .pt { display:none }`
+  里默认不参与排版，`run` 类加上才显示。时长由 JS 按 40px/s 写入，别在 CSS 里写死。
+  这里的 `linear` 是允许的 —— 匀速滚动必须线性，见 §2「动效」的判据（有起止的动作才用 `--ease-out`）。
+- **节目单入口 `#epgBtn` 在中块最左**（id 不变：`e` 键、`36-epg-ui` 的 `toggle('on')` 都按 id 找）。
+- **外部播放器 `#player` 是图标键**：它的名字只在 `title` / `aria-label` 里。
+  ⚠️ 任何 `btn.textContent = ...` 都会清空子节点，图标当场消失 —— 改文案请改 title。
+
+### 频道卡上的三块浮标（2026-12-12，同日二改）
+
+列表形态一张卡上有三样东西叠在台标旁：**直播角标**（右上角）、**收藏星**（右下角）、台标本身。
+它们全部绝对定位，**都不参与 `.col` 的排版** —— 一旦参与，卡高就从 53 掉到 45（`.compact` 密度下），
+两枚浮标会在同一行叠成团（`17-settings-ui.js:30` 按 `settings.density === 'compact'` 挂 body 类，
+卡高是真实变化的设置项，不是测试脚手架）。
+
+```
+.chan .live-chip { position:absolute; top:0; right:0; height:19; font-size:12px;
+                   border-radius: 0 var(--radius-card-in) 0 var(--radius-btn) }
+.chan .fav       { position:absolute; top:19; bottom:0; right:6;
+                   margin-block:auto; width:18; height:18 }   /* 星 13，在角标下方那段带里居中 */
+.chan .col       { padding-right: 24px }     ← 给浮标让出的通道，否则台名压到星上
+body.compact .live-chip { height:16; padding:0 6px }      /* 只压高度不压字号 */
+body.compact .fav       { top:16; bottom:0; right:5; width:16; height:16; margin-block:auto }
+```
+
+- **「角标」与「胶囊」的区别是圆的哪两个角**（2026-12-12 二改，用户原话「直播标识往上挪，
+  可以变成角标」）：四个角全圆 = 浮在卡上的标签；**只圆外上角 + 内下角、另两角为 0、
+  top/right 归零** = 长在卡片转角上的角标。外上角必须用 `--radius-card-in`
+  （= `--radius-card - 1px` 边框，内边距盒的圆角），否则方角会从卡片轮廓里戳出来。
+  ⚠️ 这个派生值**只能是 token，不许各处再写一遍 `calc(--radius-card - 1px)`**：
+  改卡片圆角时漏改一处，角标就偏 1px 从轮廓里露出方角 —— 肉眼看得到、快照看不出来。
+- **收藏星改成「在角标下方那段带里纵向居中」**（2026-12-12 三改，用户原话「角标下面的收藏
+  图标，帮我纵向居中」）。做法是 `top: 19; bottom: 0; margin-block: auto`：
+  让它在「角标底边到卡片底边」这段剩余空间里自动分掉上下余量，**不用把卡高 53 抄进公式**，
+  紧凑密度（卡高 45）也自动对。不要再写死 `bottom: 3px` —— 那等价于「贴底」，
+  而卡高会变（`settings.density`），写死的底距在两种密度下有一个必然偏。
+  ⚠️ `absolute + bottom:0` 会**继承性扩散**：网格形态必须显式 `bottom:auto; margin-block:0`
+  撤掉它，否则网格里的星被上下拉成一条。
+- 判据是 **角标在卡片上半、星在下半、两矩形不相交、角标贴住内边距盒的两个边**
+  （实测卡高 53 时角标中心 11 / 星中心 36，`gap=7px`，`top+0 right+0`）。
+  居中之后 gap 从 11 收到 7 是**预期变化**，不是回归。
+  `chan-card.js` 量的是垂直中心与卡片中点，不是「chipTop < favBottom」——后者是同一侧边距下的恒真式。
+- **收藏星是状态标记，不是主动作**（2026-12-12 二改，用户原话「收藏图标变小一点」）：
+  尺寸走过一个来回（14 → 16 → **13**）。别再拿「看起来小」当理由放大 —— 卡片本身才是点击区，
+  星是卡内的 `@click.stop` 小按钮，图形 13 而容器 18，多出的 2.5px 是**误触缓冲**
+  （想点星却切了台，比星小一点糟糕得多）。
+
+- **台标不画框**（2026-12-12 二改）。历史上这里换过三次：`--color-logo-bg`（#101216，
+  给整块画面/徽章用的）铺上去 = 一列黑方块 → 换成 `--color-logo-plate` 浅色垫底 + 1px 描边
+  → 用户说「那个框框去掉」，于是**背景与描边都归零**，台标直接落在侧栏底上。
+  ⚠️ 别再往 `.chan img` 上加 background / border：`chan-card.js` 有一条断言守着
+  「无垫底、无描边」。真遇到「白底白字」的台标，按那一个台标补，不要整体加回框。
+- **列表密度只剩「设置 → 外观」一个入口**（2026-12-12 十四改，用户「去掉宽松和紧凑列表图标」）：
+  `settings.density`（`normal` / `compact`）由 `17-settings-ui.js:30` 翻译成 `body.compact`，
+  卡高 53 → 45。**能力没删，只删了行头那组按钮**——`chan-card.js` 现在守的是两件相反的事：
+  `.dbtn` / `.density-row` 计数必须为 0（没删干净会红），并且 `saveSettings({density:'compact'})`
+  仍能让卡变矮、还原（连能力一起删了也会红）。
+  ⚠️ 不要在组件里直接 toggle body 类：设置项是唯一真源。
+  行头文字「频道」13px（原来是 11px 的 uppercase 小标签）。
+- **网格形态的取舍不同**：网格里台标必须参与排版（横排塞不下，`40×22` 上对齐、台名走下一行），
+  所以网格的星回到右上角（`top:4; right:4`），直播胶囊则**不出现**（在播改由左侧 2px 品牌竖条表示）。
+- **右下角计数 `13px` + `tabular-nums`**：数字跳动时宽度不变，否则「显示 40/591」在换台时左右抖。
+- **侧栏「分类」标题已删，但锚点节点保留**：`#catTitle` 被 `20-pwa-boot.js:84` 的 `renderView()`
+  取（缺了会 warn），所以模板里留一个 `.cat-title-gone { display:none }` 的空节点，不删 id。
+
+### 侧栏到顶、宽度、收起（2026-12-12 四改）
+
+用户要求「左侧边栏到顶，同色系，支持横向拉拽，并引入边栏管理」，方案选的是**收起 / 记忆**。
+
+```
+:root { --rail-w: 300px }                       ← 唯一的宽度源
+.rail { position:fixed; inset:0 auto 0 0; width:var(--rail-w);
+        background:var(--color-surface); padding:0 12px 12px; -webkit-app-region:drag }
+.rail-head { height:52px; display:flex; align-items:center;
+             justify-content:flex-end; gap:4px }   ← 头顶那排（顶栏同高、贴右缘）
+.rail > * { -webkit-app-region: no-drag }
+.topbar { margin-left: var(--rail-w); padding: 0 18px }
+.layout { margin-left: var(--rail-w) }
+body.rail-collapsed { --rail-w: 0px }           ← 收回成 0，不写第二次布局
+body.rail-collapsed .rail { display:none }
+@media (max-width:960px) { :root { --rail-w: 236px } }
+```
+
+- **`--rail-w` 是唯一宽度源，不许在别处出现 300 / 236 这类字面量**。侧栏自己、顶栏的
+  `margin-left`、舞台的 `margin-left` 全读它，所以拖拽只要写这一个变量，三处同时跟手。
+  抄第二份的那天就会「侧栏变了、顶栏不动」。判据：`topbar.left === rail.right`（`topbar.js`
+  与 `rail-manage.js` 各守一条）。
+- **到顶之后红绿灯落在侧栏上沿**，所以 `.rail` 的 `padding-top: 50px` 是给 macOS 红绿灯留的，
+  顶栏的左内边距从 84 降到 18。**只有收起侧栏时才需要重新躲**：`body.mac.rail-collapsed .topbar
+  { padding-left: 84px }`。网页端没有红绿灯，所以那条必须带 `body.mac` 前缀，否则网页版会白留 84。
+- **`.rail` 设了 `-webkit-app-region: drag`（整条可拖窗口）就必须给所有直接子节点 `no-drag`**，
+  否则按钮点不动、列表滚不动。拖拽条自己也是 `no-drag` —— 它有一段落在顶栏的拖拽区里。
+- **宽度上下限 220 / 460，两处数值必须一致**：`14-shell-mobile.js` 的 `railClamp` 在**读**取时
+  兜底（手改 localStorage 也拖不出 0 宽），`Sidebar.vue` 在**写**入时收边。不一致的表现是
+  「拖到 210 松手、下次启动弹回 220」，看起来像没记住。
+- **960 及以下必须撤掉内联 `--rail-w`，不能只写新值**：内联声明在 html 上，优先级高于样式表里
+  的任何规则——包括媒体查询。第一版写的是「960 断点用 `:root{--rail-w:236px}`」，结果那个断点
+  一次都没生效，700–960 的窗口里侧栏仍是用户上次的 300，舞台被挤窄（`responsive.js` 在 960/700
+  两档各多出 8 处差异才暴露）。现在的做法：宽窗口写内联、窄窗口 `removeProperty`，`resize`
+  时防抖 120ms 重算。
+- **拖拽只预览，松手才落盘**：`pointerdown` 里 `setPointerCapture`（9px 的热区，不捕获的话指针
+  一滑出去就收不到 `move`，手感是「拖一下停一下」）→ `pointermove` 写内联变量 → `pointerup`
+  才 `saveSettings({ railWidth })`。一次拖几十帧，每帧都写 localStorage 会把它写爆。
+  双击拖拽条复位 300。
+- **收起与宽度是两个独立状态**：收起不清 `railWidth`，展开回来还是用户拖的那个宽度。
+  `rail-manage.js` 用它当「记忆」的判据（刷新后 `collapsed:true` + `railWidth` 仍在）。
+- 窄屏（<=640px）`.rail` 回到普通流、宽度 100%、`.topbar/.layout` 的 `margin-left` 归零、
+  `.rail-resizer` 隐藏 —— 那一档没有可拖的余地，抽屉才是正解。
+
+#### 侧栏头顶那排：收起键 + 外观键（2026-12-12 五改 / 八改右移）
+
+用户要求「把边栏管理快捷图标放到边栏左侧，并在旁边加上一个浅色/深色的调节图标」，
+八改又改成「排在边栏顶部**右侧**」，图标也从人字换成「面板 + 竖分割线」。
+
+- **`.rail-head` 高 52 = `.topbar` 高**，两排图标顶在同一条线上（`rail-manage.js` 判
+  `head.bottom === topbar.bottom`）。红绿灯的 50px 空白从 `.rail` 的 `padding-top` 挪进这里，
+  所以 `.rail` 的 `padding-top` 现在是 **0** —— 两处都留就是算两次，频道列表白掉 52px。
+- **这排按右缘对齐（`justify-content: flex-end`），不要 padding-left 让位**。八改之前靠左，
+  为了躲红绿灯写了 `html.native body.mac .rail-head { padding-left: 64px }`；靠右以后红绿灯在
+  左上角根本碰不到，那条整体删掉 —— 留着反而在**浏览器里的 Mac 版**白留 64px（浏览器窗口没有
+  红绿灯，键会被推到 x=76，左边一片空）。判据在 `rail-manage.js`：外观键右缘 ≈ 侧栏右缘 − 12
+  （右内衬），且两颗键都落在栏的右半边（防有人把 `justify-content` 写回去还蒙对右缘）。
+  ⚠️ 断言别写死 `flex-end` 字符串：Chrome 把计算值规范成 `flow-end`、WKWebView 仍是
+  `flex-end`，同一份 CSS 两个引擎报两个词（真机实测两值都拿到过）。
+- **收起键 `#railToggle` 住在侧栏里，回程键 `#railExpand` 住在顶栏左上角**，两者**永不同时可见**。
+  这不是冗余：侧栏收起后 `.rail` 整块 `display:none`，里面那颗键跟着消失，没有回程键就是
+  「收得起、展不开」的死键。`rail-manage.js` 三个状态各守一条（默认 / 收起后 / 展开后）。
+- **两颗键用同一枚 `panel`（面板 + 竖分割线），收起态也用它**。因为两键永不同时出现，不需要靠
+  图形区分状态；另画一个「反向人字」只会让人以为是两个不同的按钮。原来的 `collapse`（人字 + 竖条）
+  在 17px 下读起来像播放器的「后退」，已被替掉；但**别删它** —— `80-watch.js` 的小窗折叠键还在用（14px）。
+- **`.brand .rail-expand` 的选择器必须带 `.brand`**：`.iconbtn` 的 `display:grid` 在文件后段，
+  同特异性下后者胜，单写 `.rail-expand{display:none}` 会被它压掉 —— 症状是「没收起也看得见回程键」。
+- **外观键 `#themeToggle` 的真相是 `document.documentElement.dataset.theme`**，不是
+  `settings.theme`（存的是 `system` 时它不是外观，读它会显示反的图标）。四个入口都改这一个属性
+  （这颗键 / 设置面板 `seg('setTheme')` / 原生菜单 / 系统外观变化时 `applySettings` 自己重跑），
+  所以 `Sidebar.vue` 用 `MutationObserver` 盯 `data-theme`，而不是只听 `settingsChanged`
+  —— 后者漏掉系统那次。图标画的是**点下去会变成什么**（浅色时显示月亮），`title` / `aria-label`
+  同步写成「切换到深色外观」。
+- **侧栏头顶这排落在原生拖动条（顶部 52px、x≥80）的覆盖范围里**，所以
+  `80-watch.js` 的 `sendHeaderControls` 必须把 `.rail-head button` 一起上报，
+  否则两颗键在 App 里是静默死键（网页端一切正常，只有真机点不动）。
+- **间距三档**（用户要求「排列过于紧密」）：行内衬 8（图标与计数之间）< 同组相邻 8–10
+  （快捷图标之间 / 两个区块之间）< 区块之间 12–16（分类区到「频道」行头 16、列表到页脚 12）。
+  控件高度跟着从 34 抬到 36（下拉 / 视图分段 / 快捷图标三者同高，编译器不再对不齐）。
+  只动间距与高度，颜色 / 圆角 / 字号一格没动。
+
+#### 侧栏的功能归位（2026-12-12 十二改，十三改补一起看）
+
+用户的原话是「预约/录制搬进边栏、搜索框放到频道下面、AI 与设置放页脚」，落地后侧栏承担六个职能：
+
+| 位置 | 元素 | 说明 |
+|---|---|---|
+| `.rail-head` | `#railToggle` / `#themeToggle` / `#notifyBtn` + `#notifyBadge` | 三颗 **36×36**，**右缘对齐**，间距 4 |
+| `.rail-title-sub` | 「频道」文字 + `#updSourcesBtn` + `#updStatus` | 更新键 24×24，紧跟在文字后面 |
+| `.rail-search-row` | `.rail-search`（`#q`）+ `#aiBtn` | 搜索框 + **右侧的 AI 节目管家**（十四改从页脚搬来） |
+| `.cat-bar`（分类区） | 收藏 / 最近观看 + 分类下拉 + 视图切换 + `.qbtn[data-guide]` | 节目指南的入口之一（十三改从顶栏搬来） |
+| `.foot-row` | 品牌 logo + `#count` 读数 + `.foot-btns` | 页脚第一行 |
+| `.foot-btns` | `#watchBtn` + `#settingsBtn` | 两颗 **36×36** 应用级工具键，贴右下角 |
+
+- **页脚只剩两颗：`watchBtn,settingsBtn`**（十四改把 AI 键搬去了搜索框右边）：
+  设置在最右（肌肉记忆），一起看在它左边。
+- **AI 键的判据是「住哪儿 + 顺序」**（十四改）：`#aiBtn` 必须在 `.rail-search-row` 里、
+  排在该行的 `.rail-search` 之后。**不要用几何比较**——网页端 `AI_SUPPORT` 为假时它是
+  `hidden`（0×0），量左右关系只会量到一个点。闸门：`aiInSearchRow` + `aiAfterSearch` +
+  `aiHiddenOnWeb`（`topbar.js`）。
+- **`.rail .iconbtn` 是 36×36，不是全局 32×32**（十四改，用户「边栏按钮可以大一点」）：
+  规则挂在 `.rail .iconbtn`（特异性 0,2,0，与文件顺序无关），**只影响侧栏**；
+  顶栏 / 控制条仍是 32×32。改尺寸要连 `rail-manage.js` 的 `themeW === 36` 一起改。
+
+- **三颗键的右缘判据**：最右那颗（提醒）右缘 = 侧栏右缘 − 1（`border-right`）− 12（内衬）
+  = 287（300 宽时）。加了第三颗键后，原来判「外观键右缘」的断言会红 —— 判据要跟着
+  「当前最右的那颗」走（`rail-manage.js` 现在是 `notifyRight`），否则每次加键都要改一次判据。
+- **`.rail-title-sub` 用 `justify-content:space-between` + `.rt-lead` 分组**：不再靠
+  `margin-left:auto`。原因有两条：① 行头现在有三样东西（文字、更新键、状态角标），
+  平铺时状态会被推到最右、更新键悬在中间；② `auto` 外边距的**解析值**（133px 之类）
+  会被 `visual-metrics` 的 M2 当成作者写的间距，而它其实是「剩下的空间都归我」。
+  ⚠️ 但也**不能**改用 `.density-row{flex:1}`：那组是带 1px 边框的胶囊，`flex:1` 会把它
+  从 58 撑到 191。
+- **图标尺寸分两级**：行头更新键 **24px**（与宽松/紧凑同族，它属于「这一行」），
+  应用级工具键 **32px**（与顶栏、侧栏头顶同族）。写成一个尺寸会让行头那排高低不齐。
+- **`#updSourcesBtn` 从页脚搬进行头**，`#updStatus` 跟着搬。旧页脚位置留给 AI 键。
+  `spin` 态在 `.upd-btn.spin .ri` 上（旋转的是 SVG 外层，不是按钮）。
+- **搜索框搬进侧栏后仍叫 `#q`，id 不许改**：`50-bindings.js` 的 `bindAll()` 第一行就
+  `$('q')`，取不到直接抛错、`boot()` 整个不执行（页面全白）。搬动前先确认这条。
+- ⚠️ **页脚那组不能用 `v-once`**：Vue bundle 排在所有 `js/` 之前，首帧 `icon()` 还不存在，
+  `v-once` 会把「空字符串」永久固化 —— 症状是 AI / 设置两颗键变成空方块（`stage.js` 抓的）。
+  静态模板（不引 ref、挂载一次永不 patch）是之前定的规矩，但这组需要「晚到再补一次」。
 
 ## 4. 快捷键与菜单
 
@@ -110,3 +568,96 @@
   > 2026-12-08 更正：本节原写作 `timeHM()`，项目里从来没有这个函数——
   > `timeHM` 是录制/预约条目上的**数据字段**（`'19:30'` 这种字符串），不是格式化函数。
   > 照着旧文案找函数会找不到。
+
+## 8. 图标表（`ICON_PATHS`，2026-12-13 十七改补记）
+
+```
+web/js/00-core.js
+  const ICON_PATHS = { play, pause, …, ai }        ← 全部图标，唯一源
+  icon(name, size, title)                          ← 唯一出口
+    → <svg class="ico" width=size height=size viewBox="0 0 24 24"
+           fill="none" stroke="currentColor" stroke-width="1.8"
+           stroke-linecap="round" stroke-linejoin="round">
+         [<title>…</title>]  ← title 传了才有，且 aria-hidden="false"
+         <path …/>
+       </svg>
+```
+
+- **一个图标只有一处定义**。`icon()` 是唯一出口，`00-core.js` 之外**不许出现路径字符串**；
+  Vue 模板写 `v-html="ico('ai', 18)"`（`ico` 是 setup 里给全局 `icon()` 接的那层，
+  原因见 `docs/B-MIGRATION.md`：模板里直接写 `icon(...)` 会被编译成 `_ctx.icon` → is not a function）。
+  `tools/test/icons.lint.js` 只查「字符不许当图标」，**不查路径重复** —— 这条靠 review。
+- **三条几何约束，缺一条就会在某个尺寸下糊掉或被裁**：
+  1. **24×24 网格**（`viewBox="0 0 24 24"` 由 `icon()` 写死，路径不许自带 transform / 偏移）；
+  2. **描边 1.8**（`icon()` 写死，路径上不许再写 `stroke-width`）；
+  3. **半描边 0.9 必须落在网格内**：`minX − 0.9 ≥ 0` 且 `maxX + 0.9 ≤ 24`（Y 同理）。
+     描边以路径为中线向内外各占 0.9，路径贴着 0 或 24 就等于**半个描边被画布裁掉**。
+     十七改的 07 号大星就是踩这条：半径加到 9.0 后左尖在 `x=0.7`，扣 0.9 得 `−0.2`，
+     18px 下看着像缺了一角；中心右移到 `10.3` 才合规（右尖 19.2 仍在界内）。
+- **用 `<path>`，不用 `<text>`**。SVG 文字吃字体与字号：18px 下 Chrome 与 WKWebView
+  的落点差半像素（`-apple-system` 在 Chrome 上根本不命中 SF）。path 是几何，两边逐像素相同。
+- **实心键在 path 上写 `fill="currentColor"`**：path 的 `fill` 会覆盖 `<svg fill="none">`，
+  所以 `icon()` 的包装不用改（`play` / `pause` 就是这么做的，20px 下 1.8 描边会糊成一团）。
+- ⚠️ **改一个图标的节点数 = 重采图标所在那一面的基线**。`face-style` 的差异是按文档序编号的
+  （`#86:button.chan`），少一个 `<path>` 后面全体前移一位，会报几百处「差异」而实际几何逐字段
+  相同。十七改从 3 条 path 变 2 条，`--face rail` 报 350 处；逐条核对后确认**只有第 0 个字段
+  （序号）变**，`--write` 重采正确（432/433 元素，各减 1）。
+- **图标键的 ID 与可访问名不许动**：`#aiBtn` 由 `70-epg-ai.js` 摘 `hidden`，改 id 就是死键；
+  只有图标没有文字的键必须有 `title` + `aria-label`（`stage.js` / `sidebar.js` 有断言）。
+
+### 案例：AI 管家键的三次演变（`#aiBtn`）
+
+| 版本 | 图形 | 为什么换 |
+|---|---|---|
+| 初版 | 机器人方块 | 与「设置 / 刷源」那些线性键不同族，看着像外来图标 |
+| 十二改 | 「AI」两个字母的线条 | 语义最直白，但字母在两个尺寸下笔画粗细不一，18px 时 `A` 的斜笔挤成一团 |
+| 十七改 | 双星（大星 + 右上小星） | 星芒是现在最通行的 AI/生成标记；几何构形，18/24/48px 三档同形 |
+
+- 候选过程留档：**20 选**在 `docs/audit/ai-icon-candidates.html`，**50 变体**在
+  `docs/audit/ai-icon-50.html`（路径表 `docs/audit/ai-icon-50.json`，页面暴露 `window.__ICONS`）。
+  两组都带真实侧栏预览（300px）与 18/24/48px 三尺寸对照 —— 图标好不好看只能人拍板，
+  所以交付的是「能点的选项」而不是一段描述。
+- 当前值是 07 号「撑满大星」：`ICON_PATHS.ai` 那条注释里记着半径上限，**别再加 `r`**。
+
+## 9. 应用自更新：进度必须显形（2026-12-13 十八改）
+
+```
+原生 AppUpdate.install(onProgress:)
+  .download  done / total 字节（total < 0 = 服务端没给 Content-Length）
+  .unzip     没有逐块进度（unzip 是黑盒进程）
+  .swap      立刻换包重启
+        ↓ pushUpdateProgress（节流后过 IPC）
+  window.__upd(stage, done, total)        window.__updErr(msg)
+
+三处显示（18-app-update.js）
+  ① #updStrip           顶栏下沿 2px 进度条（全局可见，**不在 .topbar 里**）
+  ② #setCheckUpdate     设置 → 关于那颗按钮：「下载中 42%」
+  ③ #aboutVersionDetail 「44.0 MB / 104.0 MB · 3.2 MB/s」
+```
+
+- **状态必须写在用户看得见的地方**。老实现把「更新中，即将重启…」写在 `#checkupd` 上，
+  而它在 `index.html` 的 `<div hidden>` 里 —— 整套「检查更新」的用户可见反馈等于零。
+  `#checkupd` 只是**隐藏的状态载体**（菜单 / 命令 / 自检都转发到它），所以任何文案都要
+  同时写 `#setCheckUpdate`（唯一入口 `setUpdateText()`，别再各写各的）。
+- **进度条不进顶栏**。`topbar.js` 断言 `<header class="topbar">` 只有一个子节点（`.brand`），
+  原生 `DragStripView` 又按顶栏矩形算命中区。所以 `#updStrip` 是 `position:fixed` 的独立节点
+  （`top:52px`，与 `.topbar` / `.rail-head` 同高）：不占布局、不属顶栏、任何面的几何基线都不动。
+- **不给解压造进度**。`unzip` 没有逐块回调，条按「下载已完成」填满 + 文字说「正在解压…」。
+  造一条来回滚的不确定条，看着更像卡住。
+- **总量未知就别装出百分比**。`total < 0`（chunked）时按钮只写「下载中…」、条留空。
+  写死的 0% 或乱跳的百分比比不显示更糟。同理：速度只在拿得到总量时显示。
+- **失败必须复位且带原因**。`window.__updErr(msg)` 把按钮与详情行还原成**进来之前**的文案
+  （可能是「检查更新」，也可能是「升级到 v1.9.6」—— 写死任何一个都会说谎），并 toast 出原因。
+  原生侧老的 `try?` 吞掉错误，表现是按钮永远停在「更新中」，用户只能重启 App。
+- **节流是正确性不是优化**。delegate 每收一块数据回调一次，每次都要过 WebKit IPC 落主线程；
+  不节流的后果是主线程被自己的进度更新压住、**下载反而变慢**。判据：百分点变了，
+  或距上次 ≥250ms（小文件也能立刻看到动）。节流状态只在主线程读写。
+- **下载用 `downloadTask` 不用 `data(for:)`**：前者能报进度、边下边写盘；后者整包进内存
+  （峰值 = 包体大小，60–100 MB）。
+
+### 闸门
+
+`tools/smoke/app-update.js`（挂在 `run-all.sh`，紧跟 `health.js`）：注入 `__upd` 三段 + `__updErr`，
+断言条宽 / 按钮文案 / 详情行 / 失败复位 / toast，并断言 `#updStrip` 是 52px、2px、**不在 `.topbar` 内**。
+**自证过会红**：把 `setUpdateText` 改回只写 `#checkupd`（= 改动前的行为），4 条立刻红
+（可见按钮文案、禁用态、以及依赖它的两条）。

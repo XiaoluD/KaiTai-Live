@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AI 按钮图标候选 · 20 个</title>
+<style>
+  :root{
+    --bg:#f5f5f7; --surface:#fff; --surface-2:#f0f0f3; --line:#e3e5ea; --line-strong:#d2d5dc;
+    --ink:#1d1d1f; --ink-2:#52525a; --ink-3:#6b6b70; --brand:#b8400a; --on-brand:#fff;
+    --sidebar:#eeeff2; --r-btn:10px; --r-card:14px;
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;
+  }
+  html[data-mode="dark"]{
+    --bg:#0e1014; --surface:#171b22; --surface-2:#1f2530; --line:rgba(255,255,255,.09);
+    --line-strong:rgba(255,255,255,.18); --ink:#e9ecf0; --ink-2:#98a2b3; --ink-3:#868f9f;
+    --brand:#ff7a54; --on-brand:#0e1014; --sidebar:#12151b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px 28px 60px;background:var(--bg);color:var(--ink);
+    font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  h1{font-size:17px;font-weight:650;margin:0 0 6px;letter-spacing:-.01em}
+  .sub{color:var(--ink-3);font-size:12px;margin:0 0 18px;max-width:760px}
+  .sub b{color:var(--ink-2);font-weight:600}
+
+  /* ---- 真实环境预览 ---- */
+  .stage{display:flex;gap:16px;align-items:stretch;flex-wrap:wrap;margin-bottom:8px}
+  .rail{width:300px;background:var(--sidebar);border:1px solid var(--line);border-radius:var(--r-card);padding:12px}
+  .rail-head{display:flex;justify-content:flex-end;gap:4px;margin-bottom:10px}
+  .iconbtn{width:36px;height:36px;display:grid;place-items:center;border:0;border-radius:var(--r-btn);
+    background:transparent;color:var(--ink-2);cursor:pointer;transition:background 120ms}
+  .iconbtn:hover{background:var(--surface-2);color:var(--ink)}
+  .rail-search-row{display:flex;gap:8px;align-items:center}
+  .rail-search{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:36px;padding:0 10px;
+    background:var(--surface);border:1px solid var(--line);border-radius:var(--r-btn);color:var(--ink-3)}
+  .rail-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:13px;color:var(--ink)}
+  .rail-search input::placeholder{color:var(--ink-3)}
+  .rs-ai{flex:none;background:transparent;border:1px solid var(--line);color:var(--brand)}
+  .rs-ai:hover{background:var(--surface);border-color:var(--line-strong)}
+  .chans{margin-top:12px;display:flex;flex-direction:column;gap:2px}
+  .chan{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:var(--r-btn);color:var(--ink-2);font-size:13px}
+  .chan .lg{width:22px;height:22px;border-radius:6px;background:var(--surface-2);flex:none}
+
+  .picked{flex:1;min-width:280px;background:var(--surface);border:1px solid var(--line);
+    border-radius:var(--r-card);padding:16px 18px}
+  .picked h2{margin:0 0 2px;font-size:13px;font-weight:650}
+  .picked .no{font-size:28px;font-weight:680;letter-spacing:-.02em;color:var(--brand);line-height:1.1}
+  .picked .nm{font-size:13px;color:var(--ink-2);margin-bottom:12px}
+  .sizes{display:flex;gap:18px;align-items:flex-end;margin-bottom:14px}
+  .sizes figure{margin:0;text-align:center}
+  .sizes figcaption{font-size:10px;color:var(--ink-3);margin-top:5px}
+  .code{position:relative;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;
+    padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;
+    line-height:1.55;color:var(--ink-2);word-break:break-all;max-height:96px;overflow:auto}
+  .copy{margin-top:8px;font:inherit;font-size:12px;padding:5px 12px;border-radius:8px;cursor:pointer;
+    background:var(--brand);color:var(--on-brand);border:0}
+  .copy:active{transform:translateY(1px)}
+
+  /* ---- 20 格 ---- */
+  .grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:22px}
+  .cell{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);
+    padding:12px 10px 10px;cursor:pointer;transition:border-color 120ms,box-shadow 120ms,transform 120ms;
+    display:flex;flex-direction:column;align-items:center;gap:8px;position:relative}
+  .cell:hover{border-color:var(--line-strong);transform:translateY(-1px)}
+  .cell.on{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand) inset}
+  .cell .idx{position:absolute;top:7px;left:9px;font-size:10px;font-weight:650;color:var(--ink-3);
+    font-variant-numeric:tabular-nums}
+  .cell.on .idx{color:var(--brand)}
+  .btn-preview{width:36px;height:36px;display:grid;place-items:center;border-radius:var(--r-btn);
+    background:transparent;border:1px solid var(--line);color:var(--brand);margin-top:6px}
+  .cell.on .btn-preview{border-color:var(--brand)}
+  .cap{font-size:11px;color:var(--ink-2);text-align:center;line-height:1.35;min-height:30px}
+  .cap small{display:block;color:var(--ink-3);font-size:10px;margin-top:1px}
+
+  .note{margin-top:22px;padding:12px 14px;background:var(--surface-2);border:1px solid var(--line);
+    border-radius:var(--r-card);color:var(--ink-2);font-size:12px;max-width:820px}
+  .note b{color:var(--ink)}
+  .note ul{margin:8px 0 0;padding-left:18px}
+  .note li{margin:3px 0}
+
+  .toggle{position:fixed;top:16px;right:20px;display:flex;gap:6px;background:var(--surface);
+    border:1px solid var(--line);border-radius:999px;padding:3px;z-index:9}
+  .toggle button{font:inherit;font-size:11px;padding:4px 12px;border:0;border-radius:999px;
+    background:transparent;color:var(--ink-3);cursor:pointer}
+  .toggle button.on{background:var(--brand);color:var(--on-brand)}
+</style>
+</head>
+<body>
+
+<div class="toggle">
+  <button data-mode="light" class="on">浅色</button>
+  <button data-mode="dark">深色</button>
+</div>
+
+<h1>搜索框旁 · AI 按钮图标：20 个候选</h1>
+<p class="sub">全部按项目图标规范画：<b>24×24 网格、1.8 描边、圆端点、currentColor、不用填充</b>。
+点任意一格，左侧真实按钮会跟着换，右边的代码可直接复制。<b>判断标准只有一个：18px 下还认不认得出。</b></p>
+
+<div class="stage">
+  <div class="rail" id="railPreview">
+    <div class="rail-head">
+      <span class="iconbtn" title="外观"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+      <span class="iconbtn" title="提醒"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a5.5 5.5 0 0 1 11 0c0 4 1.5 5.5 1.5 5.5H5s1.5-1.5 1.5-5.5Z"/><path d="M10 18a2 2 0 0 0 4 0"/></svg></span>
+    </div>
+    <div class="rail-search-row">
+      <div class="rail-search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        <input type="search" placeholder="搜索频道或节目" aria-label="搜索">
+      </div>
+      <button class="iconbtn rs-ai" id="liveBtn" title="AI 节目管家" aria-label="AI 节目管家"></button>
+    </div>
+    <div class="chans">
+      <div class="chan"><span class="lg"></span>央视一套</div>
+      <div class="chan"><span class="lg"></span>湖南卫视</div>
+      <div class="chan"><span class="lg"></span>凤凰中文</div>
+    </div>
+  </div>
+
+  <div class="picked">
+    <div class="no" id="pickedNo">01</div>
+    <h2 id="pickedName">AI 双字母（现状）</h2>
+    <div class="nm" id="pickedDesc">A 的两笔 + I 一竖，当前线上用的就是这个。</div>
+    <div class="sizes">
+      <figure><div id="sz18" style="color:var(--ink);display:grid;place-items:center;width:18px;height:18px"></div><figcaption>18px 实际</figcaption></figure>
+      <figure><div id="sz24" style="color:var(--ink);display:grid;place-items:center;width:24px;height:24px"></div><figcaption>24px</figcaption></figure>
+      <figure><div id="sz48" style="color:var(--ink);display:grid;place-items:center;width:48px;height:48px"></div><figcaption>48px 放大看细节</figcaption></figure>
+    </div>
+    <div class="code" id="pickedCode"></div>
+    <button class="copy" id="copyBtn">复制这段 path</button>
+  </div>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<div class="note">
+  <b>怎么挑：</b>
+  <ul>
+    <li><b>01–06</b> 是「AI 两个字」的各种画法，最保守 —— 换过去不会有任何识别成本，区别只在笔画多少。</li>
+    <li><b>07–10</b> 是星芒系，现在最通行的 AI 标记（很多产品的「生成」都用它）。08 双星辨识度最高，18px 下也不糊。</li>
+    <li><b>11–14</b> 拟物：机器人 / 芯片 / 灯泡。语义最直白，但和这个界面的线条风格比其他几组「重」。</li>
+    <li><b>15–18</b> 把「搜索」和「AI」叠在一起，最贴这个位置的含义（搜是精确匹配，AI 是问一句）。14 号位若觉得太挤，15 是折中。</li>
+    <li><b>19–20</b> 抽象：闪电（快）、魔法棒（生成）。风格最轻。</li>
+  </ul>
+</div>
+
+<script>
+const S = (d) => '<svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+
+/* 20 个候选：n 编号 / name 名字 / desc 一句话 / d 内部标记 */
+const C = [
+  {n:'01', name:'AI 双字母（现状）', desc:'A 的两笔 + I 一竖，当前线上就是它。',
+   d:'<path d="M3.4 19.2 8.1 4.8l4.7 14.4"/><path d="M5.5 14.4h5.2"/><path d="M17.6 4.8v14.4"/>'},
+
+  {n:'02', name:'AI 连写', desc:'A 的横杠一直拉到 I 的竖线，两个字连成一体。',
+   d:'<path d="M3.4 19.2 8.1 4.8l4.7 14.4"/><path d="M4.6 14.4h13"/><path d="M17.6 4.8v14.4"/>'},
+
+  {n:'03', name:'AI 字标', desc:'A 画成闭合三角、I 带上下衬线，比 01 更「实」，远处也认得出。',
+   d:'<path d="M8.1 4.8 12.8 19.2H3.4z"/><path d="M5.6 14.2h5"/><path d="M16.4 4.8h2.4M17.6 4.8v14.4M16.4 19.2h2.4"/>'},
+
+  {n:'04', name:'A 中宫竖线', desc:'A 的横杠换成一条竖线，中间留白更透气。',
+   d:'<path d="M3.4 19.2 8.1 4.8l4.7 14.4"/><path d="M8.1 10.4v4.2"/><path d="M17.6 4.8v14.4"/>'},
+
+  {n:'05', name:'AI 光标', desc:'两字母下沉，底下一道短线，像等着你输入。',
+   d:'<path d="M3.6 17 8 4.6l4.4 12.4"/><path d="M5.5 12.6h5"/><path d="M17.4 4.6V17"/><path d="M8.6 20.4h6.8"/>'},
+
+  {n:'06', name:'AI + 星', desc:'字母缩小、右上角一颗小星，最直接说「AI 会生成」。',
+   d:'<path d="M2.8 19.4 7 7l4.2 12.4"/><path d="M4.6 15.2h4.8"/><path d="M14.6 7v12.4"/><path d="M18.6 3.4l.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z"/>'},
+
+  {n:'07', name:'四角星', desc:'单颗凹角星，最简洁的 AI 符号。',
+   d:'<path d="M12 3.4 13.7 9a2.2 2.2 0 0 0 1.4 1.4l5.5 1.6-5.5 1.6a2.2 2.2 0 0 0-1.4 1.4L12 20.6 10.3 15a2.2 2.2 0 0 0-1.4-1.4L3.4 12l5.5-1.6A2.2 2.2 0 0 0 10.3 9z"/>'},
+
+  {n:'08', name:'双星', desc:'一大一小，线上最通行的「AI 生成」标记，18px 也清楚。',
+   d:'<path d="M10.6 4.6 12 9.2a1.9 1.9 0 0 0 1.2 1.2l4.6 1.4-4.6 1.4a1.9 1.9 0 0 0-1.2 1.2l-1.4 4.6-1.4-4.6a1.9 1.9 0 0 0-1.2-1.2L3.4 11.8 8 10.4a1.9 1.9 0 0 0 1.2-1.2z"/><path d="M18.4 2.8l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6z"/>'},
+
+  {n:'09', name:'三星', desc:'大中小三颗，有「层层生成」的意思，但小星在 18px 会糊。',
+   d:'<path d="M9.6 4.8 10.9 8.9a1.7 1.7 0 0 0 1.1 1.1l4.1 1.3-4.1 1.3a1.7 1.7 0 0 0-1.1 1.1l-1.3 4.1L8.3 13.7a1.7 1.7 0 0 0-1.1-1.1L3.1 11.3l4.1-1.3A1.7 1.7 0 0 0 8.3 8.9z"/><path d="M17.6 13.4l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z"/><path d="M19.2 2.6l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z"/>'},
+
+  {n:'10', name:'八角星', desc:'两个四角星叠 45°，最「亮」的一颗，适合深色底。',
+   d:'<path d="M12 2.6 13.4 8a2 2 0 0 0 1.3 1.3l5.4 1.4-5.4 1.4A2 2 0 0 0 13.4 16L12 21.4 10.6 16a2 2 0 0 0-1.3-1.3L3.9 13.3l5.4-1.4A2 2 0 0 0 10.6 8z"/><path d="M12 6.1 10.7 9.5a1.6 1.6 0 0 1-1 1L6.1 11.8l3.6 1.3a1.6 1.6 0 0 1 1 1L12 17.9l1.3-3.8a1.6 1.6 0 0 1 1-1l3.6-1.3-3.6-1.3a1.6 1.6 0 0 1-1-1z"/>'},
+
+  {n:'11', name:'方头机器人', desc:'最直白的「助手」，语义零歧义。',
+   d:'<rect x="4.4" y="7.8" width="15.2" height="11.4" rx="3.4"/><path d="M9.4 13.4h.01M14.6 13.4h.01"/><path d="M12 7.8V5"/><circle cx="12" cy="4" r="1"/><path d="M9.6 16.2h4.8"/>'},
+
+  {n:'12', name:'圆头机器人', desc:'圆形头 + 一根天线，比方头柔和一点。',
+   d:'<circle cx="12" cy="13" r="7.4"/><path d="M9.4 12.4h.01M14.6 12.4h.01"/><path d="M12 5.6V3.8"/><circle cx="12" cy="2.9" r=".9"/><path d="M9.8 16.2h4.4"/>'},
+
+  {n:'13', name:'芯片', desc:'芯片轮廓 = 模型 / 算力，最「技术」的一个；18px 下引脚会挤在一起。',
+   d:'<rect x="7.4" y="7.4" width="9.2" height="9.2" rx="2.4"/><path d="M10.4 4.2v3.2M13.6 4.2v3.2M10.4 16.6v3.2M13.6 16.6v3.2M4.2 10.4h3.2M4.2 13.6h3.2M16.6 10.4h3.2M16.6 13.6h3.2"/>'},
+
+  {n:'14', name:'灯泡', desc:'「给你个建议」的意思，比机器人轻，笔画也少。',
+   d:'<path d="M12 3.2a5.8 5.8 0 0 0-3.4 10.5c.6.4.9 1 .9 1.7h5c0-.7.3-1.3.9-1.7A5.8 5.8 0 0 0 12 3.2Z"/><path d="M10 18.4h4M10.8 20.8h2.4"/>'},
+
+  {n:'15', name:'放大镜 + 星', desc:'搜索和 AI 叠在一起，最贴当前这个位置的含义。',
+   d:'<circle cx="10.6" cy="10.6" r="6.4"/><path d="M15.4 15.4 21 21"/><path d="M10.6 7.4l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/>'},
+
+  {n:'16', name:'气泡 + 星', desc:'对话气泡里一颗星 —— 「跟它说一句」。',
+   d:'<path d="M4 6.6A2.6 2.6 0 0 1 6.6 4h10.8A2.6 2.6 0 0 1 20 6.6v7.2a2.6 2.6 0 0 1-2.6 2.6H9.4L5 20.2v-3.8A2.6 2.6 0 0 1 4 13.8z"/><path d="M12 6.8l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8z"/>'},
+
+  {n:'17', name:'气泡 + 三点', desc:'气泡 + 三点，表示「正在回答」，不像星那么泛。',
+   d:'<path d="M4 6.6A2.6 2.6 0 0 1 6.6 4h10.8A2.6 2.6 0 0 1 20 6.6v7.2a2.6 2.6 0 0 1-2.6 2.6H9.4L5 20.2v-3.8A2.6 2.6 0 0 1 4 13.8z"/><path d="M8.6 10.2h.01M12 10.2h.01M15.4 10.2h.01"/>'},
+
+  {n:'18', name:'放大镜 + 三点', desc:'镜片里三点，把「问一句」和「搜」压进一个形。',
+   d:'<circle cx="10.6" cy="10.6" r="6.4"/><path d="M15.4 15.4 21 21"/><path d="M8.2 10.4h.01M10.6 10.4h.01M13 10.4h.01"/>'},
+
+  {n:'19', name:'闪电', desc:'「快」的意思，笔画最少、18px 最清楚，但 AI 语义弱。',
+   d:'<path d="M13.6 2.6 5.4 13.4h5.8l-1 8 8.2-10.8h-5.8z"/>'},
+
+  {n:'20', name:'魔法棒 + 星', desc:'「一键生成」的隐喻，最轻、最有玩感。',
+   d:'<path d="M4.6 19.4 13 11"/><path d="M16.6 3.4l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/><path d="M8.6 5.4l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z"/>'}
+];
+
+const grid = document.getElementById('grid');
+let cur = 0;
+
+function paint(i){
+  cur = i;
+  const c = C[i];
+  document.getElementById('pickedNo').textContent = c.n;
+  document.getElementById('pickedName').textContent = c.name;
+  document.getElementById('pickedDesc').textContent = c.desc;
+  document.getElementById('pickedCode').textContent = c.d;
+  ['sz18','sz24','sz48'].forEach((id, k) => {
+    document.getElementById(id).innerHTML = S(c.d);
+  });
+  document.getElementById('liveBtn').innerHTML = S(c.d);
+  [...grid.children].forEach((el, k) => el.classList.toggle('on', k === i));
+}
+
+C.forEach((c, i) => {
+  const cell = document.createElement('div');
+  cell.className = 'cell';
+  cell.innerHTML = '<span class="idx">' + c.n + '</span>'
+    + '<div class="btn-preview" style="color:var(--brand)">' + S(c.d) + '</div>'
+    + '<div class="cap">' + c.name + '<small>' + (c.n === '01' ? '当前在用' : '') + '</small></div>';
+  cell.addEventListener('click', () => paint(i));
+  grid.appendChild(cell);
+});
+
+document.getElementById('copyBtn').addEventListener('click', () => {
+  const txt = C[cur].d;
+  navigator.clipboard.writeText(txt).then(
+    () => { const b = document.getElementById('copyBtn'); b.textContent = '已复制'; setTimeout(() => b.textContent = '复制这段 path', 1200); },
+    () => { const b = document.getElementById('copyBtn'); b.textContent = '复制失败，手动选上面那段'; setTimeout(() => b.textContent = '复制这段 path', 1600); }
+  );
+});
+
+document.querySelectorAll('.toggle button').forEach((b) => {
+  b.addEventListener('click', () => {
+    document.documentElement.dataset.mode = b.dataset.mode;
+    document.querySelectorAll('.toggle button').forEach((x) => x.classList.toggle('on', x === b));
+  });
+});
+
+paint(7);
+</script>
+</body>
+</html>

@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>侧栏：提醒图标 + 搜索框位置 + AI 图标位置</title>
+<style>
+:root {
+  --bg: #f5f5f7; --surface: #ffffff; --surface-2: #f0f0f3;
+  --line: #e3e5ea; --line-strong: #d2d5dc;
+  --ink: #1d1d1f; --ink-2: #52525a; --ink-3: #6b6b70;
+  --brand: #b8400a; --brand-soft: rgba(232,89,12,.09); --on-brand: #fff;
+  --ok: #137333; --danger: #d93025;
+  --r-btn: 10px; --r-card: 14px; --r-win: 16px;
+  --shadow: 0 12px 32px rgba(0,0,0,.16), 0 2px 6px rgba(0,0,0,.06);
+  --stage: #e8e8ec;
+  --rail-w: 300px;
+}
+html[data-theme="dark"] {
+  --bg: #0e1014; --surface: #171b22; --surface-2: #1f2530;
+  --line: rgba(255,255,255,.09); --line-strong: rgba(255,255,255,.18);
+  --ink: #e9ecf0; --ink-2: #98a2b3; --ink-3: #868f9f;
+  --brand: #ff7a54; --brand-soft: rgba(255,122,84,.15); --on-brand: #1a1109;
+  --ok: #5cc98a; --danger: #ff5c5c;
+  --shadow: 0 14px 40px rgba(0,0,0,.55);
+  --stage: #090a0d;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+  font-size: 13px; line-height: 1.5; color: var(--ink); background: var(--stage);
+  min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+  gap: 14px; padding: 18px 18px 36px; -webkit-font-smoothing: antialiased;
+}
+
+/* ---- 工具条 ---- */
+.bar { width: 100%; max-width: 1020px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 9px 12px; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line-strong); }
+.bar .grow { flex: 1; }
+.bar .cap { font-size: 12px; color: var(--ink-3); }
+.seg2 { display: inline-flex; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-btn); background: var(--surface-2); }
+.seg2 button { appearance: none; border: 0; background: transparent; color: var(--ink-2); font: inherit;
+  font-size: 12px; padding: 4px 9px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.seg2 button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.1); font-weight: 600; }
+html[data-theme="dark"] .seg2 button.on { background: var(--surface-2); }
+
+/* ---- 应用窗口 ---- */
+.app { width: 1020px; height: 620px; display: flex; border-radius: var(--r-win); overflow: hidden;
+  box-shadow: var(--shadow); border: 1px solid var(--line); background: var(--bg); position: relative; }
+
+/* ---- 侧栏 ---- */
+.rail { flex: none; width: var(--rail-w); display: flex; flex-direction: column;
+  background: var(--surface); border-right: 1px solid var(--line); padding: 0 12px 12px; overflow: hidden; }
+.rail-head { flex: none; height: 52px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.ibtn { width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: transparent;
+  color: var(--ink-2); border-radius: var(--r-btn); cursor: pointer; position: relative; }
+.ibtn:hover { background: var(--surface-2); color: var(--ink); }
+.ibtn .ri { display: inline-flex; }
+.dot-badge { position: absolute; top: 2px; right: 1px; min-width: 8px; height: 8px; border-radius: 999px;
+  background: var(--danger); box-shadow: 0 0 0 2px var(--surface); }
+.dot-badge.num { min-width: 15px; height: 15px; top: 1px; right: 0; font-size: 10px; font-weight: 700;
+  color: #fff; display: grid; place-items: center; padding: 0 3px; line-height: 1; }
+body.no-task .dot-badge { display: none; }
+
+/* 快捷行 */
+.quick { flex: none; display: flex; gap: 8px; padding-bottom: 4px; }
+.qbtn { flex: 1; height: 36px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  border: 0; background: var(--surface-2); color: var(--ink-2); border-radius: var(--r-btn);
+  font: inherit; font-size: 12px; cursor: pointer; }
+.qbtn.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.qbtn .n { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+/* 分类 + 视图 */
+.row2 { flex: none; display: flex; gap: 8px; margin-top: 10px; }
+.sel { flex: 1; height: 36px; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r-btn);
+  background: var(--surface); font-size: 13px; color: var(--ink); cursor: pointer; }
+.sel svg { color: var(--ink-3); }
+.vieww { flex: none; display: flex; padding: 2px; gap: 2px; border: 1px solid var(--line-strong);
+  border-radius: var(--r-btn); height: 36px; background: var(--surface-2); }
+.vieww button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: transparent;
+  color: var(--ink-3); border-radius: 8px; cursor: pointer; }
+.vieww button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+
+/* 行头：「频道」+ 更新键 + 状态小字 ←→ 宽松/紧凑 */
+.hd { flex: none; display: flex; align-items: center; gap: 6px; padding: 16px 2px 8px; }
+.hd .t { font-size: 13px; font-weight: 600; }
+.hd .grow { flex: 1; }
+.upd { width: 24px; height: 24px; display: grid; place-items: center; border: 0; background: transparent;
+  color: var(--ink-3); border-radius: 7px; cursor: pointer; flex: none; }
+.upd:hover { background: var(--surface-2); color: var(--ink); }
+.upd.spin svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.upd-st { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dens { display: flex; gap: 2px; }
+.dens button { width: 24px; height: 20px; display: grid; place-items: center; border: 0; background: transparent;
+  color: var(--ink-3); border-radius: 6px; cursor: pointer; }
+.dens button.on { background: var(--surface-2); color: var(--ink); }
+
+/* 搜索框（本次迁进来的） */
+.search { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-btn); background: var(--surface-2);
+  color: var(--ink-3); margin: 0 2px 10px; }
+.search input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 13px;
+  color: var(--ink); outline: none; }
+.search input::placeholder { color: var(--ink-3); }
+
+/* 频道列表 */
+.chans { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 2px 2px 8px; }
+.chan { flex: none; display: flex; align-items: center; gap: 10px; height: 53px; padding: 0 10px;
+  border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line); cursor: pointer; }
+.chan.now { border-color: var(--brand); background: var(--brand-soft); }
+.chan .lg { flex: none; width: 40px; height: 26px; border-radius: 4px; background: var(--surface-2);
+  display: grid; place-items: center; font-size: 10px; font-weight: 700; color: var(--ink-3); }
+.chan .nm { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; }
+.chan .sub { font-size: 11px; color: var(--ink-3); font-weight: 400; margin-top: 1px; }
+.chan .live { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+
+/* 页脚 */
+.foot { flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding-top: 12px; border-top: 1px solid var(--line); margin-top: 4px; }
+.foot .cnt { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.foot .r { display: flex; gap: 8px; align-items: center; }
+
+/* ---- 右侧 ---- */
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.top { flex: none; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 18px; }
+.top .slot { display: flex; gap: 8px; align-items: center; }
+.top .grow { flex: 1; }
+.stage { flex: 1; margin: 0 18px 18px; border-radius: var(--r-player, 16px); background: #0b0d10;
+  display: grid; place-items: center; color: rgba(255,255,255,.35); font-size: 13px; position: relative; }
+
+/* ---- 提醒面板 ---- */
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.42); display: none; place-items: center; padding: 24px; }
+.scrim.on { display: grid; }
+.panel { width: 660px; max-height: 520px; display: flex; flex-direction: column; background: var(--bg);
+  border-radius: var(--r-win); box-shadow: var(--shadow); overflow: hidden; border: 1px solid var(--line); }
+.ph { flex: none; height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 16px;
+  border-bottom: 1px solid var(--line); }
+.ph .t { font-size: 15px; font-weight: 600; }
+.ph .x { margin-left: auto; width: 28px; height: 28px; display: grid; place-items: center; border: 0;
+  background: transparent; color: var(--ink-2); border-radius: 8px; cursor: pointer; }
+.pbody { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.pseg { display: inline-flex; align-self: flex-start; padding: 2px; gap: 2px; border: 1px solid var(--line-strong);
+  border-radius: var(--r-btn); background: var(--surface-2); }
+.pseg button { appearance: none; border: 0; background: transparent; color: var(--ink-2); font: inherit;
+  font-size: 12px; padding: 0 12px; height: 28px; border-radius: 8px; cursor: pointer; }
+.pseg button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+html[data-theme="dark"] .pseg button.on { background: var(--surface-2); }
+.card2 { background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-card); overflow: hidden; }
+.li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.card2 .li:first-child { border-top: 0; }
+.li .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
+.li .dot.g { background: var(--ok); } .li .dot.w { background: var(--ink-3); }
+.li .m { flex: 1; min-width: 0; }
+.li .m .t { font-size: 13px; font-weight: 600; }
+.li .m .s { font-size: 12px; color: var(--ink-3); margin-top: 1px; }
+.tag { flex: none; font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--brand-soft);
+  color: var(--brand); font-weight: 600; }
+.tag.g { background: rgba(19,115,51,.1); color: var(--ok); }
+.tag.w { background: var(--surface-2); color: var(--ink-3); }
+.prog { flex: none; width: 72px; height: 4px; border-radius: 2px; background: var(--line-strong); overflow: hidden; }
+.prog i { display: block; height: 100%; width: 62%; background: var(--brand); }
+.gantt { padding: 12px 14px; }
+.gantt .sc { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); margin-bottom: 6px; }
+.gantt .lane { position: relative; height: 16px; border-radius: 6px; background: var(--surface-2); margin-bottom: 4px; }
+.gantt .lane i { position: absolute; top: 3px; height: 10px; border-radius: 4px; background: var(--brand); opacity: .85; }
+.pfoot { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 16px;
+  border-top: 1px solid var(--line); background: var(--surface); }
+.pfoot .hint { flex: 1; font-size: 11px; color: var(--ink-3); line-height: 1.5; }
+.pbtn { appearance: none; font: inherit; font-size: 12px; padding: 5px 12px; border-radius: var(--r-btn);
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.pbtn.pri { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 600; }
+
+/* AI 图标：已定方案 4（侧栏底部），不再做位置切换 */
+
+/* 说明卡 */
+.cards { width: 1020px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.card3 { background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-card); padding: 14px 16px; }
+.card3 h3 { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.card3 ol, .card3 ul { padding-left: 18px; font-size: 12px; color: var(--ink-2); line-height: 1.8; }
+.card3 b { color: var(--ink); }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <span class="cap">搜索框</span>
+  <div class="seg2" id="sp">
+    <button data-v="top" class="on">频道行头下方</button>
+    <button data-v="bottom">列表下方（贴页脚）</button>
+  </div>
+  <div class="grow"></div>
+  <span class="cap">外观</span>
+  <div class="seg2" id="tp"><button data-v="light" class="on">浅色</button><button data-v="dark">深色</button></div>
+  <div class="seg2" id="nt"><button data-v="on" class="on">有任务</button><button data-v="off">无任务</button></div>
+</div>
+
+<div class="app">
+  <aside class="rail">
+    <div class="rail-head">
+      <button class="ibtn" title="收起频道列表" aria-label="收起频道列表">
+        <span class="ri"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="4.6" width="17.6" height="14.8" rx="2.6"/><path d="M9.2 4.8v14.4"/></svg></span>
+      </button>
+      <button class="ibtn" title="切换到深色外观" aria-label="切换到深色外观">
+        <span class="ri"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg></span>
+      </button>
+      <!-- 新增：提醒 -->
+      <button class="ibtn" id="bellBtn" title="提醒：预约与录制任务" aria-label="提醒，2 个进行中的任务">
+        <span class="ri"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8.4a6 6 0 0 0-12 0c0 6.6-2.6 8.4-2.6 8.4h17.2S18 15 18 8.4"/><path d="M13.7 20.4a2 2 0 0 1-3.4 0"/></svg></span>
+        <span class="dot-badge num">2</span>
+      </button>
+    </div>
+
+    <div class="quick">
+      <button class="qbtn on">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z"/></svg>
+        <span>收藏</span><span class="n">23</span>
+      </button>
+      <button class="qbtn">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.6V12l3.2 2"/></svg>
+        <span>最近</span>
+      </button>
+    </div>
+
+    <div class="row2">
+      <div class="sel"><span>央视频</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 10l5 5 5-5"/></svg></div>
+      <div class="vieww">
+        <button class="on"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+        <button><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></svg></button>
+      </div>
+    </div>
+
+    <div class="hd">
+      <span class="t">频道</span>
+      <!-- 更新键从页脚搬到这儿（用户：「频道更新图标放在边栏『频道』两个字后面」）。
+           放在区块标题旁边是标准做法 —— 它作用的对象就是下面这个列表，
+           而不是「整个应用」（那是设置的位置）。 -->
+      <button class="upd" id="updBtn" title="更新频道源（实测筛选后保存）" aria-label="更新频道源">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      </button>
+      <span class="upd-st" id="updSt"></span>
+      <div class="grow"></div>
+      <div class="dens">
+        <button class="on"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h16M4 16h16"/></svg></button>
+        <button><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      </div>
+    </div>
+
+    <div class="search" id="searchTop">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+      <input placeholder="搜索频道或节目" aria-label="搜索频道或节目">
+    </div>
+
+    <div class="chans">
+      <div class="chan now"><span class="lg">CCTV1</span><span class="nm">CCTV1 综合<span class="sub">新闻联播</span></span><span class="live"></span></div>
+      <div class="chan"><span class="lg">CCTV2</span><span class="nm">CCTV2 财经<span class="sub">经济半小时</span></span></div>
+      <div class="chan"><span class="lg">CCTV3</span><span class="nm">CCTV3 综艺<span class="sub">开门大吉</span></span></div>
+      <div class="chan"><span class="lg">CCTV5</span><span class="nm">CCTV5 体育<span class="sub">中超直播</span></span></div>
+      <div class="chan"><span class="lg">CCTV6</span><span class="nm">CCTV6 电影<span class="sub">佳片有约</span></span></div>
+      <div class="chan"><span class="lg">CCTV13</span><span class="nm">CCTV13 新闻<span class="sub">新闻直播间</span></span></div>
+    </div>
+
+    <div class="search" id="searchBottom" style="display:none;margin:10px 2px 0">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+      <input placeholder="搜索频道或节目" aria-label="搜索频道或节目">
+    </div>
+
+    <div class="foot">
+      <span class="cnt">40 / 591 个频道</span>
+      <div class="r">
+        <!-- AI 管家（用户选的方案 4：侧栏底部，与设置同排）。
+             放设置左边而不是右边 —— 设置键已经在最右、用户肌肉记忆在那儿，
+             新增的东西不要挪动旧的。 -->
+        <button class="ibtn" title="AI 节目管家：对话推荐 + 一句话建录制" aria-label="AI 节目管家">
+          <span class="ri"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7V4.2"/><path d="M9.6 4.2h4.8"/><rect x="3.8" y="7" width="16.4" height="12.6" rx="3"/><rect x="7" y="11" width="3.2" height="2.6" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.8" y="11" width="3.2" height="2.6" rx="1.3" fill="currentColor" stroke="none"/><path d="M10.2 16.2h3.6"/><path d="M2.2 11.4v3.8"/><path d="M21.8 11.4v3.8"/></svg></span>
+        </button>
+        <button class="ibtn" title="设置" aria-label="设置">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="top">
+      <!-- 搜索框与 AI 都搬走后，顶栏只剩右端这两颗（节目指南 / 一起看） -->
+      <div class="grow"></div>
+      <div class="slot">
+        <button class="ibtn" title="节目指南" aria-label="节目指南">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>
+        </button>
+        <button class="ibtn" title="一起看" aria-label="一起看">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="stage">画面区（顶栏中间已经空出来了 —— 搜索框去了侧栏）</div>
+  </div>
+
+  <!-- 提醒面板 -->
+  <div class="scrim" id="scrim">
+    <div class="panel" role="dialog" aria-label="提醒">
+      <div class="ph">
+        <span class="t">提醒</span>
+        <span class="tag w" style="align-self:center">2 个进行中</span>
+        <button class="x" id="closeBtn" aria-label="关闭">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="pbody">
+        <div class="pseg" id="ptab">
+          <button data-v="book" class="on">预约 <span style="opacity:.6">2</span></button>
+          <button data-v="rec">录制 <span style="opacity:.6">1</span></button>
+        </div>
+        <div id="paneBook">
+          <div class="card2">
+            <div class="gantt">
+              <div class="sc"><span>18:00</span><span>20:00</span><span>22:00</span><span>00:00</span></div>
+              <div class="lane"><i style="left:38%;width:14%"></i></div>
+              <div class="lane"><i style="left:52%;width:9%"></i></div>
+            </div>
+          </div>
+          <div class="card2" style="margin-top:10px">
+            <div class="li"><span class="dot"></span><div class="m"><div class="t">CCTV1 综合 · 新闻联播</div><div class="s">今天 19:00 · 每天</div></div><span class="tag">等待中</span></div>
+            <div class="li"><span class="dot"></span><div class="m"><div class="t">CCTV5 体育 · 中超直播</div><div class="s">今天 19:35 · 仅一次</div></div><span class="tag">等待中</span></div>
+            <div class="li"><span class="dot w"></span><div class="m"><div class="t">湖南卫视 · 歌手</div><div class="s">昨天 20:10 · 已播放</div></div><span class="tag w">已播放</span></div>
+          </div>
+        </div>
+        <div id="paneRec" style="display:none">
+          <div class="card2">
+            <div class="li"><span class="dot"></span><div class="m"><div class="t">CCTV5 · 中超直播</div><div class="s">正在录制 · 已录 12 分钟 · mp4</div></div><div class="prog"><i></i></div><span class="tag">录制中</span></div>
+            <div class="li"><span class="dot w"></span><div class="m"><div class="t">CCTV6 · 电影</div><div class="s">今天 21:00 · 定时 120 分钟</div></div><span class="tag">待开始</span></div>
+            <div class="li"><span class="dot g"></span><div class="m"><div class="t">CCTV1 · 新闻联播</div><div class="s">昨天 19:00 · 128 MB</div></div><span class="tag g">已完成</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="pfoot">
+        <span class="hint">任务列表从设置搬到这儿了。设置里只剩「录成什么、存哪儿」。</span>
+        <button class="pbtn">立即录制</button>
+        <button class="pbtn pri">新建预约</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="cards">
+  <div class="card3">
+    <h3>这一版定下的</h3>
+    <ul>
+      <li>侧栏头顶三颗键：<b>收起</b> / <b>外观</b> / <b>提醒</b>（提醒在最右，按你说的「外观右边」）。</li>
+      <li>提醒里是<b>预约 + 录制</b>两个分段，列表与「新建 / 立即录制」都在里面。</li>
+      <li>有任务时图标右上角挂红标（数量），没任务时整颗消失。</li>
+      <li>搜索框从顶栏搬进侧栏，<b>频道行头下方</b>（默认）。</li>
+      <li><b>AI 管家</b>进侧栏底部，排在设置键<b>左边</b>（设置不动位置，旧的别挪）。</li>
+      <li><b>更新键</b>进「频道」行头、紧跟两个字之后 —— 它作用的对象就是下面这个列表。点一下能看转圈 → 进度 → 结果。</li>
+    </ul>
+  </div>
+  <div class="card3">
+    <h3>搬运后果，得知道</h3>
+    <ol>
+      <li><b>更新状态文字要跟着搬。</b><code>#updStatus</code> 原来在页脚，按钮到行头以后，那块字得挪到按钮旁边（行头宽度够：频道 + 更新 + 「实测 18/40」+ 宽松/紧凑 ≈ 250px）。</li>
+      <li><b>设置里那颗「立即更新全部源」还在</b>（播放 → 播放源）。同一个动作两个入口没问题，但两处要共用一份状态，不能各记各的。</li>
+      <li><b>顶栏空出来了。</b>搜索 + AI 都搬走后只剩右端「节目指南 / 一起看」两颗。要不要把它们也挪走、顶栏干脆只作拖动条，你定。</li>
+    </ol>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+document.getElementById('sp').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  [...e.currentTarget.children].forEach(x => x.classList.toggle('on', x === b));
+  const top = b.dataset.v === 'top';
+  $('#searchTop').style.display = top ? 'flex' : 'none';
+  $('#searchBottom').style.display = top ? 'none' : 'flex';
+});
+document.getElementById('tp').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  [...e.currentTarget.children].forEach(x => x.classList.toggle('on', x === b));
+  document.documentElement.dataset.theme = b.dataset.v;
+});
+document.getElementById('nt').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  [...e.currentTarget.children].forEach(x => x.classList.toggle('on', x === b));
+  document.body.classList.toggle('no-task', b.dataset.v === 'off');
+});
+$('#bellBtn').addEventListener('click', () => $('#scrim').classList.add('on'));
+
+/* 更新键演示：转圈 → 实测进度 → 结果，2.6 秒后收回。
+   真机上这块由 35-source-panel-ui.js 的 run() 驱动，进度写进 #updStatus
+   （原来是页脚那块文字，按钮搬到行头后要跟着搬，否则字离按钮十万八千里）。 */
+const updBtn = document.getElementById('updBtn');
+const updSt = document.getElementById('updSt');
+updBtn.addEventListener('click', () => {
+  if (updBtn.classList.contains('spin')) return;
+  updBtn.classList.add('spin');
+  let n = 0;
+  updSt.textContent = '连接中…';
+  const t = setInterval(() => {
+    n += 8;
+    if (n < 100) { updSt.textContent = '实测 ' + Math.round(n / 100 * 40) + '/40'; return; }
+    clearInterval(t);
+    updBtn.classList.remove('spin');
+    updSt.textContent = '已更新 · 38 可用';
+    setTimeout(() => { updSt.textContent = ''; }, 2600);
+  }, 200);
+});
+$('#closeBtn').addEventListener('click', () => $('#scrim').classList.remove('on'));
+$('#scrim').addEventListener('click', e => { if (e.target.id === 'scrim') $('#scrim').classList.remove('on'); });
+document.getElementById('ptab').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  [...e.currentTarget.children].forEach(x => x.classList.toggle('on', x === b));
+  const book = b.dataset.v === 'book';
+  $('#paneBook').style.display = book ? 'block' : 'none';
+  $('#paneRec').style.display = book ? 'none' : 'block';
+});
+</script>
+</body>
+</html>

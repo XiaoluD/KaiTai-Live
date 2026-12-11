@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>设置重构 · 可编辑原型</title>
+<style>
+/* ============ token（与 web-next/src/theme/theme.css 同值，只为让原型长得像真机） ============ */
+:root {
+  --bg: #f5f5f7; --surface: #ffffff; --surface-2: #f0f0f3;
+  --line: #e3e5ea; --line-strong: #d2d5dc;
+  --ink: #1d1d1f; --ink-2: #52525a; --ink-3: #6b6b70;
+  --brand: #b8400a; --brand-soft: rgba(232, 89, 12, .09); --on-brand: #fff;
+  --ok: #137333; --danger: #d93025;
+  --r-btn: 10px; --r-card: 14px; --r-win: 16px;
+  --shadow: 0 12px 32px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.06);
+  --stage: #e8e8ec;
+}
+html[data-theme="dark"] {
+  --bg: #0e1014; --surface: #171b22; --surface-2: #1f2530;
+  --line: rgba(255,255,255,.09); --line-strong: rgba(255,255,255,.18);
+  --ink: #e9ecf0; --ink-2: #98a2b3; --ink-3: #868f9f;
+  --brand: #ff7a54; --brand-soft: rgba(255,122,84,.15); --on-brand: #1a1109;
+  --ok: #5cc98a; --danger: #ff5c5c;
+  --shadow: 0 14px 40px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05);
+  --stage: #090a0d;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px; line-height: 1.5; color: var(--ink);
+  background: var(--stage); min-height: 100vh;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 20px 20px 40px; gap: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ============ 原型工具条（不属于产品，评审用完就扔） ============ */
+.bar {
+  width: 100%; max-width: 1000px; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 8px; padding: 10px 12px; border-radius: var(--r-card);
+  background: var(--surface); border: 1px solid var(--line-strong);
+}
+.bar .grow { flex: 1; }
+.bar .cap { font-size: 12px; color: var(--ink-3); }
+.chip2 {
+  font-size: 12px; padding: 3px 9px; border-radius: 999px;
+  background: var(--brand-soft); color: var(--brand); font-weight: 600;
+}
+.chip2 + .chip2 { margin-left: 2px; }
+.seg2 { display: inline-flex; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-btn); background: var(--surface-2); }
+.seg2 button {
+  appearance: none; border: 0; background: transparent; color: var(--ink-2);
+  font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 8px; cursor: pointer;
+}
+.seg2 button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.1); font-weight: 600; }
+.btn {
+  appearance: none; font: inherit; font-size: 12px; padding: 5px 12px; border-radius: var(--r-btn);
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer;
+}
+.btn:hover { border-color: var(--ink-3); }
+.btn.pri { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 600; }
+
+/* ============ 设置面板本体 ============ */
+.win {
+  /* 860 = 分类栏 172 + 内容 688。现在线上设置是 760，加一列分类栏以后内容只剩 606 ——
+     录制页那行「频道 + 时间 + 时长」三段控件会挤成两行，所以这里先按 860 出。
+     真要做的时候这条要跟 .settings 的宽度一起改，改一处改两处 */
+  width: 860px; height: 662px; display: flex; flex-direction: column;
+  background: var(--bg); border-radius: var(--r-win); box-shadow: var(--shadow); overflow: hidden;
+  border: 1px solid var(--line);
+}
+html[data-theme="dark"] .win { border-color: var(--line-strong); }
+.head {
+  flex: none; height: 52px; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 18px; border-bottom: 1px solid var(--line);
+}
+.head .t { font-size: 15px; font-weight: 600; letter-spacing: .2px; }
+.x {
+  width: 28px; height: 28px; display: grid; place-items: center; border: 0; cursor: pointer;
+  background: transparent; color: var(--ink-2); border-radius: 8px;
+}
+.x:hover { background: var(--surface-2); color: var(--ink); }
+.shell { flex: 1; min-height: 0; display: flex; }
+
+/* ---- 方案 A：左侧分类栏 ---- */
+.side {
+  flex: none; width: 172px; padding: 12px 8px; overflow-y: auto;
+  background: var(--surface-2); border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.side .item {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 0 9px; height: 32px; border: 0; border-radius: var(--r-btn);
+  background: transparent; color: var(--ink-2); font: inherit; font-size: 13px;
+  cursor: pointer; text-align: left;
+}
+.side .item svg { flex: none; opacity: .75; }
+.side .item:hover { background: rgba(0,0,0,.04); color: var(--ink); }
+html[data-theme="dark"] .side .item:hover { background: rgba(255,255,255,.05); }
+.side .item.on { background: var(--brand); color: var(--on-brand); font-weight: 600; }
+.side .item.on svg { opacity: 1; }
+.side .sep { height: 1px; margin: 8px 9px; background: var(--line-strong); }
+
+/* ---- 方案 B（顶部标签）已按用户决定废弃，CSS 一并删掉，别留死样式 ---- */
+
+/* ---- 内容区 ---- */
+.pane { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 18px; }
+.grp { background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-card); overflow: hidden; }
+.grp-h {
+  display: flex; align-items: baseline; gap: 8px; padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.grp-h .n { font-size: 13px; font-weight: 600; }
+.grp-h .src { font-size: 11px; color: var(--ink-3); margin-left: auto; letter-spacing: .2px; }
+.row {
+  display: flex; align-items: center; gap: 14px; padding: 10px 14px;
+  min-height: 44px; border-top: 1px solid var(--line);
+}
+.grp .row:first-of-type { border-top: 0; }
+.row .rl { flex: 1; min-width: 0; font-size: 13px; }
+.row .rl em { display: block; font-style: normal; font-size: 12px; color: var(--ink-3); margin-top: 2px; line-height: 1.45; }
+.row.stack { display: block; }
+.row.stack .rl { margin-bottom: 8px; }
+
+/* 开关 */
+.sw {
+  flex: none; width: 40px; height: 24px; border-radius: 999px; border: 0; cursor: pointer;
+  background: var(--line-strong); position: relative; transition: background .18s;
+}
+.sw span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .18s; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.sw.on { background: var(--brand); }
+.sw.on span { transform: translateX(16px); }
+
+/* 分段控件 */
+.seg { flex: none; display: inline-flex; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-btn); background: var(--surface-2); }
+.seg button {
+  appearance: none; border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 12px;
+  padding: 0 11px; height: 26px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+}
+.seg button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+html[data-theme="dark"] .seg button.on { background: var(--surface-2); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+
+.sbtn { flex: none; appearance: none; font: inherit; font-size: 12px; padding: 5px 12px; border-radius: var(--r-btn); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.sbtn:hover { border-color: var(--ink-3); }
+.sbtn.pri { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 600; }
+.inp {
+  flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 6px 10px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-btn); background: var(--surface); color: var(--ink);
+}
+.inp::placeholder { color: var(--ink-3); }
+.note { padding: 9px 14px; font-size: 12px; color: var(--ink-3); line-height: 1.6; border-top: 1px solid var(--line); }
+.note b { color: var(--ink-2); font-weight: 600; }
+
+/* 快捷键表 */
+.keys { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.keys .k { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-2); }
+kbd {
+  font-family: inherit; font-size: 11px; min-width: 18px; height: 18px; padding: 0 4px;
+  display: inline-grid; place-items: center; border-radius: 5px;
+  background: var(--surface-2); border: 1px solid var(--line-strong); color: var(--ink-2);
+}
+
+/* 列表（预约 / 录制任务） */
+.list { display: flex; flex-direction: column; }
+.li { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-top: 1px solid var(--line); }
+.grp .li:first-of-type { border-top: 0; }
+.li .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
+.li .dot.g { background: var(--ok); }
+.li .dot.w { background: var(--ink-3); }
+.li .m { flex: 1; min-width: 0; }
+.li .m .t { font-size: 13px; font-weight: 600; }
+.li .m .s { font-size: 12px; color: var(--ink-3); margin-top: 1px; }
+.tag { flex: none; font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.tag.g { background: rgba(19,115,51,.1); color: var(--ok); }
+.tag.w { background: var(--surface-2); color: var(--ink-3); }
+.bar-prog { flex: none; width: 84px; height: 4px; border-radius: 2px; background: var(--line-strong); overflow: hidden; }
+.bar-prog i { display: block; height: 100%; width: 62%; background: var(--brand); }
+
+/* 甘特（预约时间线） */
+.gantt { padding: 12px 14px 14px; border-top: 1px solid var(--line); }
+.gantt .scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); margin-bottom: 6px; }
+.gantt .lane { position: relative; height: 18px; border-radius: 6px; background: var(--surface-2); margin-bottom: 4px; }
+.gantt .lane i { position: absolute; top: 3px; height: 12px; border-radius: 4px; background: var(--brand); opacity: .85; }
+
+.empty { padding: 26px 14px; text-align: center; border-top: 1px solid var(--line); }
+.empty svg { color: var(--ink-3); opacity: .55; }
+.empty .et { font-size: 13px; font-weight: 600; margin-top: 8px; }
+.empty .ed { font-size: 12px; color: var(--ink-3); margin-top: 4px; line-height: 1.6; }
+
+.lbt { border-radius: 4px; cursor: text; }
+.lbt:hover { box-shadow: inset 0 -1px 0 var(--line-strong); }
+[contenteditable="true"] { outline: 2px solid var(--brand); outline-offset: 2px; background: var(--brand-soft); }
+.n[contenteditable="true"], .side .item span[contenteditable="true"] { outline-offset: 1px; }
+
+/* 标注层（评审时打开） */
+.anno { display: none; }
+body.annot .grp { position: relative; }
+body.annot .anno { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 5px; margin-left: 8px; font-weight: 600; letter-spacing: .2px; }
+.anno.new { background: var(--brand-soft); color: var(--brand); }
+.anno.mv { background: rgba(19,115,51,.12); color: var(--ok); }
+.anno.q { background: rgba(138,90,0,.14); color: #8a5a00; }
+html[data-theme="dark"] .anno.q { color: #e0a94a; }
+
+/* 底部：映射表 + 决策 */
+.notes { width: 100%; max-width: 1000px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-card); padding: 14px 16px; }
+.card h3 { font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+.card table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.card th, .card td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.card th { color: var(--ink-3); font-weight: 600; font-size: 11px; }
+.card td:first-child { color: var(--ink-2); white-space: nowrap; }
+.card ol { margin: 0; padding-left: 18px; font-size: 12px; color: var(--ink-2); line-height: 1.75; }
+.card ol b { color: var(--ink); }
+.card code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+
+/* 数据编辑模态 */
+.mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; place-items: center; padding: 24px; z-index: 9; }
+.mask.on { display: grid; }
+.modal { width: min(760px, 100%); max-height: 86vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border-radius: var(--r-win); padding: 16px; box-shadow: var(--shadow); }
+.modal .mh { display: flex; align-items: center; gap: 8px; }
+.modal .mh h3 { font-size: 14px; flex: 1; }
+.modal textarea {
+  flex: 1; min-height: 420px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px; line-height: 1.55; padding: 12px; border-radius: var(--r-btn);
+  border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--ink);
+  resize: vertical; tab-size: 2;
+}
+.modal .mf { display: flex; align-items: center; gap: 8px; }
+.modal .err { flex: 1; font-size: 12px; color: var(--danger); }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <span class="chip2">布局 A 已定：左侧分类栏</span>
+  <span class="chip2">预约 / 录制任务已移出设置 → 侧栏「提醒」图标</span>
+  <div class="grow"></div>
+  <span class="cap">外观</span>
+  <div class="seg2" id="themePick">
+    <button data-t="light" class="on">浅色</button>
+    <button data-t="dark">深色</button>
+  </div>
+  <span class="cap">双击任意标签可直接改字</span>
+  <button class="btn" id="annotBtn">显示来源标注</button>
+  <button class="btn pri" id="editBtn">编辑分类数据</button>
+</div>
+
+<div class="win">
+  <div class="head">
+    <span class="t">设置</span>
+    <button class="x" aria-label="关闭">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+  <div class="shell">
+    <nav class="side" id="side" aria-label="设置分类"></nav>
+    <div class="pane" id="pane"></div>
+  </div>
+</div>
+
+<div class="notes">
+  <div class="card">
+    <h3>搬迁映射（不丢项对账用）</h3>
+    <table>
+      <tr><th>现在</th><th>改后</th></tr>
+      <tr><td>设置 · 外观</td><td>外观</td></tr>
+      <tr><td>设置 · 通用</td><td>通用</td></tr>
+      <tr><td>设置 · 播放 / 播放源</td><td>播放</td></tr>
+      <tr><td>设置 · 服务端点</td><td>连接</td></tr>
+      <tr><td>设置 · AI 节目管家</td><td>连接 · AI 分组</td></tr>
+      <tr><td>设置 · 更新 / 关于</td><td>关于</td></tr>
+      <tr><td>预约抽屉（整块）</td><td><b>移出设置</b> → 侧栏「提醒」</td></tr>
+      <tr><td>录制抽屉 · 任务列表 / 立即 / 定时</td><td><b>移出设置</b> → 侧栏「提醒」</td></tr>
+      <tr><td>录制抽屉 · 录制设置</td><td>录制（只留这 3 项）</td></tr>
+      <tr><td>顶栏搜索框</td><td><b>移出顶栏</b> → 侧栏频道行头下方</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3>已经定了 / 还剩什么</h3>
+    <ol>
+      <li><b>布局</b>：A 版左侧分类栏，B 版（顶部标签）已删。</li>
+      <li><b>预约与录制任务</b>：已移出设置，进侧栏「提醒」图标 → 见 <a href="rail.html" style="color:var(--brand)">rail.html</a>。设置里只留「录成什么、存哪儿」。</li>
+      <li><b>面板要加宽</b>：线上设置现在是 760 宽，加一列分类栏后内容只剩 606px。原型按 <b>860</b> 出（内容 688），落地时 <code>.settings</code> 的宽度要一起改。</li>
+      <li><b>还空着</b>：外观里那两项（界面字号 / 侧栏密度）标着「待定」——加不加你定。</li>
+    </ol>
+  </div>
+</div>
+
+<div class="mask" id="mask">
+  <div class="modal">
+    <div class="mh">
+      <h3>分类数据（改完点应用就重画）</h3>
+      <button class="btn" id="resetBtn">还原</button>
+      <button class="btn" id="closeBtn">关闭</button>
+      <button class="btn pri" id="applyBtn">应用</button>
+    </div>
+    <textarea id="jtxt" spellcheck="false"></textarea>
+    <div class="mf"><span class="err" id="jerr"></span></div>
+  </div>
+</div>
+
+<script>
+/* ============================================================================
+ * 唯一的真相：下面这块 PLAN 就是整个设置的结构。
+ * 改文案 / 改分组 / 调顺序 / 合并分类 —— 只改这里，或在页面上点「编辑分类数据」。
+ *
+ * 行类型：
+ *   switch  开关         {k,label,desc,on}
+ *   seg     分段控件     {k,label,desc,v,opts[]}
+ *   btn     按钮         {k,label,desc,text,pri?}
+ *   input   输入框       {k,label,desc,ph,v}
+ *   keys    快捷键表     {k,items:[[键,说明],…]}
+ *   list    列表         {k,items:[{t,s,tag,tone?}]}
+ *   gantt   时间线       {k}
+ *   empty   空态         {k,title,desc}
+ *   note    说明行       {k,text}
+ *
+ * 分组 {title, src, rows[]}；src 是来源（评审时开「显示来源标注」看）。
+ * 行上可加 badge:'new'|'mv'|'q' 标出「新增 / 搬家 / 待定」。
+ * ========================================================================== */
+let PLAN = {
+  tabs: [
+    {
+      id: 'general', name: '通用', ico: 'gear',
+      groups: [
+        { title: '启动', src: '设置·通用', rows: [
+          { k: 'switch', label: '启动时恢复上次频道', on: true },
+          { k: 'switch', label: '启动时自动检查更新', desc: '有新版本时在侧栏底部提示', on: true, badge: 'mv' }
+        ]},
+        { title: '频道列表', src: '设置·通用', rows: [
+          { k: 'switch', label: '只看收藏', desc: '开启后所有分类都只显示已收藏的台', on: false },
+          { k: 'switch', label: '频道按名称排序', desc: '默认保持清单原始顺序', on: false },
+          { k: 'seg', label: '列表密度', desc: '紧凑模式一屏多看好几行', v: '标准', opts: ['标准', '紧凑'] }
+        ]},
+        { title: '键盘快捷键', src: '设置·通用', rows: [
+          { k: 'switch', label: '启用键盘快捷键', desc: '输入框聚焦时不生效，不影响打字和搜索', on: true },
+          { k: 'keys', items: [
+            ['空格', '暂停 / 继续'], ['↑', '↓ 换台'], ['1-9', '直接切台'],
+            ['←', '→ 音量 ±5'], ['M', '静音'], ['F', '全屏'], ['R', '重试'],
+            ['⌘F', '搜索'], ['⇧⌘P', '画中画'], ['⇧⌘D', '收藏当前'],
+            ['⇧⌘T', '录制'], ['⇧⌘A', 'AI 管家'], ['⇧⌘W', '一起看'], ['⇧⌘G', '节目指南']
+          ]},
+          { k: 'note', text: '⌘ 系列由原生菜单拦截，网页端不进这里。完整列表以菜单栏为准。' }
+        ]}
+      ]
+    },
+    {
+      id: 'appearance', name: '外观', ico: 'brush',
+      groups: [
+        { title: '主题', src: '设置·外观', rows: [
+          { k: 'seg', label: '外观模式', desc: '浅色为默认，可选跟随系统', v: '浅色', opts: ['浅色', '深色', '跟随系统'] }
+        ]},
+        { title: '文字与密度', src: '新增', rows: [
+          { k: 'seg', label: '界面字号', desc: '标准适合大多数显示器；加大适合高分屏或远距离观看', v: '标准', opts: ['标准', '加大'], badge: 'q' },
+          { k: 'seg', label: '侧栏密度', desc: '与通用里的列表密度分开：侧栏是导航，频道卡片是内容', v: '标准', opts: ['标准', '紧凑'], badge: 'q' }
+        ]}
+      ]
+    },
+    {
+      id: 'play', name: '播放', ico: 'play',
+      groups: [
+        { title: '画面', src: '设置·播放', rows: [
+          { k: 'switch', label: '硬件解码', desc: 'VideoToolbox，关掉可规避个别源的解码崩溃', on: true },
+          { k: 'seg', label: '画质增强', desc: '锐化会放大低码率下的块效应', v: '标准', opts: ['关', '标准', '锐化'] }
+        ]},
+        { title: '播放源', src: '设置·播放源', rows: [
+          { k: 'list', items: [
+            { t: '内置源 · 央视频', s: '591 个频道 · 在线', tag: '启用中', tone: 'g' },
+            { t: '我的地方台', s: '38 个频道 · m3u', tag: '启用中', tone: 'g' },
+            { t: '测试源', s: '12 个频道 · 已失效 5 个', tag: '已停用', tone: 'w' }
+          ]},
+          { k: 'btn', label: '添加自定义源', desc: '粘贴 m3u 链接即可，分类按清单里的 group-title 走', text: '添加…' },
+          { k: 'btn', label: '立即更新全部源', desc: '重新拉取频道清单并实测，剔除播不了的频道', text: '更新' },
+          { k: 'note', text: '更新键在侧栏「频道」标题旁还有一颗（快捷入口）。<b>两处是同一个动作</b>，进度与结果必须共用一份状态，不能各记各的。' }
+        ]}
+      ]
+    },
+    {
+      /* 2026-12-12 十改：**预约整个分类从设置里消失**（用户：「去掉预约列表和录制任务，
+         都迁移到边栏」）。预约板块全是「状态 + 操作」，没有一项是配置 —— 放设置里就是把
+         一个任务面板塞进了偏好设置。现在它在侧栏「提醒」图标里（见 docs/proto/rail.html）。
+         同理，录制也只剩下面这一组真正的配置项，任务列表与「立即录制 / 定时录制」一起搬走。 */
+      id: 'rec', name: '录制', ico: 'dot',
+      groups: [
+        { title: '录制设置', src: '录制抽屉·录制设置', rows: [
+          { k: 'seg', label: '保存格式', desc: 'mp4 无损转封装；ts 原样流拷贝，零 CPU', v: 'mp4', opts: ['mp4', 'ts'] },
+          { k: 'btn', label: '保存位置', desc: '~/Downloads/Movies/开台录制/按频道分目录', text: '更改…' },
+          { k: 'switch', label: '录制后压缩', desc: 'HEVC 1080p 硬件转码，体积约减半，画质略有折损', on: false },
+          { k: 'note', text: '任务列表、立即录制、定时录制在侧栏<b>提醒</b>图标里（有任务时图标右上角带红标）。这里只管「录成什么、存哪儿」。' }
+        ]}
+      ]
+    },
+    {
+      id: 'conn', name: '连接', ico: 'cloud',
+      groups: [
+        { title: 'AI 节目管家', src: '设置·AI 管家', rows: [
+          { k: 'seg', label: '服务商预设', desc: '选中自动填地址和默认模型，可再手改', v: '未配置', opts: ['未配置', 'DeepSeek', 'GLM', '自定义'] },
+          { k: 'input', label: '接口地址', ph: 'https://…/v1', v: '' },
+          { k: 'input', label: 'API Key', ph: 'sk-…', v: '' },
+          { k: 'input', label: '模型名', ph: '如 deepseek-chat', v: '' },
+          { k: 'btn', label: '连通性', desc: '发一条测试消息验证地址 / Key / 模型是否可用', text: '测试连接' }
+        ]},
+        { title: '一起看', src: '设置·服务端点', rows: [
+          { k: 'input', label: '服务地址', desc: '自建 watch-svc 或 LiveKit Cloud 的 Worker；留空＝该功能停用', ph: 'http://host:7882', v: '' }
+        ]}
+      ]
+    },
+    {
+      id: 'about', name: '关于', ico: 'info',
+      groups: [
+        { title: '版本', src: '设置·关于', rows: [
+          { k: 'btn', label: '当前版本', desc: '9.9.9（开发版）', text: '检查更新' },
+          { k: 'switch', label: '自动下载并安装更新', desc: '下载完成后自动换包重启，无需手动确认', on: true }
+        ]},
+        { title: '功能一览', src: '设置·关于', rows: [
+          { k: 'note', text: '全格式直播播放（libmpv 硬解）· AI 节目管家（对话式推荐，一句话建录制）· 按节目单定时录制（零转码）· 预约播放（到点自动切台）· 频道与节目搜索' }
+        ]}
+      ]
+    }
+  ]
+};
+
+/* ── 图标（24 网格、1.8 描边、currentColor，和产品里同一个画法） ── */
+const ICON = {
+  gear:  '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>',
+  brush: '<path d="M4 20c2.5 0 4-1.8 4-4 0-1.1-.9-2-2-2s-2 .9-2 2c0 1.4-.8 2.4-2 3 .6.7 1.3 1 2 1z"/><path d="M10 14 19.2 4.8a1.8 1.8 0 0 0-2.5-2.5L7.5 11.5"/>',
+  play:  '<circle cx="12" cy="12" r="9"/><path d="M10 8.6l5.4 3.4L10 15.4z"/>',
+  clock: '<circle cx="12" cy="12" r="8.6"/><path d="M12 7.4V12l3.2 2"/>',
+  dot:   '<circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="3.4" fill="currentColor" stroke="none"/>',
+  cloud: '<path d="M6.5 18.5a4 4 0 0 1-.4-8 5.6 5.6 0 0 1 10.7-1.2 3.9 3.9 0 0 1 .2 7.8z"/>',
+  info:  '<circle cx="12" cy="12" r="8.6"/><path d="M12 11v5.4M12 7.9v.1"/>'
+};
+
+const ico = (n, s) => '<svg width="' + (s || 17) + '" height="' + (s || 17) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (ICON[n] || ICON.gear) + '</svg>';
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+let cur = 'general';
+const badgeTxt = { new: '新增', mv: '搬家', q: '待定' };
+
+/* ── 渲染 ── */
+function render() {
+  const tabs = PLAN.tabs;
+  if (!tabs.some(t => t.id === cur)) cur = tabs[0].id;
+
+  document.getElementById('side').innerHTML = tabs.map(t =>
+    '<button class="item' + (t.id === cur ? ' on' : '') + '" data-go="' + t.id + '">' +
+      ico(t.ico) + '<span>' + esc(t.name) + '</span></button>'
+  ).join('');
+
+  const tab = tabs.find(t => t.id === cur);
+  document.getElementById('pane').innerHTML = (tab.groups || []).map(g => {
+    const rows = (g.rows || []).map(rowHTML).join('');
+    return '<div class="grp" data-gk="' + g._g + '"><div class="grp-h"><span class="n" title="双击可改">' + esc(g.title) + '</span>' +
+      '<span class="src">' + esc(g.src || '') + '</span></div>' + rows + '</div>';
+  }).join('');
+}
+
+function rowHTML(r) {
+  const bd = r.badge ? '<span class="anno ' + r.badge + '">' + badgeTxt[r.badge] + '</span>' : '';
+  const lab = (r.label ? '<div class="rl"><span class="lbt" title="双击可改">' + esc(r.label) + '</span>' + bd + (r.desc ? '<em>' + r.desc + '</em>' : '') + '</div>' : '');
+  const key = ' data-rk="' + r._i + '"';
+  switch (r.k) {
+    case 'switch':
+      return '<div class="row" data-rk="' + r._i + '">' + lab +
+        '<button class="sw' + (r.on ? ' on' : '') + '" role="switch" aria-checked="' + !!r.on + '"' + key + '><span></span></button></div>';
+    case 'seg':
+      return '<div class="row" data-rk="' + r._i + '">' + lab +
+        '<div class="seg">' + (r.opts || []).map(o =>
+          '<button' + (o === r.v ? ' class="on"' : '') + key + '>' + esc(o) + '</button>').join('') + '</div></div>';
+    case 'btn':
+      return '<div class="row" data-rk="' + r._i + '">' + lab +
+        '<button class="sbtn' + (r.pri ? ' pri' : '') + '">' + esc(r.text || '执行') + '</button></div>';
+    case 'input':
+      return '<div class="row stack" data-rk="' + r._i + '">' + lab +
+        '<input class="inp" value="' + esc(r.v || '') + '" placeholder="' + esc(r.ph || '') + '"></div>';
+    case 'keys':
+      return '<div class="keys" data-rk="' + r._i + '">' + (r.items || []).map(([k, d]) =>
+        '<span class="k">' + k.split(' ').map(x => '<kbd>' + esc(x) + '</kbd>').join('') + esc(d) + '</span>').join('') + '</div>';
+    case 'list':
+      return '<div class="list" data-rk="' + r._i + '">' + (r.items || []).map(it =>
+        '<div class="li"><span class="dot ' + (it.tone === 'g' ? 'g' : it.tone === 'w' ? 'w' : '') + '"></span>' +
+        '<div class="m"><div class="t">' + esc(it.t) + '</div><div class="s">' + esc(it.s) + '</div></div>' +
+        (it.prog ? '<div class="bar-prog"><i></i></div>' : '') +
+        '<span class="tag ' + (it.tone || '') + '">' + esc(it.tag) + '</span></div>').join('') + '</div>';
+    case 'gantt':
+      return '<div class="gantt" data-rk="' + r._i + '"><div class="scale"><span>18:00</span><span>20:00</span><span>22:00</span><span>00:00</span></div>' +
+        '<div class="lane"><i style="left:38%;width:14%"></i></div>' +
+        '<div class="lane"><i style="left:52%;width:9%"></i></div>' +
+        '<div class="lane"><i style="left:74%;width:18%;opacity:.45"></i></div></div>';
+    case 'empty':
+      return '<div class="empty" data-rk="' + r._i + '">' + ico('clock', 28) + '<div class="et">' + esc(r.title) + '</div><div class="ed">' + esc(r.desc) + '</div></div>';
+    case 'note':
+      return '<div class="note" data-rk="' + r._i + '">' + r.text + '</div>';
+    default:
+      return '';
+  }
+}
+
+/* 给每个可点行编个稳定下标，点的时候好回写 PLAN */
+function indexRows() {
+  let n = 0, g = 0;
+  PLAN.tabs.forEach(t => (t.groups || []).forEach(gr => {
+    gr._g = g++;
+    (gr.rows || []).forEach(r => { r._i = n++; });
+  }));
+  return n;
+}
+
+function findRow(i) {
+  for (const t of PLAN.tabs) for (const g of (t.groups || [])) for (const r of (g.rows || [])) if (r._i === i) return r;
+  return null;
+}
+function findGroup(i) {
+  for (const t of PLAN.tabs) for (const g of (t.groups || [])) if (g._g === i) return g;
+  return null;
+}
+
+/* ── 双击就地改文案：改标签 / 分组标题 / 分类名，不用碰 JSON ── */
+function startEdit(el, commit) {
+  if (el.isContentEditable) return;
+  el.dataset.orig = el.textContent;
+  el.contentEditable = 'true';
+  el.focus();
+  const rg = document.createRange(); rg.selectNodeContents(el);
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+  const finish = (ok) => {
+    el.contentEditable = 'false';
+    el.removeEventListener('blur', onBlur);
+    const v = el.textContent.trim();
+    if (ok && v && v !== el.dataset.orig) commit(v);
+    else { el.textContent = el.dataset.orig; render(); }
+  };
+  const onBlur = () => finish(true);
+  el.addEventListener('blur', onBlur);
+  el.addEventListener('keydown', function onKey(ev) {
+    if (ev.key === 'Enter') { ev.preventDefault(); el.blur(); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); el.textContent = el.dataset.orig; el.blur(); }
+    el.removeEventListener('keydown', onKey);
+  });
+}
+
+document.getElementById('pane').addEventListener('dblclick', (e) => {
+  const n = e.target.closest('.grp-h .n');
+  if (n) { const g = findGroup(+n.closest('.grp').dataset.gk); if (g) startEdit(n, v => { g.title = v; render(); }); return; }
+  const l = e.target.closest('.lbt');
+  if (l) { const r = findRow(+l.closest('[data-rk]').dataset.rk); if (r) startEdit(l, v => { r.label = v; render(); }); }
+});
+
+document.getElementById('side').addEventListener('dblclick', (e) => {
+  const it = e.target.closest('.item'); if (!it) return;
+  const sp = it.querySelector('span'); if (!sp) return;
+  const t = PLAN.tabs.find(x => x.id === it.dataset.go); if (!t) return;
+  startEdit(sp, v => { t.name = v; render(); });
+});
+
+document.getElementById('pane').addEventListener('click', (e) => {
+  /* ⚠️ 只认「控件」本身，不认整行。row 上挂了 data-rk（双击编辑要用），
+     如果这里用 closest('[data-rk]')，点标签也会被当成点开关 → 一改字就把开关翻了、
+     还会 render 一下把正在编辑的节点换掉（双击永远进不去编辑态）。 */
+  const c = e.target.closest('.sw, .seg button');
+  if (!c) return;
+  const r = findRow(+c.closest('[data-rk]').dataset.rk);
+  if (!r) return;
+  if (r.k === 'switch') r.on = !r.on;
+  else if (r.k === 'seg') r.v = c.textContent.trim();
+  else return;
+  render();
+});
+
+document.addEventListener('click', (e) => {
+  const go = e.target.closest('[data-go]');
+  /* 同一个分类不重画：双击改分类名时，第一下 click 会 render 把节点换掉，
+     第二下落在新节点上 —— 一次双击就白费了。 */
+  if (go && cur !== go.dataset.go) { cur = go.dataset.go; render(); }
+});
+
+/* ── 工具条 ── */
+document.getElementById('themePick').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-t]'); if (!b) return;
+  [...e.currentTarget.children].forEach(x => x.classList.toggle('on', x === b));
+  document.documentElement.dataset.theme = b.dataset.t;
+});
+document.getElementById('annotBtn').addEventListener('click', (e) => {
+  const on = document.body.classList.toggle('annot');
+  e.currentTarget.textContent = on ? '隐藏来源标注' : '显示来源标注';
+});
+
+/* ── 数据编辑：真的能在这里改，改完立刻重画 ── */
+const mask = document.getElementById('mask');
+const jtxt = document.getElementById('jtxt');
+const jerr = document.getElementById('jerr');
+
+function clean(o) {          // 去掉 _i / _g 这种运行时字段，导出的 JSON 才干净
+  return JSON.parse(JSON.stringify(o, (k, v) => (k === '_i' || k === '_g') ? undefined : v));
+}
+document.getElementById('editBtn').addEventListener('click', () => {
+  jtxt.value = JSON.stringify(clean(PLAN), null, 2);
+  jerr.textContent = '';
+  mask.classList.add('on');
+});
+document.getElementById('closeBtn').addEventListener('click', () => mask.classList.remove('on'));
+mask.addEventListener('click', (e) => { if (e.target === mask) mask.classList.remove('on'); });
+document.getElementById('resetBtn').addEventListener('click', () => {
+  jtxt.value = JSON.stringify(clean(SEED), null, 2);
+  jerr.textContent = '';
+});
+document.getElementById('applyBtn').addEventListener('click', () => {
+  try {
+    const next = JSON.parse(jtxt.value);
+    if (!next || !Array.isArray(next.tabs) || !next.tabs.length) throw new Error('必须有 tabs 数组');
+    next.tabs.forEach((t, i) => { if (!t.id) t.id = 'tab' + i; });
+    PLAN = next;
+    indexRows();
+    render();
+    mask.classList.remove('on');
+  } catch (err) {
+    jerr.textContent = 'JSON 解析失败：' + err.message;
+  }
+});
+
+const SEED = JSON.parse(JSON.stringify(PLAN));
+indexRows();
+render();
+</script>
+</body>
+</html>

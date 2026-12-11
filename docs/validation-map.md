@@ -24,7 +24,14 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 | web/*.js 任何改动 | `node --check` + `bash tools/test/run.sh` + 构建 + 无头 Chrome 冒烟（§2.1） | |
 | 顶栏 / 控制条 / header 布局 | §2.2 按钮可点性 | 确认 `sendHeaderControls` 仍覆盖新按钮 |
 | 频道列表 / EPG 渲染 | §2.1 + 人工看一眼列表渲染 | 大清单（5k+ 频道）滚动流畅性 |
-| 侧栏分类区（快捷图标 / 下拉 / 列表·网格切换） | **§2.6l**（`sidebar.js` 9b/9c）+ §2.6f rail 快照 | 视图形态存 `settings.chanView`；网格列数由 `minmax(92px,1fr)` 算，改这个数要复测 224px 档 |
+| 侧栏分类区（快捷图标 / 下拉 / 列表·网格切换） | **§2.6l**（`sidebar.js` 9b/9c）+ §2.6f rail 快照 | 视图形态存 `settings.chanView`；网格列数由 `minmax(96px,1fr)` 算，改这个数要复测 236px 档 |
+| 频道网格形态 / 侧栏宽度 / 列表密度开关 | **§2.6m** + §2.6p（`chan-card.js`）+ §2.6f rail 快照 + §2.6h 响应式几何 | 侧栏 300（≤960 断点 236）；网格是**无边框文字网格**；2026-12-12 起**网格里也要台标**（40×22 在台名上方，不再是不画）；台标**不画框**（无垫底无描边）；行头那组宽松/紧凑按钮已于十四改删除（`chan-card.js` 守「按钮没了 + 能力还在」两件事），`settings.density` 只剩设置里一个入口 |
+| 侧栏到顶 / 拖宽 / 收起记忆（2026-12-12 四改；十二改加第三颗键与搜索框） | **§2.6q**（`rail-manage.js` 38 条）+ §2.6m 顶栏左缘 + §2.6h 响应式几何 | `--rail-w` 是**唯一宽度源**（侧栏、顶栏 margin、舞台 margin 都读它）；收边 220/460 两处数值必须一致；**≤960 必须撤掉内联变量**，否则媒体查询被压死 |
+| 顶栏（只剩品牌与回程键；工具键全在侧栏） | **§2.6m**（`topbar.js` 23 条）+ §2.6e 顶栏快照（6 元素） | 十三改删掉 `.top-tools`（一起看搬进侧栏页脚）与 `.stage-top`（节目指南键早已有侧栏/快捷键/菜单三个入口）；`.topbar` 只剩 `.brand` 一个子节点，`headerrects` 上报 **3** 个可见控件（全在侧栏头顶） |
+| 窗口红绿灯位置（原生） | §2.6m 里的 `IPTV_WIN_PROBE=1` 自检 | 纯 AppKit 几何，无头浏览器里不存在，只能真机打日志 |
+| 画面右上角流信息面板 | **§2.6n**（`stage.js` 第 6 节）+ §2.6f stage 快照 | 面板在 `#screen` 里，改完必须验「点面板不会穿透成暂停」；`.screen-chip` 平时 `display:none`，快照拍不到，只能靠几何断言 |
+| 信息条（台名 / 收藏星 / 节目名走马灯 / 控件） | **§2.6o**（`stage.js` 第 7 节）+ §2.6f now 快照 | 条高由 `.now-main` / `.now-prog` 的 `min-height:34` 兜住，别让它随右侧按钮数量变化（会连带改画面区高度） |
+| 侧栏搜索框（`#q`，2026-12-12 从顶栏搬来） | §2.6h 响应式几何（锚点 `.rail-search`）+ `focus-ring.js`（自带焦点态）+ `health.js` | **id 必须还是 `#q`**：`50-bindings.js` 的 `bindAll()` 第一行就取它，取不到 `boot()` 整个不执行（页面全白） |
 | 一起看 watch | §2.3 双端链路 9 断言 + §2.7 音视频链路 6 断言 | 依赖服务端端点存活（ECS 自建 `curl http://101.132.78.110:7882/healthz`，或 Worker `https://…workers.dev`） |
 | 央视频中继 / 播放失败处理 | §2.1 + §2.8 中继失败自愈 5 断言 | 原生侧重编译后手检一次真实频道 |
 | 抽屉（新增/改动） | §2.2 + 手检：打开时 mpv 画面层收起、关闭恢复 | 抽屉同构见 docs/ui-contract.md |
@@ -33,7 +40,8 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 | 新增/改菜单项 | §2.5 `menu-wiring.js` + `IPTV_MENU_ACT=1` 端到端 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
 | 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 闸门是「双向依赖 = 0 对」，出现任何一对都会红 |
 | 抽屉开关 / 录制规则 tick / 预约写盘 | §2.5 `drawer-probe.js` + 手检：开抽屉时画面层收起、关抽屉恢复 | 浏览器下无原生桥，覆盖层恢复要手检 |
-| 视觉 / 主题层（`web-next/src/theme/theme.css`，全站**唯一**手写 CSS，P7 起含 reset/布局/响应式） | §2.5 `theme-wiring.test.js` + `tokens.lint.js` + §2.6e 顶栏快照 + §2.6f 六面快照 + **§2.6g 对比度审计** + **§2.6h 响应式几何** + **§2.6j 视觉体检** + **§2.6k 设计四维（字体/图标/动效/空态）** + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用；重建 `web/styles.css` 会被「不许复活」断言拦下（样式只有一份源）；改色后不跑对比度审计 = 没验；改字号/间距/对齐必须重跑体检，**并且** `--inject sabotage.css` 确认闸门还红 |
+| 视觉 / 主题层（`web-next/src/theme/theme.css`，全站**唯一**手写 CSS，P7 起含 reset/布局/响应式） | §2.5 `theme-wiring.test.js` + `tokens.lint.js` + §2.6e 顶栏快照 + §2.6f 五面快照（rail / now / drawers / stage / chrome） + **§2.6g 对比度审计** + **§2.6h 响应式几何** + **§2.6j 视觉体检** + **§2.6k 设计四维（字体/图标/动效/空态）** + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用；重建 `web/styles.css` 会被「不许复活」断言拦下（样式只有一份源）；改色后不跑对比度审计 = 没验；改字号/间距/对齐必须重跑体检，**并且** `--inject sabotage.css` 确认闸门还红 |
+| 应用自更新 / 进度显示（2026-12-13 十八改） | **§2.6t**（`app-update.js` 18 条）+ 构建（Swift 编译即验） | 状态必须写在可见节点（`#setCheckUpdate`）上，`#checkupd` 只是 hidden 载体；`#updStrip` 不许进 `.topbar`；改 `Updater.swift` 后真机手验一轮真实下载 |
 | 界面文案 / 图标（任何面向用户的字符串） | §2.5 `icons.lint.js` + `tokens.lint.js` | 字符不许当图标用（★ ✕ 🎙 …），注释不计；要保留的键位/方向/序号字符得进白名单并写理由。新增图标加进 `ICON_PATHS`（`00-core.js`）或模板内联 `<svg class="ico">`，描边 1.8 |
 | 拆文件 / 挪函数（再平衡） | §2.5 全部 + `coupling.js` + `fn-coupling.js` | 文件级要 0 对；函数级环要在白名单里且写明原因 |
 | mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |
@@ -55,11 +63,16 @@ node tools/smoke/health.js
 node tools/smoke/buttons.js
 ```
 
-断言（5 条）：bookBtn 点击 → bookScrim 打开；watchBtn → watchScrim 打开（已配端点）；
+断言（7 条）：notifyBtn 点击 → notifyScrim 打开并停在预约段；watchBtn → watchScrim 打开（已配端点）；
 未配端点 → 不开面板（提示而非空抽屉）；**在设置面板填地址 → 保存 → 立即能开；
 清除 → 重新不可用**。后两条 2026-12-08 补：第一版只做了底层配置层，界面上无处可填，
 「底层能力有了、用户够不到」于是被这条断言钉住。背景：DragStripView 曾吃掉整条顶栏点击（2026-12-02）。
 浏览器端只能验 JS 层；原生 hitTest 穿透靠 App 内人工点一下预约/录制确认。
+
+⚠️ 十三改（2026-12-12）把 `watchBtn` 从顶栏搬进侧栏页脚后，**这条是唯一验它点击路径的闸门**：
+`topbar.js` 只验「它住在哪儿、跟谁相邻」，不验「点了开不开」—— 因为一起看的打开函数有前置闸
+（未配服务地址就 toast 返回，不开空抽屉），而 `topbar.js` 那一页从来没有端点。
+`buttons.js` 是配好端点再点的，所以「搬了家但监听没跟上」只能在这里露出来。
 
 ### 2.3 一起看双端链路
 
@@ -225,27 +238,34 @@ python3 tools/smoke/measure_screen.py diff a.png b.png --rect 528,104,2892,1808 
 
 判据：在播时整体变化占比 0.7~0.9 且上下半接近；PiP 半截的指纹是「上半高、下半≈0」。
 
-### 2.6d 六个抽屉（B 版 P4 起）
+### 2.6d 五个抽屉（B 版 P4 起）
 
 ```bash
 node tools/smoke/drawers-shape.js                          # 与基线比对
+DIFF_ALL=1 node tools/smoke/drawers-shape.js               # 打出全量差异（重采基线前逐条核对用）
 node tools/smoke/drawers-shape.js --write                  # 改造前重新采基线（慎用）
 ```
 
-19 条断言。核心是**结构快照**：`tools/test/fixtures/drawers.json` 存了改造前六个 scrim 展开后的
-372 个元素（含自身），每个元素记 depth / tag / id / class / hidden / 直接文本。迁移后逐节点比对，
-0 处差异才算过——抽屉里 115 个 id 全被旧代码按 id 取节点在用，搬错一个的症状是
+22 条断言。核心是**结构快照**：`tools/test/fixtures/drawers.json` 存了改造前五个 scrim 展开后的
+401 个元素（含自身），每个元素记 depth / tag / id / class / hidden / 直接文本。迁移后逐节点比对，
+0 处差异才算过——抽屉里 118 个 id 全被旧代码按 id 取节点在用，搬错一个的症状是
 「面板能开但某项设置点了没反应」，冒烟里最难发现的一类，只有逐节点对比能一次兜住。
+
+⚠️ **逐节点比对按索引对齐，结构重排时它会满屏红**（2026-12-12 设置面板加左侧分类栏，182→221
+个元素、138 处「位移噪声」）。所以另有一条**按 id 集合比对**：与顺序无关，只问「丢没丢 / 多没多」。
+重排面板时先看这条 —— 它绿了才说明旧模块取节点的钩子一个没少；索引那条红了是预期的。
+同理，**基线缺失现在会显式报红**（旧写法 `continue` 跳过，导致 `notifyScrim` 合并后一直没有基线、
+这个最复杂的抽屉其实从没被验过）。
 
 其余断言：
 
-- **id 无重复**（115 个）。重复的挂载点会让 `getElementById` 只拿到第一个，另一份是死 DOM。
-- **六个抽屉各用自己的真实打开函数**（`setSettingsOpen(true)` / `openRecDrawer` / `openBookDrawer` /
+- **id 无重复**（118 个）。重复的挂载点会让 `getElementById` 只拿到第一个，另一份是死 DOM。
+- **五个抽屉各用自己的真实打开函数**（`setSettingsOpen(true)` / `openNotifyDrawer('rec')` /
   `openAiDrawer` / `openEpgGrid` / `openWatchDrawer`），再用通用 `closeDrawer` 关。
   注意**没有**通用的 `openDrawer`。一起看的打开函数有前置闸（无 watchApi 直接 toast 返回），
   脚本用 `addInitScript` 注入一个不可达端点把闸门放过去。
-- **内容真渲染**：打开后 `#srcList` / `#ruleChannel` / `#bookChannel` / `#aiQuick` / `#egScroll` /
-  `#watchLobby` 必须被旧代码填上子节点。这一条防的是「容器搬丢了，打开是空白」。
+- **内容真渲染**：打开后 `#srcList` / `#ruleChannel` / `#aiQuick` / `#egScroll` /
+  `#watchLobby` 必须被旧代码填上子节点。这条防的是「容器搬丢了，打开是空白」。
 - **旧代码能写 Vue 渲染的控件**：点 `#setTheme` 的「深色」，`.on` 要从浅色挪到深色。
   这条是「静态组件契约」的运行期证据。
 - Escape 关最上层、点设置遮罩空白处关闭。
@@ -312,7 +332,7 @@ node tools/smoke/topbar-style-app.js                        # 真机（WKWebView
 ```bash
 node tools/smoke/face-style.js --face rail                  # 侧栏（分类行 / 频道卡片 / 页脚计数）
 node tools/smoke/face-style.js --face now                   # 播放信息条 + 控制条
-node tools/smoke/face-style.js --face drawers               # 六个抽屉，逐个打开后采
+node tools/smoke/face-style.js --face drawers               # 五个抽屉（提醒面板两段各一轮）
 node tools/smoke/face-style.js --face stage                 # 画面区浮层（空状态 / 暂停徽标 / 角标）
 node tools/smoke/face-style.js --face chrome                # 访问门 / 通话条 / 节目单面板 / toast
 node tools/smoke/face-style.js --face drawers --write       # 故意改视觉后重采基线（慎用）
@@ -363,7 +383,7 @@ token 临时注释掉再跑一遍该面——**应该仍然 0 处差异**。2026
 
 ```bash
 node tools/smoke/contrast.js            # 浅色 + 深色，主页（快）
-node tools/smoke/contrast.js --deep     # 再加六个抽屉（2062 个节点位形，发版前跑）
+node tools/smoke/contrast.js --deep     # 再加五个抽屉（提醒面板按两段各开一次）
 ```
 
 换皮之后「更好看」可能等于「更看不清」，而 WCAG 只看数字：正文 4.5:1、大字 3.0:1。
@@ -396,7 +416,7 @@ node tools/smoke/responsive.js --write                      # 故意改布局后
 node tools/smoke/responsive.js --against http://127.0.0.1:39119   # 与另一份代码 A/B 比
 ```
 
-六面快照全在 1440×900 采，`@media` 里的规则**一条都没进过闸门**。这条补上：
+五面快照全在 1440×900 采，`@media` 里的规则**一条都没进过闸门**。这条补上：
 
 - 五档宽度 **1440 / 1080（侧栏收窄临界）/ 960 / 700 / 390（iPhone）** × 固定高 900
 - 13 个布局契约锚点：`.topbar` / `.layout` / `.rail` / `.rail-toggle` / `.stage` / `.screen` /
@@ -413,7 +433,7 @@ fixture 是 `tools/test/fixtures/responsive.json`（20KB）。判据来源：P7 
 
 ```bash
 node tools/smoke/focus-ring.js            # 主界面，浅色 + 深色
-node tools/smoke/focus-ring.js --deep     # 再加六个抽屉（控件最多，发版前跑）
+node tools/smoke/focus-ring.js --deep     # 再加五个抽屉（控件最多，发版前跑；约 2 分钟）
 ```
 
 焦点环是唯一**鼠标用户一辈子看不见**的状态：改了 CSS 不会在任何截图里露出来，
@@ -430,13 +450,15 @@ node tools/smoke/focus-ring.js --deep     # 再加六个抽屉（控件最多，
 中间值，所以不匹配要等 320ms 复读，否则闸门自己造假红）；贴边元素要用内缩环
 （`outline-offset: -2px`），外扩的环在贴容器左缘时必被裁。
 
-实测覆盖：light/dark ×（主界面 + 六抽屉）= **124 个可聚焦元素**，品牌环 96 个、
-自带焦点态 28 个。
+实测覆盖：light/dark ×（主界面 + 五抽屉，提醒面板两段各一轮）= **116 个可聚焦元素**，
+品牌环 90 个、自带焦点态 26 个。（十三改 114 → 118：页脚「一起看」键 +1、分类区节目指南入口
+`.qbtn[data-guide]` 等 +3；十四改 118 → **116**：删掉行头那两颗宽松/紧凑按钮。
+**变小必须能一句话说清少了谁**，说不清就是漏挂载点。）
 
 ### 2.6j 视觉体检（六指标，2026-12-10 界面优化 3 起）
 
 ```bash
-node tools/audit/visual-metrics.js --deep          # 主界面 + 六抽屉，出 JSON + HTML 报告
+node tools/audit/visual-metrics.js --deep          # 主界面 + 五抽屉，出 JSON + HTML 报告
 node tools/audit/visual-metrics.js --deep --inject tools/audit/sabotage.css   # 自检：确认闸门会变红
 ```
 
@@ -486,7 +508,7 @@ M4 变 WARN）。不会变红的闸门等于没有闸门。
 #### 这一轮真正抓出来的界面缺陷（不是指标问题）
 
 - **录制抽屉搜索框的右边框是残缺的**：`#recSearch` 在 Vue 模板里写死 `style="width:100%"`，
-  而主题层给 `#recScrim/#bookScrim` 的 section 直接子元素加了左右 16px 外边距 ——
+  而主题层给 `#notifyScrim` 的 section 直接子元素加了左右 16px 外边距 ——
   100% 量的是 section 内容宽，再加 32px 外边距就溢出，又被 section 的 `overflow:hidden`
   裁掉，实测右边框距面板边缘只剩 **5px**。改法：模板去掉内联宽度，主题层用
   `width: calc(100% - 32px)`。**教训：满宽 + 外边距必须用 calc，别用 100%。**
@@ -509,7 +531,7 @@ M1 加 18/22 两档标题字号 → 九面全 OK；M2 清掉主题层 28 处奇�
 | 维度 | 选型 | 落地位置 | 闸门 |
 |---|---|---|---|
 | 字体 | 系统字体 · 双端锁定 | `--font-sans`（`theme.css` 的 `:root`） | 无静态卡（取值唯一）；改动靠 §2.6e/§2.6f 快照发现 |
-| 图标 | 线性 1.8px + 清掉符号字形 | `ICON_PATHS`（`web/js/00-core.js`）+ `.ico` 规则 | `tools/test/icons.lint.js` |
+| 图标 | 线性 1.8px + 清掉符号字形 | `ICON_PATHS`（`web/js/00-core.js`）+ `.ico` 规则 | `tools/test/icons.lint.js`；三条几何约束见 `docs/ui-contract.md` §8 |
 | 动效 | 三档时长 + 只用 ease-out | `--dur-*` / `--ease-out` | `tools/test/tokens.lint.js` 第 6 条 |
 | 空态 | 文字 + 一枚线性图标 | `.empty-block`（`theme.css`） | 无（结构在 Vue 模板里，由 §2.6d 抽屉结构快照守） |
 
@@ -538,6 +560,11 @@ bash tools/smoke/run-all.sh       # 结构 + 计算样式 + 对比度 + 响应�
    - `settings-title` / `ov-title` 宽 −5% → 这是**Chrome 专属**变化（`-apple-system`
      不生效，旧栈拉丁走苹方；新栈走 SF），WKWebView 内两者一致；
    - `recEmpty` / `bookEmpty` 元素数 +5 → 空态三层结构。
+3. **改一个图标的节点数 = 必须重采图标所在那一面**（2026-12-13 十七改补）。`face-style`
+   的差异按文档序编号（`#86:button.chan`），少一条 `<path>` 后面全体前移一位。十七改把
+   AI 键从 3 条 path 改 2 条，`--face rail` 报 350 处；逐条核对确认**只剩第 0 个字段（序号）
+   在变**、几何与样式逐字段相同，才 `--write` 重采（432/433，各减 1）。**不要看见红就重采**，
+   也不要把 350 处当回归去改布局。图标本身的几何纪律见 `docs/ui-contract.md` §8。
 
 
 ### 2.6l 侧栏分类区：快捷图标 + 下拉 + 视图切换（2026-12-11 起）
@@ -564,6 +591,7 @@ node tools/smoke/sidebar-race.js   # 延迟加载下两段都渲染出来
 
 **网格列数是算出来的**：`repeat(auto-fill, minmax(92px, 1fr))`。下限写 96 时 224px 侧栏
 可用 199px，`2*96+8 = 200` 差 1px 就掉回单列（900px 视口实测列数=1、卡片被拉成 199px 宽）。
+（2026-12-12 起网格换成文字网格，下限改 96、gap 改 4、侧栏 300/236 两档，见 §2.6m。）
 
 #### 这一轮的基线重采（逐条归因）
 
@@ -572,6 +600,331 @@ node tools/smoke/sidebar-race.js   # 延迟加载下两段都渲染出来
 | `face-style-rail.json` | 334 → 383 元素；`groups` 178→74、`overflow auto→visible`、`gap 2→6` | 结构换掉（`.gitem` 全没了），后续元素身份整体位移 |
 | `face-style-drawers.json` | 仅 `span.eg-live` 宽 60.56→38.78、x +22 | 「正在播放」→「直播」（4 字变 2 字），上一轮遗留 |
 | `responsive.json` | `.chans.y` 313→209、`.chans.h` +104、`.groups.h` 178→74；390px 档 `groups` 44→84 且 `flexDirection row→column` | 分类区省下 104px 全给了列表；移动端不再是横滑 chips |
+
+
+### 2.6m 文字网格 + 顶栏工具化 + 红绿灯（2026-12-12 起）
+
+```bash
+node tools/smoke/topbar.js         # 顶栏只剩品牌 / 上报 3 个控件 / 页脚两键 / AI 在搜索行 / 36×36
+node tools/smoke/sidebar.js        # 网格形态：至少两列 + 持久化 + 不显示节目行与胶囊
+node tools/smoke/topbar-style.js   # 顶栏 6 个元素的计算样式快照（只剩 brand 子树）
+```
+
+这一轮改的是**观感**（无边框网格、只放图标、红绿灯下移），不是什么新功能，所以闸门也只能守
+「不许退回去」的那几条硬指标：
+
+| 断言 | 守的是什么 | 位置 |
+|---|---|---|
+| 顶栏只有一个子节点且是 `.brand` | 十三改把 `.top-tools` / `.stage-top` 整组删了；右端再冒出任何工具组都说明有人又往拖拽区里塞按钮 | `topbar.js` |
+| `sendHeaderControls` 收到 3 个控件 | 这个数字是上报给原生拖动条穿透用的矩形数：少报一个，那个按钮的点击就被拖拽区吃掉。十三改后顶栏贡献 0，3 个全来自侧栏头顶 | `topbar.js` |
+| 页脚顺序 `watchBtn,settingsBtn` + `watchInFoot` + `watchLeftOfSettings` | 十四改后页脚只剩两键（AI 搬去搜索行）；用「住在哪个容器里 + 相对谁的右缘」判，不用索引 | `topbar.js` |
+| `#aiBtn` 住在 `.rail-search-row` 且排在 `.rail-search` 之后 | 「放在搜索框后面」这条要求本身。**不判几何**：网页端 `AI_SUPPORT` 为假时它是 hidden（0×0），量左右关系只会量到一个点 | `topbar.js` |
+| 工具按钮无文字标签且统一 **36×36** | 「只放图标」+ 十四改「边栏按钮大一点」；`title` / `aria-label` 是唯一的名字，不能跟着一起删 | `topbar.js` |
+| 网格至少两列 + 形态落盘 | 不许掉回单列（`minmax` 下限与侧栏宽度的联动），不许刷新即忘 | `sidebar.js` 9c |
+| 网格里不显示节目行与「直播」胶囊 | 文字网格里没有它们的位置，出现即表示样式没生效 | `sidebar.js` 9c |
+
+**红绿灯没有自动化闸门**，只有自检开关：`IPTV_WIN_PROBE=1` 启动会打印
+`box.h=28 base=0 y=-12`，配合 `IPTV_EVAL` 拿到的 `searchCenterY=26` 对照即知对不对
+（`y = -12` 表示整条标题栏下移 12px，灯心从 14 落到 26）。为什么不写进冒烟：这是原生层的
+`NSWindow` 几何，无头浏览器里根本不存在那颗灯 —— 硬塞只会得到一条永远绿的空断言。
+
+#### 这一轮的基线重采（逐条归因）
+
+| 基线 | 差异 | 归因 |
+|---|---|---|
+| `face-style-rail.json` | 383 → 385 元素；`rail` 264→300、`padding` 10→12、`.qi` 17→20px | 侧栏加宽 + 图标放大；元素 +2 是 `list` 图标从 2 个 `<path>` 变成 1 path + 3 `<circle>` |
+| `face-style-now.json` | 全部横向 −36px；`nowbar` 元素序号整体位移 | 侧栏宽度差；`aiBtn` / `watchBtn` 搬去顶栏（`NowBar` 少两个按钮） |
+| `face-style-stage.json` / `face-style-chrome.json` | `playbar` / `epg` 等宽度 −36、x +36 | 同上，侧栏宽度差 |
+| `topbar-style.json` | 29 → 37 元素 | 新增 `.top-tools`（2 个按钮 + 2 个 svg + 2 个 path）；`.screen-btn` 从「图标 + 文字」收成纯图标 |
+| `responsive.json` | `.rail.w` 224→236（960/700 两档）、`.stage-top.position` static→absolute、`.chans.x` 10→12 | 断点宽度、工具组改绝对定位、侧栏内边距 |
+
+#### 十三改的基线重采（2026-12-12，一起看搬页脚 + 删节目指南键）
+
+| 基线 | 差异 | 归因 |
+|---|---|---|
+| `topbar-style.json` | 18 → **6** 元素 | `.top-tools`（`watchBtn` + svg + 5 path/circle）与 `.stage-top`（`gridBtn` + svg + rect + path）共 12 个元素随组删除；存活的 6 个（`.topbar` / `.brand` / `railExpand` / svg / rect / path）**值与顺序都没变**，所以是「一侧缺元素」而不是「值变了」 |
+| `face-style-rail.json` | 440→446（浅）/ 441→447（深），新增 6 / 消失 0 | 新增 `watchBtn` + span + `svg.ico` + circle + 2 path（`users` 图标）；连带 `div.foot-btns` 32→66 宽、`#count` 左移 17（`space-between` 两段间隙各让 17，右缘仍 287） |
+| `responsive.json` | 15 → 14 锚点（`.stage-top` 删除） | 其余 14 个锚点在五档宽度下**逐值相同** —— 中途 `.chans.h` 曾 619→612，那是页脚折行顶掉 7px 的连带，靠 `.count{white-space:nowrap}` + `≤960` 让出 logo 修好，不是采样误差 |
+
+跑法上有一条：`responsive.json` 删锚点必须 `--write` 重采，不能靠「比对时跳过」——
+比对是按基线里的 key 遍历的，留着旧 key 就是五档全红「现在没有」。
+
+#### 十四改的基线重采（2026-12-12，设置固定尺寸 + 配置文件 + 侧栏按钮 36 + 删密度按钮 + AI 搬搜索行）
+
+| 基线 | 差异 | 归因 |
+|---|---|---|
+| `face-style-rail.json` | 446→**434**（浅）/ 447→435（深），消失 13 / 新增 0 | 消失的全是 `.density-row` 那两颗按钮的子树（2 × button + span.ri + svg.ico + 2 path ≈ 12）与 `.rail-title-sub` 的收窄；`#aiBtn` 在网页端是 `hidden`，快照不采 0×0 元素，所以「新增 0」不是漏采 |
+| `topbar-style.json` | 6 元素 → **0 处差异** | 十四改没碰顶栏。这一条每次都要跑：`railExpand` 住在 header 里，`.iconbtn` 尺寸变化最容易从这儿漏出去 |
+| `face-style-drawers.json` | `.settings` 高 495.5 → **680**、`.set-shell` / `.settings-body` 437.5 → 622 | 面板从「内容撑高」改成固定高度（固定值的来历见 `ui-contract.md`：按 App 里连接页 605 + 58 面板头 + 17 余量） |
+| `drawers.json` | settingsScrim 节点 221 → **230**；id 集合 49 → 53（+`cfgPath`/`cfgExport`/`cfgImport`/`cfgReveal`） | 「通用」页末尾新增配置文件区块（1 个 row + 4 个 id 节点） |
+| `responsive.json` | 五档：`.rail-search.h` 32→36、`.rail-notify` x/y/w/h（32→36）、`.rail-title-sub.h` 50→48、`.chans.y` +2 / `.chans.h` −6 | 侧栏按钮 32→36 + 密度组删除；`.chans` 的 6px 是页脚与行头的连带（改了侧栏就一定会动列表高度，属于预期内） |
+
+⚠️ **`face-style-rail` 的差异数是 407，远大于元素数变化**——那是每个被移动的后代各自
+报一条「位置/尺寸」。归因时按 **KEYED=1** 看 key 分布：本轮只出现
+`railToggle / themeToggle / notifyBtn / .rail-title-sub / .rail-search / 各自的 svg·path·span.ri`，
+没有第三种 key 卷进来，才算「全部来自这次改动」。
+
+
+### 2.6n 画面右上角流信息面板（2026-12-12 起）
+
+```bash
+node tools/smoke/stage.js          # 第 6 节：开合 / 内容 / 不穿透 / 叠放几何
+node tools/smoke/face-style.js --face stage   # 56 个元素的计算样式快照
+```
+
+```bash
+node --check web/js/50-bindings.js
+```
+
+面板本身没有"对错"可判（显示什么取决于内核能吐出什么），所以闸门守的是四条**行为契约**：
+
+| 断言 | 守的是什么 | 位置 |
+|---|---|---|
+| 点图标开 / 再点关 / `aria-expanded` 同步 | 开合只有一个入口，状态不能靠 `hidden` 单边推断（无障碍要读 aria） | `stage.js` 6 |
+| 点面板内部不关、`#pause` 文本不变 | 面板在 `#screen` 里，冒泡上去就是"点画面 = 暂停"；白名单少一个选择器就静默变暂停 | `stage.js` 6 |
+| 未起播给提示语、起播后 ≥8 行且地址是 `https?://` | 不许铺空表，也不许把 `channel.url` 原样贴出来（要 `resolvePlayUrl` 之后的值） | `stage.js` 6 |
+| 起播后「画面」行有分辨率 / 编码位深 / 帧率码率，清空读数回落到「—」 | 这一行过去永远写「网页侧读不到」（mpv 渲染在自己图层，`#video` 恒 0×0）。现在靠原生侧上报，**塞假读数验拼接**，再清空验「不许编造」 | `stage.js` 6 |
+| 静置 5s 进 `.idle`（opacity 0 + `pointer-events:none`），mousemove 立刻回来，面板开着不隐身 | 「5s 后隐藏、鼠标移过去才显示」是用户要求本身。**必须等真实时间**：换成假计时器就得改产品代码，而不测时间的闸门拦不住把 5000 写成 50000 | `stage.js` 6 |
+| 全屏时信息按钮与角标 / 控制条**矩形不相交**，四边都在 `#screen` 内 | 按钮挪到 `20%/20%` 后与角标成了斜对角，「间隙 10、垂直中心差 ≤4」永远不成立 —— 判据换成「不遮挡」，这也是用户原话。**这条补的是 `face-style` 的盲区**：`.screen-chip` 平时 `display:none`，快照里是 `0×0`，把 `right` 改回去也照不出差异 | `stage.js` 6 |
+
+最后一条的测法：临时 `body.classList.add('fs-mode')` + `chip.hidden = false` + 填探针文本
+（空文本宽度为 0，量不出真实右边），量完还原。**「只在某个模式下才存在」的元素，计算样式快照
+永远拍不到，只能写显式几何断言** —— 与 `face-style` 的 `post` 注入是同一类问题的两种解法。
+
+基线重采：`face-style-stage.json` 50 → 56 元素。6 个新元素 = `#streamInfoBtn` + 它的
+`svg` / `circle` / `path` / `circle` + 空 `#streamInfoPop`。逐条对数，无其他元素变值
+（`#screenChip` 的 `right` 变化不在快照里，原因见上）。
+
+### 2.6o 信息条重排 + 顶栏收紧（2026-12-12 起）
+
+```bash
+node tools/smoke/stage.js          # 第 7 节：收藏星 / 走马灯 / 图标键 / 两枚图标不同形
+node tools/smoke/topbar.js         # 胶囊 220 / 两侧 8px / 所有图标 17×17
+node tools/smoke/layer-probe.js    # 「三个事实事件各 1 个订阅者」——这条会拦住多订阅
+```
+
+| 断言 | 守的是什么 | 位置 |
+|---|---|---|
+| 搜索胶囊宽 220 | 这个数同时是两侧锚点 `calc(50% ± min(110px,11.5vw) ± 8px)` 的**两倍基准**，改一处忘另一处立刻红 | `topbar.js` |
+| 顶栏所有可见图标 17×17 | 「左右图标一样大」这条要求本身。只量 `width>0` 的：hidden 按钮是 0×0，那是「没显示」不是「小」 | `topbar.js` |
+| `#aiBtn` 与 `#hqBtn` 的 svg innerHTML 不同 | 这两枚曾经是**同一段 sparkle 路径**，复制粘贴就会再撞一次 | `stage.js` 7 |
+| 短名不滚 / 长名滚 / 第二份副本参与排版 / 时长按 40px/s 算 | 走马灯只在需要时动。`display:none` 的第二份副本是「不滚」的判据 —— 少了它短名也会拖出一条空白尾巴 | `stage.js` 7 |
+| 收藏星：无频道隐藏 / 点击翻转 `aria-pressed` | 星是按钮不是装饰（点不动就是死键）；未播放时不挂一颗空心星 | `stage.js` 7 |
+| 外部播放器按钮：1 个 svg、无文字 | 原来那句 `textContent = '用 X 打开'` 会把图标冲成空方块 | `stage.js` 7 |
+| 三个事实事件各 1 个订阅者（`1/1/1`） | **一个事实事件只有一个重画入口**。信息条的两块最初自己 `bus.on(prefs:changed)`，立刻变 2 个 → 必须挂进已有 handler | `layer-probe.js` |
+| 控制条可见键**没有文字节点**（`textContent === ''` 且无 `.ctl-label`） | 2026-12-12 五改：「播放区去掉文字」。判据不能是「文案等于空字符串」这一条 —— 只查它，一个残留的 `.ctl-label` 空 span 也会过 | `stage.js` 2 |
+| 控制条图标 **≥18px 且同尺寸**；可见键都是 **36×36** | 「更换大一点的图标」+ 去掉文案后仍要方键形状。⚠️ 只量 `offsetParent !== null` 的：`pipBtn`（无原生内核）与 `hqBtn`（无硬件加速）隐藏时 rect 是 0×0，混进来永远红；但可见键 <3 个也要判负，防变空断言 | `stage.js` 2 |
+| 可见键 **边框 0 / 底色透明 / 无阴影**，音量容器同样 | 「还加了个框，更丑了」的可执行判据。这三样是 `.ctl` 在浅色面板上的默认外观，画面上必须全部抵消；只量 `:rest`，hover 的圆形高亮是**故意**的（标准播放器都这样） | `stage.js` 2 |
+| `setPauseUI` 两档 `innerHTML` 不同、都没有文字、图标 ≥16 | 暂停键改成纯图形后，「现在能不能切」只能靠图形差异证明。旧的「文案 = 播放/暂停」已随 `#hqLabel` 一起作废 | `stage.js` 4b |
+
+**基线重采 3 份，另 2 份不用动**：`face-style-now`、`topbar-style`、`responsive` 是结构/几何
+真变了；`face-style-stage` 与 `face-style-chrome` 那 40 处差异在「条高稳定 34」之后自动归零，
+**这正好是归因正确的反证** —— 如果它们还需要重采，说明改的就不只是信息条。
+
+### 2.6p 频道卡浮标 + 台标无框 + 网格台标 + 密度开关（2026-12-12 起，同日二改）
+
+```bash
+node tools/smoke/chan-card.js        # 台标无框 / 胶囊与星不叠 / 星纵向居中 / 网格台标 / 计数字号 / catTitle / 密度开关
+node tools/smoke/sidebar.js          # 快捷按钮只剩两个（节目指南那个不算）
+node tools/smoke/sidebar-race.js     # 延迟 31/32 各 300ms，侧栏仍能起来
+node tools/smoke/face-style.js --face rail    # 404 元素的计算样式快照（新增 .rail-resizer）
+node tools/smoke/face-style.js --face stage   # 56 元素（信息按钮挪到 10%/10%）
+node tools/smoke/face-style.js --face now     # 33 元素（收藏星容器 28、svg 18）
+node tools/smoke/stage.js            # 第 6 节含「信息按钮在 10%/10%」、第 7 节含「收藏星已放大」
+node tools/smoke/responsive.js       # 五档几何（1440 起顶栏/舞台 x=300、960/700 档 x=236）
+node tools/smoke/rail-manage.js      # 侧栏：到顶同色 / 拖拽 / 收边 / 收起记忆（见 §2.6q）
+```
+
+| 断言 | 守的是什么 | 位置 |
+|---|---|---|
+| 台标**无垫底色**（`rgba(0,0,0,0)`）**且无描边**（`0px none`） | 这条换过三次：`--color-logo-bg`（近纯黑，铺出来是一列黑方块）→ `--color-logo-plate` 浅底 + 1px 描边（用户：「那个框框去掉」）→ 背景描边全归零。`face-style` 只记 `backgroundColor` 的**值**，它不知道「有值」就等于「一个看得见的方框」，所以只能单独量 | `chan-card.js` 1 |
+| 角标与收藏星**矩形不相交** + `gap ≥ 2` | 「放右上角但要注意遮挡」。绝对定位是不遮挡的前提：两块都进 `.col` 的排版流，`.compact` 密度下（卡高 53 → 45）会直接叠成团。二改 `gap=11`，三改星纵向居中后收到 **7**（预期变化） | `chan-card.js` 2 |
+| 角标中心在卡片上半、星中心在下半 | 只判「不相交」不够 —— 两块挤在同一侧半区也可以不相交。比垂直中心与卡片中点，别比 `chipTop < favBottom`（同一侧边距下恒真） | `chan-card.js` 2 |
+| 星在「角标底边 → 卡片底边」那段带里**居中**（中心距上下各一半，±2px） | 「角标下面的收藏图标，帮我纵向居中」。判据只能是实测中心与带中点的距离：快照记不住「`bottom:0 + margin-block:auto` 等于居中」，也记不住「写死 `bottom:3` 在两种密度下必有一种偏」。紧凑密度（卡高 45、角标 16）要单独再量一次 | `chan-card.js` 2 |
+| 「直播」**贴住内边距盒的 top/right**（都为 0） | 「往上挪，可以变成角标」的可执行判据。快照只记 `top/right` 的**值**，不记「0 意味着贴边、3 意味着浮在卡内」 | `chan-card.js` 2 |
+| 角标 `border-radius` = `0 / 卡片圆角-1 / 0 / --radius-btn` | 四个角全圆是浮在卡上的胶囊，**两个角贴边才是角标**；外上角不跟卡片内圆角走会从轮廓里戳出来。这条只能比四个值，快照不会告诉你组合的语义 | `chan-card.js` 2 |
+| 收藏星图形 **≤14**（原 16）且容器 > 图形 | 「收藏图标变小一点」。容器必须大于图形：星是卡内的小按钮，没有误触缓冲就会出现「想点星却切了台」 | `chan-card.js` 2 |
+| 网格形态台标 `display ≠ none` 且宽高 > 0，台名仍有 ≥60px | 上一版为了台名宽度把网格台标整个去掉，这一版回来了就必须占位（40×22 上对齐），不能只是 `visibility:hidden` 留个空位 | `chan-card.js` 3 |
+| 计数 `font-size ≥ 13` | 用户要求「放大几个字号」；顺带 `tabular-nums`（数字跳动时宽度不变） | `chan-card.js` 4 |
+| `#catTitle` 存在、文本为空、高 0 | 「分类」两字删掉，但**锚点节点不能删** —— `20-pwa-boot.js:84` 的 `renderView()` 会取它（缺了打 warn） | `chan-card.js` 5 |
+| 行头字号 **≥13**（原 11）、文字 = 「频道」、`.dbtn` / `.density-row` 计数 **= 0** | 「『频道』两个字变大一点」+ 十四改「去掉宽松和紧凑列表图标」的直接读数；按钮回来即红 | `chan-card.js` 6 |
+| `saveSettings({density:'compact'})` 仍让卡片变矮（53 → 45）且可还原 | 删的是**入口**不是**能力**。⚠️ 第 3 节把视图切成网格后没切回来 —— 网格卡高 79/81 且不走 `.compact` 那一套，不先点回列表就会量到「没变化」 | `chan-card.js` 6 |
+| 信息条收藏星 `svg ≥16` 且容器 `≥26` | 用户要放大的是**台名旁边这颗**（13 → 18、22 → 28），不是侧栏卡片里那颗。快照记得到这两个值，但区分不了「故意改的」和「改坏了」——重采基线时手一滑就把缩小版当新常态，这条断言是给重采加的刹车 | `stage.js` 7 |
+| `#streamInfoBtn` 在画面区右上**十分之一处**且四边都在框内 | 「信息图标挪到右上角十分之一处」。`top:10% right:10%` 快照记得到，但记不到「有没有压到角标 / 控制条」——所以同时断四边留白 > 0。面板宽度跟着放开到 `min(340px, calc(90% - 16px))`：右边距少了 10%，不同步会凭空白窄 | `stage.js` 6 |
+| 快捷按钮只剩 2 个（`.quick-row .qbtn:not([data-guide])`） | 节目指南是第 3 个按钮但**不是分类快捷项**。`sidebar.js` / `sidebar-race.js` 里的选择器要同步排除它，否则会去读不存在的 `.qn` 而崩 | `sidebar.js` 9b/9c |
+
+**基线重采 4 份（二改后）**：`face-style-rail`（385 → 393 → **403**，行头改 flex + 新增
+`span.rt-txt` / `span.density-row` / 2×`button.dbtn` / 2×svg / 3×path）、`face-style-now`
+（**33**，nowFav 22→28 且内部 svg 13→18）、`responsive`（`.chans.y` 174.5 → **184**、
+`.chans.h` 670.5 → **661** —— 行头 34.5 → 44，列表被推下 9.5px 并矮 9.5px）、`topbar-style`
+（机器人图标 `circle→path` / `path→rect`，5 处元素身份变化）。
+重采前逐条核对过差异来源，不是「红了一律重采」。
+
+⚠️ **`chan-card.js` 里读 DOM 要等两帧**：Vue 的 `renderList()` 只 bump 版本号，
+真正的节点在下一个 tick 才出现。`page.evaluate` 里同步读会拿到旧节点，症状是「no chip/fav」
+—— 改成 `async` + 双 `requestAnimationFrame`。顶层 `const` 落在全局词法环境，
+`page.evaluate` 的 eval 看不见，用 `page.addScriptTag` 桥接 `window.__R = {state, renderList, …}`。
+
+⚠️ **改了 `.vue` 只跑 `build:theme` 不够**：侧栏产物是 `b-sidebar.js`（`build:lib`，
+`b-theme.css` 归 `build:theme`）。症状是冒烟报「侧栏仍是 6 个快捷按钮」，而源码里明明改过了。
+
+### 2.6q 侧栏到顶 / 拖宽 / 收起记忆（2026-12-12 四改；五改补头顶那排；八改右移；十二改三键）
+
+```bash
+node tools/smoke/rail-manage.js        # 全量 37 条，含拖动、收边、记忆、收起可逆、外观键、提醒键
+node tools/smoke/topbar.js             # 顶栏左缘接住侧栏右缘（--rail-w 单一源）+ 抽屉键搬家
+node tools/smoke/responsive.js         # 五档：1440/1080 x=300、960/700 x=236、390 是普通流
+```
+
+这是这一轮**唯一的新功能**。它是唯一「没有既有快照可回退、也没有既有断言会红」的一条 ——
+拖不动、宽度没记住、收起后顶栏留空档，不单独守就没人知道。
+
+| 断言 | 守的是什么 | 位置 |
+|---|---|---|
+| `.rail` `position:fixed`、`left/top = 0`、高 = 视口高（±1） | 「**到顶**」。判据必须是 fixed + 高度等于视口，只查 `top:0` 不够 —— flex 排在顶栏下面时 top 也是 0 | `rail-manage.js` |
+| 侧栏底色 = 顶栏底色（**比两者相等，不写死 rgb**） | 「**同色系**」是相对关系。写死颜色在换皮肤那天会变假红；改造前是 `--color-sidebar` 灰一档，所以这条当年会红 | `rail-manage.js` |
+| `topbar.left === rail.right` 且 `layout.left === rail.right` | `--rail-w` **唯一宽度源**。任一处把 300 抄成字面量，这里立刻差几十像素 | `rail-manage.js` + `topbar.js` |
+| 拖 +80 → 宽 380，且顶栏/舞台同步 | 「**横向拉拽**」且是「一起动」。只动侧栏说明有人写了第二个宽度 | `rail-manage.js` |
+| 拖动中 `localStorage.railWidth` **仍是旧值** | 「松手才落盘」。一次拖几十帧，每帧写 localStorage 会把它写爆；这条错了肉眼看不出来 | `rail-manage.js` |
+| 收边 220 / 460；双击复位 300 | 下限防拖成 0、上限防把舞台挤没。数值必须与 `14-shell-mobile.js` 的 `railClamp` **一致**，不一致的表现是「拖到 210 松手、下次启动弹回 220」 | `rail-manage.js` |
+| 收起后 `display:none` 且 `topbar.left === 0`、`layout.left === 0` | 收起不能只藏侧栏 —— 那会在左边留一条 300px 的空带 | `rail-manage.js` |
+| 刷新后 `collapsed:true` 且 `railWidth` 仍在；展开回原宽度 | 「**记忆**」，且**收起与宽度是两个独立状态**（收起不许把宽度清掉） | `rail-manage.js` |
+| 960 / 700 档 `topbar.x = 236` | 内联 `--rail-w` 会压死媒体查询。这条红过：第一版 700–960 全是 300，舞台被挤 64px | `responsive.js` |
+| 默认态：`#railToggle` 可见且父节点是 `.rail`；`#railExpand` 不可见 | 「**搬到边栏**」。判据必须是「住在哪儿」，只查 id 存在 —— id 存在但它还在顶栏时，这条会假绿 | `rail-manage.js` + `topbar.js` |
+| `.rail-head` 底边 === `.topbar` 底边；这排**按右缘对齐**（最右那颗键的右缘 = 侧栏右缘 − 1 边框 − 12 内衬，三颗键都在右半边，外观紧挨提醒左边 4px） | 「**两排图标顶在同一条线上**」+ 八改「排在边栏顶部右侧」。判据用**右缘**不用左缘：左缘随栏宽变，右缘才是「靠右」本身。⚠️ 别写死 `justify-content === 'flex-end'` —— Chrome 的计算值是 `flow-end`、WKWebView 是 `flex-end`，同一份 CSS 两个词 | `rail-manage.js` |
+| 收起后：`railToggle` 不可见 **且** `railExpand` 可见；展开后反过来 | 「**收得起、展得开**」。侧栏一藏里面那颗键就没了，没有回程键就是死键。同时守「两个键永不同时出现」 | `rail-manage.js` |
+| 点外观键 → `data-theme` 翻转 + 图标路径变化 + 可访问名翻转 + 写进设置；再点回原样 | 外观键接的是 `dataset.theme` 那一处真相。只验图标 = 只画了张图；只验属性 = 图标没跟上 | `rail-manage.js` |
+
+- ⚠️ **量拖拽要按「当前」热区坐标起手**：收边到 220 之后拖拽条自己右移到 216，沿用上一轮
+  的 x 等于按在空处，手势根本没开始（第一版就这么红在「拖到最右」那条上）。
+- ⚠️ **`rail-manage.js` 只跑桌面档**：≤640 那档 `.rail-resizer` 是 `display:none`、侧栏回到
+  普通流，拖拽不存在。那一档由 `responsive.js` 的 390 锚点守。
+
+### 2.6r 提醒浮层 + 设置补回预约页 + 三档配色皮肤（2026-12-13 十五改）
+
+```bash
+node tools/smoke/health.js             # segTabs 判据换成 #notifyScrim [data-nsec] === 2
+node tools/smoke/drawers-shape.js      # 结构基线重采（id 在 settingsScrim / notifyScrim 之间搬了 15 个）
+bash tools/smoke/run-all.sh            # 全量
+```
+
+这一轮**没有新增闸门**，改的是三条既有判据的**口径**，以及一批基线的重采。三条口径各自
+对应一个「原来能守、改完就守不住」的点：
+
+| 断言 | 口径变化 | 为什么必须改 |
+|---|---|---|
+| `health.js` 的 `segTabs` | `#notifyTabs [data-nseg]` ×2 且 `[data-npane]` ×2 → `#notifyScrim [data-nsec]` ×2 | 分段条整个删了（两份清单同时可见）。不改就是「面板明明正常、闸门天天红」，改天有人把它注释掉就真失守了 |
+| `drawers-shape.js` 的 `CONTENT.notifyScrim` | `['ruleChannel']` → `['bookEmpty']` | 唯一「打开后被旧代码填满」的容器（频道下拉）搬进了设置页。清单容器天生可以为空，只能退到验空态三件套 —— 这条判据变弱了，**清单渲染改由 62-book / 60-rec 的单测与真机复验兜**，别指望它 |
+| `drawers-shape.js` 的 id 集合 | 全量重采 | 15 个 id 从 `notifyScrim` 搬到 `settingsScrim`（预约 5 + 甘特 1 + 立即录制 3 + 定时录制 6），另新增 `setSkin` / `bookOpenList`，删掉 `notifyTabs` / `notifyPaneBook` / `notifyPaneRec`。**搬迁账要能对上**：丢的 18 = 搬走 15 + 删 3，多的 17 = 接收 15 + 新增 2 |
+
+#### 十五改的基线重采（2026-12-13）
+
+| 基线 | 变没变 | 说明 |
+|---|---|---|
+| `drawers.json` | **重采** | `settingsScrim` 230 → 291 节点、`notifyScrim` 只剩 32 节点（原是一个 860 宽抽屉的全部内容）；五个抽屉合计 422 |
+| `face-style-*` / `responsive` | **不动** | 浮层与设置页不在这五面/五档的采样范围里（它们只取常驻面；抽屉面的基线由 `drawers-shape` 承担） |
+| `topbar-style` | **不动** | 顶栏一个像素没动 |
+| `theme.css` 皮肤块 | **新增 4 块** | 只加 `html[data-skin=…]` 两组（浅/深），默认皮肤一个值都没改 —— 所以 `data-skin` 缺省时全站视觉与改造前逐值相同，现有快照全绿就是这个的证明 |
+
+- ⚠️ **皮肤块必须成对覆盖同一组 token**：`html[data-skin='x']`（0,1,1）会被自己的
+  `[data-theme='dark']` 版（0,2,1）压过。深色块少写一个 token，它就会掉回浅色块的白值 ——
+  在深色底上出现白卡，而且**只在切了皮肤又用深色时**才出现（三条基线都抓不到）。
+- ⚠️ **浮层位置是 JS 算的**：`placeNotifyPopup()` 读铃铛 `rect` 写内联 `left/top`。
+  量它的时候必须**先点开**再看几何 —— 直接量 `.settings-notify` 会拿到 CSS 兜底值
+  （`calc(--rail-w + 10px)` / `top:168`），那不是实际位置。侧栏收起时铃铛 `rect` 全 0，
+  函数会退到左上角，这是预期行为不是 bug。
+
+### 2.6s 三档皮肤「看得出来」+ 色板闸门（2026-12-13 十六改）
+
+```bash
+node --test tools/test/skin-palette.test.js   # 新增，14 条（含在 run.sh 第 1 段里）
+bash tools/test/run.sh                        # 92 → 全绿
+```
+
+十五改交付当天用户回的第一句话是「我这边切换主题，怎么没有变化？」。查下来链路全通：
+`data-skin` 写对了、`settings.skin` 存下来了、`pageerror` 0、真机读五组 token 值也逐值正确。
+**问题是三档太像**——整屏面积最大的四块颜色，两档之间的 ΔE 分别是 0.6 / 1.1 / 0.6 / 0.0。
+ΔE < 3 就是肉眼不可辨，所以「点了没反应」是必然观感。
+
+这类缺陷**现有闸门一个都抓不到**：`face-style` 基线在**默认档**采样（皮肤块改动不影响任何一条）、
+`drawers-shape` 只数节点、对比度审计只问「读不读得清」不问「两档像不像」。
+
+新增 `tools/test/skin-palette.test.js`，纯静态（直接读 `theme-next/src/theme/theme.css`，不起浏览器），
+三组判据 14 条：
+
+| 组 | 判据 | 条数 | 说明 |
+|---|---|---|---|
+| A 可读性 | 每档每组 mode 内部对比度：正文 ≥4.5 / ink-2 ≥6.4 / ink-3 ≥4.6 / on-brand ≥4.5 / on-danger ≥4.5 / sidebar·surface vs bg ≥1.02 | 6 | 六组（3 档 × 2 mode）各一遍 |
+| B 可辨识 | 三档两两 ΔE（CIE76）：浅色 `bg`/`sidebar`/`brand`、深色 `bg`/`surface`/`brand`，阈值 4.5/4.5/4 | 2 | **这是本轮新增的核心判据** |
+| C 结构 | 每块的 16 个 `--color-*` + 4 条 `--shadow-*` 必须齐全 | 6 | 缺一个会静默继承上一层（深色块缺 → 黑底白卡；浅色块缺 → 纸皮肤里一条冷灰线） |
+
+- ⚠️ **判据要挑该模式下的主导色块**：深色 `sidebar` 从 `#12151b` 改到 `#15181d` 已经是
+  「明显不一样」，ΔE 却只有 1.6 —— 暗部 L 值域只有 0–15，ΔE 被压扁。深色改用 `surface`
+  （卡片的抬升高度才是暗色下主导观感的量）。**同 §「量了眼睛看不见的东西」。**
+- ⚠️ **对比度判据必须对准真实落点**：第一版写了 `danger on bg` 与 `danger on surface-2`，
+  实测 4.38 / 4.20，两条都红。但 `danger` 作前景的四处（`.eg-live` / `.src-msg` / `.rec-err` /
+  `.notif-ico.bad`）全落在 surface 或卡片面上，没有一处在页面底 —— 是判据错，不是色错。
+  删掉那两条、保留有落点的组合，才是诚实做法。
+- ⚠️ **闸门必须验证会红**：把石墨浅色 `bg` 临时改回 `#F6F6F7`，B 组立刻报
+  `default↔graphite 的 --color-bg ΔE 0.6 < 4.5`。不会变红的闸门等于没有闸门。
+
+#### 十六改的取值与验证数据
+
+| 档 | 浅色 bg / sidebar / brand | 深色 bg / surface / brand |
+|---|---|---|
+| 默认 | `#f5f5f7` / `#eeeff2` / `#b8400a` | `#0e1014` / `#171b22` / `#ff7a54` |
+| 石墨 | `#e4e9f1` / `#dde3ec` / `#a83a0f` | `#1a1d22` / `#242830` / `#ff8a5c` |
+| 宣纸 | `#faf3e4` / `#f4ebda` / `#9a3412` | `#221a0d` / `#2b2114` / `#e8834a` |
+
+- 默认档**一个值都没改**（线上观感不变），只动石墨与宣纸。
+- 两档之间 `bg` 的 ΔE 最小 5.6（默认↔石墨浅色），最大 13.1（石墨↔宣纸浅色）。
+- 整屏截图逐像素比对（1440×900，PIL 平均通道差 / 明显变化像素占比）：
+
+| | 平均通道差 | 明显变化像素（>12/255） |
+|---|---|---|
+| 浅色 默认↔石墨 | 11.0 | 93.3% |
+| 浅色 默认↔宣纸 | 8.3 | 93.4% |
+| 浅色 石墨↔宣纸 | 14.2 | 93.4% |
+| 深色 默认↔石墨 | 12.9 | 97.0% |
+| 深色 默认↔宣纸 | 12.3 | 99.5% |
+| 深色 石墨↔宣纸 | 10.8 | 99.7% |
+
+  （深色宣纸第一版 `#191408` 只有 6.6% —— ΔE 9.2 数值上「可辨」，但暗部色相变化人眼几乎读不出。
+  抬到 `#221A0D` 后 99.5%。**ΔE 通过不等于看得出来，暗部尤其要复核像素。**）
+- 基线**全部不用重采**：默认档未改，`face-style` / `responsive` / `topbar-style` / `drawers.json`
+  一条都不受影响（`run-all` 复跑仍 `RUN-ALL: OK`，94 个可聚焦元素不变）。
+- 真机复验：`IPTV_BRIDGE_TEST=1 IPTV_EVAL=…` 读五组 token 逐值正确，`#setSkin` 三颗按钮。
+
+
+### 2.6t 应用自更新的进度显示（2026-12-13 十八改）
+
+```bash
+node tools/smoke/app-update.js        # 16 条（挂在 run-all，紧跟 health）
+```
+
+**这条闸门守的是一个纯前端行为**：原生推 `window.__upd(stage, done, total)` 之后，
+进度条 / 可见按钮 / 版本详情行三处是否真的跟着变、失败时是否真的回到原样。
+原生那一半（真的在下载、真的在解压）只能真机验，见下面「真机怎么验」。
+
+| 断言 | 守的是什么 |
+|---|---|
+| `__upd` / `__updErr` 是函数 | 原生推过来得有人接（改名 = 静默无进度） |
+| 条可见 + `top:52px` / `height:2px` + **不在 `.topbar` 内** | 位置契约：`topbar.js` 断言顶栏只有一个子节点，原生 `DragStripView` 按顶栏矩形算命中区 |
+| 44/104 MB → 条 42%、按钮「下载中 42%」、**隐藏载体同文案**、按钮禁用 | 文案只有一个入口 `setUpdateText()`；只写 `#checkupd` 就等于没写（这就是改动前的缺陷） |
+| 详情行 `44.0 MB / 104.0 MB`，第二次推才出现 `MB/s` | 速度按相邻样本差算，首样本只记不显示 |
+| `total < 0` → 按钮「下载中…」、条 0%、详情只有已下量 | 没有总量就不许装出百分比，也不许挂一个上一轮的速度 |
+| `unzip` → 条 100% + 「正在解压…」 | 解压是黑盒进程，只给不确定态，不造假进度 |
+| `__updErr` → 条收起、按钮回原文案且可点、详情还原、toast 带原因 | 失败必须复位（老代码 `try?` 吞错误 → 按钮永远停在「更新中」） |
+| `pageerror === 0` | 进度代码本身不许抛（`__upd` 外层也包了 try） |
+
+**自证会红**：把 `setUpdateText()` 的 id 列表改回 `['checkupd']`（= 改动前的行为），
+立刻 4 条红（可见按钮文案、禁用态，以及两条依赖文案的阶段断言）。
+
+**真机怎么验**（原生链路这条闸门覆盖不到）：进度由 `AppDelegate.pushUpdateProgress` 推、
+`ProgressDownloader` 的 delegate 供数，只能在真包上跑一次真实下载才看得到 —— 发版时用
+「本地把 `CFBundleShortVersionString` 改低一档 + 正常发一个 release」的方式验一轮，
+或用 `IPTV_EVAL` 只验网页那半（`window.__upd('download', 44000000, 104000000)` 后读
+`#updStrip` 的 `getComputedStyle` 与按钮文案，确认 WKWebView 内渲染与 Chrome 一致）。
 
 
 ### 2.7 一起看音视频链路
@@ -601,7 +954,7 @@ node tools/smoke/ysp-retry.js
 ### 2.9 发版全量清单
 
 1. `bash tools/test/run.sh`（单测 + 分层契约 + 耦合上限 + 菜单接线 + 两套词汇表 ratchet，秒级）
-2. `bash tools/smoke/run-all.sh`（健康 + 按钮 + 顶栏/侧栏/画面/抽屉四套 B 版契约 + 分层链路 + 抽屉/规则 tick + 六面快照 + **对比度审计** + **五档响应式几何** + **键盘焦点环**，一次跑完）
+2. `bash tools/smoke/run-all.sh`（健康 + 按钮 + 顶栏/侧栏/画面/抽屉四套 B 版契约 + 分层链路 + 抽屉/规则 tick + 五面快照 + **对比度审计** + **五档响应式几何** + **键盘焦点环**，一次跑完）
 3. `node tools/smoke/watch-pair.js && node tools/smoke/watch-audio.js`（若动了 watch 或桥）
 4. `node tools/smoke/ysp-retry.js`（若动了播放/中继）
 5. 构建 + 核对产物 js 清单与 mtime + 装包人工冒烟（播放一个频道 / 开一次抽屉）
