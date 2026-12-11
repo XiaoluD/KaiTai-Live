@@ -41,7 +41,7 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 | 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 闸门是「双向依赖 = 0 对」，出现任何一对都会红 |
 | 抽屉开关 / 录制规则 tick / 预约写盘 | §2.5 `drawer-probe.js` + 手检：开抽屉时画面层收起、关抽屉恢复 | 浏览器下无原生桥，覆盖层恢复要手检 |
 | 视觉 / 主题层（`web-next/src/theme/theme.css`，全站**唯一**手写 CSS，P7 起含 reset/布局/响应式） | §2.5 `theme-wiring.test.js` + `tokens.lint.js` + §2.6e 顶栏快照 + §2.6f 五面快照（rail / now / drawers / stage / chrome） + **§2.6g 对比度审计** + **§2.6h 响应式几何** + **§2.6j 视觉体检** + **§2.6k 设计四维（字体/图标/动效/空态）** + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用；重建 `web/styles.css` 会被「不许复活」断言拦下（样式只有一份源）；改色后不跑对比度审计 = 没验；改字号/间距/对齐必须重跑体检，**并且** `--inject sabotage.css` 确认闸门还红 |
-| 应用自更新 / 进度显示（2026-12-13 十八改） | **§2.6t**（`app-update.js` 18 条）+ 构建（Swift 编译即验） | 状态必须写在可见节点（`#setCheckUpdate`）上，`#checkupd` 只是 hidden 载体；`#updStrip` 不许进 `.topbar`；改 `Updater.swift` 后真机手验一轮真实下载 |
+| 应用自更新 / 进度显示（2026-12-13 十八改，2026-12-12 二十改换对话框） | **§2.6t**（`app-update.js` 26 条 + `update-dialog.js` 31 条）+ 构建（Swift 编译即验） | 状态必须写在可见节点（`#setCheckUpdate`）上，`#checkupd` 只是 hidden 载体；主载体是 `#updDlg`，`#updStrip` 只在收起后出现、不许进 `.topbar`；改 `Updater.swift` 后真机手验一轮真实下载 |
 | 界面文案 / 图标（任何面向用户的字符串） | §2.5 `icons.lint.js` + `tokens.lint.js` | 字符不许当图标用（★ ✕ 🎙 …），注释不计；要保留的键位/方向/序号字符得进白名单并写理由。新增图标加进 `ICON_PATHS`（`00-core.js`）或模板内联 `<svg class="ico">`，描边 1.8 |
 | 拆文件 / 挪函数（再平衡） | §2.5 全部 + `coupling.js` + `fn-coupling.js` | 文件级要 0 对；函数级环要在白名单里且写明原因 |
 | mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |

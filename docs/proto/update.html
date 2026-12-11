@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-s="dl">
+<head>
+<meta charset="utf-8">
+<title>更新进度对话框 · 四版原型</title>
+<style>
+/* ============ token（与 web-next/src/theme/theme.css 同值，只为让原型长得像真机） ============ */
+:root {
+  --bg: #f5f5f7; --surface: #ffffff; --surface-2: #f0f0f3;
+  --line: #e3e5ea; --line-strong: #d2d5dc;
+  --ink: #1d1d1f; --ink-2: #52525a; --ink-3: #6b6b70;
+  --brand: #b8400a; --brand-soft: rgba(232,89,12,.09); --on-brand: #fff;
+  --ok: #137333; --danger: #d93025;
+  --r-btn: 10px; --r-card: 14px; --r-win: 16px;
+  --shadow-card: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.05);
+  --shadow-overlay: 0 12px 34px rgba(0,0,0,.26), 0 2px 8px rgba(0,0,0,.1);
+  --stage: #d9dbe1;
+  --dur: 150ms; --ease: cubic-bezier(.2, 0, 0, 1);
+}
+html[data-theme="dark"] {
+  --bg: #0e1014; --surface: #171b22; --surface-2: #1f2530;
+  --line: rgba(255,255,255,.09); --line-strong: rgba(255,255,255,.18);
+  --ink: #e9ecf0; --ink-2: #98a2b3; --ink-3: #868f9f;
+  --brand: #ff7a54; --brand-soft: rgba(255,122,84,.15); --on-brand: #1a1109;
+  --ok: #3dd68c; --danger: #ff5c5c;
+  --shadow-card: inset 0 1px 0 rgba(255,255,255,.05), 0 1px 3px rgba(0,0,0,.35);
+  --shadow-overlay: 0 12px 34px rgba(0,0,0,.45), 0 2px 8px rgba(0,0,0,.3);
+  --stage: #08090c;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px; line-height: 1.5; color: var(--ink);
+  background: var(--stage); min-height: 100vh;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 20px 20px 48px; gap: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ============ 原型工具条（不属于产品） ============ */
+.bar {
+  width: 100%; max-width: 1080px; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 8px; padding: 10px 12px; border-radius: var(--r-card);
+  background: var(--surface); border: 1px solid var(--line-strong);
+  position: sticky; top: 8px; z-index: 50; box-shadow: var(--shadow-card);
+}
+.bar .grow { flex: 1; }
+.bar .cap { font-size: 12px; color: var(--ink-3); }
+.seg2 { display: inline-flex; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-btn); background: var(--surface-2); }
+.seg2 button {
+  appearance: none; border: 0; background: transparent; color: var(--ink-2);
+  font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 8px; cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.seg2 button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.1); font-weight: 600; }
+
+/* ============ 版块 ============ */
+.sec { width: 100%; max-width: 1080px; }
+.sec-head { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 10px; }
+.sec-head .code {
+  font-size: 12px; font-weight: 700; letter-spacing: .04em;
+  color: var(--brand); background: var(--brand-soft);
+  padding: 2px 8px; border-radius: 999px;
+}
+.sec-head h2 { font-size: 15px; font-weight: 600; }
+.sec-head .sub { font-size: 12px; color: var(--ink-3); }
+
+/* 模拟真机窗口：左 84px 侧栏色带 + 画面区 */
+.scene {
+  position: relative; height: 264px; border-radius: var(--r-card);
+  background: var(--surface-2); border: 1px solid var(--line);
+  overflow: hidden; box-shadow: var(--shadow-card);
+}
+.scene .rail {
+  position: absolute; inset: 40px auto 0 0; width: 84px;
+  background: var(--bg); border-right: 1px solid var(--line);
+  padding: 10px 8px; display: flex; flex-direction: column; gap: 6px;
+}
+/* 顶栏：真机上顶栏 52px、只剩品牌名；这里按比例压到 40px，只为判断「浮窗贴在哪」 */
+.scene .top { position: absolute; inset: 0 0 auto 0; height: 40px; background: var(--surface);
+  border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 14px; }
+.scene .top b { font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
+.scene .rail i { display: block; height: 8px; border-radius: 4px; background: var(--line-strong); opacity: .55; }
+.scene .rail i:first-child { width: 60%; }
+.scene .rail i:nth-child(3) { width: 80%; background: var(--brand); opacity: .35; }
+.scene .stage-x {
+  position: absolute; inset: 40px 0 0 84px; display: grid; place-content: center; gap: 6px;
+  color: var(--ink-3); font-size: 12px; text-align: center;
+}
+.scene .stage-x b { font-size: 14px; font-weight: 500; color: var(--ink-2); }
+
+/* 遮罩：B/C/D 用，A 不用 */
+.scrim { position: absolute; inset: 0; background: rgba(10,12,16,.28); -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); }
+html[data-theme="dark"] .scrim { background: rgba(0,0,0,.45); }
+
+/* ============ 对话框基础 ============ */
+.dlg {
+  background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--r-win); box-shadow: var(--shadow-overlay);
+}
+.dlg .t { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.dlg .s { font-size: 12px; color: var(--ink-3); }
+.dlg .m { font-size: 12px; color: var(--ink-2); }
+
+/* 进度条 */
+.bar-x { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; border: 1px solid var(--line); }
+.bar-x > i { display: block; height: 100%; width: var(--p, 42%); background: var(--brand); border-radius: 999px;
+  transition: width 320ms var(--ease); }
+/* 无总长：不确定态（条纹流动；动效闸门只管 transition，关键帧允许） */
+html[data-s="unknown"] .bar-x > i {
+  width: 34%;
+  background: linear-gradient(90deg, transparent, var(--brand), transparent);
+  animation: sweep 1.15s linear infinite;
+}
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(320%); } }
+html[data-s="err"] .bar-x { display: none; }
+
+/* 按钮 */
+.b { appearance: none; font: inherit; font-size: 12px; padding: 5px 13px; border-radius: var(--r-btn);
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); }
+.b:hover { border-color: var(--ink-3); }
+.b.pri { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 600; }
+.b.pri:hover { filter: brightness(1.06); }
+.b.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
+.b.ghost:hover { background: var(--surface-2); color: var(--ink); }
+
+/* 状态相关显隐 */
+[data-only] { display: none; }
+html[data-s="err"] [data-only~="err"] { display: revert; }
+html:not([data-s="err"]) [data-only~="ok"] { display: revert; }
+html[data-s="err"] .st-err { color: var(--danger); }
+html[data-s="err"] .ico-x { background: var(--danger); }
+
+/* ---------- A｜迷你浮窗 ---------- */
+.a-wrap { position: absolute; top: 48px; right: 8px; width: 348px; }
+.a-wrap .dlg { padding: 10px 12px 11px; }
+.a-row1 { display: flex; align-items: center; gap: 7px; }
+.a-row1 .ic { width: 15px; height: 15px; flex: none; color: var(--brand); }
+.a-row1 .t { font-size: 13px; font-weight: 600; }
+.a-row1 .v { font-size: 12px; color: var(--ink-3); font-weight: 400; }
+.a-row1 .x { margin-left: auto; width: 18px; height: 18px; border: 0; background: transparent; color: var(--ink-3);
+  border-radius: 6px; cursor: pointer; display: grid; place-items: center; font-size: 13px; line-height: 1; }
+.a-row1 .x:hover { background: var(--surface-2); color: var(--ink); }
+.a-bar { margin: 8px 0 6px; }
+.a-meta { display: flex; align-items: baseline; gap: 8px; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.a-meta .pct { font-size: 12px; font-weight: 600; color: var(--ink-2); margin-left: auto; }
+
+/* ---------- B｜居中标准框 ---------- */
+.b-wrap { position: absolute; inset: 0; display: grid; place-items: center; }
+.b-wrap .dlg { width: 396px; padding: 18px 20px 14px; }
+.b-head { display: flex; gap: 11px; align-items: flex-start; }
+.b-ico { width: 32px; height: 32px; flex: none; border-radius: 10px; background: var(--brand-soft);
+  color: var(--brand); display: grid; place-items: center; }
+.b-text { flex: 1; min-width: 0; }
+.b-text .t { margin-bottom: 1px; }
+.b-bar { margin: 14px 0 7px; }
+.b-meta { display: flex; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.b-meta .pct { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.b-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* ---------- C｜步骤式 ---------- */
+.c-wrap { position: absolute; inset: 0; display: grid; place-items: center; }
+.c-wrap .dlg { width: 420px; padding: 16px 20px 14px; }
+.steps { display: flex; align-items: center; gap: 0; margin: 13px 0 12px; }
+.step { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.step .dot { width: 16px; height: 16px; border-radius: 999px; border: 1.5px solid var(--line-strong);
+  display: grid; place-items: center; font-size: 9px; color: var(--ink-3); flex: none; }
+.step.done .dot { background: var(--ok); border-color: var(--ok); color: #fff; }
+.step.cur .dot { border-color: var(--brand); color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.step.cur { color: var(--ink); font-weight: 600; }
+.step.done { color: var(--ink-2); }
+.line { flex: 1; height: 1.5px; background: var(--line-strong); margin: 0 7px; min-width: 16px; }
+.c-big { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.c-big .n { font-size: 22px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.c-big .u { font-size: 12px; color: var(--ink-3); }
+.c-note { margin-top: 9px; font-size: 11px; color: var(--ink-3); }
+.c-foot { display: flex; justify-content: flex-end; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); }
+html[data-s="unzip"] .c-big .n, html[data-s="unknown"] .c-big .n { color: var(--ink-3); }
+
+/* ---------- D｜带更新说明 ---------- */
+.d-wrap { position: absolute; inset: 0; display: grid; place-items: center; }
+.d-wrap .dlg { width: 508px; padding: 16px 18px 13px; }
+.d-top { display: flex; align-items: center; gap: 8px; margin-bottom: 11px; }
+.d-top .t { font-size: 14px; }
+.tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  background: var(--brand-soft); color: var(--brand); }
+.d-cols { display: flex; gap: 16px; align-items: flex-start; }
+.d-notes { flex: 1; min-width: 0; }
+.d-notes .h { font-size: 11px; font-weight: 600; color: var(--ink-3); letter-spacing: .04em; margin-bottom: 5px; }
+.d-notes li { list-style: none; font-size: 12px; color: var(--ink-2); display: flex; gap: 6px; margin-bottom: 4px; }
+.d-notes li::before { content: ""; width: 4px; height: 4px; border-radius: 999px; background: var(--line-strong);
+  margin-top: 7px; flex: none; }
+.ring { width: 104px; flex: none; display: grid; place-items: center; gap: 6px; }
+.ring .c {
+  width: 72px; height: 72px; border-radius: 999px; display: grid; place-items: center;
+  background: conic-gradient(var(--brand) calc(var(--p, 42) * 1%), var(--surface-2) 0);
+  position: relative;
+}
+.ring .c::after { content: ""; position: absolute; inset: 6px; border-radius: 999px; background: var(--surface); }
+.ring .c span { position: relative; z-index: 1; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+html[data-s="unknown"] .ring .c { background: conic-gradient(var(--brand) 25%, var(--surface-2) 0); animation: spin 1.4s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+html[data-s="err"] .ring .c { background: conic-gradient(var(--danger) 100%, var(--surface-2) 0); }
+.ring .sp { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; text-align: center; line-height: 1.4; }
+.d-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); }
+.d-foot .grow { flex: 1; }
+
+/* ============ 取舍表 ============ */
+table.cmp { width: 100%; max-width: 1080px; border-collapse: collapse; table-layout: fixed; background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: var(--r-card); overflow: hidden; font-size: 12px; }
+table.cmp th, table.cmp td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.cmp th { font-size: 11px; font-weight: 600; color: var(--ink-3); background: var(--surface-2); letter-spacing: .03em; }
+table.cmp tr:last-child td { border-bottom: 0; }
+table.cmp td, table.cmp th { overflow-wrap: anywhere; }
+table.cmp td:first-child { font-weight: 600; }
+.yes { color: var(--ok); font-weight: 600; }
+.no { color: var(--danger); font-weight: 600; }
+.note { max-width: 1080px; font-size: 12px; color: var(--ink-3); line-height: 1.75; }
+.note b { color: var(--ink-2); }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <span class="cap">外观</span>
+  <div class="seg2" id="themePick">
+    <button data-t="light" class="on">浅色</button>
+    <button data-t="dark">深色</button>
+  </div>
+  <span class="cap" style="margin-left:6px">状态</span>
+  <div class="seg2" id="statePick">
+    <button data-s="dl" class="on">下载中 42%</button>
+    <button data-s="unknown">无总长</button>
+    <button data-s="unzip">解压</button>
+    <button data-s="swap">替换重启</button>
+    <button data-s="err">失败</button>
+  </div>
+  <div class="grow"></div>
+  <span class="cap">四版共用同一套 token 与同一份状态机</span>
+</div>
+
+<!-- ================= A ================= -->
+<section class="sec">
+  <div class="sec-head"><span class="code">A</span><h2>迷你浮窗</h2>
+    <span class="sub">右上角贴着顶栏，无遮罩，不挡频道列表操作</span></div>
+  <div class="scene">
+    <div class="top"><b>开台直播</b></div><div class="rail"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="stage-x"><b>选一个频道开始</b>视频流由本机直连源站</div>
+    <div class="a-wrap">
+      <div class="dlg">
+        <div class="a-row1">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M4.5 19.5h15"/></svg>
+          <span class="t" data-title>正在下载更新</span>
+          <span class="v" data-only="ok" data-ver>v1.9.6</span>
+          <button class="x" title="收起到侧栏" aria-label="收起"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6 18 18M18 6 6 18"/></svg></button>
+        </div>
+        <div class="bar-x a-bar"><i></i></div>
+        <div class="a-meta">
+          <span data-detail>44.0 / 104.0 MB · 3.2 MB/s</span>
+          <span class="pct" data-pct>42%</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= B ================= -->
+<section class="sec">
+  <div class="sec-head"><span class="code">B</span><h2>系统式对话框</h2>
+    <span class="sub">居中，轻遮罩；最像 macOS 自己的软件更新</span></div>
+  <div class="scene">
+    <div class="top"><b>开台直播</b></div><div class="rail"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="stage-x"><b>选一个频道开始</b>视频流由本机直连源站</div>
+    <div class="scrim"></div>
+    <div class="b-wrap">
+      <div class="dlg">
+        <div class="b-head">
+          <div class="b-ico">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M4.5 19.5h15"/></svg>
+          </div>
+          <div class="b-text">
+            <div class="t" data-title>正在下载更新</div>
+            <div class="s" data-only="ok">开台直播 <span data-ver>v1.9.6</span> · 30.4 MB</div>
+            <div class="s st-err" data-only="err">下载超时，已下载 12.4 MB</div>
+          </div>
+        </div>
+        <div class="bar-x b-bar"><i></i></div>
+        <div class="b-meta"><span data-detail>44.0 / 104.0 MB · 3.2 MB/s · 约剩 2 分</span><span class="pct" data-pct>42%</span></div>
+        <div class="b-foot">
+          <button class="b ghost" data-only="err">关闭</button>
+          <button class="b pri" data-only="err">重试</button>
+          <button class="b" data-only="ok">在后台继续</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= C ================= -->
+<section class="sec">
+  <div class="sec-head"><span class="code">C</span><h2>步骤式</h2>
+    <span class="sub">下载 → 校验 → 安装三步可见，专门解释「解压为什么看着卡住」</span></div>
+  <div class="scene">
+    <div class="top"><b>开台直播</b></div><div class="rail"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="stage-x"><b>选一个频道开始</b>视频流由本机直连源站</div>
+    <div class="scrim"></div>
+    <div class="c-wrap">
+      <div class="dlg">
+        <div class="t" data-title>正在下载更新</div>
+        <div class="steps">
+          <div class="step done"><span class="dot"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4.5 4.5L19 7"/></svg></span>检查</div>
+          <div class="line"></div>
+          <div class="step cur"><span class="dot">2</span>下载</div>
+          <div class="line"></div>
+          <div class="step"><span class="dot">3</span>安装</div>
+        </div>
+        <div class="c-big"><span class="n" data-pct>42%</span><span class="u" data-detail>44.0 / 104.0 MB · 3.2 MB/s</span></div>
+        <div class="bar-x"><i></i></div>
+        <div class="c-note" data-note>完成后自动重启，不会打断正在看的直播</div>
+        <div class="c-foot">
+          <button class="b" data-only="ok">在后台继续</button>
+          <button class="b pri" data-only="err">重试</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= D ================= -->
+<section class="sec">
+  <div class="sec-head"><span class="code">D</span><h2>带更新说明</h2>
+    <span class="sub">左边三条更新要点、右边进度环；适合「用户主动点升级」那一刻</span></div>
+  <div class="scene">
+    <div class="top"><b>开台直播</b></div><div class="rail"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="stage-x"><b>选一个频道开始</b>视频流由本机直连源站</div>
+    <div class="scrim"></div>
+    <div class="d-wrap">
+      <div class="dlg">
+        <div class="d-top">
+          <span class="t" data-title>正在下载更新</span>
+          <span class="tag" data-only="ok" data-ver>v1.9.6</span>
+        </div>
+        <div class="d-cols">
+          <div class="d-notes">
+            <div class="h">这一版修了什么</div>
+            <ul>
+              <li>提醒面板不再每次启动自己弹出来</li>
+              <li>更新改成看得见进度的对话框</li>
+              <li>解压阶段会明说在干什么，不再像卡死</li>
+            </ul>
+          </div>
+          <div class="ring">
+            <div class="c"><span data-pct>42%</span></div>
+            <div class="sp"><span data-d1>3.2 MB/s</span><br><span data-d2>约剩 2 分</span></div>
+          </div>
+        </div>
+        <div class="d-foot">
+          <span class="m grow" data-only="ok">下载完成后自动重启</span>
+          <span class="m st-err grow" data-only="err">下载超时，已下载 12.4 MB</span>
+          <button class="b ghost" data-only="err">稍后再说</button>
+          <button class="b" data-only="ok">在后台继续</button>
+          <button class="b pri" data-only="err">重试</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<table class="cmp">
+  <tr><th>版本</th><th>占位</th><th>遮挡画面</th><th>静默自动更新</th><th>用户主动升级</th><th>代价</th></tr>
+  <tr><td>A 迷你浮窗</td><td>348 × 76</td><td class="yes">不挡</td><td class="yes">正合适</td><td>偏轻，像提示条</td><td>信息压缩得最狠，剩余时间只能挤在 11px 行里</td></tr>
+  <tr><td>B 系统式对话框</td><td>396 × ~150</td><td>轻遮罩</td><td class="yes">可以</td><td class="yes">可以</td><td>每次自动更新都会打断一下视线；「在后台继续」关掉后要有个地方能再找回来</td></tr>
+  <tr><td>C 步骤式</td><td>420 × ~190</td><td>轻遮罩</td><td>偏重</td><td class="yes">最解释得清</td><td>三步里「检查」其实早就结束了，需要真实阶段映射，不然是演戏</td></tr>
+  <tr><td>D 带更新说明</td><td>508 × ~180</td><td>轻遮罩</td><td class="no">不合适</td><td class="yes">最合适</td><td>要额外从 CHANGELOG 取三条要点；点「升级」时才有内容可展示</td></tr>
+</table>
+
+<div class="note">
+  <b>三条真机约束（四版都守着）</b>：① 原生侧没有取消下载的实现，所以任何版本都不放「取消」，只放「在后台继续 / 收起到侧栏」——放了就是骗人；
+  ② 解压是黑盒（`unzip` 不给逐块进度），只能给不确定态，不能给「解压 63%」；
+  ③ 无 `Content-Length` 时拿不到比例，条必须能切成流动条纹态，否则会停在 42% 让人以为卡死。
+</div>
+
+<script>
+const pick = (el, cb) => el.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  [...el.querySelectorAll('button')].forEach(x => x.classList.toggle('on', x === b));
+  cb(b);
+});
+pick(document.getElementById('themePick'), b => document.documentElement.dataset.theme = b.dataset.t);
+pick(document.getElementById('statePick'), b => { document.documentElement.dataset.s = b.dataset.s; paint(b.dataset.s); });
+
+const T = {
+  dl:      { title: '正在下载更新', pct: '42%', detail: '44.0 / 104.0 MB · 3.2 MB/s', p: 42 },
+  unknown: { title: '正在下载更新', pct: '—',   detail: '已下载 44.0 MB',              p: 34 },
+  unzip:   { title: '正在解压…',   pct: '100%', detail: '下载完成，正在解压安装包',      p: 100 },
+  swap:    { title: '即将重启…',   pct: '100%', detail: '正在替换应用，稍后会自动重启',  p: 100 },
+  err:     { title: '更新失败',    pct: '—',   detail: '下载超时，已下载 12.4 MB',      p: 0 },
+};
+/* A 版把「剩余时间」并进 detail，B/D 版分开写；这里按角色分别填 */
+const DETAIL = {
+  dl:      { a: '44.0 / 104.0 MB · 3.2 MB/s', b: '44.0 / 104.0 MB · 3.2 MB/s · 约剩 2 分', c: '44.0 / 104.0 MB · 3.2 MB/s', d: ['3.2 MB/s', '约剩 2 分'] },
+  unknown: { a: '已下载 44.0 MB', b: '已下载 44.0 MB · 速度未知', c: '已下载 44.0 MB', d: ['速度未知', '已下载 44.0 MB'] },
+  unzip:   { a: '下载完成，正在解压安装包', b: '下载完成，正在解压安装包（约 10 秒）', c: '解压中，这一步没有细分进度', d: ['解压中', '约 10 秒'] },
+  swap:    { a: '正在替换应用', b: '正在替换应用，几秒后自动重启', c: '替换完成后自动重启', d: ['正在替换', '马上重启'] },
+  err:     { a: '下载超时', b: '下载超时，已下载 12.4 MB', c: '下载超时，已下载 12.4 MB', d: ['下载超时', '会重下'] },
+};
+const NOTE = {
+  dl: '完成后自动重启，不会打断正在看的直播',
+  unknown: '服务器没给文件总长，只能显示已下载量',
+  unzip: '安装包已下完，正在解压（这一步没有细分进度）',
+  swap: '马上重启，画面会闪一下',
+  err: '重试会重新下载整个安装包（没有断点续传）',
+};
+
+function paint(s) {
+  const t = T[s] || T.dl, d = DETAIL[s] || DETAIL.dl;
+  document.querySelectorAll('[data-pct]').forEach(el => el.textContent = t.pct);
+  document.querySelectorAll('[data-title]').forEach(el => el.textContent = t.title);
+  document.querySelectorAll('.bar-x').forEach(el => el.style.setProperty('--p', t.p + '%'));
+  document.querySelectorAll('.ring .c').forEach(el => el.style.setProperty('--p', String(t.p)));
+  document.querySelectorAll('.a-meta [data-detail]').forEach(el => el.textContent = d.a);
+  document.querySelectorAll('.b-meta [data-detail]').forEach(el => el.textContent = d.b);
+  document.querySelectorAll('.c-big [data-detail]').forEach(el => el.textContent = d.c);
+  document.querySelectorAll('[data-d1]').forEach(el => el.textContent = d.d[0]);
+  document.querySelectorAll('[data-d2]').forEach(el => el.textContent = d.d[1]);
+  document.querySelectorAll('[data-note]').forEach(el => el.textContent = NOTE[s] || NOTE.dl);
+}
+paint('dl');
+</script>
+</body>
+</html>
