@@ -763,6 +763,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // 录制/AI 功能自检（2026-12-01）：启动 6 秒后读网页绑定标记与入口可见性，
         // 8 秒时再真实调用一次 openRecDrawer/openAiDrawer 验证抽屉能打开；
         // 结果落盘 Application Support/KaiTai/selfcheck.txt（统一日志在部分环境读不到）
+        //
+        // ⚠️ 2026-12-12 十九改：**默认不跑**，必须 IPTV_SELFCHECK=1（与 IPTV_MENU_ACT /
+        // IPTV_HOTKEY_TEST 同一口径）。它以前无条件执行，而「关掉」那两行还在用 2026-12-12
+        // 十改就并掉的 #recScrim —— 节点已不存在，取值当场抛错、被 try/catch 吞掉，
+        // 于是「打开 → 量 → 关掉」只做完了前半截：用户侧看到的就是
+        // **打开应用 8 秒后自己弹出提醒面板，而且点 × 关掉它、AI 面板还压在下面**。
+        // 自检是给开发用的，不该在用户每次启动时动界面。
         func writeSelfcheck(_ tag: String, _ text: String) {
             let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("KaiTai", isDirectory: true)
@@ -774,27 +781,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 try? line.write(to: dir.appendingPathComponent("selfcheck.txt"), atomically: true, encoding: .utf8)
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-            self?.webView?.evaluateJavaScript(
-                "JSON.stringify({recSupport:!!window.__recSupport," +
-                "recBound:!!window.__recBound,aiBound:!!window.__aiBound," +
-                "stageHidden:document.getElementById('stageTop')?.hidden," +
-                "aiBtnHidden:document.getElementById('aiBtn')?.hidden," +
-                "aiSectionHidden:document.getElementById('setAiSection')?.hidden})") { r, err in
-                    writeSelfcheck("状态", "selfcheck=\(String(describing: r)) err=\(String(describing: err))")
-                    NSLog("[IPTV] 录制/AI 自检: %@", String(describing: r))
-                }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-            self?.webView?.evaluateJavaScript(
-                "try{openRecDrawer();var a=document.getElementById('recScrim').hidden;" +
-                "openAiDrawer();var b=document.getElementById('aiScrim').hidden;" +
-                "document.getElementById('recScrim').hidden=true;" +
-                "document.getElementById('aiScrim').hidden=true;" +
-                "JSON.stringify({recBound:!!window.__recBound,aiBound:!!window.__aiBound," +
-                "recOpened:!a,aiOpened:!b})}catch(e){JSON.stringify({err:String(e)})}") { r, err in
-                    writeSelfcheck("开抽屉", "result=\(String(describing: r)) err=\(String(describing: err))")
-                }
+        if ProcessInfo.processInfo.environment["IPTV_SELFCHECK"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                self?.webView?.evaluateJavaScript(
+                    "JSON.stringify({recSupport:!!window.__recSupport," +
+                    "recBound:!!window.__recBound,aiBound:!!window.__aiBound," +
+                    "aiBtnHidden:document.getElementById('aiBtn')?.hidden," +
+                    "aiSectionHidden:document.getElementById('setAiSection')?.hidden})") { r, err in
+                        writeSelfcheck("状态", "selfcheck=\(String(describing: r)) err=\(String(describing: err))")
+                        NSLog("[IPTV] 录制/AI 自检: %@", String(describing: r))
+                    }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+                // 复位必须用**现在**的 id：十改把 recScrim + bookScrim 并成 notifyScrim，
+                // openRecDrawer 打开的就是它。AI 抽屉同理，先量后关，一条链走完再报结果。
+                self?.webView?.evaluateJavaScript(
+                    "try{openRecDrawer();var a=document.getElementById('notifyScrim').hidden;" +
+                    "openAiDrawer();var b=document.getElementById('aiScrim').hidden;" +
+                    "document.getElementById('notifyScrim').hidden=true;" +
+                    "document.getElementById('aiScrim').hidden=true;" +
+                    "JSON.stringify({recBound:!!window.__recBound,aiBound:!!window.__aiBound," +
+                    "recOpened:!a,aiOpened:!b})}catch(e){JSON.stringify({err:String(e)})}") { r, err in
+                        writeSelfcheck("开抽屉", "result=\(String(describing: r)) err=\(String(describing: err))")
+                    }
+            }
         }
 
         let root = Self.contentRoot()
