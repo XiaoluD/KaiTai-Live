@@ -13,6 +13,8 @@ node tools/smoke/health.js "$BASE" || FAIL=1
 # 它守的是"写了但没人看得见"这类缺陷 —— health 只查元素在不在，face-style 的基线在空闲态采样。
 echo "== smoke/app-update.js（更新进度：进度条 / 按钮文案 / 失败还原）"
 node tools/smoke/app-update.js "$BASE" || FAIL=1
+echo "== smoke/drawer-hidden.js（五个抽屉启动态 / 点 × / 删掉全局兜底后仍藏得住）"
+node tools/smoke/drawer-hidden.js "$BASE" || FAIL=1
 echo "== smoke/buttons.js"
 node tools/smoke/buttons.js "$BASE" || FAIL=1
 echo "== smoke/topbar.js（B 版 P1：顶栏归 Vue 后的契约）"

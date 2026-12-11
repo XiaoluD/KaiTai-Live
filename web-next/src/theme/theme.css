@@ -2051,8 +2051,18 @@ html[data-theme='dark'] .eg-block.now {
    ⚠️ 遮罩保留但完全透明：它只负责「点外面关掉」，不再压暗画面（弹出框不是模态）。 */
 #notifyScrim {
   background: transparent;
-  display: block;              /* 覆盖 .settings-scrim 的 grid+place-items:center */
   z-index: 101;
+}
+/* ⚠️ display 必须单独挂在 `:not([hidden])` 上（2026-12-12 十九改）：
+   id 选择器的特异性 (1,0,0) 压过 `[hidden]{display:none}` 与
+   `.settings-scrim[hidden]{display:none}` (0,2,0) —— 带 id 的 display 一旦生效，
+   hidden 属性就再也藏不住它。之前全靠文件末尾那条全局 `[hidden]{display:none!important}`
+   兜着；那条一旦没生效（增量 CSS、加载顺序、以后有人再写一条 id 规则），
+   症状就是「打开应用就弹出提醒框，点 × 也关不掉」（属性变了、视觉没变）。
+   只把 display 条件化、其余属性留在原规则里：隐藏态的计算样式与改造前逐值相同，
+   六面基线一条都不用重采。 */
+#notifyScrim:not([hidden]) {
+  display: block;              /* 覆盖 .settings-scrim 的 grid+place-items:center */
 }
 #notifyScrim .settings-notify {
   position: absolute;
@@ -2771,12 +2781,14 @@ body.touch .btn:active { transform: scale(.96); }
 }
 
 /* 通话条（原型第 3 屏）：加入房间后主界面底部常驻，替代「通话必须开抽屉」 */
+/* 同 #notifyScrim：index.html 里这个节点带 hidden 起始，display 单独挂条件 */
 #watchBar {
-  display: flex; align-items: center; gap: 8px;
+  align-items: center; gap: 8px;
   margin: 8px 20px 0; padding: 6px 10px;
   background: var(--color-bg); border: 1px solid var(--color-line); border-radius: 10px;
   font-size: 12px; color: var(--color-ink-3);
 }
+#watchBar:not([hidden]) { display: flex; }
 .wb-btn {
   border: 1px solid var(--color-line); background: var(--color-surface-2); color: var(--color-ink);
   border-radius: var(--radius-btn); padding: 4px 10px; font-size: 12px; cursor: pointer; white-space: nowrap;
@@ -2790,11 +2802,13 @@ body.touch .btn:active { transform: scale(.96); }
 .wb-members:hover { background: var(--color-surface-2); }
 
 /* 视频通话 PiP 小窗：浮在节目画面上（#screen 相对定位），可拖拽 */
+/* 同 #notifyScrim：这个容器也由 hidden 控制显隐，display 单独挂条件 */
 #watchFloat {
   position: absolute; top: 10px; right: 10px; z-index: 60;
-  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+  flex-direction: column; gap: 8px; align-items: flex-end;
   pointer-events: none;   /* 容器不挡画面点击，tile 自己接事件 */
 }
+#watchFloat:not([hidden]) { display: flex; }
 #watchFloat .watch-tile {
   width: 168px; pointer-events: auto; cursor: grab;
   box-shadow: var(--shadow-player);
