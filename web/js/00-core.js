@@ -253,11 +253,39 @@ function placeNotifyPopup() {
   pop.style.top = top + 'px';
 }
 
+/* 诊断出口。低层文件要写日志，但只有 03-bridge 认识原生桥 —— 直接引用会形成
+   00-core ↔ 03-bridge 的环（layers.test.js 守这条）。走总线的 log：
+   能力由 03-bridge 用 bus.setLogger 递下来，这里零依赖。网页版没注入时退到 console。 */
+function ktLog(msg) {
+  try {
+    if (typeof bus !== 'undefined' && bus && typeof bus.log === 'function') { bus.log(msg); return; }
+  } catch (e) { /* 落到 console */ }
+  try { if (typeof console !== 'undefined') console.warn('[KaiTai] ' + msg); } catch (e) {}
+}
+
+/* 谁把它打开的（2026-12-12 十九改）。
+ * 背景：用户报「打开应用就自己弹出提醒框，点 × 也关不掉」，但网页端复现不出来
+ * （启动时 hidden 为真、display 为 none、点 × 能关）。这类「只在真机出现」的问题
+ * 不能靠猜 —— 让它自己交代：每次打开记一行「有没有用户手势 + 调用栈」，
+ * 经 bus.log → jslog 落到 ~/Library/Application Support/KaiTai/tick.log。
+ * 正常路径（点铃铛 / 菜单 / ⇧⌘T）act 都是 true，只有「没人碰就开了」才是 false。 */
+function recordNotifyOpen(pane) {
+  try {
+    const ua = navigator.userActivation;
+    const act = !!(ua && ua.isActive);
+    const stack = String((new Error().stack) || '')
+      .split('\n').slice(1, 5).map((s) => s.trim().replace(/\s*\(?[^()]*\/([\w.-]+:\d+:\d+)\)?$/, ' @$1')).join(' <- ');
+    ktLog('notify-open pane=' + (pane || '-') + ' act=' + act
+      + ' rs=' + document.readyState + ' ' + stack);
+  } catch (e) { /* 诊断失败不许影响开面板 */ }
+}
+
 /* 打开提醒浮层。**唯一的入口**：侧栏铃铛、⇧⌘T、菜单「预约 / 录制」。
  * 不传 pane 就停在默认那段（铃铛的行为）；传了就是明确的「我要看这一段」。 */
 function openNotifyDrawer(pane) {
   const sc = $('notifyScrim');
   if (!sc) return;
+  recordNotifyOpen(pane);
   sc.hidden = false;
   // 先定位再滚动：位置没定下来时 scrollIntoView 算的视口是错的
   placeNotifyPopup();

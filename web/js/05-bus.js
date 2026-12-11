@@ -19,6 +19,14 @@ const bus = (() => {
 
   function setLogger(fn) { logger = typeof fn === 'function' ? fn : null; }
 
+  /* 对外写日志（2026-12-12 十九改）：低层的 00-core 需要写诊断日志，
+     但它不能认识 nativeBridge（00 ↔ 03 会成环，layers.test.js 立刻红）。
+     走这里：能力由 03-bridge 用 setLogger 递下来，调用方零依赖。 */
+  function log(msg) {
+    if (!logger) return;
+    try { logger(String(msg)); } catch (e) { /* 日志通道本身不许抛 */ }
+  }
+
   function on(event, handler) {
     if (typeof handler !== 'function') return () => {};
     let set = map.get(event);
@@ -59,7 +67,7 @@ const bus = (() => {
     return map.has(event) ? map.get(event).size : 0;
   }
 
-  return { on, off, once, emit, listeners, setLogger };
+  return { on, off, once, emit, listeners, setLogger, log };
 })();
 
 /* 事件名常量：避免字面量散落（改一个事件名不再靠全局搜字符串） */
