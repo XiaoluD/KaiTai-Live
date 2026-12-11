@@ -39,6 +39,35 @@
      fixed 不占流，所以任何面的几何基线都不受影响。 -->
 <div class="upd-strip" id="updStrip" hidden><i></i></div>
 
+<!-- 更新进度对话框（2026-12-12 二十改，C 版「步骤式」）：
+     顶栏那条 2px 只是「收起之后」的极简指示，真正说清「现在在哪一步」的是这个框。
+     三步 检查→下载→安装 对应原生三段回调（download / unzip / swap），其中解压是黑盒，
+     没有百分比可给 —— 这正是「条卡在 100% 不动 = 看着像卡死」的根源，靠文字补。
+     不放「取消」：Updater.swift 每次 install 直接删掉半包重下，没有中止入口。
+     不加遮罩：更新期间直播还在放、列表还要能点，一层灰会让人以为 App 被锁住。
+     原型四版对比见 docs/proto/update.html。 -->
+<div class="upd-dlg" id="updDlg" role="dialog" aria-labelledby="updDlgTitle" hidden>
+  <div class="upd-title" id="updDlgTitle">正在下载更新</div>
+  <div class="upd-steps">
+    <span class="upd-step done" data-upd-step="1"><i class="upd-dot"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4.5 4.5L19 7"/></svg></i>检查</span>
+    <span class="upd-line"></span>
+    <span class="upd-step cur" data-upd-step="2"><i class="upd-dot">2</i>下载</span>
+    <span class="upd-line"></span>
+    <span class="upd-step" data-upd-step="3"><i class="upd-dot">3</i>安装</span>
+  </div>
+  <div class="upd-mid">
+    <span class="upd-pct" id="updDlgPct">0%</span>
+    <span class="upd-meta" id="updDlgMeta">准备中</span>
+  </div>
+  <div class="upd-bar"><i></i></div>
+  <div class="upd-note" id="updDlgNote">完成后自动重启，不会打断正在看的直播</div>
+  <div class="upd-foot">
+    <button class="btn upd-act" id="updDlgBg" type="button">在后台继续</button>
+    <button class="btn upd-act" id="updDlgClose" type="button" hidden>关闭</button>
+    <button class="btn upd-act pri" id="updDlgRetry" type="button" hidden>重试</button>
+  </div>
+</div>
+
 <!-- 访问密码门（网页/PWA）：App 端免密 -->
 <div id="authGate" hidden>
   <div class="auth-card">

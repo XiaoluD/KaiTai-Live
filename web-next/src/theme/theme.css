@@ -2563,6 +2563,173 @@ body.touch .btn:active { transform: scale(.96); }
   transition: width 160ms linear;
 }
 
+/* ---------- 更新进度对话框（2026-12-12 二十改：走 C 版「步骤式」） ----------
+ * 原型四版在 docs/proto/update.html，用户选了 C。
+ *
+ * 为什么换掉 2px 条：条只能表达「在动」，表达不了「在哪一步」。这个流程有四段 ——
+ * download（有比例）/ download 但服务端没给长度 / unzip（黑盒）/ swap（替换重启），
+ * 后三段里条要么卡在 100%、要么空着不动，那正是「看着像卡死」的来源。
+ * 三步（检查 → 下载 → 安装）配上说明文字，才能说清「下载完了，现在在解压」。
+ *
+ * 三条硬约束（继承十八改，别在这里放宽）：
+ *   ① 不放「取消」：Updater.swift 每次 install 直接删掉半包重下，根本没有中止入口。
+ *   ② 不给解压造百分比：unzip 没有逐块回调，条填满 + 文字说明。
+ *   ③ total < 0 时不装出百分比：条切成流动条纹，只写「已下载 xx MB」。
+ *
+ * 不加遮罩：更新期间直播还在放、列表还要能点，一层灰会让人以为 App 被锁住。
+ * 收起（在后台继续）之后由顶栏那条 2px `.upd-strip` 继续给「还在下」的信号。
+ *
+ * ⚠️ display 必须挂在 `:not([hidden])` 上：裸 id 的 (1,0,0) 压过 `[hidden]` 的 (0,1,0)，
+ * 就是 v1.9.5 修掉的「属性变了、画面没变」。`tools/smoke/drawer-hidden.js` 会把它
+ * 一起验（并且先删掉全局兜底那条规则再验）。 */
+#updDlg {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: var(--z-toast);
+  width: 420px;
+  max-width: calc(100vw - var(--sp-6));
+  padding: var(--sp-4) var(--sp-5) var(--sp-3);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-strong);
+  box-shadow: var(--shadow-overlay);
+  color: var(--color-ink);
+}
+#updDlg:not([hidden]) { display: block; }
+
+.upd-title {
+  font-size: var(--text-now);
+  font-weight: 600;
+  letter-spacing: -.01em;
+}
+/* 失败态：标题换色，但字号字重不动（同一处文字不该跳档） */
+#updDlg[data-stage="error"] .upd-title { color: var(--color-danger); }
+
+.upd-steps {
+  display: flex;
+  align-items: center;
+  margin: var(--sp-3) 0 var(--sp-3);
+}
+.upd-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-micro);
+  color: var(--color-ink-3);
+  white-space: nowrap;
+}
+/* 18px + 11px 是阶梯里最近的组合：9px 数字在 16px 圆里更好看，但 9 不在字号阶梯上，
+   而这条阶梯是闸门（tools/test/tokens.lint.js）。宁可圆大 2px，不开口子。 */
+.upd-dot {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--color-line-strong);
+  display: grid;
+  place-items: center;
+  font-size: var(--text-micro);
+  font-style: normal;
+  color: var(--color-ink-3);
+  transition: background var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
+}
+.upd-step.done .upd-dot {
+  background: var(--color-ok);
+  border-color: var(--color-ok);
+  color: var(--color-ink-inv);
+}
+.upd-step.cur { color: var(--color-ink); font-weight: 600; }
+.upd-step.cur .upd-dot {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+.upd-line {
+  flex: 1;
+  min-width: var(--sp-4);
+  height: 1.5px;
+  margin: 0 var(--sp-2);
+  background: var(--color-line-strong);
+}
+
+.upd-mid {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.upd-pct {
+  font-size: var(--text-title);
+  font-weight: 600;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+}
+/* 解压 / 换取：没有可信的百分比，别让那个数字继续扮演「进度」 */
+#updDlg[data-stage="unzip"] .upd-pct,
+#updDlg[data-stage="swap"] .upd-pct { color: var(--color-ink-3); }
+.upd-meta {
+  font-size: var(--text-meta);
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.upd-bar {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-line);
+  overflow: hidden;
+}
+.upd-bar > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand);
+  transition: width 160ms linear;
+}
+/* 无总长：条切成一道流动的高光。linear 是刻意的 —— 匀速才像「正在走」，
+   套 ease-out 会变成「越走越慢」的假动画。 */
+#updDlg[data-stage="unknown"] .upd-bar > i {
+  width: 34%;
+  background: linear-gradient(90deg, transparent, var(--color-brand), transparent);
+  animation: updSweep 1.15s linear infinite;
+}
+#updDlg[data-stage="error"] .upd-bar { display: none; }
+@keyframes updSweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(320%); }
+}
+
+.upd-note {
+  margin-top: var(--sp-2);
+  font-size: var(--text-micro);
+  color: var(--color-ink-3);
+  min-height: 16px;
+}
+#updDlg[data-stage="error"] .upd-note { color: var(--color-ink-2); }
+
+.upd-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--color-line);
+}
+.upd-act { min-width: 88px; }
+.upd-act[hidden] { display: none; }
+.upd-act.pri {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-on-brand);
+  font-weight: 600;
+}
+
 /* ---------- 轻提示 toast（源同步结果等） ---------- */
 .toast {
   position: fixed;
