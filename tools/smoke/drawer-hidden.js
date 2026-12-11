@@ -13,7 +13,9 @@
 const { chromium } = require('./pw-launch.js');
 
 const URL = process.env.KAITAI_URL || 'http://127.0.0.1:39107/index.html';
-const DRAWERS = ['notifyScrim', 'aiScrim', 'watchScrim', 'epgGridScrim', 'settingsScrim'];
+// 五个抽屉 + 更新对话框：后者是 2026-12-12 二十改新增的裸 id 浮层，同一个坑（(1,0,0) 压过
+// [hidden]），所以它必须进这张名单，否则「哪天 style 顺序一变对话框关不掉」没人拦。
+const DRAWERS = ['notifyScrim', 'aiScrim', 'watchScrim', 'epgGridScrim', 'settingsScrim', 'updDlg'];
 
 let pass = 0, fail = 0;
 const ok = (name, cond, got) => {
@@ -29,7 +31,7 @@ const ok = (name, cond, got) => {
   await page.goto(URL, { waitUntil: 'networkidle' });
   await page.waitForTimeout(1200);
 
-  // ---- 1) 启动态：五个抽屉都必须 display:none ----
+  // ---- 1) 启动态：五个抽屉 + 更新对话框都必须 display:none ----
   const boot = await page.evaluate((ids) => {
     const out = {};
     for (const id of ids) {
