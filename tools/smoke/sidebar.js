@@ -36,7 +36,10 @@ const skip = (label, why) => console.log(`SKIP ${label} — ${why}`);
      两边各自逐项对齐、且合起来等于全长 —— 少渲染一段就当场红。 */
   const rail = await page.evaluate(() => {
     const m = railModel();
-    const q = [...document.querySelectorAll('.quick-row .qbtn')];
+    /* :not([data-guide]) —— 2026-12-12 起 quick-row 第三个是「节目指南」按钮，它不在
+       railModel 里（混进去会让下拉多一个假分类），而且没有 .qn 条数（节目指南不是分类，
+       没有条数可言）。不排除它会先在 querySelector('.qn') 上抛 null，整个冒烟直接崩。 */
+    const q = [...document.querySelectorAll('.quick-row .qbtn:not([data-guide])')];
     const opts = [...document.querySelectorAll('#catSel option')];
     return {
       modelQuick: m.filter((x) => x.ico).map((x) => x.label + '#' + x.n),

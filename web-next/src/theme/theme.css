@@ -25,6 +25,9 @@
   --color-surface-2: #f0f0f3;
   --color-line: #e3e5ea;
   --color-line-strong: #d2d5dc;
+  /* 侧栏宽度（2026-12-12 四改）：**唯一**的宽度源，侧栏 / 顶栏左让位 / 舞台左让位都读它。
+     拖拽时 Sidebar.vue 往 documentElement 写内联值（内联压过这里的默认与媒体查询）。 */
+  --rail-w: 300px;
   --color-ink: #1d1d1f;
   /* P6：层级色重新分层。改前 ink-2 #6e6e73 与 ink-3 #737378 只差 3 个灰阶（肉眼无分层），
      且两个都在侧栏底 #eeeff2 上不过 AA：ink-3 4.10:1、ink-2 4.41:1（需 4.5）。
@@ -53,6 +56,10 @@
   --color-danger: #d93025;
   --color-logo-bg: #101216;
   --color-logo-bg-from: #22262e;   /* 台标徽章渐变的高光端（A 版写死在 .auth-logo 里） */
+  /* 台标垫底的 token（--color-logo-plate）2026-12-12 二改后**已删除** ——
+     用户的下一句反馈就是「那个框框你去除掉」，于是 .chan img 的背景与描边全归零。
+     别再新建一个「给台标垫一层浅底」的 token：一列看下去就是四十个空格子。
+     只有极少数「白底白字」的台标会因此变淡，按那一个台标单独补，不要整体加回框。 */
   /* 收藏星标 + tag-o「好友没装 App」：原 #e8a33d 在浅底上只有 1.98:1——这不是「淡」，
      是**根本看不清**（11px 小字）。#8a5a00 在 tag-o 的淡橙底（合成后 rgb(243,230,214)）上
      4.83:1，在浅底 5.44:1。深色另给值（见下面的块），别让它继承这里。 */
@@ -69,6 +76,11 @@
   --radius-card: 14px;
   --radius-player: 16px;
   --radius-pill: 999px;
+  /* 卡片**内**圆角 = 外圆角 − 1px 边框。给「贴卡片转角长出来」的元素用（.live-chip）。
+     为什么必须是 token 而不是各写一次 calc：改 --radius-card 时如果别处还留着
+     旧的 `- 1px` 算式，角标就会比卡片轮廓多出 1px，从圆角里戳出来 —— 那种偏差
+     肉眼看得到、快照看不出来（快照只记"有一个 13px"）。 */
+  --radius-card-in: calc(var(--radius-card) - 1px);
 
   /* 字号八档，分三层（2026-12-10）：密档 11–15（UI 密集区，每 1px 一档）→
      标题档 18/22。加这两档不是「多两档更细」，而是**层级原本不存在**：
@@ -169,6 +181,7 @@ html[data-theme='dark'] {
   --color-sidebar: #12151b;
   --color-danger: #ff5c5c;
   --color-on-danger: #0e1014;
+  /* 台标垫底 token 已删（2026-12-12 二改），原因写在上面的浅色块里。 */
   /* 深色的「浮起」不能靠黑影：黑底上的黑投影等于没有。原来 --shadow-card 直接给
      none，于是卡片与页面底 1.10:1、卡片边框 1.44:1 —— 三层结构在深色下几乎看不出边界
      （浅色有双层阴影补，所以不明显）。改成**一道内高光 + 一层微投影**：内高光把卡片
@@ -179,116 +192,173 @@ html[data-theme='dark'] {
   --shadow-player: 0 24px 60px rgba(0, 0, 0, 0.5);
 }
 
+/* ---------- 配色皮肤（2026-12-13 十五改：默认 / 石墨 / 宣纸） ----------
+ * 用户：「换成宣纸和石墨主题保存下来，支持切换。三档『默认』、『石墨』、『宣纸』。」
+ *
+ * **两条正交的轴**，别合并成一个字段：
+ *   data-theme = light | dark   —— 明暗（浅色 / 深色 / 跟随系统）
+ *   data-skin  = default | graphite | paper —— 配色（中性灰 / 冷灰 / 暖白）
+ * 合并成 6 个值的话，「跟随系统」就会和皮肤打架（系统切深色时该用哪个皮肤？无解）。
+ * 现在系统切深浅只动 data-theme，皮肤自己不动。
+ *
+ * 为什么不是一堆 `html[data-skin='x'][data-theme='y']`：那样要写 6 块，且加一档皮肤
+ * 就要改 2 处。这里用「浅色皮肤块 + 它自己的深色块」两段，靠特异性收口：
+ *   `html[data-skin='paper']`             (0,1,1) —— 浅色值
+ *   `html[data-skin='paper'][data-theme='dark']` (0,2,1) —— 深色值，必然压过上面那条，
+ *                                                          也压过默认的 `html[data-theme='dark']`
+ * ⚠️ 因此**每个皮肤块必须覆盖同一组 token**：深色块少写一个，那个 token 就会掉回
+ * 前面浅色皮肤块的值（黑底上出现白卡）。下面的两张表逐项对齐，别单独加项。
+ *
+ * 取值不是随手挑的：全部用 /tmp/skin-audit.js 按项目口径算过（正文 ≥4.5、
+ * ink-2 on sidebar ≥6.4、ink-3 on surface-2 ≥4.6、on-brand on brand ≥4.5），
+ * 四组 20 条读数全过。改任何一个值都要重跑那份脚本，别看"差不多了"。
+ * 石墨＝去掉暖调、把灰阶压冷并把层次拉开（weak 更弱、strong 更亮）；宣纸＝底色带
+ * 米黄（bg/sidebar/surface-2 三档纸感），文字偏棕黑而不是纯黑，品牌色换成赭红。 */
+html[data-skin='graphite'] {
+  --color-bg: #E4E9F1;
+  --color-surface: #FFFFFF;
+  --color-surface-2: #EFF3F8;
+  --color-sidebar: #DDE3EC;
+  --color-line: #CDD5E1;
+  --color-line-strong: #B9C3D2;
+  --color-ink: #0E1218;
+  --color-ink-2: #444C58;
+  --color-ink-3: #5C6470;
+  --color-brand: #A83A0F;
+  --color-on-brand: #FFFFFF;
+  --color-brand-soft: rgba(168, 58, 15, 0.09);
+  --color-ok: #0B6B4B;
+  --color-warn: #7A5200;
+  --color-danger: #B52419;
+  --color-on-danger: #FFFFFF;
+  --shadow-card: 0 1px 2px rgba(17, 21, 28, 0.07), 0 4px 14px rgba(17, 21, 28, 0.07);
+  --shadow-card-hover: 0 2px 6px rgba(17, 21, 28, 0.1), 0 10px 26px rgba(17, 21, 28, 0.11);
+  --shadow-overlay: 0 12px 34px rgba(17, 21, 28, 0.26), 0 2px 8px rgba(17, 21, 28, 0.11);
+  --shadow-player: 0 24px 60px rgba(17, 21, 28, 0.22), 0 4px 14px rgba(17, 21, 28, 0.13);
+}
+html[data-skin='graphite'][data-theme='dark'] {
+  --color-bg: #1A1D22;
+  --color-surface: #242830;
+  --color-surface-2: #2C313A;
+  --color-sidebar: #15181D;
+  --color-line: rgba(255, 255, 255, 0.1);
+  --color-line-strong: rgba(255, 255, 255, 0.2);
+  --color-ink: #F0F3F7;
+  --color-ink-2: #A6AFBC;
+  --color-ink-3: #9BA4B2;
+  --color-brand: #FF8A5C;
+  --color-on-brand: #1A1D22;
+  --color-brand-soft: rgba(255, 138, 92, 0.15);
+  --color-ok: #3DD68C;
+  --color-warn: #E8A33D;
+  --color-danger: #FF5C5C;
+  --color-on-danger: #1A1D22;
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.45), 0 10px 26px rgba(0, 0, 0, 0.38);
+  --shadow-overlay: 0 12px 34px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.32);
+  --shadow-player: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+html[data-skin='paper'] {
+  --color-bg: #FAF3E4;
+  --color-surface: #FFFDF8;
+  --color-surface-2: #F5EDDD;
+  --color-sidebar: #F4EBDA;
+  --color-line: #E5DAC3;
+  --color-line-strong: #D3C4A6;
+  --color-ink: #1B170F;
+  --color-ink-2: #524B3E;
+  --color-ink-3: #675F4F;
+  --color-brand: #9A3412;
+  --color-on-brand: #FFFFFF;
+  --color-brand-soft: rgba(154, 52, 18, 0.1);
+  --color-ok: #3D6B35;
+  --color-warn: #8A5A00;
+  --color-danger: #B5342A;
+  --color-on-danger: #FFFFFF;
+  --shadow-card: 0 1px 2px rgba(56, 42, 26, 0.06), 0 4px 14px rgba(56, 42, 26, 0.07);
+  --shadow-card-hover: 0 2px 6px rgba(56, 42, 26, 0.09), 0 10px 26px rgba(56, 42, 26, 0.11);
+  --shadow-overlay: 0 12px 34px rgba(56, 42, 26, 0.24), 0 2px 8px rgba(56, 42, 26, 0.1);
+  --shadow-player: 0 24px 60px rgba(56, 42, 26, 0.2), 0 4px 14px rgba(56, 42, 26, 0.12);
+}
+html[data-skin='paper'][data-theme='dark'] {
+  --color-bg: #221A0D;
+  --color-surface: #2B2114;
+  --color-surface-2: #362B1A;
+  --color-sidebar: #261D10;
+  --color-line: rgba(255, 255, 255, 0.09);
+  --color-line-strong: rgba(255, 255, 255, 0.18);
+  --color-ink: #F5EFE2;
+  --color-ink-2: #B5AE9C;
+  --color-ink-3: #A49D8C;
+  --color-brand: #E8834A;
+  --color-on-brand: #221A0D;
+  --color-brand-soft: rgba(232, 131, 74, 0.15);
+  --color-ok: #7BC47F;
+  --color-warn: #E0A94F;
+  --color-danger: #FF6B5E;
+  --color-on-danger: #221A0D;
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 3px rgba(0, 0, 0, 0.42);
+  --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.46), 0 10px 26px rgba(0, 0, 0, 0.4);
+  --shadow-overlay: 0 12px 34px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.34);
+  --shadow-player: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
 /* ---------- P5a：顶栏（B 版 token 驱动） ----------
    这一段是 web/styles.css 里同名规则的等价搬迁：数值一字未改，只把 var(--surface)
    换成 var(--color-surface)。所以它不该带来任何视觉变化——P5a 的闸门就是
    「顶栏 40 个元素的计算样式与 P4 逐字相等」。 */
 
-/* 品牌区：只搬外观；.brand 的 display/间距属于布局，留在 styles.css */
-.brand-mark {
-  width: 22px;
-  height: 22px;
-  flex: none;
-  border-radius: var(--radius-btn);
-}
-.brand-name {
-  /* 注意：这里用的是 --text-body（14px）。A 版 --fs-brand 是 17px，但那是
-     设置面板标题 / toast 标题用的，品牌名一直是 14px——按 token 名字近义去套会直接放大 3px。 */
-  font-size: var(--text-body);
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  color: var(--color-ink);
-  white-space: nowrap;
-}
+/* 品牌区：2026-12-12 三改**整块删除**。左上角的台标 img 与「开台直播」四个字被用户要求
+   一起去掉（理由：窗口里已经满是频道，左上角再写一遍产品名是重复标识），品牌区只剩抽屉开关。
+   ⚠️ 别再按「以前有」的印象把 .brand-mark / .brand-name 加回来 —— topbar.js 里有一条
+   断言反过来守着「这两样不存在」。 */
 
-/* 搜索胶囊：整条顶栏是拖拽区，这一块必须声明 no-drag，否则点不进去 */
-.top-search-wrap {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(440px, 46vw);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-pill);
-  background: var(--color-bg);
-  transition: border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out);
-  -webkit-app-region: no-drag;
-}
-.top-search-wrap:focus-within {
-  border-color: var(--color-brand);
-  background: var(--color-surface-2);
-}
-.top-search-ico {
-  flex: none;
-  color: var(--color-ink-3);
-}
-.top-search-wrap:focus-within .top-search-ico {
-  color: var(--color-brand);
-}
-.top-search {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--color-ink);
-  font-size: var(--text-page);
-}
-.top-search::placeholder {
-  color: var(--color-ink-3);
-}
-.top-search::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-}
+/* 搜索胶囊（.top-search-wrap / .top-search / .top-search-ico）：2026-12-12 十改**整块删除**。
+   搜索框搬进侧栏（见 .rail-search），顶栏不再有居中胶囊。
+   ⚠️ 别再照「以前有」的印象把这条加回来：胶囊居中靠 `left:50% + translateX(-50%)`
+   与两侧的 calc 锚点成对存在，而那两套锚点的另一半（.top-tools / .stage-top）
+   已在十三改里连容器一起删掉 —— 只复活一半，量的是一个不存在的节点。 */
 
-/* 顶栏右侧工具按钮（预约 / 录制 / 节目指南） */
+/* 顶栏右侧工具按钮（预约 / 录制 / 节目指南）
+   2026-12-12：文字标签（.screen-btn-label）去掉，三个按钮收成 32×32 的图标位。
+   连带把「胶囊」外观换成「图标位」外观：原来 height 32 + padding 0 12px + radius 16
+   是给「图标 + 文字」用的，只剩图标时那圈边框比图标本身还抢眼（三个方块挤在搜索胶囊
+   右边像一排贴纸）。现在与左侧的 AI 管家 / 一起看共用同一套（透明底 + hover 面）。
+   title / aria-label 是唯一的名字，不能省。 */
 .screen-btn {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  width: 32px;
   height: 32px;
-  padding: 0 12px;
-  border-radius: 16px;
-  border: 1px solid var(--color-line-strong);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-size: var(--text-meta);
-  font-weight: 600;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--color-ink-2);
   cursor: pointer;
-  box-shadow: var(--shadow-card);
-  opacity: 0.92;
-  transition: all var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   /* 顶栏整体是拖拽区，按钮必须声明 no-drag 否则点不动 */
   -webkit-app-region: no-drag;
 }
 .screen-btn:hover {
-  opacity: 1;
-  border-color: var(--color-brand);
+  background: var(--color-surface-2);
   color: var(--color-brand);
 }
-.stage-top .screen-btn {
-  box-shadow: none;
-}
+/* 录制中的唯一指示是右上角的 .rec-badge（60-rec 只翻它的 hidden，不动按钮外观） */
 .rec-badge {
   position: absolute;
-  top: -6px;
-  right: -6px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 6px;
+  top: 1px;
+  right: 1px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
   border-radius: var(--radius-card);
   background: var(--color-brand-to);
   color: var(--color-on-brand);
   font-size: var(--text-micro);
   font-weight: 700;
-  line-height: 18px;
+  line-height: 16px;
   text-align: center;
   box-shadow: 0 1px 4px rgba(255, 78, 107, 0.5);
 }
@@ -298,15 +368,94 @@ html[data-theme='dark'] {
    布局容器 .layout 与窄屏媒体查询仍留在 styles.css（主题层排在它前面，媒体查询会覆盖这里）。 */
 .upd-status { font-size: 11px; color: var(--color-ink-2); max-width: 200px; }
 .rail {
-  width: 264px;
-  flex: 0 0 264px;
-  background: var(--color-sidebar);
+  /* 2026-12-12 四改：侧栏**升到窗口顶**（用户要求「左侧边栏到顶，同色系，支持横向拉拽」）。
+     做法是 fixed 让它脱离 .layout 的 flex 流、独占从窗口顶到底的一条竖带，
+     顶栏与舞台各自让出 `--rail-w`（见 .topbar / .layout 的 margin-left）。
+     这样红绿灯（原生，永远画在网页之上）正好落在侧栏上沿 —— 就是 Finder / 备忘录那种样子。
+
+     ⚠️ 为什么不把 <header> 挪进 .layout 再排成「侧栏 | (顶栏 + 舞台)」两列：
+     那颗 DOM 是 index.html 的固定骨架，TopBar/Screen/Sidebar 三个组件各自往固定挂载点里长，
+     挪动它等于同时改三处挂载与冒烟里的所有选择器。fixed + margin 的效果一模一样，
+     改动面只有这一处 CSS 加两条 margin。 */
+  position: fixed;
+  left: 0; top: 0; bottom: 0;
+  z-index: 6;
+  width: var(--rail-w);
+  flex: none;
+  /* 同色系：与顶栏同一个面（--color-surface），侧栏到顶后两者连成一整块，
+     只在右边留一条 1px 的线做边界。原来是 --color-sidebar（比顶栏灰一档），
+     顶栏一旦让位给它，那条横向色差就变成左上角一块突兀的 L 形接缝。 */
+  background: var(--color-surface);
   border-right: 1px solid var(--color-line);
   display: flex;
   flex-direction: column;
-  padding: 14px 10px 12px;
+  /* 上内边距 0（2026-12-12 五改）：让开红绿灯的那 50px 现在由 .rail-head 自己占
+     （它高 52，刚好等于顶栏高度，两排图标顶在同一条线上）。这里是 `0` 而不是 `50px`，
+     否则红绿灯的空白会被算两次，频道列表少掉 52px。 */
+  padding: 0 12px 12px;
   overflow: hidden;
+  /* 侧栏上沿那一块空白也要能拖窗口（顶栏的拖拽区现在从左 300px 才开始） */
+  -webkit-app-region: drag;
 }
+/* 侧栏内部的每个子节点都要显式撤销拖拽，否则按钮点不动、列表滚不动 */
+.rail > * { -webkit-app-region: no-drag; }
+/* ---------- 侧栏头顶那排：收起侧栏 + 外观切换（2026-12-11 七改，八改靠右） ----------
+   用户要求「把边栏管理快捷图标放到边栏左侧，旁边加一个浅色/深色的调节图标」，
+   八改又改成「两个键排在边栏顶部**右侧**」。两个 32×32 图标键，间距 4（同一组工具，
+   比区块间距紧一档），靠右与侧栏内衬（12px）对齐。
+
+   高度 52 = .topbar 的高度：右侧内容区的顶栏底边与这里的底边对齐，一横条看过去是
+   一整块。macOS 红绿灯在**左上角**，这排靠右以后完全碰不到它们 ——
+   七改那条「让开红绿灯 64px」的左内衬随之删掉（留着只会把两颗键推离右缘）。
+
+   ⚠️ 这一段落在原生拖动条覆盖的「顶部 52px、x≥80」范围里，所以 80-watch.js 的
+   sendHeaderControls 必须把 .rail-head button 的矩形一并上报，否则点击会被拖动条吃掉；
+   靠右之后 x 只会更大，这条更要紧。 */
+.rail-head {
+  flex: 0 0 auto;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+/* icon() 产出的是一段 HTML 字符串（v-html），外面这层负责把它变成 flex 项 */
+.rail-head .ri { display: inline-flex; flex: none; }
+/* 侧栏的图标键统一 36×36（2026-12-12 十四改，用户：「边栏按钮可以大一点」）。
+   32 是 .iconbtn 的全局尺寸（顶栏回程键 / 画面上那颗流信息键都用它），所以**不加在
+   .iconbtn 上**，只在这里按容器收窄 —— 改全局会把画面区的键一起放大。
+   两处选择器特异性 0,2,0 > .iconbtn 的 0,1,0，与文件顺序无关。 */
+.rail .iconbtn { width: 36px; height: 36px; }
+/* 提醒键上的红标（2026-12-12 十改）。它显示的是**计数**，不是装饰：
+ * 有任务才出现，没任务整颗消失（hidden 由 00-core 的 refreshNotifyBadge 翻 —— 那个函数
+ * 同时要维护 aria-label，所以不交给 CSS 的 :empty 去猜）。
+ * 位置贴按钮右上角而**不往外挑**：`.rail` 有 overflow:hidden，挑出去 3px 就会被裁掉一条边。 */
+.rail-notify { position: relative; }
+.dot-badge {
+  position: absolute;
+  top: 1px; right: 1px;
+  min-width: 15px; height: 15px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand-to);
+  color: var(--color-on-brand);
+  font-size: var(--text-micro);
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  /* 2px 与按钮底同色的环：数字压在铃铛图形上时才分得开 */
+  box-shadow: 0 0 0 2px var(--color-surface);
+  pointer-events: none;
+}
+.dot-badge[hidden] { display: none; }
+/* 收起侧栏后 .rail 整块 display:none，这颗键也跟着没了 ——
+   顶栏左上角的 #railExpand 是回程（见 TopBar.vue 与下面 .rail-expand）。
+   两档互斥，所以永远只有一个可见：不会出现「两个收起键」的错乱。
+   ⚠️ 选择器必须带 .brand：`.iconbtn` 的 display:grid 在文件后段，
+   单写 `.rail-expand{display:none}` 会被它按「同特异性、后者胜」压掉。 */
+.brand .rail-expand { display: none; }
+body.rail-collapsed .brand .rail-expand { display: grid; }
 .rail-title {
   font-size: 11px; font-weight: 600;
   letter-spacing: .08em;
@@ -315,7 +464,116 @@ html[data-theme='dark'] {
   padding: 0 10px 8px;
   flex: 0 0 auto;
 }
-.rail-title-sub { padding-top: 10px; }
+/* 频道区标题（2026-12-12 二改，用户要求「『频道』两个字变大一点，右边放两个图标实现
+   宽松 / 紧凑」）。原来是 11px 的小标签，现在它同时是**密度开关的所在地**，
+   所以升到 13px 并改成 flex 行：左边文字、右边分段控件。
+   ⚠️ 与「分类」那行的区别：那一行是纯标签且已删；这一行是有功能的行头。 */
+.rail-title-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 8px 8px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-ink-2);
+}
+/* 这三个是「频道」行头里的四项（2026-12-12 十改：更新键从页脚搬进来）：
+   文字 → 更新键 → 状态字 → …→ 密度分段。所以不能用 space-between 均分（那样
+   「频道」和更新键会被拉开半行宽，读起来像两件不相干的事），改成贴紧排列 +
+   密度那一组自己 margin-left:auto 顶到右缘。 */
+.rail-title-sub .rt-txt { flex: none; }
+.upd-btn {
+  flex: none;
+  width: 24px; height: 24px;          /* 24 不是 32：与右侧密度键同族（对列表的操作），
+                                         32 是应用级工具键（头顶那排、页脚那排）的尺寸 */
+  display: grid; place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--color-ink-3);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.upd-btn:hover { background: var(--color-surface-2); color: var(--color-brand); }
+.upd-btn:disabled { cursor: default; opacity: .5; }
+.upd-btn .ri { display: inline-flex; }
+/* 转圈：更新键自己的忙碌态（35-source-panel-ui 的 run() 加/删 .spin）。
+   为什么非要有：这颗键 24px 只有图标，点了以后既没有按钮态变化、状态字也还是「更新中…」，
+   用户没有「我点到了」的反馈，很容易连点。图标转起来是最省的一种确认。 */
+.upd-btn.spin .ri { display: inline-flex; animation: updSpin 900ms linear infinite; }
+@keyframes updSpin { to { transform: rotate(360deg); } }
+.rail-title-sub .upd-status { flex: 0 1 auto; min-width: 0; padding: 0; }
+/* 行头现在只有一组 `.rt-lead`（标题 + 更新键 + 状态字）。2026-12-12 十四改把右边的
+   「宽松 / 紧凑」那组删了（用户：「去掉宽松和紧凑列表图标」），密度只剩 设置 → 外观 一个入口。
+   留着 `space-between` 是为了将来再加贴右的东西时不必回头改这里；只有一个子项时它等价于
+   靠左，没有任何副作用（`.rt-lead` 也不吃余量）。
+   ⚠️ 历史坑：靠 `margin-left:auto` 贴右会在 300 宽时解析出 133px，视觉体检 M2「只看偶数步长」
+   会把这个算出来的值当作者写的间距；给带 1px 边框的容器写 `flex:1` 会把它撑成一条满行胶囊。 */
+.rail-title-sub { justify-content: space-between; }
+.rail-title-sub .rt-lead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* 搜索框（2026-12-12 十改：从顶栏搬进侧栏，落在「频道」行头与列表之间）。
+   它过滤的就是下面那个列表，放在列表正上方才叫「就地过滤」；在顶栏时离列表隔着一整个
+   画面区，看起来像全局搜索。外观沿用原来的胶囊（边框 + 聚焦变品牌色），只是宽度跟着侧栏走。
+   ⚠️ 自带焦点态：focus-ring.js 的 SELF_STYLED 里有 `#q` —— 输入框要显自己的边框高亮，
+   套 2px 品牌环会像个按钮（那圈环画在无边框的 input 上，看着像凭空多了一个方框）。 */
+/* 搜索行 = 搜索框 + AI 键（2026-12-12 十四改）。AI 键从页脚搬来，用户要求「放在搜索框后面」：
+   搜索是精确匹配、AI 是「说一句要什么」，两者讲的是同一件事（找一个台），挨着放才成立。
+   `.rail-search` 因此从「整行」变成「行内 flex:1」—— margin-bottom 移到行容器上，
+   否则 AI 键会被这 8px 挤得比搜索框高。 */
+.rail-search-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.rail-search-row .rail-search { margin-bottom: 0; }
+.rail-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* 32 → 36（2026-12-12 十四改）：用户要求「边栏按钮大一点」，旁边的 AI 键是 36，
+     输入框矮 4px 会让那一行看起来是歪的。整行统一 36。 */
+  height: 36px;
+  padding: 0 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-btn);
+  background: var(--color-bg);
+  transition: border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out);
+}
+.rail-search:focus-within {
+  border-color: var(--color-brand);
+  background: var(--color-surface-2);
+}
+.rs-ico { flex: none; display: inline-flex; color: var(--color-ink-3); }
+.rail-search:focus-within .rs-ico { color: var(--color-brand); }
+.rail-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-page);
+}
+.rail-search-input::placeholder { color: var(--color-ink-3); }
+.rail-search-input::-webkit-search-cancel-button { -webkit-appearance: none; }
+/* `.density-row` / `.dbtn` 已删（2026-12-12 十四改）：侧栏行头那组「宽松 / 紧凑」按钮
+   随用户要求一起去掉，密度改由 设置 → 外观 的 `seg('setDensity')` 单独承担。
+   `body.compact` 那一套行高规则（见 `.compact .chan`）原样保留 —— 删的只是入口。 */
+/* 「分类」标题的墓碑（2026-12-12）：文字删了、节点留着（20-pwa-boot 要按 id 取它）。
+   `display:none` 而不是 height:0 —— 后者仍会吃到 .rail-title 的 padding:0 10px 8px，
+   白留 8px。用 none 后分类区整块上移 33px，省下的高度直接给频道列表。 */
+.cat-title-gone { display: none; }
 .sources { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; }
 .sources .src {
   position: relative;
@@ -360,24 +618,30 @@ html[data-theme='dark'] .sources .src:hover { background: var(--color-surface-2)
      ③ .view-row   列表 / 网格两个图标按钮 —— 频道区的两种形态
    条数（收藏 4 / 央视频 40）两处都留：图标旁的小字与选项文字。删掉它就没人知道
    哪一类是空的，用户会在空列表里找原因。 */
+/* 侧栏各区块的间距（2026-12-12 五改，用户要求「组件排列过于紧密，让页面不要那么拥挤」）。
+   原来整栏几乎只有一档：快捷图标 6、分类行 6、卡片 8、页脚 6 —— 任何两个元素之间都差
+   2px 之内，读起来就是「一片挤在一起的方块」。按 DESIGN.md 那条
+   「分组靠空白，不靠装饰：组间间隔要大于行内衬」重排成三档：
+     行内衬 8（同一个控件内部）< 同组相邻 8–10 < 区块之间 12–16
+   只动间距与控件高度，不动任何颜色/圆角/字号 —— 这一轮是「松一口气」，不是重设计。 */
 .groups {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
 }
 
 /* ① 快捷图标 */
-.quick-row { display: flex; gap: 6px; }
+.quick-row { display: flex; gap: 8px; }
 .qbtn {
   flex: 1 1 0;
   min-width: 0;
-  height: 34px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0 8px;
+  gap: 8px;
+  padding: 0 10px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-btn);
   background: var(--color-surface);
@@ -402,7 +666,7 @@ html[data-theme='dark'] .sources .src:hover { background: var(--color-surface-2)
 .qbtn.on .qn { color: var(--color-brand); }
 
 /* ② 分类下拉 + ③ 视图切换 */
-.cat-row { display: flex; align-items: center; gap: 6px; }
+.cat-row { display: flex; align-items: center; gap: 8px; }
 .sel-wrap { position: relative; display: flex; flex: 1 1 auto; min-width: 0; }
 /* appearance:none 干掉原生箭头：WKWebView 里它是不受控的深灰三角，深色主题下几乎看不见，
    而 Chrome 的又带一圈浅灰底，两端长得不一样。换成右侧那枚 15px 线性 caret。
@@ -412,7 +676,7 @@ html[data-theme='dark'] .sources .src:hover { background: var(--color-surface-2)
   -webkit-appearance: none;
   flex: 1 1 auto;
   min-width: 0;
-  height: 34px;
+  height: 36px;
   padding: 0 26px 0 10px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-btn);
@@ -434,28 +698,55 @@ html[data-theme='dark'] .cat-sel { color-scheme: dark; }
   color: var(--color-ink-3);
   pointer-events: none;
 }
-.view-row { flex: 0 0 auto; display: flex; gap: 2px; }
-.vbtn {
-  width: 32px; height: 34px;
-  display: inline-flex;
-  align-items: center; justify-content: center;
-  padding: 0;
-  border: 1px solid transparent;
+/* ③ 视图切换 = 一个「联体」分段控件（2026-12-12）
+   两个按钮互斥（列表 / 网格只能选一个），拆成两个独立方块会读成两次独立操作。
+   做法：外圈一圈边框 + 2px 内缩 + 中间一条分隔线；内部两段**方角**（首尾各自
+   只圆外侧两角），靠容器边框收口 —— 这才是 iOS / macOS 分段控件的画法。
+   不能改用 `overflow:hidden` 让容器裁圆角：焦点环是 outline（画在盒子外），
+   会被裁掉，focus-ring 那条闸门立刻红。 */
+.view-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid var(--color-line);
   border-radius: var(--radius-btn);
+  background: var(--color-surface);
+}
+.vbtn {
+  width: 30px;
+  height: 30px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: 0;
   background: transparent;
   color: var(--color-ink-3);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
+.vbtn:first-child {
+  border-top-left-radius: var(--radius-btn);
+  border-bottom-left-radius: var(--radius-btn);
+}
+.vbtn:last-child {
+  border-top-right-radius: var(--radius-btn);
+  border-bottom-right-radius: var(--radius-btn);
+}
+/* 中间 1px 分隔线（两段之间；选中态自己会被品牌软色块盖住，所以这条在 hover 时才显著） */
+.vbtn + .vbtn { border-left: 1px solid var(--color-line); }
 .vbtn:hover { background: var(--color-surface-2); color: var(--color-ink); }
-.vbtn.on { background: var(--color-brand-soft); color: var(--color-brand); }
+.vbtn.on { background: var(--color-brand-soft); color: var(--color-brand); border-left-color: transparent; }
 .rail-foot {
   flex: 0 0 auto;
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--color-line);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .upd-status {
   font-size: 11px; color: var(--color-ink-2);
@@ -472,7 +763,23 @@ html[data-theme='dark'] .cat-sel { color-scheme: dark; }
   gap: 8px;
 }
 .foot-btns { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
-.count { font-size: 11px; color: var(--color-ink-3); padding: 0 6px; }
+/* 2026-12-12：11px → 13px（用户要求放大几个字号）。
+   「显示 40 / 591 个频道」是**唯一**能判断「源到底加载成功了没、当前分类被过滤掉了多少」的
+   读数，11px 在这条 12px 的侧栏里比页脚品牌名还小，读它要凑近。13px 与频道台名同档，
+   数字用 tabular-nums 锁宽，条数从 40 变 591 时不会左右抖。 */
+/* ⚠️ nowrap 是硬要求（2026-12-12 十三改）：页脚加了「一起看」之后，236 宽的窄侧栏里
+   这一行从 26+8+128+8+32=202 涨到 236，比可用内容宽 211 多 25px —— 默认的 flex-shrink
+   会把「显示 40 / 591 个频道」折成两行，`.foot-row` 从 32 高变 39，侧栏底部顶掉 7px，
+   整条频道列表跟着矮 7px（responsive 的 `.chans` 锚点就是这么红的，根因在页脚）。
+   折行比截断更坏：它改的是别的面的几何。截断也只会切到尾巴（「个频道」），两个数字留在前面。
+   内衬从 6 收到 2 是为了让**默认 300 宽 + 三颗按钮（App 里 AI 键是露出的，比网页端多一颗）**
+   这一档能整句放下：275 − 26 − 100 − 16 = 133 的盒子，123.26 的文字 + 4 内衬 = 127 能装下。
+   ⚠️ 别把内衬改回 6：App 里就只差那 2px，整句会变成「显示 40 / 623 个频…」。 */
+.count {
+  font-size: 13px; color: var(--color-ink-3); padding: 0 2px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .brand-logo {
   width: 26px;
   height: 26px;
@@ -495,8 +802,8 @@ html[data-theme='dark'] .brand-logo {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 2px 2px 8px;
+  gap: 10px;
+  padding: 2px 2px 10px;
 }
 .chan {
   position: relative;
@@ -526,37 +833,49 @@ body.compact .chan { padding: 4px 10px; }
 }
 .chan.on .nm { color: var(--color-brand); font-weight: 600; }
 
-/* 「直播」胶囊（2026-12-11）
-   原来是 .chan.on::after 挂的「正在播放」：绝对定位在卡片上边框**外侧**（top:-8px），
-   第一张卡因此挤进上方「频道」标题的底部（实测胶囊顶边到标题底边只剩 8px，加上自身
-   阴影就贴在一起），同时盖住卡片自己的 1px 上边框。
-   挪到卡片内的分组行右侧，而不是名字行：侧栏最窄 224px（卡片 199px）时，名字行放进
-   38px 的胶囊会把 "CCTV1综合" 截成 "CCTV1…" —— 一列里只有正在播的那张名字变短，
-   看着像数据出错。分组行本来就短，放这儿不动名字。
-   顺带把文字从「正在播放」缩成「直播」：4 个字在窄侧栏里占 50px，2 个字只要 26px。 */
+/* 「直播」角标（2026-12-11 从卡片外侧挪进卡片内 → 2026-12-12 挪到右上角 →
+   2026-12-12 二改改成**贴着卡片转角的角标**）
+   历史：最初是 .chan.on::after 挂在卡片上边框**外侧**（top:-8px），第一张卡因此挤进
+   上方「频道」标题底部、还盖住自己那条 1px 上边框。中间版本放进分组行右侧，避免截短台名。
+   然后回到右上角但留了 top:3 / right:8 的浮动间隙 —— 用户看完成品的反馈是
+   「直播标识往上挪，可以变成角标」，于是 top/right 归零、形状改成角标。
+   · 贴转角：top:0 right:0 是指**内边距盒**（.chan 有 1px 边框），所以外圆角要按
+     内圆角算 = --radius-card - 1，否则角标的方角会从卡片的圆角轮廓里戳出来；
+   · 只圆外上角 + 内下角（--radius-btn），另两个角是 0 —— 这是「角标」与「胶囊」的区别：
+     四个角全圆是浮在卡上的标签，两个角贴边才是长在卡角上的角标；
+   · 字号 13 → 12、高 20 → 19：角标要退到辅助位置，宽度恰好不变（24+14 = 26+12 = 38），
+     所以台名可以占的宽度与上一版一致，不额外截字。
+   · 仍然是**绝对定位、不参与 .col 的 flex 流** —— 这条从中间版本继承下来：进流就会压台名、
+     会把分组行挤短。 */
 .meta-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .meta-row .meta { min-width: 0; }
 
-/* 字号 11 → 13（两级）：11px 的胶囊和 13px 的频道名并排时像脚注，不像标签。 */
 .live-chip {
-  flex: none;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 19px;
+  padding: 0 7px;
+  /* 四个角的分工：外上角跟着卡片内圆角（--radius-card-in，不是 14 —— 那会戳出边框），
+     内下角跟按钮同档（它是"从卡片里长出来的小舌头"），另两角必须为 0 ——
+     正是"长在转角上"而不是"浮在卡片里"的判据。 */
+  border-radius: 0 var(--radius-card-in) 0 var(--radius-btn);
   background: var(--color-brand);
   color: var(--color-on-brand);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  line-height: 20px;
+  line-height: 19px;
 }
 .chan img {
   flex: 0 0 auto;
   width: 48px; height: 32px;
   object-fit: contain;
-  border-radius: var(--radius-btn);
-  /* 台标垫底随主题切换：浅色主题深底、深色主题浅底 */
-  background: var(--color-logo-bg);
-  border: 1px solid var(--color-line-strong);
+  /* 2026-12-12 二改：**去掉边框与垫底色**（用户原话「频道图标的那个框框，你去除掉吧」）。
+     上一版为了修「暗色图标太丑」铺了一层 var(--color-logo-plate) + 1px 描边，
+     结果每个台标外面多出一个可见的方框，一列看下去像四十个空格子。
+     现在台标直接落在侧栏底色上，只有图形本身。
+     ⚠️ 代价说清楚：极少数「白色/透明底 + 白色主体」的台标在浅色主题下会变淡 ——
+     真遇到了按台标补，不要整体把框加回来。 */
 }
 body.compact .chan img { width: 40px; height: 26px; }
 .chan .nm {
@@ -578,6 +897,12 @@ body.compact .chan img { width: 40px; height: 26px; }
   display: flex;
   flex-direction: column;
   gap: 1px;
+  /* 给右上「直播」角标和右下收藏星让位（两者都是绝对定位，已不在流里）。
+     24 = 角标宽 38 - 「直播」两字常与台名同行的重叠区 + 星宽 18 的余量——
+     不写这条台名会一直伸到星底下被压住。留 24 而不是 38 是权衡：
+     角标只出现在**正在播**那一张卡上，为它把四十张卡的台名都截短不划算，
+     而现实里 13px 的台名极少超过 198px（可用宽），所以重叠几乎不会发生。 */
+  padding-right: 24px;
 }
 .chan .meta {
   font-size: var(--text-micro); color: var(--color-ink-3);
@@ -612,72 +937,142 @@ body.touch .chan { min-height: 48px; }
   transition: opacity var(--dur-slow) var(--ease-out);
 }
 .scrim.show { opacity: 1; }
+/* 收藏星（2026-12-12：14px → 16px → **13px**；同日晚些又从「贴右下」改成「角标下方居中」）
+   尺寸走过一个来回：14px 时像脚注 → 用户要求放大到 16 → 看完成品又说「收藏图标变小一点」，
+   回到 13px。所以别再拿「看起来小」当理由放大它 —— 这颗图的角色是**状态标记**，
+   不是可点的主动作，卡片本身才是点击区（点星是内部的小按钮，靠 @click.stop 拦）。
+   容器 18×18 = 星 13 + 两侧 2.5px 余量：图形比容器小 5px 是给误触留的缓冲，
+   再紧就会「想点星却切了台」。 */
 .fav {
-  flex: 0 0 auto;
-  width: 18px;
-  text-align: center;
+  position: absolute;
+  /* 2026-12-12 三改：**不再贴底，改成「角标下方那段空间里纵向居中」**（用户原话
+     「角标下面的收藏图标，帮我纵向居中」）。做法是 top 起于角标底边（19 / 紧凑 16）、
+     bottom:0，靠 `margin-block:auto` 在剩余空间里自动分掉上下余量 ——
+     这样不管卡片多高都不会算错，也不用把卡高 53 抄进公式。
+     实测卡高 53：19 + 8 = 27 起，星占 27~45，下余 8、上余 8，与角标的间距同为 8。 */
+  top: 19px;
+  bottom: 0;
+  right: 6px;
+  width: 18px; height: 18px;
+  margin-block: auto;
+  display: grid;
+  place-items: center;
   cursor: pointer;
   color: var(--color-ink-3);
-  font-size: 13px;
   line-height: 1;
   opacity: .4;
-  transition: opacity var(--dur-fast) var(--ease-out);
+  transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .chan:hover .fav, .fav.on { opacity: 1; }
 .fav.on { color: var(--color-warn); }
+/* 密度 = 紧凑（设置项 density=compact，17-settings-ui 往 body 挂 .compact）时的专用尺寸。
+   ⚠️ 这条不是防呆，是**必须**：常规卡高 53，角标 19（贴顶）+ 星 18（贴底）+ 上下留白 = 49，
+   刚好装下；紧凑卡高只有 45（padding 4 而不是 8），同一套尺寸会顶到分组行。
+   角标在紧凑档只压高度不压字号 —— 11px 是字号档的下限，再小就违反词汇表闸门了，
+   而 12px 的「直播」两字在这个高度里仍然读得出。 */
+body.compact .live-chip { height: 16px; padding: 0 6px; font-size: 12px; line-height: 16px; }
+/* 紧凑档：角标矮了 3px，星的居中带也跟着从 19 起算改成 16，仍然是 `margin-block:auto` 自己分。 */
+body.compact .fav { top: 16px; bottom: 0; right: 5px; width: 16px; height: 16px; margin-block: auto; }
 
-/* ---------- 频道区两种形态（2026-12-11） ----------
-   `.chans` 单列时用 flex 最省事，网格形态直接换成 grid。列数用
-   `repeat(auto-fill, minmax(92px, 1fr))` 而不是写死 2 列 —— 断点是算出来的，不是猜的：
-     · 侧栏 264px：可用 240px → (240+8)/(92+8) = 2.48 → 2 列，每列 116px
-     · 侧栏 224px（≤960px 断点）：可用 199px → (199+8)/(92+8) = 2.07 → 2 列，每列 95.5px
-   下限取 92 是这 3.5px 余量的原因：下限 96 时 2*96+8 = 200 > 199，**差 1px 就掉回单列**
-   （2026-12-11 首个版本写的就是 96，900px 视口实测列数=1、卡片被拉成 199px 宽）。
-   上限方向也够用：3 列要 3*92+16 = 292 > 240，所以宽屏不会突然变成三列把台标压扁。 */
+/* ---------- 频道区两种形态（2026-12-11 起，2026-12-12 换成「无边框文字网格」） ----------
+   `.chans` 单列时用 flex；网格形态换成 grid，列数由 minmax 算出来：
+     · 侧栏 300px：可用 271px → (271+4)/(96+4) = 2.75 → 2 列，每列 133.5px
+     · 侧栏 236px（≤960 断点）：可用 207px → (207+4)/100 = 2.11 → 2 列，每列 101.5px
+   下限 96 是这两档的交集：写 100 时 236px 那档 2*100+4 = 204 < 207 还够，但 300px 档
+   3*100+8 = 308 > 271 也还是两列 —— 真正卡住下限的是「两列都得装下 15px 台名」，
+   "CCTV1综合" 在 15px 下约 66px，加左右内边距 20px = 86px，96 留 10px 余量。
+
+   **为什么没有边框和阴影**（2026-12-12 用户拍板）：网格里一屏 8–10 张卡，每张都描边 +
+   投影 = 十几层框叠在一起，台名反而成了配角。现在一张卡就是「台名 + 分类」两行字，
+   层级全靠留白和字号，点在哪儿一目了然。信息没丢：分类行从 .meta 换成频道所属分类，
+   在播状态改用左侧 2px 竖条（不占台名宽度，也不会像圆点那样被当成装饰）。 */
 .chans.grid-mode {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 4px;
   align-content: start;
 }
-/* 网格卡片竖排：台标在上，台名与分类居中一行一个。
-   节目行与「直播」胶囊在这里都放不下：96px 宽的卡片减掉内边距只剩 80px，
-   「直播」两字加内边距就 36px，台名会被挤成 "CCTV…"。所以网格形态里
-   正在播改由卡片左上角一枚 6px 圆点表示 —— 品牌色边框本来就在，圆点只是补强。
-   这里刻意不用文字胶囊：它会把台名挤成省略号，而圆点不占台名的宽度。 */
 .chans.grid-mode .chan {
   flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 6px 8px;
-  text-align: center;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px;
+  border: none;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+  /* 单列形态靠 hover 抬 2px + 描边表示可点；网格里没有边框可描，只换底色 */
+  transition: background var(--dur-fast) var(--ease-out);
 }
-.chans.grid-mode .chan img { width: 44px; height: 28px; }
+/* 网格里也放台标（2026-12-12 用户要求，此前是 display:none）。
+   **为什么是「图标在上、台名在下」而不是横排**：两列宽度分别是 133.5px（300 侧栏）
+   与 101.5px（236 侧栏）。横排要扣掉 内边距 16 + 图标 40 + 间隙 6 + 收藏星 16 = 78px，
+   窄档只剩 23px —— 台名会被截成一个字，网格就失去「扫一眼找台」的意义。
+   换成上下：图标占一行，台名独占整宽（117 / 85.5px），14px 下 "CCTV1综合" 约 62px 两档都装得下。
+   代价是卡片高 79px（+23），一屏少一排；换来的是不必靠读文字就能认出频道。 */
+.chans.grid-mode .chan img {
+  display: block;
+  align-self: flex-start;
+  width: 40px; height: 22px;
+  border-radius: var(--radius-btn);
+}
 .chans.grid-mode .chan .col {
   flex: 0 0 auto;
   width: 100%;
-  align-items: center;
+  align-items: stretch;
   gap: 2px;
+  padding-right: 0;   /* 覆盖列表形态的 24px：网格里胶囊隐藏，星在右上角浮着 */
 }
-.chans.grid-mode .chan .nm { flex: 0 0 auto; width: 100%; text-align: center; }
-.chans.grid-mode .chan .meta-row { justify-content: center; width: 100%; }
+.chans.grid-mode .chan .nm {
+  flex: 0 0 auto;
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+}
+.chans.grid-mode .chan .meta-row { justify-content: flex-start; width: 100%; }
+.chans.grid-mode .chan .meta { font-size: 12px; }
 .chans.grid-mode .chan .prog,
 .chans.grid-mode .chan .live-chip { display: none; }
-.chans.grid-mode .chan .fav {
-  position: absolute;
-  top: 6px; right: 6px;
-  width: 16px;
-  opacity: .55;
+.chans.grid-mode .chan:hover {
+  transform: none;
+  background: var(--color-surface-2);
+  box-shadow: none;
 }
-.chans.grid-mode .chan:hover .fav,
-.chans.grid-mode .chan .fav.on { opacity: 1; }
+.chans.grid-mode .chan.on {
+  background: var(--color-brand-soft);
+  box-shadow: none;
+}
+/* 在播标记：左侧 2px 竖条。绝对定位所以不参与文字排版，长台名照样省略号 */
 .chans.grid-mode .chan.on::after {
   content: '';
   position: absolute;
-  top: 7px; left: 7px;
-  width: 6px; height: 6px;
-  border-radius: 50%;
+  left: 2px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: var(--radius-pill);
   background: var(--color-brand);
 }
+/* 收藏星：网格里挪到右上角，平时压淡，hover / 已收藏才实显。
+   2026-12-12 卡片内边距从 8/10 收到 8，星跟着从 right:2 挪到 4，与图标行留出的空隙对齐。
+   2026-12-12 二改：容器 20 → 18（星 16 → 13）。top/right 不动 —— 盒子小了 2px，
+   图形中心跟着往角的方向移 1px，与「图形变小、贴角一点」的意图同向，不必再调偏移。 */
+.chans.grid-mode .chan .fav {
+  position: absolute;
+  top: 4px;
+  /* 网格里是**贴右上**而不是「角标下方居中」：网格卡是上下布局（台标在上、台名在下），
+     右上角除了台标没有别的东西，钉住它才不会随卡片高度乱跑。所以要把列表形态的
+     bottom:0 + margin-block:auto 显式撤掉。 */
+  bottom: auto;
+  right: 4px;
+  width: 18px; height: 18px;
+  margin-block: 0;
+  opacity: .45;
+}
+.chans.grid-mode .chan:hover .fav,
+.chans.grid-mode .chan .fav.on { opacity: 1; }
 
 /* ---------- P5b：控制条 + 播放信息条 ----------
    同上：等价搬迁，数值未改。.playbar 的定位/层级属舞台契约，留在 styles.css。 */
@@ -708,23 +1103,68 @@ html.native .nowbar { position: relative; z-index: 1; }
   border-top: 2px solid var(--color-danger);
   transition: opacity var(--dur-slow) var(--ease-out);
 }
-.playbar .ctl,
+/* 播放器外观（2026-12-12 六改）：**裸图标**，没有边框、没有底色、没有阴影。
+   上一版只去掉了文字，按钮仍是 .ctl 的方框（1px 边框 + 面板底 + 阴影），
+   五个框并排贴在画面上像一条工具栏 —— 用户原话「还加了个框，更丑了」。
+   标准播放器（YouTube / IINA / QuickTime）在画面上都是：只有图标，
+   悬停才浮出一个圆形半透明底。36×36 是点击区，20px 是图形，比上一版大 2px。
+   ⚠️ 这三条"归零"（border / background / box-shadow）是本节的**核心**，
+   不是顺手清理：.ctl 是给浅色面板上的文字按钮用的，画面上不需要那层壳。 */
+.playbar .ctl {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  box-shadow: none;
+  color: rgba(255,255,255,.94);
+}
+.playbar .ctl:hover {
+  border: 0;
+  background: rgba(255,255,255,.16);
+  color: var(--color-ink-inv);
+}
+.playbar .ctl:active { transform: scale(.94); }
+.playbar .ctl:disabled { opacity: .38; }
+/* 画质档位（去掉文字后只剩颜色这一条线索）：非关闭档 = 白色实心药丸 + 深图标，
+   锐化档 = 品牌色。两者都要盖住上面那条 hover，所以特异性写到三级。 */
+.playbar .ctl.on {
+  border: 0;
+  background: rgba(255,255,255,.92);
+  /* 深色而不是取 --color-ink：这颗药丸的底**恒为白**（画面上永远压着视频），
+     取主题色在深色主题下会变成白底白图标。 */
+  color: rgba(0,0,0,.86);
+}
+.playbar .ctl.on.hq-sharp {
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+}
+/* 音量：容器也不要壳（原来是一整个带边框的胶囊），只留喇叭键 + 滑条。
+   喇叭键本身跟其它键同一套：36×36 圆形点击区、hover 才亮。 */
 .playbar .volwrap {
-  background: rgba(255,255,255,.12);
-  border-color: rgba(255,255,255,.24);
-  color: var(--color-ink-inv);
+  height: 36px;
+  padding: 0;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
-.playbar .ctl:hover,
-.playbar .volwrap:hover {
-  background: rgba(255,255,255,.22);
-  border-color: rgba(255,255,255,.5);
-  color: var(--color-ink-inv);
-}
-.playbar .ctl:disabled { opacity: .45; }
+.playbar .volwrap:hover { background: transparent; border: 0; }
 .playbar .pb-flex { flex: 1; }
-.playbar #volico { color: var(--color-ink-inv); }
+.playbar #volico {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  color: rgba(255,255,255,.94);
+}
+.playbar #volico:hover { background: rgba(255,255,255,.16); color: var(--color-ink-inv); }
 .playbar .volwrap.muted #volico { color: var(--color-danger); }
-.playbar #vol { width: 72px; }
+.playbar #vol { width: 74px; accent-color: rgba(255,255,255,.95); }
 body.pb-idle .playbar:not(:focus-within) { opacity: 0; pointer-events: none; }
 body.fs-mode .nowbar { display: none; }
 .nowbar {
@@ -735,6 +1175,84 @@ body.fs-mode .nowbar { display: none; }
   flex-wrap: wrap;
 }
 .now { font-size: var(--text-brand); font-weight: 700; letter-spacing: -.01em; }
+
+/* 信息条左块：台名 + 收藏星（2026-12-12）。星只在有当前频道时出现，实心 = 已收藏。
+   两块都给了 min-height: 34px —— 与 .ctl 同高，这样**条高不随右侧控件数量变化**：
+   外部播放器没探测到时 .controls 是空的，不撑高的话整条会矮 7px。
+   （这不是「高度写死」：34 是控件行自己的高度，条高仍由 flex 撑开。） */
+.now-main { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 34px; }
+.now-main .now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-fav {
+  flex: 0 0 auto;
+  width: 28px; height: 28px;
+  display: grid; place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-ink-3);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.now-fav:hover { background: var(--color-surface-2); color: var(--color-warn); }
+.now-fav.on { color: var(--color-warn); }
+.now-fav.on svg { fill: currentColor; }
+.now-fav[hidden] { display: none; }
+
+/* 信息条中块：节目单入口 + 正在播的节目名。占满中间的弹性空间，
+   **整组居中**（图标紧跟文字，作为一组待在中间），超宽才滚动（.run 由 JS 加）。
+   justify-content 用 center 而不是 flex-start：短节目名如果在最左边，会被误读成
+   「第二个台名」；居中之后它明显是「中间那行节目信息」。 */
+.now-prog { flex: 1 1 auto; min-width: 0; min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.prog-ico {
+  flex: 0 0 auto;
+  width: 24px; height: 24px;
+  display: grid; place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--color-ink-3);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.prog-ico:hover { background: var(--color-surface-2); color: var(--color-brand); }
+/* 节目单面板开着时的高亮：36-epg-ui 会给这个按钮 toggle('on')，
+   它原来是 .ctl 上的规则，换成 .prog-ico 之后要补这一条，否则开着也看不出来。 */
+.prog-ico.on { background: var(--color-brand-soft); color: var(--color-brand); }
+.prog-text {
+  /* flex 0 1 auto：装得下就用自己的宽度（整组居中），装不下才被压缩到容器宽度，
+     压缩之后 clip 掉的部分交给走马灯滚出来 —— 这两个条件是同一个表达式。 */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--color-ink-3);
+}
+.prog-run { display: inline-block; }
+.prog-run .pt { display: inline-block; padding-right: 48px; }
+/* 副本默认不参与排版：不滚动时它只是多出来的一段重复文字 */
+.prog-run .pt + .pt { display: none; }
+.prog-run.run .pt + .pt { display: inline-block; }
+/* 走马灯：两份同文副本，位移 −50% 正好接回起点，所以是无缝循环。
+   这里用 linear 是**对的**——匀速滚动必须是线性，缓动会让它一顿一顿；
+   本项目的「曲线只用 --ease-out」管的是 hover/展开这类有起止的动作，不是匀速循环。
+   时长由 JS 按 40px/s 写入 animation-duration。 */
+@keyframes prog-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.prog-run.run {
+  animation-name: prog-marquee;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .prog-run.run { animation: none; }
+  .prog-run.run .pt + .pt { display: none; }
+}
+
 .url {
   margin-top: 4px;
   font-size: 11px; color: var(--color-ink-3);
@@ -743,7 +1261,9 @@ body.fs-mode .nowbar { display: none; }
 }
 .controls { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .src-switch {
-  flex: 1;
+  /* 2026-12-12：原来是 flex:1（独占中间）。中间让给节目名走马灯之后，这里改成按内容宽度
+     收（多条线路时自然排在节目名右侧，只有一条时宽度为 0 不占位）。 */
+  flex: 0 0 auto;
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
@@ -793,6 +1313,12 @@ body.fs-mode .nowbar { display: none; }
   border: none; color: var(--color-ink-inv);
 }
 .ctl.primary:hover { filter: brightness(1.05); color: var(--color-ink-inv); }
+/* 只有图标、没有文字时用这个：34×34 的方键（原来是「用 IINA 打开」的文字宽键）。
+   padding 归零 + 居中，否则 .ctl 的 0 12px 会把图标挤到左边。
+   2026-12-12 五改起控制条上五个键**全是**这个形状（暂停/重试/画质 也去掉了文案）。 */
+.ctl.ctl-sq { width: 34px; justify-content: center; padding: 0; }
+/* 触屏那档 .ctl 高 36，方键的宽得跟着，否则会变成 34×36 的长方 */
+body.touch .ctl.ctl-sq { width: 36px; }
 .ctl.on {
   border-color: var(--color-brand);
   color: var(--color-brand);
@@ -1357,15 +1883,13 @@ html[data-theme='dark'] .eg-block.now {
 #aiScrim .ai-quick { margin-top: 2px; }
 .rec-act.days { border-color: var(--color-brand); color: var(--color-brand); border-radius: var(--radius-card); height: 22px; }
 #recSearch { height: 30px; font-size: 12px; }
-#recScrim .settings-section > *:not(.section-label):not(.row),
-#bookScrim .settings-section > *:not(.section-label):not(.row) { margin-left: 16px; margin-right: 16px; }
+#notifyScrim .settings-section > *:not(.section-label):not(.row) { margin-left: 16px; margin-right: 16px; }
 /* 上一行的左右 16px 外边距遇上 `width: 100%` 的 .src-input 会溢出 32px：100% 量的是
    section 内容宽（718），再加 32 外边距就跑出去了，而 section 是 `overflow: hidden`，
    于是右边框被裁掉 —— 实测录制面板那个输入框右边框距面板边缘只剩 5px，看起来像残缺。
    加了外边距的满宽控件必须改用 calc，否则"满宽"和"内缩"永远互相打架。 */
-#recScrim .settings-section > .src-input,
-#bookScrim .settings-section > .src-input { width: calc(100% - 32px); }
-#recScrim .section-label, #bookScrim .section-label { padding-left: 16px; padding-right: 16px; }
+#notifyScrim .settings-section > .src-input { width: calc(100% - 32px); }
+#notifyScrim .section-label { padding-left: 16px; padding-right: 16px; }
 #recRules .rec-item {
   border: none; border-bottom: 1px dashed var(--color-line);
   border-radius: 0; background: transparent; padding: 10px 2px;
@@ -1433,7 +1957,157 @@ html[data-theme='dark'] .eg-block.now {
 .rec-edit .re-time { width: 92px; flex: none; }
 .rec-edit .re-dur { width: 62px; flex: none; }
 .settings { width: 760px; }
-#bookScrim .settings { width: min(920px, 92vw); }
+/* 设置面板的「左分类栏 + 右内容」（2026-12-12 十改，原型 docs/proto/settings.html 方案 A）
+   ----------------------------------------------------------------------
+   860 = 172 栏 + 688 内容。不是随手取的：播放源那几行「名称 + 标签 + 频道数 + 开关」
+   在 760 减掉 172 栏以后只剩 548，开关会被挤到第二行；原型就是按 860 量出来的。
+   与提醒面板同一套「谁滚」的分工：外壳 overflow:hidden，滚的是 .settings-body ——
+   分类栏必须钉住，否则滚到一半左边的导航就跟着飘走了。 */
+.settings-tabbed {
+  width: min(860px, 94vw);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* 固定高度（2026-12-12 十四改，用户：「设置页面设置一个固定大小，要比连接页面大一些」）。
+     原来是 max-height:82vh + 内容撑高 —— 六个分页内容从 278 到 501 不等，切分类时整块面板
+     会**跳高跳低**（连接页 293、关于页 501），鼠标还没动目标就跑了。
+     680 这个值是按**App 里最高那一页**量的（不是按网页版量）：连接页有两个播放源时
+     内容高 605（网页版没有源，只有 209 —— 按网页版定尺寸会在真机上少 23px 露滚动条），
+     加上 58 的面板头 = 663；取 680 让六页都不滚、底边也不再动。
+     `min(680px, 82vh)` 的第二项是给「App 最小窗口 900×600」兜底：那一档 82vh = 492，
+     面板收到 492 后由 .settings-body 自己滚（分类栏固定不动）。源特别多时同理。 */
+  height: min(680px, 82vh);
+  max-height: none;
+}
+/* 配置文件的路径 / 三个按钮（2026-12-12 十四改） */
+.cfg-path {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 340px;
+  font-size: 12px;
+  color: var(--color-ink-3);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cfg-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.cfg-actions .btn { height: 28px; padding: 0 10px; font-size: 12px; }
+.set-shell { flex: 1; min-height: 0; display: flex; }
+.set-nav {
+  flex: none;
+  width: 172px;
+  /* 上内衬 6 不是 2：第一项的焦点环要 2px offset + 2px 环 = 4px，写 2 会被
+     nav 的 overflow-y:auto 裁掉 2px（focus-ring.js 实测过）。 */
+  padding: 6px 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  border-right: 1px solid var(--color-line);
+}
+/* 分类项：32px 高、左对齐文字、圆角跟按钮走。
+   选中态用品牌实底（与侧栏频道卡片的 .on 同一套语言）而不是描边 —— 这是一列互斥的
+   「当前在哪一格」，实底比描边更像「这里」。 */
+.set-nav > button {
+  height: 32px;
+  flex: none;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--color-ink-2);
+  font: inherit;
+  font-size: var(--text-page);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.set-nav > button:hover { background: var(--color-surface-2); color: var(--color-ink); }
+.set-nav > button.on { background: var(--color-brand); color: var(--color-on-brand); font-weight: 600; }
+.settings-tabbed .settings-body {
+  flex: 1;
+  min-width: 0;
+  display: block;              /* 覆盖 .settings-body 的 flex+gap：这里的两层是「六个分类」 */
+  overflow-y: auto;
+  padding: 6px 20px 20px;      /* 与 .set-nav 的上内衬对齐：两列的第一项同一条水平线 */
+  scroll-padding: 6px;
+}
+.spane { display: flex; flex-direction: column; gap: 24px; }
+.spane[hidden] { display: none; }   /* .spane 自带 display:flex，会把 [hidden] 压掉 */
+/* 提醒浮层（2026-12-13 十五改：从 860 居中抽屉改成贴着铃铛的弹出框）----------
+   用户：「点击图标后，挨着图标打开一个右侧弹出框。长宽恒定，适当长一点。」
+
+   400×600 是定死的：内容是两份清单，宽度只要够放「标题一行 + 元信息两行」；
+   再宽就是拿空白换「不像弹出框」。高度取 600（约 12 条清单）——它比设置面板
+   （680）矮一档，两者的关系是「看一眼就走」与「坐下来改」。
+   阅读顺序也因此变了：两份清单一屏内上下摞着，不用先点分段才知道另一段有几条。
+
+   ⚠️ 与其它抽屉最大的差别是**没有居中**：`position:absolute` 相对 #notifyScrim
+   （它仍是 fixed inset:0），left/top 由 00-core 的 placeNotifyPopup() 按铃铛实际
+   位置写内联样式 —— 铃铛的 x 随可拖宽的 --rail-w 变，y 随侧栏头顶那一行排版变，
+   写死任何一个都会在「收起侧栏」或「窄窗口」时错位。下面两个值是 JS 失效时的兜底。
+   ⚠️ 遮罩保留但完全透明：它只负责「点外面关掉」，不再压暗画面（弹出框不是模态）。 */
+#notifyScrim {
+  background: transparent;
+  display: block;              /* 覆盖 .settings-scrim 的 grid+place-items:center */
+  z-index: 101;
+}
+#notifyScrim .settings-notify {
+  position: absolute;
+  left: calc(var(--rail-w) + 10px);
+  top: 168px;
+  width: 400px;
+  height: 600px;
+  max-height: calc(100vh - 24px);
+  border: 1px solid var(--color-line);
+}
+.settings-notify {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#notifyScrim .settings-body {
+  /* 两份清单是同一层的兄弟：flex+gap 而不是「分段内容 + block」 */
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 16px;
+  scroll-padding: 6px;         /* 同 .settings：贴下沿的控件焦点环不被切 */
+}
+.settings-notify .settings-section { flex: 0 0 auto; }
+/* 清单标题上的待办数（不是总数：数的是「这一段有几件事」）。
+   2026-12-13 之前它住在一颗分段按钮里（父级是 flex），现在直接挂在 .section-label
+   （block，11px 大写小标题）后面 —— 行内块 + 基线微调，否则胶囊会压到小标题文字上。 */
+.section-label .ntab-n { display: inline-block; vertical-align: 1px; margin-left: 6px; }
+/* 设置面板里的表单行（预约 / 立即录制 / 定时录制，2026-12-13 十五改从抽屉搬来）：
+   这批控件原来靠 `#notifyScrim .settings-section > *` 那层 16px 外边距兜着，
+   搬进设置面板后没有那层容器，得自己补内衬，否则控件直接贴到卡片边。 */
+.set-form { padding: 6px 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+.set-form > .rec-rule-add { margin-top: 0; }
+/* 节内说明（2026-12-13 十五改）：介于「一行 .row（52px）」与「什么都没有」之间的第三种
+   密度。原本这层信息用独立的一节表达（section-label + row ≈ 74px），在录制页把内容顶到
+   639 > 622，非滚不可 —— 一句指引不值 74px，也不该为了它加一条整页滚。 */
+.set-note { padding: 0 16px 12px; font-size: 12px; line-height: 1.6; color: var(--color-ink-3); }
+/* 分段上的待办数（不是总数：数的是「这一段有几件事」） */
+.ntab-n {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+  font-size: var(--text-micro);
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ntab-n[hidden] { display: none; }
 .rec-quick { display: flex; flex-direction: column; gap: 6px; }
 .rec-quick input[type="range"] { width: 100%; accent-color: var(--color-brand); cursor: pointer; }
 .rec-dur-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -1632,7 +2306,12 @@ body.touch .btn:active { transform: scale(.96); }
 /* 频道名角标：全屏时 nowbar 隐藏，频道名改走画面右上角（文本与 #now 同源） */
 .screen-chip {
   position: absolute;
-  top: 12px; right: 12px;
+  /* right 12 → 46（2026-12-12）：右上角给「流信息」那枚 26px 图标让位。
+     按钮 right:10 + 宽 26 → 左边缘落在右边距 36；chip 的 right:46 → 间隙 10，
+     与按钮自己离屏幕角的 10px 内缩同值（取 44 才是 8，但那样两处内缩不一致）。
+     全屏时两者同框（chip 是台名，按钮是流信息），间隙由 tools/smoke/stage.js 的
+     几何断言守着 —— chip 平时 display:none，快照闸门拍不到它。 */
+  top: 12px; right: 46px;
   z-index: 5;
   display: none;
   padding: 4px 12px;
@@ -1647,6 +2326,87 @@ body.touch .btn:active { transform: scale(.96); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- 流信息（2026-12-12，同日改成「贴右上角五分一处 + 5 秒自动隐藏」） ----------
+   画面右上一枚 26px 图标，点开一张「这条流到底在放什么」的清单。
+   几处位置上的取舍：
+     · **top/right 都用 20%**（用户原话「整体图像右上角五分一处」）：贴着角放会跟
+       `#screenChip`（全屏时的频道名角标，right:46/top:12）抢同一片区域，而且画面四角
+       本来就在放台标/字幕；20% 落在画面内一个"不压内容、又比居中控件好找"的位置。
+       用百分比而不是 px 是因为 #screen 随窗口和高低屏变化，写死 px 在窄窗口会骑到台标上；
+     · z-index 7 介于控制条（6）与 `#watchFloat`（60）之间 —— 开摄像头时那块 168px 的
+       通话小窗压在它上面，宁可少一个入口，也不要两个控件在同一角叠一半；
+     · 深色半透明底不跟随主题：它铺在**画面**上，浅色主题下用白底会在视频上糊一片。
+   面板同理，用固定的深色玻璃 + `--shadow-overlay`，与 toast / 播放状态徽标同一套手法。 */
+.stream-info-btn {
+  position: absolute;
+  /* 2026-12-12 三改：20%/20% → **10%/10%**（用户原话「信息图标挪到右上角十分之一处」）。
+     上一版是「右上角五分之一」，实际落点在画面偏中右的位置；十分之一才是贴着画面右上角、
+     但又不压台名角标的那一档。 */
+  top: 10%; right: 10%;
+  z-index: 7;
+  width: 26px; height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: rgba(0,0,0,.34);
+  color: var(--color-ink-inv);
+  cursor: pointer;
+  opacity: .62;
+  transition: opacity var(--dur-base) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+/* 空闲态（2026-12-12）：5 秒没动鼠标就淡出，鼠标在画面里一动就回来（50-bindings 的 siWake）。
+   `pointer-events:none` 是必需的 —— 一枚已经看不见的按钮如果还能吃点击，
+   用户会点到"看不见的东西"，表现为画面右上那块点不动、暂停失灵。
+   这也正是「鼠标移过去才显示」的机制：#screen 的 mousemove 唤醒，不靠按钮自己的 :hover。 */
+.stream-info-btn.idle { opacity: 0; pointer-events: none; }
+.stream-info-btn:hover,
+.stream-info-btn[aria-expanded='true'],
+.stream-info-btn:focus-visible {
+  opacity: 1;
+  background: rgba(0,0,0,.62);
+}
+.stream-info {
+  position: absolute;
+  /* 跟着按钮一起从 20% 挪到 10%（+34px 是让开按钮本身的直径与间隙）。
+     宽度上限从 `80% - 16px` 放开到 `90% - 16px`：右边距少了 10%，左侧可用宽就多了 10%，
+     不跟着改会在窄画面里凭空白白窄掉一截。 */
+  top: calc(10% + 34px);
+  right: 10%;
+  z-index: 8;
+  width: min(340px, calc(90% - 16px));
+  max-height: calc(80% - 34px);
+  overflow-y: auto;
+  padding: 12px 14px 10px;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: var(--radius-card);
+  background: rgba(12,14,18,.9);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-overlay);
+  color: var(--color-ink-inv);
+  font-size: 12px;
+  cursor: default;
+}
+.si-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(255,255,255,.12);
+  font-size: 13px;
+  font-weight: 600;
+}
+.si-head .si-sub { font-size: 11px; font-weight: 500; color: rgba(255,255,255,.5); }
+.si-row { display: flex; gap: 10px; padding: 3px 0; line-height: 1.5; }
+.si-k { flex: 0 0 42px; color: rgba(255,255,255,.52); }
+.si-v { flex: 1 1 auto; min-width: 0; word-break: break-all; font-variant-numeric: tabular-nums; }
+/* 地址那行要能被选中复制：面板本身 cursor:default，这里显式给回文本光标 */
+.si-v.si-url { cursor: text; user-select: text; color: rgba(255,255,255,.78); }
+.si-empty { padding: 6px 0 4px; color: rgba(255,255,255,.6); }
 
 .overlay {
   position: absolute; inset: 0;
@@ -1758,6 +2518,39 @@ body.touch .btn:active { transform: scale(.96); }
   25% { transform: translateX(-8px); }
   50% { transform: translateX(8px); }
   75% { transform: translateX(-5px); }
+}
+
+/* ---------- 应用自更新的进度条（2026-12-13 十八改） ----------
+   2px，fixed 贴在顶栏下沿（52 = .topbar 与 .rail-head 的共同高度）。
+
+   三个刻意的选择：
+   ① **不放进 <header class="topbar">**：topbar.js 断言顶栏只有一个子节点（.brand），
+      而原生 DragStripView 覆盖顶部 52px —— 多一个子节点就要重算命中区，也就多一处
+      「点了没反应」的机会。fixed 让它既不属于顶栏也不占布局。
+   ② z 取 --z-toast（940）：高于遮罩（--z-scrim 100），所以开着设置面板也看得见；
+      低于 toast 自身的位置（在右下角），两者不会打架。
+   ③ width 用 linear：进度是匀速的，套 ease-out 会变成"越走越慢"的假动画
+      （同音量条 80ms / 节目进度条 180ms 那两处，线性是语义而不是省事）。
+
+   ⚠️ 别给它加 transition 之外的动画（indeterminate 那种来回滚）：解压阶段没有百分比，
+   界面上已经用文字说「正在解压…」，再加一条来回滚的条反而像卡住。 */
+.upd-strip {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 52px;
+  height: 2px;
+  z-index: var(--z-toast);
+  pointer-events: none;
+  background: transparent;
+}
+.upd-strip[hidden] { display: none; }
+.upd-strip i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--color-brand);
+  transition: width 160ms linear;
 }
 
 /* ---------- 轻提示 toast（源同步结果等） ---------- */
@@ -1889,9 +2682,10 @@ body.touch .btn:active { transform: scale(.96); }
 
 /* ---------- 频道行：收藏星标 ---------- */
 
-/* ---------- 顶栏右侧任务按钮（预约 / 录制，仅 App 显示） ----------
-   .screen-btn / .rec-badge 的外观已搬到 B 版主题层（web/vendor/b-theme.css，P5a）。
-   布局容器 .stage-top 仍在本文件（它管 flex 与 no-drag）。 */
+/* ---------- 顶栏右侧任务按钮：**已无此区域**（2026-12-12 十三改） ----------
+   预约 / 录制 早在十改就搬进侧栏「提醒」铃铛；节目指南那颗键十三改删掉，
+   连同布局容器 .stage-top 一起。`.screen-btn` 这个类名仍被画面内的控件用着
+   （全屏 / 静音等），外观在 B 版主题层，别因为这里空了就把类名删掉。 */
 
 /* ---------- 录制任务抽屉 ---------- */
 
@@ -2101,8 +2895,8 @@ html, body { height: 100%; }
  * 这里统一成品牌色 2px 环 + 2px 间隙。
  *
  * 为什么套 `:where()` 把特异性压到 0：下面这三处输入框已经自己画了焦点态，必须让它们赢 ——
- *   · `.top-search`  outline:none，焦点态是外层 .top-search-wrap:focus-within 的
- *                  品牌边框 + 图标变色（搜索胶囊的形状由外层负责）
+ *   · `#q`（侧栏搜索框）outline:none，焦点态是外层 .rail-search:focus-within 的
+ *                  品牌边框 + 图标变色（输入框自己的边框画在外层，见 .rail-search）
  *   · `.src-input`  品牌边框 + 3px 品牌软色环
  *   · `#authInput`  品牌边框
  * 同一个控件上同时出现「外层胶囊变色 + 一圈外框」是比没有焦点环更糟的结果。
@@ -2195,21 +2989,59 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 18px 0 84px;
+  /* 2026-12-12 四改：左侧内边距 84 → 18，并整体右让 `--rail-w`（margin-left）。
+     84 是给红绿灯让路的；侧栏到顶以后红绿灯落在**侧栏**上沿，顶栏已经碰不到它们，
+     再留 84 就变成侧栏右边多出一大块空白。收起侧栏时才需要重新躲（见下面那条）。 */
+  padding: 0 18px;
+  margin-left: var(--rail-w);
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-line);
   -webkit-app-region: drag;
   flex: none;
 }
+/* 侧栏收起后红绿灯就露在顶栏左上角 —— 那一档的 84px 避让写在文件后段的
+   `body.mac.rail-collapsed .topbar` 里（只有 mac 才有红绿灯，网页版不需要留白）。 */
 .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
-/* .brand-mark / .brand-name 的外观已搬到 B 版主题层（web/vendor/b-theme.css，P5a）。
-   这里只留响应式与布局这类「和主题无关」的规则。 */
-@media (max-width: 1080px) { .brand-name { display: none; } }
+/* 窄屏藏品牌名的规则随品牌名一起删了（2026-12-12 三改）：元素都不存在了，
+   再留着这条媒体查询只会误导人去改一个不存在的节点。 */
 
 /* ---------- 布局 ---------- */
 /* 不给高度：作为 body 的 flex 子项吃掉顶栏之外的全部（min-height:0 才能让内部的
    .chans / .eg-scroll 正常收缩，否则 flex 子项的自动最小尺寸会把它们撑破）。 */
-.layout { display: flex; flex: 1 1 auto; min-height: 0; }
+.layout { display: flex; flex: 1 1 auto; min-height: 0; margin-left: var(--rail-w); }
+
+/* ---------- 侧栏收起 / 拖拽宽度（2026-12-12 四改） ----------
+   `--rail-w` 是**唯一**的宽度源：侧栏自己、顶栏与舞台的左让位都读它。
+   默认 300，≤960 断点 236（媒体查询里改同一个变量，见文件后段）；
+   用户拖拽时由 Sidebar.vue 往 documentElement 写内联值（内联优先级高于媒体查询），
+   收起时 body 挂 .rail-collapsed 把宽度归零。
+   ⚠️ 别在别处再写死一个 300 —— 那会让「拖过之后顶栏和侧栏对不齐」。 */
+body.rail-collapsed { --rail-w: 0px; }
+body.rail-collapsed .rail { display: none; }
+/* ≤640 不需要为收起多写一条：那一档侧栏是普通流里的整宽块，顶栏与舞台的 margin 已经是 0。 */
+
+/* 拖拽条：钉在侧栏右缘的一根 9px 热区（比 1px 边框宽得多，鼠标好抓），
+   平时透明、hover / 拖拽中才亮成品牌色。它自己必须是 no-drag，
+   否则落在顶栏拖拽区里的那一截会变成拖窗口。 */
+.rail-resizer {
+  position: absolute;
+  top: 0; right: -1px; bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  -webkit-app-region: no-drag;
+  z-index: 2;
+}
+.rail-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0; right: 4px;
+  width: 1px;
+  background: transparent;
+}
+.rail-resizer:hover::after { background: var(--color-brand); }
+body.rail-resizing .rail-resizer::after { background: var(--color-brand); }
+/* 拖拽中禁止选中文本 —— 否则鼠标一移动就把整栏台名刷成蓝色 */
+body.rail-resizing { user-select: none; cursor: col-resize; }
 
 /* ---------- 舞台 ---------- */
 .stage {
@@ -2261,6 +3093,7 @@ body.fs-mode .screen-chip:not([hidden]) { display: block; }
 /* ---------- 播放器全屏模式：画面铺满整个屏幕，UI 淡出 ---------- */
 body.fs-mode .topbar,
 body.fs-mode aside { display: none; }
+body.fs-mode .layout { margin-left: 0; }
 body.fs-mode .stage { padding: 0; gap: 0; }
 body.fs-mode .screen {
   border-radius: 0;
@@ -2275,8 +3108,38 @@ body.fs-mode .stage { position: relative; }
 /* ---------- 设置 · 播放源 ---------- */
 
 @media (max-width: 960px) {
-  .rail { width: 224px; flex-basis: 224px; }
+  /* 224 → 236：网格两列每列要给 15px 台名留 96px 下限，224 时可用 195px 只够 1.95 列
+     （floor 一取就是单列）。236 是最小的、还能出两列的整数宽度。
+     2026-12-12 四改起这里改的是**变量**而不是 .rail 的 width —— 侧栏、顶栏的 margin-left、
+     舞台的 margin-left 是同一份宽度，只改一处会立刻错位。 */
+  :root { --rail-w: 236px; }
+  /* 页脚让出品牌 logo（2026-12-12 十三改）：236 − 24 内衬 − 1 右边框 = 可用 211，
+     页脚一行要装 logo 26 + 8 + 读数 128 + 8 + 两颗按钮 66 = 236，差 25px。
+     这里三样东西只有 logo 不承载实时信息（品牌名在频道台名旁边也读得到），
+     让出 26+8=34 后 202 ≤ 211，那句「显示 N / M 个频道」才能整句显示而不是被截成
+     「显示 40 / 5…」——截断恰好砍掉的正是那两个数字。 */
+  .brand-logo { display: none; }
   .settings { width: min(520px, 92vw); }
+  /* 选项卡形态不能跟着收成 520：它左边还有 172 的导航栏，520 只剩 348 内容 ——
+     比原型论证过的「760 − 172 = 548」还窄，「名称 + 标签 + 频道数 + 开关」那行会散成三行。
+     App 最小窗口是 900×600，那一档给到 760（94vw = 846，取 760），内容 588 仍可读；
+     再窄（PWA 竖屏）媒体查询继续往下收，`.set-nav` 那一档留给后续按需改成横向分段。 */
+  .settings-tabbed { width: min(760px, 94vw); }
+  /* 手机竖屏（≤640）：172 的竖栏会把内容挤到 195px，分类改成上方横排、可横滚。
+     竖排时的上内衬 6（让焦点环）在横排要改成左右内衬，否则首项的环仍会被裁。 */
+  @media (max-width: 640px) {
+    .set-shell { flex-direction: column; }
+    .set-nav {
+      width: 100%;
+      flex-direction: row;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 6px 8px;
+      border-right: none;
+      border-bottom: 1px solid var(--color-line);
+    }
+    .set-nav > button { flex: 0 0 auto; }
+  }
 }
 
 /* ============================================================
@@ -2294,8 +3157,12 @@ body.touch .iconbtn { width: 40px; height: 40px; }
 
 body.touch .rail-toggle { width: 40px; height: 40px; margin-left: 4px; }
 
-/* safe-area：刘海/灵动岛与底部横条（standalone 模式内容延伸到系统区域） */
-.topbar {
+/* safe-area：刘海/灵动岛与底部横条（standalone 模式内容延伸到系统区域）
+   ⚠️ 2026-12-12 十改：这条原先**没有 body.touch 前缀**，于是它对桌面也生效，
+   把基线 `.topbar{padding:0 18px}` 的右内衬压成 12（左内衬有 `body.mac .topbar`
+   那条 18px 顶着，所以只有右边变），结果顶栏左右不对称、右端工具组离窗口边缘 12px。
+   注释本身写的就是「触屏/移动无红绿灯」，那就照它说的加上 body.touch 前缀。 */
+body.touch .topbar {
   padding: 0 12px;                       /* 触屏/移动无红绿灯，左右对称 12px */
   padding-top: env(safe-area-inset-top);
   /* 不再写 box-sizing: content-box：那会让 1px 下边框落在 52px 之外，顶栏变 53px，
@@ -2304,19 +3171,27 @@ body.touch .rail-toggle { width: 40px; height: 40px; margin-left: 4px; }
   height: calc(52px + env(safe-area-inset-top));
 }
 
-/* macOS App 保留红绿灯避让（body 上由 JS 加 .mac） */
-body.mac .topbar { padding-left: 84px; padding-top: 0; height: 52px; }
+/* macOS App 的红绿灯避让（body 上由 JS 加 .mac）。
+   2026-12-12 四改：侧栏到顶后红绿灯落在**侧栏**上沿，顶栏碰不到它们，
+   所以只有「侧栏收起」这一档需要躲 —— 否则侧栏右边会多出 66px 空白。
+   ⚠️ 这条特异性(0,2,1)高于 .topbar 那条，改左边距一定得在这里改，别只改上面。 */
+body.mac .topbar { padding-left: 18px; padding-top: 0; height: 52px; }
+body.mac.rail-collapsed .topbar { padding-left: 84px; }
 
 /* 全屏修正（2026-11-30 的 body.mac.fs-mode 补丁）已随 flex 布局作废：
    全屏时 .topbar 是 display:none，.layout 的 flex:1 自然就是满高，
    不再有「body.mac .layout 的 calc 盖掉 height:100%」这条特异性冲突。 */
 
-/* ---------- iPhone 窄屏：侧边栏变抽屉 ---------- */
-.rail-toggle { display: none; }
+/* 抽屉开关（2026-12-12 五改）：从顶栏左上角搬进侧栏头顶（用户要求「放到边栏左侧」）。
+   桌面显示、窄屏隐藏这条不变 —— 窄屏是上下布局，没有侧栏可收。
+   这里的 `display:grid` 只是保证它在 .rail-head 里按 32×32 的格子居中；
+   `body.touch` 那条 40×40 的放大仍在上面对应位置。 */
+.rail-toggle { display: grid; }
 
+/* ---------- iPhone 窄屏：侧边栏变抽屉 ---------- */
 @media (max-width: 640px) {
   /* iPhone 竖屏：上播放器 + 下频道列表（央视频/B站式布局），不藏抽屉 */
-  .rail-toggle { display: none; }
+  .rail-head { display: none; }
   /* 窄屏顶栏只留搜索：品牌与工具区让位，高度收成一行 */
   .topbar {
     height: calc(46px + env(safe-area-inset-top));
@@ -2324,12 +3199,12 @@ body.mac .topbar { padding-left: 84px; padding-top: 0; height: 52px; }
     border-bottom: 1px solid var(--color-line);
     background: var(--color-surface);
   }
-  .brand, .stage-top { display: none; }
-  /* 绝对居中改回整行铺满（窄屏没有并排内容要避让） */
-  .top-search-wrap {
-    position: static; transform: none;
-    width: 100%; max-width: none;
-  }
+  .brand { display: none; }
+  /* 顶栏在窄屏只剩一条 46px 的横带（+ 状态栏安全区）。它没有内容了 ——
+     搜索搬进侧栏、品牌与工具组在这档本来就隐藏 —— 但**刻意不删**：
+     ① iPhone PWA 的 black-translucent 状态栏就压在这条带上，删了内容会顶到刘海下面；
+     ② 它是 .stage 的上一个流内兄弟，删掉整页上移 46px，而这一档的视觉基线是照现状采的。
+     空着的横带 = 状态栏底色，不是 bug。 */
   .layout { flex-direction: column; }
   .stage {
     order: 1;
@@ -2348,6 +3223,8 @@ body.mac .topbar { padding-left: 84px; padding-top: 0; height: 52px; }
 
   /* 侧边栏内容直接铺到播放器下方：搜索/源/分类/列表纵向可滚 */
   .rail {
+    /* 四改的 fixed 到顶只在桌面成立；手机是播放器在上、列表在下的上下布局 */
+    position: static;
     order: 2;
     width: 100%;
     flex: 1 1 auto;
@@ -2358,6 +3235,9 @@ body.mac .topbar { padding-left: 84px; padding-top: 0; height: 52px; }
     -webkit-overflow-scrolling: touch;
     padding: 12px 12px 12px;
   }
+  .topbar, .layout { margin-left: 0; }
+  .topbar { padding: 0 12px; }
+  .rail-resizer { display: none; }
   /* 分类区已是「两行定高」（快捷图标 + 下拉 + 视图按钮），2026-12-11 前那套
      「分组横滑 chips」随之作废：它靠的是 N 个小胶囊，现在只有 2 个图标和 1 个下拉。
      窄屏反而更需要下拉 —— 手机宽度够，选项不用挤。 */
@@ -2367,18 +3247,20 @@ body.mac .topbar { padding-left: 84px; padding-top: 0; height: 52px; }
 }
 
 
-/* ---------- 顶栏右侧工具区（预约 / 录制入口，2026-12-01 从画面上方挪入顶栏） ---------- */
-.stage-top {
-  flex: none;
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  padding: 0;
-  /* 顶栏整体是拖拽区（mac 标题栏），按钮必须声明 no-drag 否则点不动 */
-  -webkit-app-region: no-drag;
-}
+/* ---------- 顶栏右侧工具区：**已清空**（2026-12-12 十三改） ----------
+   `.top-tools` / `.stage-top` 两个容器随内容一起删了：
+   · 一起看 → 侧栏页脚（AI 管家右边），它和 AI / 设置同属「全局工具」那一排；
+   · 节目指南 → 侧栏分类区本来就有入口（.qbtn[data-guide]），加上 ⇧⌘G 与菜单项，
+     顶栏那颗是第三个重复入口。
+   所以 `.topbar` 现在只有 `.brand` 一个子项，`justify-content` 对着单个子项无意义。
+
+   ⚠️ 三个别踩回去的坑：
+     ① 别把 `position:absolute` 加回来 —— 它当初唯一的作用是「贴着居中的搜索胶囊」，
+        胶囊和工具组都没了，绝对定位只会让 justify-content 变成对着空气生效；
+     ② 删 `.stage-top` 时**必须连带改 `60-rec.js` 的 `$('stageTop').hidden = false`**
+        （它在 setupRecording 的 try 块第一行，null 会抛错被 catch 吞掉 →
+        后面所有录制绑定的静默失效）；
+     ③ 同理会连带 `85-epggrid.js` 的 `$('gridBtn').addEventListener`（已改成先取再判空）。 */
 
 
 

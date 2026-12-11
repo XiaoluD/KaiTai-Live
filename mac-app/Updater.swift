@@ -162,8 +162,26 @@ enum AppUpdate {
         return tag
     }
 
+    /// 更新阶段：网页据此决定文案（download 给百分比，unzip / swap 只能给不确定态）
+    enum Stage: String {
+        case download, unzip, swap
+    }
+
+    /// 进度回调（在后台队列回调，调用方自己跳主线程）：
+    /// 阶段 + 已下字节 + 总字节（**<0 表示服务端没给 Content-Length**，此时只能显示已下量）
+    typealias ProgressHandler = (Stage, Int64, Int64) -> Void
+
     /// 下载并换包重启；返回后 App 会自行退出
-    static func install(_ info: Info) async throws {
+    ///
+    /// 2026-12-13（十八改）：下载从 `URLSession.data(for:)` 换成 `downloadTask` + delegate。
+    /// 两个理由：
+    ///   1. **进度**：`data(for:)` 只在结束时返回一次，中间没有任何回调 —— 界面上除了
+    ///      「更新中，即将重启…」写不出第二个字。60–100 MB 的包在慢网下要几分钟，
+    ///      界面一动不动，用户只能认定卡死（这就是"补上进度"这件事的根因）。
+    ///   2. **内存**：`data(for:)` 把整包读进 `Data`，峰值等于包体大小；downloadTask
+    ///      边下边写盘，峰值只有一块缓冲。
+    static func install(_ info: Info,
+                        onProgress: @escaping ProgressHandler = { _, _, _ in }) async throws {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory
             .appendingPathComponent("kaitai-update-\(info.tag)", isDirectory: true)
@@ -173,14 +191,16 @@ enum AppUpdate {
         // 二进制下载（Updater.download 是文本上限 4MB，这里不适用）
         var req = URLRequest(url: URL(string: info.zipURL)!, timeoutInterval: 300)
         req.setValue(Updater.userAgent, forHTTPHeaderField: "User-Agent")
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
-              data.count > 1024 else {
-            throw Updater.UpdateError.badStatus((resp as? HTTPURLResponse)?.statusCode ?? -1)
-        }
+        onProgress(.download, 0, -1)   // 先推一次：网页据此把按钮切成「准备下载」
+        let fetched = try await ProgressDownloader { done, total in
+            onProgress(.download, done, total)
+        }.download(req)
         let zip = tmp.appendingPathComponent("app.zip")
-        try data.write(to: zip)
+        try? fm.removeItem(at: zip)
+        try fm.moveItem(at: fetched, to: zip)
 
+        // 解压没有逐块进度可报（unzip 是黑盒进程），只推阶段 —— 网页那边切不确定态
+        onProgress(.unzip, 0, -1)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         p.arguments = ["-q", "-o", zip.path, "-d", tmp.path]
@@ -192,6 +212,7 @@ enum AppUpdate {
         let newPath = tmp.appendingPathComponent(appName).path
         let curPath = Bundle.main.bundlePath
 
+        onProgress(.swap, 0, -1)
         let scriptPath = tmp.appendingPathComponent("swap.sh")
         let script = """
         #!/bin/bash
@@ -228,5 +249,89 @@ enum AppUpdate {
     private static func versionSegments(_ v: String) -> [Int] {
         let core = v.lowercased().hasPrefix("v") ? v.dropFirst() : v[...]
         return core.split(separator: ".").map { Int($0.prefix(while: { $0.isNumber })) ?? 0 }
+    }
+}
+
+// MARK: - 带进度的下载（URLSessionDownloadTask）
+
+/// `URLSession.data(for:)` 只在结束时给一次结果；进度条需要中间值，于是这里把 delegate 的
+/// 三个回调折成「一条 async 接口 + 一个字节回调」。
+///
+/// ⚠️ 回调跑在 session 自己的 delegate 队列（后台线程）：调用方要自己跳回主线程再碰 UI。
+/// ⚠️ `didFinishDownloadingTo` 给的 `location` 在**本次回调返回后即被系统删除**，
+///    必须当场搬走 —— 搬晚了拿到的是一个不存在的路径（表现为解压报 0 字节）。
+private final class ProgressDownloader: NSObject, URLSessionDownloadDelegate {
+
+    private let onBytes: (Int64, Int64) -> Void
+    private var cont: CheckedContinuation<URL, Error>?
+    private var session: URLSession?
+
+    init(onBytes: @escaping (Int64, Int64) -> Void) {
+        self.onBytes = onBytes
+        super.init()
+    }
+
+    /// 下载到临时文件并返回该路径（调用方负责搬走）。
+    /// 返回时进度必然已到 100%，但**不要**据此判断成功 —— 404 也有 100%，成功判据是状态码。
+    func download(_ req: URLRequest) async throws -> URL {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = req.timeoutInterval
+        cfg.timeoutIntervalForResource = req.timeoutInterval
+        let s = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+        session = s
+        return try await withCheckedThrowingContinuation { c in
+            cont = c
+            s.downloadTask(with: req).resume()
+        }
+    }
+
+    /// 只许收尾一次（delegate 的完成回调与错误回调会各来一次）
+    private func finish(_ result: Result<URL, Error>) {
+        guard let c = cont else { return }
+        cont = nil
+        session?.finishTasksAndInvalidate()
+        session = nil
+        switch result {
+        case .success(let url): c.resume(returning: url)
+        case .failure(let err): c.resume(throwing: err)
+        }
+    }
+
+    func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        onBytes(totalBytesWritten, totalBytesExpectedToWrite)
+    }
+
+    func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        guard let http = downloadTask.response as? HTTPURLResponse, http.statusCode == 200 else {
+            finish(.failure(Updater.UpdateError.badStatus(
+                (downloadTask.response as? HTTPURLResponse)?.statusCode ?? -1)))
+            return
+        }
+        let keep = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kaitai-dl-\(UUID().uuidString).zip")
+        do {
+            try? FileManager.default.removeItem(at: keep)
+            try FileManager.default.moveItem(at: location, to: keep)
+            // 404 / 限流页也可能是 200 之外的短响应；沿用老代码那条 1KB 下限，
+            // 免得把一个 HTML 错误页当安装包交给 unzip（它的报错看不出是"下错了"）
+            let attrs = (try? FileManager.default.attributesOfItem(atPath: keep.path)) ?? [:]
+            let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            guard size > 1024 else {
+                try? FileManager.default.removeItem(at: keep)
+                finish(.failure(Updater.UpdateError.empty))
+                return
+            }
+            finish(.success(keep))
+        } catch {
+            finish(.failure(error))
+        }
+    }
+
+    func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        // 正常完成时 cont 已被 didFinishDownloadingTo 取走，这里只处理真正的失败
+        if let error { finish(.failure(error)) }
     }
 }

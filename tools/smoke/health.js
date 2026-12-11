@@ -27,8 +27,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       catSel: !!$('catSel'),          // 分类下拉（2026-12-11 起分类区的主体控件）
       catView: !!$('catView'),
       watchBtn: !!$('watchBtn'),
-      bookBtn: !!$('bookBtn'),
-      scrimPattern: !!$('bookScrim') && !!$('recScrim') && !!$('aiScrim') && !!$('watchScrim'),
+      // 2026-12-12 十改：顶栏的 bookBtn / recBtn 合成侧栏一颗铃铛，
+      // 两个 scrim（bookScrim / recScrim）合成一个 notifyScrim。
+      notifyBtn: !!$('notifyBtn'),
+      q: !!$('q'),
+      scrimPattern: !!$('notifyScrim') && !!$('settingsScrim') && !!$('aiScrim') && !!$('watchScrim'),
+      // 2026-12-13 十五改：分段按钮（[data-nseg] / [data-npane]）撤了 —— 预约与录制
+      // 两份清单现在上下摞着同时可见，改验「两段都在」（data-nsec = 滚动定位锚点）。
+      segTabs: document.querySelectorAll('#notifyScrim [data-nsec]').length === 2,
       chanCount: document.querySelectorAll('.chan').length,
     };
   });

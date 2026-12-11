@@ -324,6 +324,21 @@ function openBookPop(b, dayLabel_, anchor) {
   document.addEventListener('click', closeBookPop, { once: true });
 }
 
+/* 待办条数 → 侧栏铃铛红点（2026-12-12 十改）。
+ * 只数**还没播的**（待播放 / 即将开始）：已播放、已跳过、已错过都是终态，算进去红点
+ * 就永远清不掉，用户很快学会无视它 —— 那这颗点等于白画。
+ * 本域只写 notifyCount.book 这一格，怎么合成红标、要不要显示由 00-core 的
+ * refreshNotifyBadge() 决定（录制那边写 notifyCount.rec，两边共用一份画法）。 */
+function refreshBookBadge(list, now) {
+  const arr = list || loadBook();
+  now = now || Date.now();
+  notifyCount.book = arr.filter((b) => {
+    const st = bookStatus(b, now);
+    return st === '待播放' || st === '即将开始';
+  }).length;
+  refreshNotifyBadge();
+}
+
 function renderBookList() {
   const box = $('bookList'), empty = $('bookEmpty');
   if (!box) return;
@@ -339,6 +354,7 @@ function renderBookList() {
   list.sort((a, b) => bookNextTs(a, now) - bookNextTs(b, now));
   empty.hidden = list.length > 0;
   box.hidden = !list.length;
+  refreshBookBadge(list, now);
   renderBookGantt(list, now);
   if (!list.length) return;
   let html = '', lastDay = '';
@@ -456,8 +472,11 @@ function bookTick() {
   }
   if (dirty) {
     saveBook(list);
-    if (!$('bookScrim').hidden) renderBookList();
+    if (!$('notifyScrim').hidden) renderBookList();
   }
+  /* 红点每个 tick 都重算（不管面板开没开）：预约从「待播放」变「已错过」是**时间**推的，
+     既没有 dirty、也就走不到 renderBookList。不在这里补一刀，铃铛上会一直挂着过期的条数。 */
+  refreshBookBadge(list);
 }
 
 /* 预约序号：冲突裁决「最新添加的赢」依赖 seq 递增 */
@@ -466,9 +485,12 @@ function setupBooking() {
   try {
     if (window.__bookBound) return;
     window.__bookBound = true;
-    $('bookBtn').addEventListener('click', openBookDrawer);
-    $('bookClose').addEventListener('click', closeBookDrawer);
-    $('bookScrim').addEventListener('click', (e) => { if (e.target === $('bookScrim')) closeBookDrawer(); });
+    /* 面板的开关不在这里（2026-12-12 十改）：铃铛、X、点遮罩统一挂在
+       14-shell-mobile.js 的 setupRailManage()。本文件只填「预约」这一段的内容。
+       2026-12-13 十五改：设置页那颗「打开提醒」（#bookOpenList）的绑定也不在这里 ——
+       它长在设置面板里，绑在 17-settings-ui。原因是**静态依赖环**：这里一旦调
+       setSettingsOpen 就形成 62-book → 17-settings-ui，而 17 → 31-sources-ui →
+       36-epg-ui → 62-book 这条链本来就存在，于是四文件成环（layers.test.js 立刻红）。 */
 
     // 频道下拉 + 节目预览（点节目行填开播时间，与定时录制同款交互）
     const bookSel = $('bookChannel');
@@ -530,7 +552,7 @@ function setupBooking() {
               cur.title = hit.title || cur.title;
               cur.stopTs = hit.stop;
               saveBook(loadBook().map((x) => x.id === entry.id ? cur : x));
-              if (!$('bookScrim').hidden) renderBookList();
+              if (!$('notifyScrim').hidden) renderBookList();
             }
           }
         }).catch(() => {});
@@ -554,17 +576,18 @@ function setupBooking() {
 }
 let bookEpgRenderer = null;
 
-/* 抽屉开/关（与录制抽屉同款；层级翻转后无需再收 mpv 画面层） */
+/* 抽屉开/关（与录制同款；层级翻转后无需再收 mpv 画面层）。
+ * 「开」统一走 00-core 的 openNotifyDrawer('book') —— 分段切换、徽标重画、emit 都在那里。 */
 function openBookDrawer() {
   try {
-    $('bookScrim').hidden = false;
+    openNotifyDrawer('book');
     fillChannelSelect('bookChannel');
     if (typeof bookEpgRenderer === 'function') bookEpgRenderer();
     renderBookList();
   } catch (e) { toast('预约面板打开失败：' + e.message); }
 }
 function closeBookDrawer() {
-  closeDrawer('bookScrim');
+  closeNotifyDrawer();
 }
 
 /* ---------- 本模块对外暴露的菜单命令（预约） ---------- */
@@ -573,3 +596,13 @@ cmds.on('book', openBookDrawer);
 /* 预约有变就把列表重画一次。广播与订阅都在本文件，但调用方向是单向的：
    弹层只管「我改了数据」这件事，不认识 renderBookList。 */
 bus.on(EV.bookChanged, () => { renderBookList(); });
+
+/* 面板被打开 → 重画预约清单。理由同 60-rec 那条：
+ * recTasksChanged / bookChanged 是「数据变了」，notifyOpened 是「我要看」。
+ * ⚠️ 2026-12-13 十五改去掉了 `pane === 'book'` 这层过滤：浮层里两份清单同时可见。 */
+bus.on(EV.notifyOpened, () => { renderBookList(); });
+
+/* 切到设置的「预约」页 → 重画一次。那条甘特（#bookGantt）现在住在那儿，
+ * 而 renderBookList 只在「本域觉得需要」时跑；不补这一刀，切过去看到的可能是
+ * 十几分钟前的时间线。 */
+bus.on(EV.settingsTabChanged, (tab) => { if (tab === 'book') renderBookList(); });

@@ -217,7 +217,7 @@ async function recRuleTick() {
   if (dirty) {
     saveRecRules(rules);
     // 仅一次规则被消费/清除、或任务派发后，抽屉开着就同步刷新列表
-    if (!$('recScrim').hidden) bus.emit(EV.recTasksChanged);
+    if (!$('notifyScrim').hidden) bus.emit(EV.recTasksChanged);
   }
 }
 
@@ -419,7 +419,7 @@ function renderRecList(taskList) {
 }
 
 async function refreshRecDrawer() {
-  if ($('recScrim').hidden) return;
+  if ($('notifyScrim').hidden) return;
   renderRecList(await recListTasks());
   refreshRecDirLabel();
   refreshNotifBanner();
@@ -453,14 +453,15 @@ function refreshRecDirLabel() {
 }
 
 async function updateRecBadge() {
-  const badge = $('recBadge');
-  if (!badge) return;
   const tasks = await recListTasks();
   const n = tasks.filter((t) => t.status === 'recording' || t.status === 'remuxing').length;
-  badge.hidden = !n;
-  badge.textContent = n > 9 ? '9+' : String(n);
+  /* 本域只报**自己这一格**，怎么变成红标由 00-core 的 refreshNotifyBadge() 决定。
+     原先这里直接写 #recBadge，与预约那边的 #bookBadge 各画各的 —— 两颗红点谁也说不清
+     总数，合并成一颗铃铛以后必须先汇总再画，所以分工改成「各报一格 + 统一重画」。 */
+  notifyCount.rec = n;
+  refreshNotifyBadge();
   // 抽屉开着时顺带刷新任务列表：确保「开始录制/定时到点」20 秒内必然出现在列表里
-  if (!$('recScrim').hidden) bus.emit(EV.recTasksChanged);
+  if (!$('notifyScrim').hidden) bus.emit(EV.recTasksChanged);
 }
 
 /* 「录当前台」：立即开录 N 分钟，地址用当前播放链路（含中继解析） */
@@ -477,23 +478,27 @@ async function recCurrentChannel(min) {
 }
 
 /* 抽屉开/关独立成函数：按钮点击与菜单（__kaitaiMenu 'rec'/'ai'）共用同一路径。
- * 层级翻转后网页盖在 mpv 之上，抽屉天然压住画面，不再需要「收画面层」的
- * overlay 指令（原 mpvCall('overlay') 已于播放器重设计中整体退役）。 */
+ * 2026-12-12 十改：录制与预约合成一个「提醒」面板，这里不再自己翻 hidden，
+ * 统一走 00-core 的 openNotifyDrawer('rec') —— 分段切换、徽标重画、emit 都在那里。
+ * 层级翻转后网页盖在 mpv 之上，抽屉天然压住画面，不需要「收画面层」的 overlay 指令。 */
 function openRecDrawer() {
   try {
-    $('recScrim').hidden = false;
+    openNotifyDrawer('rec');
     fillChannelSelect('ruleChannel');   // 定时规则下拉（当前台/收藏/最近/央视，幂等）
     if (ruleEpgRenderer) ruleEpgRenderer();   // 节目预览
     bus.emit(EV.recTasksChanged);
   } catch (e) { toast('录制面板打开失败：' + e.message); }
 }
 function closeRecDrawer() {
-  closeDrawer('recScrim');
+  closeNotifyDrawer();
 }
 function setupRecording() {
   if (!REC_SUPPORT) return;
   try {
-    $('stageTop').hidden = false;   // 画面上方工具条：录制任务入口
+    // 2026-12-12 十三改：`$('stageTop').hidden = false` 这行删了 —— 那个「画面上方工具条」
+    // 里只有一颗节目指南键，容器随顶栏一起删掉。这行原本又是 try 块第一行，
+    // 留着它就是 null.hidden 抛错 → 下面所有录制绑定的静默失效。
+    // 录制任务的入口现在是侧栏头顶那颗铃铛（notifyScrim 的 rec 分段）。
 
   // 保存格式 seg：录制抽屉内（设置面板里的重复入口已随死 section 移除）
   const bindSeg = (id) => {
@@ -603,9 +608,10 @@ function setupRecording() {
   // 历史搜索
   $('recSearch').addEventListener('input', () => { bus.emit(EV.recTasksChanged); });
 
-  $('recBtn').addEventListener('click', openRecDrawer);
-  $('recClose').addEventListener('click', closeRecDrawer);
-  $('recScrim').addEventListener('click', (e) => { if (e.target === $('recScrim')) closeRecDrawer(); });
+  /* 面板的三个入口/出口都不在这里（2026-12-12 十改）：铃铛、X、点遮罩、分段切换
+     统一挂在 14-shell-mobile.js 的 setupRailManage()。「提醒」面板同时装着预约与录制，
+     谁挂谁都得反向依赖另一侧，所以这些动作归外壳，不归任何一个功能域。
+     本文件只负责**填内容**：列表、立即录制、定时规则。 */
 
   // 「立即录制当前台」：滑杆选时长（0=不限时长，手动点停止；30分钟~12小时离散档位）
   const REC_DUR_STEPS = [0, 30, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720];
@@ -640,6 +646,15 @@ function setupRecording() {
  * refreshRecDrawer → renderRecList），函数级成了环。
  * 改成「谁变了谁发事实」，重画这件事只有订阅者知道，方向单向。 */
 bus.on(EV.recTasksChanged, () => { refreshRecDrawer(); });
+
+/* 面板被打开（铃铛 / ⇧⌘T / 菜单）→ 顺带刷一次列表。
+ * 为什么还要这一条：recTasksChanged 是「数据变了」；打开面板是「我要看」——
+ * 不看的时候重画是白干，看的时候不重画就是拿 20 秒前的旧数据糊弄人。
+ * ⚠️ 2026-12-13 十五改去掉了 `pane === 'rec'` 这层过滤：浮层里两段清单一屏内同时可见，
+ * 只要面板开来，录制清单就在屏幕上，「不是当前分段」这个条件已经不存在了。
+ * 两个域各订阅一次 notifyOpened 不算违反「一个事实事件一个订阅者」：
+ * 那是**事实**事件（数据变了一次只该有一个重画入口），这里两条订阅画的是各自的清单。 */
+bus.on(EV.notifyOpened, () => { refreshRecDrawer(); });
 
 /* ---------- 本模块对外暴露的菜单命令（录制） ---------- */
 cmds.on('rec', openRecDrawer);

@@ -5,15 +5,20 @@
  * 依赖方向单向：→ 14-shell-mobile（窄屏收侧栏、锁屏信息）
  * 加载顺序见 web/index.html（14 → 16 → 17 → 18 → 20），名字数字即顺序。
  */
-/* 控制条按钮跟随档位：关闭时显示「画质」，标准「标准」，锐化「锐化」 */
+/* 控制条按钮跟随档位。
+ * 2026-12-12 五改：**不再改文案**（「画质 / 标准 / 锐化」三个字已随控制条一起去掉，
+ * #hqLabel 节点不存在了）。档位现在只有三条可见线索，一条都不能少：
+ *   1. `.on` —— 非关闭档，按钮转品牌色（与顶栏/侧栏的 on 态同一套变量）
+ *   2. `.hq-sharp` —— 锐化档的加强态
+ *   3. `title` + `aria-pressed` —— 鼠标悬停与读屏都能读到当前档
+ * ⚠️ 别再往按钮里写文字：它现在是 34×34 方键，塞两个字会把图形挤歪。 */
 function syncHqButton() {
   const b = $('hqBtn');
   if (!b) return;
   const lv = hqLevel();
   b.classList.toggle('on', lv !== 'off');
   b.classList.toggle('hq-sharp', lv === 'sharp');
-  const lb = $('hqLabel');
-  if (lb) lb.textContent = lv === 'off' ? '画质' : (lv === 'std' ? '标准' : '锐化');
+  b.setAttribute('aria-pressed', lv === 'off' ? 'false' : 'true');
   b.title = lv === 'off' ? '画质增强：当前关闭（点击开启标准档）'
     : lv === 'std' ? '画质增强：标准档（点击切到锐化档）'
     : '画质增强：锐化档（点击关闭）';
@@ -27,7 +32,16 @@ function applySettings() {
     ? (sysDark.matches ? 'dark' : 'light')
     : settings.theme;
   document.documentElement.dataset.theme = t;
+  /* 配色皮肤（2026-12-13 十五改）：与明暗**分开写**，两条轴各管一摊 ——
+     theme 决定走哪一套明暗值，skin 决定在那一套上叠哪个色相。
+     非法值兜到 default：配置文件可能是手改的，写一个没被任何 CSS 块匹配的值
+     等于「点了一下什么都没发生」。 */
+  document.documentElement.dataset.skin =
+    typeof SKINS !== 'undefined' && SKINS.indexOf(settings.skin) >= 0 ? settings.skin : 'default';
   document.body.classList.toggle('compact', settings.density === 'compact');
+  // 侧栏宽度 / 收起（2026-12-12 四改）：与紧凑密度同一类 —— 设置的落地点只在本函数，
+  // 组件不自己改 DOM。applyRailState 在 14-shell-mobile（本文件依赖方向的下游）。
+  if (typeof applyRailState === 'function') applyRailState();
   // 控制条上的画质按钮：无论从设置面板还是按钮自身切换，状态都跟着走
   syncHqButton();
   // 「只看收藏」切换后列表要立即重算（首次调用只记基线，避免启动时空渲染）
@@ -85,8 +99,62 @@ function setSettingsOpen(open) {
   sc.hidden = !open;
   // 菜单里也能改设置，面板每次打开都按最新 settings 重刷一次控件状态，
   // 否则会出现「菜单里切了深色，打开面板还显示浅色高亮」
-  if (open && typeof syncSettingsUI === 'function') syncSettingsUI();
+  if (open) {
+    if (typeof syncSettingsUI === 'function') syncSettingsUI();
+    /* 录制页那行「保存位置」的真值在原生侧（用户可能在系统选择器里改过目录），
+       它原先由录制抽屉打开时刷新；十改把这三行搬进设置以后，刷新的时机也跟着搬过来。
+       不加这一句的症状：换过目录后面板仍显示旧路径，看着像没生效。 */
+    if (typeof refreshRecDirLabel === 'function') refreshRecDirLabel();
+  }
   // （原 mpvCall('overlay') 已退役：层级翻转后网页盖在 mpv 之上，面板天然压住画面）
+}
+
+/* ---------- 设置面板的分类切换（2026-12-12 十改） ----------
+ * 左侧六个分类（通用 / 外观 / 播放 / 录制 / 连接 / 关于）与右侧六块 .spane 一一对应。
+ * 用 data 属性配、不用 id 配：id 那一列已经被旧代码占满了（#setTheme / #srcList …），
+ * 再加六个 id 只是多六个要维护的标识符；data-stab / data-spane 一眼能看出是同一套。
+ *
+ * 切换只做两件事：翻 .on（导航）与 hidden（内容）。**不碰任何控件状态** ——
+ * 那些是 syncSettingsUI() 的活，两处都管就会互相抹。
+ *
+ * 为什么不用 Vue：本面板的模板必须全静态（旧代码按 id 命令式写入几十处，见组件头注释），
+ * 给分类栏单独引响应式数据就得让整棵子树参与 patch，反而把那些写入抹掉。
+ */
+let settingsTab = 'general';
+function showSettingsTab(id) {
+  const sc = $('settingsScrim');
+  const nav = $('setNav');
+  if (!sc || !nav) return;
+  const panes = sc.querySelectorAll('[data-spane]');
+  let hit = false;
+  panes.forEach((p) => {
+    const on = p.dataset.spane === id;
+    p.hidden = !on;
+    if (on) hit = true;
+  });
+  if (!hit) return;                 // 传了个不存在的分类就当没调过，别把面板切成空白
+  settingsTab = id;
+  nav.querySelectorAll('[data-stab]').forEach((b) => {
+    const on = b.dataset.stab === id;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  const box = sc.querySelector('.settings-body');
+  if (box) box.scrollTop = 0;       // 换分类从顶部看起，别继承上一页的滚动位置
+  /* 通知一声「这一页现在可见了」（2026-12-13 十五改）：预约页里那条甘特是 62-book
+     画的，它只在本域需要时重画，不补这一刀就会看到十几分钟前的状态。
+     只广播事实，谁关心谁订阅 —— 本文件不认识预约/录制两个域。 */
+  bus.emit(EV.settingsTabChanged, id);
+}
+
+function setupSettingsTabs() {
+  const nav = $('setNav');
+  if (!nav) return;
+  nav.addEventListener('click', (e) => {
+    const b = e.target.closest ? e.target.closest('[data-stab]') : null;
+    if (b && b.dataset.stab !== settingsTab) showSettingsTab(b.dataset.stab);
+  });
+  showSettingsTab(settingsTab);
 }
 
 function bindSettingsUI() {
@@ -112,6 +180,8 @@ function bindSettingsUI() {
 
   // 以下是设置项绑定：任何一项缺元素都不该拖垮面板本身
   try {
+    // 分类栏先上：后面那些 syncers 会改控件状态，但它们不关心当前在哪一页
+    setupSettingsTabs();
     // 每个控件把「按当前 settings 刷新自身显示」的闭包登记进来，
     // 面板打开时统一跑一遍 —— 菜单里改了设置，面板打开也要显示对
     const syncers = (window.__settingsSyncers = window.__settingsSyncers || []);
@@ -130,6 +200,7 @@ function bindSettingsUI() {
     syncers.push(sync);
   };
   seg('setTheme', 'theme');
+  seg('setSkin', 'skin');
   seg('setDensity', 'density');
 
   const sw = (id, key) => {
@@ -179,6 +250,21 @@ function bindSettingsUI() {
   // 关于里的「检查更新」：不关面板，直接把结果写进版本详情
   $('setCheckUpdate').addEventListener('click', () => { $('checkupd').click(); });
 
+  // 配置文件：导出 / 导入 / 显示位置（2026-12-12 十四改）
+  bindConfigFileSection();
+
+  /* 「打开提醒」（2026-12-13 十五改，预约页）：设置里只放配置，清单在提醒浮层，
+     这颗键把两处连起来。先关设置再开浮层 —— 两个抽屉同时开着时 Esc 关的是
+     DRAWER_IDS 里靠前的 notifyScrim，设置会留在屏幕上当背景，看着像「关不掉」。
+     ⚠️ 绑定放在这里而不是 62-book：那颗键长在设置面板里，而 62-book 一旦调
+     setSettingsOpen 就会形成「62-book → 17-settings-ui → 31 → 36 → 62-book」
+     的静态环（layers.test.js 会立刻红）。 */
+  const bookOpenBtn = $('bookOpenList');
+  if (bookOpenBtn) bookOpenBtn.addEventListener('click', () => {
+    setSettingsOpen(false);
+    openNotifyDrawer('book');
+  });
+
   // 当前版本详情（原生桥启动时注入 window.__appVersion）
   if (window.__appVersion) {
     $('aboutVersionDetail').textContent = 'v' + window.__appVersion + ' · 与 GitHub Releases 同步';
@@ -191,6 +277,107 @@ function bindSettingsUI() {
     if (hqb2) hqb2.hidden = true;
   }
   } catch (e) { console.warn('设置项绑定部分失败：', e); }
+}
+
+/* ---------- 「配置文件」区块（2026-12-12 十四改） ----------
+ *
+ * 用户要求「设置内容要可以保存为配置文件，更新应用后配置仍然保存」。
+ * 常驻那一份由 32-prefs-domain 写到 ~/Library/Application Support/IPTVWeb/playlists/
+ * user-prefs.json（App 的用户数据区，更新只换包内前端，不碰它），这里只管三个动作：
+ *   导出… → 把当前全量配置交给原生，走系统「存储为」面板存一份副本
+ *   导入… → 原生读一份 json 回来，覆盖当前设置 + 收藏 + 最近观看
+ *   显示位置 → 访达里选中那个文件（文件还没生成就打开目录）
+ *
+ * ⚠️ 网页版没有原生桥：三个按钮一片灰 + 路径写「仅在桌面 App 内可用」。
+ * 不做成 hidden —— 灰着比消失更诚实（用户能看出「这是 App 才有的功能」，而不是「找不到入口」）。
+ * ⚠️ 导入是**覆盖**，不需要二次确认框：面板里点的是「导入…」，系统文件选择器本身
+ * 就是一道确认（选完才生效），再弹一层只会让人多点一次。
+ */
+function bindConfigFileSection() {
+  const pathEl = $('cfgPath');
+  const pick = (body) => new Promise((resolve, reject) => {
+    nativeBridge.postMessage(body).then(resolve, reject);
+  });
+  const cfgButtons = ['cfgExport', 'cfgImport', 'cfgReveal'].map((id) => $(id)).filter(Boolean);
+  const hasBridge = typeof nativeBridge !== 'undefined' && nativeBridge && !!nativeBridge.postMessage;
+
+  if (pathEl) {
+    pathEl.textContent = hasBridge
+      ? 'user-prefs.json（应用数据目录）'
+      : '仅在桌面 App 内可用（网页版存浏览器本地）';
+    pathEl.title = hasBridge
+      ? '~/Library/Application Support/IPTVWeb/playlists/user-prefs.json'
+      : '';
+  }
+  if (!hasBridge) {
+    cfgButtons.forEach((b) => { b.disabled = true; });
+    return;
+  }
+
+  const exportBtn = $('cfgExport');
+  if (exportBtn) {
+    exportBtn.addEventListener('click', async () => {
+      // 先把内存里的最新状态写一趟盘，再拿同一份 payload 去导出 —— 否则用户刚改完
+      // 就在 400ms 节流窗口内点导出，导出的会是「上一次的配置」
+      flushPrefsToDisk();
+      const content = JSON.stringify(configPayload(), null, 2);
+      try {
+        const r = await pick({ action: 'config-export', content });
+        if (r && r.cancelled) return;
+        if (r && r.path && pathEl) pathEl.textContent = r.path;
+        toast(r && r.path ? '已导出配置：' + r.path.split('/').pop() : '已导出配置');
+      } catch (e) { toast('导出失败：' + ((e && e.message) || e)); }
+    });
+  }
+
+  const importBtn = $('cfgImport');
+  if (importBtn) {
+    importBtn.addEventListener('click', async () => {
+      try {
+        const r = await pick({ action: 'config-import' });
+        if (!r || r.cancelled) return;
+        const data = JSON.parse(r.content);
+        applyConfigFile(data);
+        toast('已导入配置');
+        if (pathEl) pathEl.textContent = 'user-prefs.json（已导入 ' + (r.path || '').split('/').pop() + '）';
+      } catch (e) { toast('导入失败：' + ((e && e.message) || e)); }
+    });
+  }
+
+  const revealBtn = $('cfgReveal');
+  if (revealBtn) {
+    revealBtn.addEventListener('click', async () => {
+      flushPrefsToDisk();   // 先确保文件存在，否则访达只会打开目录
+      try {
+        const r = await pick({ action: 'config-reveal' });
+        if (r && r.path && pathEl) { pathEl.textContent = r.path; pathEl.title = r.path; }
+      } catch (e) { toast('打不开位置：' + ((e && e.message) || e)); }
+    });
+  }
+}
+
+/* 导入的落地点：设置走 saveSettings（→ 广播 → applySettings），收藏/历史走 savePrefs。
+ * 只认认识的键：文件可能是旧版本写的或手工编辑过，多出来的键不往 settings 上挂。 */
+function applyConfigFile(data) {
+  if (!data || typeof data !== 'object') throw new Error('不是有效的配置文件');
+  if (data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)) {
+    const patch = {};
+    Object.keys(settings).forEach((k) => {
+      if (Object.prototype.hasOwnProperty.call(data.settings, k)) patch[k] = data.settings[k];
+    });
+    saveSettings(patch);
+  }
+  if (Array.isArray(data.favs) || Array.isArray(data.history)) {
+    if (Array.isArray(data.favs)) stateW.favs(data.favs);
+    if (Array.isArray(data.history)) stateW.history(data.history);
+    savePrefs();                       // 落 localStorage + 节流写盘
+    bus.emit(EV.prefsChanged, { from: 'import' });
+  }
+  // 「上一次看的节目」跟着一起导入，否则换机器导入完还得自己找台
+  if (data.last && typeof data.last === 'object' && data.last.url) {
+    try { store.setJson(STORE_KEYS.last, data.last); } catch (e) {}
+  }
+  if (typeof syncSettingsUI === 'function') syncSettingsUI();
 }
 
 /* ---------- 「服务端点」区块（2026-12-08 补） ----------
@@ -275,6 +462,9 @@ function openSourcePanel() {
   const section = $('setSrcSection');
   if (!section) return;
   setSettingsOpen(true);
+  /* 十改：源区块现在住在「播放」那一页里。只滚动不切页的后果是
+     「面板打开了、但眼前没有源列表」—— 用户会以为那颗菜单项坏了。 */
+  if (typeof showSettingsTab === 'function') showSettingsTab('play');
   requestAnimationFrame(() => {
     section.scrollIntoView({ block: 'start', behavior: 'smooth' });
     section.classList.add('flash');

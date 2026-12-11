@@ -45,6 +45,7 @@ async function initApp() {
   }
 
   setupMobileUI();
+  setupRailManage();    // 桌面侧栏：收起开关 + 恢复上次宽度（2026-12-12 四改）
   loadPrefs();          // 收藏 / 最近观看
   setupEpgPanel();      // 节目单面板开关（默认收合，状态记忆）
   await loadYspChannels();   // App 内置央视频中继支持的频道表（网页版是空操作）
@@ -81,7 +82,11 @@ async function initApp() {
 
 /* 渲染侧边栏。播放源视图已移除，固定走频道视图（跨源聚合） */
 function renderView() {
-  $('catTitle').textContent = '分类';
+  // 2026-12-12：「分类」标题删了（用户要求，分类区靠快捷图标 + 下拉自明）。
+  // 这里原来写 $('catTitle').textContent = '分类' —— 是「改模板不生效」的经典来源：
+  // 只改 Sidebar.vue 的话，本函数一跑又把两个字写回去。节点仍在（空壳），故仍取一次，
+  // 只为在它被误删时能立刻在控制台看见，而不是静默少一个锚点。
+  if (!$('catTitle')) console.warn('[boot] #catTitle 缺席（分类区锚点被删）');
   // 聚合完成后顺便把源列表也刷一遍：设置面板在 initApp 里就先绑定了，
   // 那时 channelCount 还没算出来，面板上会显示「待加载」
   // 2026-12-08：不再直接调 renderGroups/renderList/renderSourceList——

@@ -9,6 +9,10 @@ FAIL=0
 
 echo "== smoke/health.js"
 node tools/smoke/health.js "$BASE" || FAIL=1
+# 应用自更新的进度显示（2026-12-13 十八改）：进度条 / 可见按钮 / 版本详情行三处联动 + 失败还原。
+# 它守的是"写了但没人看得见"这类缺陷 —— health 只查元素在不在，face-style 的基线在空闲态采样。
+echo "== smoke/app-update.js（更新进度：进度条 / 按钮文案 / 失败还原）"
+node tools/smoke/app-update.js "$BASE" || FAIL=1
 echo "== smoke/buttons.js"
 node tools/smoke/buttons.js "$BASE" || FAIL=1
 echo "== smoke/topbar.js（B 版 P1：顶栏归 Vue 后的契约）"
@@ -29,6 +33,15 @@ echo "== smoke/sidebar.js（B 版 P2：侧栏分类 + 频道卡片归 Vue 后的
 node tools/smoke/sidebar.js "$BASE" || FAIL=1
 echo "== smoke/sidebar-race.js（P2：脚本顺序竞态，故意延迟 31/32 的加载）"
 node tools/smoke/sidebar-race.js "$BASE" || FAIL=1
+# 频道卡片的三条可见契约（2026-12-12）：台标垫底必须浅色、直播胶囊与收藏星不相交、
+# 网格形态也有台标。这三条**快照守不住**——快照只比「值搬得对不对」，不知道
+# rgb(16,18,22) 在浅色主题下就是一块近黑方块。所以按相对亮度 + 矩形相交单独量一次。
+echo "== smoke/chan-card.js（频道卡：台标底色 / 胶囊与收藏星不遮挡 / 网格台标）"
+node tools/smoke/chan-card.js "$BASE" || FAIL=1
+# 侧栏管理（2026-12-12 四改）：这一轮唯一的新功能。没有既有快照可回退、也没有既有
+# 断言会红 —— 拖不动、宽度没记住、收起后顶栏留空档，都只能靠这一条发现。
+echo "== smoke/rail-manage.js（侧栏到顶同色 / 拖拽跟手 / 收边 / 收起记忆）"
+node tools/smoke/rail-manage.js "$BASE" || FAIL=1
 echo "== smoke/stage.js（B 版 P3：画面 / 控制条 / 信息条归 Vue 后的契约）"
 node tools/smoke/stage.js "$BASE" || FAIL=1
 echo "== smoke/layer-probe.js（domain 层 emit → UI 层重画）"

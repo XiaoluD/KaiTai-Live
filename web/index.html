@@ -33,6 +33,12 @@
 </head>
 <body>
 
+<!-- 应用自更新的进度条（2026-12-13 十八改）：2px，fixed 贴在顶栏下沿，只在下载/解压期间显示。
+     刻意**不放进 <header class="topbar">**：topbar.js 断言顶栏只有一个子节点（.brand），
+     而原生 DragStripView 覆盖顶部 52px，多一个子节点就要重新算命中区、多一处「点了没反应」。
+     fixed 不占流，所以任何面的几何基线都不受影响。 -->
+<div class="upd-strip" id="updStrip" hidden><i></i></div>
+
 <!-- 访问密码门（网页/PWA）：App 端免密 -->
 <div id="authGate" hidden>
   <div class="auth-card">
@@ -93,15 +99,18 @@
   <button id="checkupd"></button>
 </div>
 
-<!-- 六个抽屉的内容由 Vue 渲染（B 版迁移 P4，2026-12-09）。这里刻意**留空**：
-     标记源在 web-next/src/components/drawers/*.vue，产物是 ./vendor/b-drawers.js。
+<!-- 五个抽屉的内容由 Vue 渲染（B 版迁移 P4，2026-12-09；十改把录制 / 预约合成「提醒」）。
+     这里刻意**留空**：标记源在 web-next/src/components/drawers/*.vue，产物是 ./vendor/b-drawers.js。
      外壳（class="settings-scrim" + id + hidden）刻意留给 HTML：openDrawer/closeDrawer
      翻转的就是这个节点的 hidden，组件只填子节点，节点身份与迁移前同一个。
      留一份静态影子标记就是两套 DOM——mount 会把它清掉，改错地方的人永远发现不了。
-     六个 id 是 DRAWER_IDS（js/00-core.js）的单点清单，一个都不许改名。 -->
+     五个 id 是 DRAWER_IDS（js/00-core.js）的单点清单，一个都不许改名。
+
+     2026-12-12 十改：原先的 recScrim + bookScrim 合成 #notifyScrim。合并的只是**外壳**，
+     两块内容各自的 id（#recList / #bookList / #ruleChannel / #bookGantt …）一个都没动，
+     旧代码照旧按 id 取值。分段切换见 00-core.js 的 setNotifyPane()。 -->
 <div class="settings-scrim" id="settingsScrim" hidden></div>
-<div class="settings-scrim" id="recScrim" hidden></div>
-<div class="settings-scrim" id="bookScrim" hidden></div>
+<div class="settings-scrim" id="notifyScrim" hidden></div>
 <div class="settings-scrim" id="aiScrim" hidden></div>
 <div class="settings-scrim" id="epgGridScrim" hidden></div>
 <div class="settings-scrim" id="watchScrim" hidden></div>

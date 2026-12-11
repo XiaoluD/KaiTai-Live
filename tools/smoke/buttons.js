@@ -1,6 +1,6 @@
 // 按钮可点性冒烟：顶栏穿透回归（DragStripView 曾吃掉整条顶栏点击，2026-12-02）。
 // 用法: node tools/smoke/buttons.js [baseURL]
-// 断言: bookBtn 点击 → bookScrim 打开（JS 层）。原生 hitTest 穿透仍需 App 内人工点一下确认。
+// 断言: notifyBtn（侧栏铃铛）点击 → notifyScrim 打开，预约与录制两份清单同屏可见（JS 层）。原生 hitTest 穿透仍需 App 内人工点一下确认。
 const { chromium } = require('./pw-launch.js');
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,12 +36,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   console.log(`${playbarOk ? 'OK  ' : 'FAIL'} playbar 承接 6 控件（无重复 id、nowbar 已让位、screenChip 就位）`);
 
-  await page.evaluate(() => document.getElementById('bookBtn').click());
+  /* 2026-12-12 十改：顶栏两颗（预约 / 录制）换成侧栏一颗铃铛，打开的是 #notifyScrim。
+     2026-12-13 十五改：里面不再有「分段」（两份清单一屏内同时可见），所以判据从
+     「book 段可见、rec 段隐藏」改成「浮层打开 + 两份清单都在可见的那一层里」。
+     ⚠️ 别再退回按 pane 断言的写法：`[data-npane]` 已经一个都不剩，那种断言永远假绿。 */
+  await page.evaluate(() => document.getElementById('notifyBtn').click());
   await sleep(400);
-  const bookOk = await page.evaluate(() => document.getElementById('bookScrim').hidden === false
-    && getComputedStyle(document.getElementById('bookScrim')).display !== 'none');
-  console.log(`${bookOk ? 'OK  ' : 'FAIL'} bookBtn → bookScrim 打开`);
-  await page.evaluate(() => { document.getElementById('bookScrim').hidden = true; });
+  const bookOk = await page.evaluate(() => {
+    const sc = document.getElementById('notifyScrim');
+    const secs = [...sc.querySelectorAll('[data-nsec]')];
+    const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    return sc.hidden === false && getComputedStyle(sc).display !== 'none'
+      && secs.length === 2 && secs.every(vis)
+      && (vis(document.getElementById('bookList')) || vis(document.getElementById('bookEmpty')))
+      && (vis(document.getElementById('recList')) || vis(document.getElementById('recEmpty')));
+  });
+  console.log(`${bookOk ? 'OK  ' : 'FAIL'} notifyBtn → notifyScrim 打开，预约与录制两份清单同屏可见`);
+  await page.evaluate(() => { document.getElementById('notifyScrim').hidden = true; });
 
   // watchBtn 打开抽屉（浏览器端 watchBtn 可见，JS 绑定无条件注册）
   await page.evaluate(() => document.getElementById('watchBtn').click());

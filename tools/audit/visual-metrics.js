@@ -112,7 +112,16 @@ const COLLECT = (rootSel) => {
   const sizeList = [...sizes.entries()].sort((a, b) => a[0] - b[0]);
 
   /* ── M2 间距节奏 ──
-     把简写拆成四边再收集，否则 "8px 16px" 会被漏掉。 */
+     把简写拆成四边再收集，否则 "8px 16px" 会被漏掉。
+
+     ⚠️ **脱流元素的 margin 不计**（position: absolute/fixed）。
+     这类 margin 的用途是「在剩余空间里分余量」（典型是 `top:19; bottom:0;
+     margin-block:auto` 做纵向居中），浏览器把它解析成一个 px 报给 getComputedStyle ——
+     可它不是作者写的「间距节奏」，收进来就会凭空造出奇数值：侧栏收藏星在卡高 53 下
+     解析出 7px（上余 8、下余 8 的居中结果），让 M2 一直判 BAD，而卡片间距其实全在 2px 步长上。
+     同一条错在 2026-12-12 又出现过一次：`.density-row` 的 `margin-left:auto` 解析出 133px。
+     那次连 CSS 一起改了（换成 flex 占位）；但居中式 margin 没有替代写法（替代就是
+     把卡高抄进公式），所以口径必须认这一条。 */
   const gaps = new Map();
   const pushPx = (v) => {
     if (!v || v === 'auto' || v === 'normal') return;
@@ -122,11 +131,14 @@ const COLLECT = (rootSel) => {
       gaps.set(n, (gaps.get(n) || 0) + 1);
     }
   };
+  const outOfFlow = (cs) => cs.position === 'absolute' || cs.position === 'fixed';
   for (const v of visible) {
     pushPx(v.cs.paddingTop); pushPx(v.cs.paddingRight);
     pushPx(v.cs.paddingBottom); pushPx(v.cs.paddingLeft);
-    pushPx(v.cs.marginTop); pushPx(v.cs.marginRight);
-    pushPx(v.cs.marginBottom); pushPx(v.cs.marginLeft);
+    if (!outOfFlow(v.cs)) {
+      pushPx(v.cs.marginTop); pushPx(v.cs.marginRight);
+      pushPx(v.cs.marginBottom); pushPx(v.cs.marginLeft);
+    }
     pushPx(v.cs.gap);
   }
   const gapList = [...gaps.entries()].sort((a, b) => b[1] - a[1]);

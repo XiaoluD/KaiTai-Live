@@ -80,6 +80,9 @@ function stopMpvRectWatch() {
 async function mpvPlay(url) {
   mpvOn = true;
   mpvPaused = false;
+  // 上一台的画面参数立刻作废：原生侧要等新流解析出 SPS/PMT 才会再报，
+  // 这段空窗期（几百毫秒到几秒）里如果留着旧值，流信息面板会显示上一台的分辨率。
+  window.__mpvMedia = null;
   syncMpvRect();
   startMpvRectWatch();
   await mpvCall('play', { url });
@@ -117,6 +120,15 @@ window.__mpv = function (kind, text) {
   if (kind === 'firstframe') {
     setOverlay(null);
     bus.emit(EV.firstFrame);   // 只报事实：控制条淡出计时由 50-bindings 订阅（分层约束，10 不能调上层函数）
+    return;
+  }
+  // 画面参数（2026-12-12）：mpv 渲染在自己图层里，网页的 video.videoWidth 永远是 0，
+  // 流信息面板「画面」那行只能写「读不到」。原生侧从 mpv 读出宽高/编码/帧率/码率后
+  // 用这条消息送过来，这里只存不渲染 —— 谁要谁读（50-bindings 打开面板那一刻取一次），
+  // 因为面板是「打开时取值」的设计，挂响应式会让整棵画面子树不停重画。
+  // text 是一段 JSON 字符串（notifyMPV 只有两个参数，没地方放结构体）。
+  if (kind === 'media') {
+    try { window.__mpvMedia = JSON.parse(text || '{}'); } catch (e) { window.__mpvMedia = null; }
     return;
   }
   if (kind === 'fail') {
@@ -258,11 +270,15 @@ function curVol() {
   return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 100;
 }
 
-/* 平面风格的音量图标（线性 SVG，跟随文字色，替代 emoji） */
+/* 音量图标（2026-12-12 六改）：换成播放器标准字形 —— **实心喇叭 + 两条弧线**。
+   上一版是描边的空心梯形 + 一条弧，15px 下一堆细线挤在一起；而且它跟控制条新换的
+   实心暂停/播放不是同一套语言。19px 与控制条的 20px 图标同一档（差 1px 是因为
+   喇叭的横向占比更大，同高会显得比邻居胖）。
+   注意 fill 与 stroke 同一颜色：喇叭带 1 圈同色描边把尖角磨圆，和暂停键的做法一致。 */
 const VOL_ON =
-  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+  '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.4 9H2.8v6h3.6L11 19z" fill="currentColor"/><path d="M15.4 8.8a4.6 4.6 0 0 1 0 6.4"/><path d="M18.4 6a8.6 8.6 0 0 1 0 12"/></svg>';
 const VOL_OFF =
-  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+  '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.4 9H2.8v6h3.6L11 19z" fill="currentColor"/><path d="M15.6 9.2l5.2 5.6"/><path d="M20.8 9.2l-5.2 5.6"/></svg>';
 
 function applyVolume(v, persist) {
   if (persist) {
@@ -306,11 +322,20 @@ function showPlayState(paused) {
 }
 
 function setPauseUI(paused) {
-  /* 原来是 `textContent = '▶ 播放' / '⏸ 暂停'`（2026-12-11 换成图标）：
-     ▶ 与 ⏸ 在不同字体里宽度差 30%，切换时按钮会横向抖一下；而且 ⏸ 需要 U+FE0F
-     才不至于退化成两竖。改成固定 13px 的 SVG + 独立 span 文案，宽度只由文案决定。 */
-  $('pause').innerHTML = '<span class="ctl-ico">' + icon(paused ? 'play' : 'pause', 13) + '</span>'
-    + '<span class="ctl-label">' + (paused ? '播放' : '暂停') + '</span>';
+  /* 2026-12-11：`textContent = '▶ 播放' / '⏸ 暂停'` 改成图标 + 独立 span 文案
+     （▶ 与 ⏸ 在不同字体里宽度差 30%，切换时按钮会横向抖一下）。
+     2026-12-12 五改：**文案也去掉了**，只剩 18px 图标，34×34 方键（用户：
+     「播放区这边也改造下，去掉文字，更换大一点的图标」）。
+     于是「现在是暂停还是播放」只能由图形本身表达 —— play 是三角、pause 是两竖，
+     比任何两个字都直接。可访问名同步切，读屏才不会一直念「暂停」。
+     ⚠️ 这里必须整段重写 innerHTML（按钮是 34×34 的方键，没有别的子节点），
+     并且 **不能再写 .ctl-label** —— 那个 span 已经不存在了，写了会多出半截文字。 */
+  $('pause').innerHTML = icon(paused ? 'play' : 'pause', 20);
+  const pb = $('pause');
+  if (pb) {
+    pb.setAttribute('aria-label', paused ? '继续' : '暂停');
+    pb.title = paused ? '继续（空格）' : '暂停（空格）';
+  }
   showPlayState(paused);
 }
 

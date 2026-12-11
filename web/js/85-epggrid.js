@@ -201,7 +201,13 @@ function egShowDetail(start, stop, title, rowIdx) {
 
 function setupEpgGrid() {
   try {
-    $('gridBtn').addEventListener('click', openEpgGrid);
+    // 2026-12-12 十三改：顶栏那颗节目指南键删了，入口改为侧栏分类区的 .qbtn[data-guide]
+    // （+ ⇧⌘G + 菜单项）。⚠️ 这里**必须先取再判空**，不能直接删这一行也不能不加守卫：
+    // 它在 try 块第一行，null.addEventListener 抛错会被下面的 catch 吞掉，
+    // 结果是**后面一整个 try 块的绑定全部不执行** —— 关闭键、翻日键、行渲染静默失效，
+    // 而控制台干干净净（2026-12-09 就是这么踩过一次）。
+    const gb = $('gridBtn');
+    if (gb) gb.addEventListener('click', openEpgGrid);
     $('egClose').addEventListener('click', closeEpgGrid);
     $('egDayPrev').addEventListener('click', () => {
       EG.day = Math.max(0, EG.day - 1);

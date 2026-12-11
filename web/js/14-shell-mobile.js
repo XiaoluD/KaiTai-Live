@@ -24,6 +24,93 @@ function closeRail() {
 
 function isNarrow() { return window.matchMedia('(max-width: 640px)').matches; }
 
+/* ---------- 侧栏管理：宽度 / 收起（2026-12-12 四改） ----------
+ * 用户要求「左侧边栏到顶，同色系，支持横向拉拽，并引入边栏管理」。
+ * 这一块只管**状态落 DOM**：宽度写 `--rail-w`（侧栏本身、顶栏的左让位、舞台的左让位
+ * 共用这一份，改一处三处一起走），收起挂 body.rail-collapsed。
+ * 宽度与收起都是设置项（settings.railWidth / settings.railCollapsed），跨会话记住。
+ *
+ * ⚠️ 只有 applyRailState() 一个落地函数：文件顶层调一次（首帧就是上次的宽度，
+ * 避免 300 → 360 跳一下），17-settings-ui 的 applySettings 再调一次（改完立即生效）。
+ * 拖拽过程中 Sidebar.vue 会临时写内联 --rail-w，那是**预览**，松手 saveSettings 之后
+ * 仍由这里校正 —— 别把临时值当状态存起来。
+ */
+const RAIL_MIN = 220, RAIL_MAX = 460, RAIL_DEFAULT = 300;
+function railClamp(w) {
+  const v = Number(w);
+  if (!Number.isFinite(v)) return RAIL_DEFAULT;
+  return Math.min(RAIL_MAX, Math.max(RAIL_MIN, v));
+}
+function railWidthNow() {
+  const v = Number(settings && settings.railWidth);
+  return Number.isFinite(v) && v >= RAIL_MIN ? v : RAIL_DEFAULT;
+}
+function applyRailState() {
+  /* ⚠️ 960 及以下**必须撤掉内联值**，不能只写新值。
+     `--rail-w` 的内联声明在 html 上，优先级高于样式表里任何规则 —— 包括媒体查询。
+     第一版写的是「960 断点用 :root{--rail-w:236px}」，结果那个断点一次都没生效：
+     700–960 的窗口里侧栏仍是用户上次的 300，顶栏与舞台各被挤掉 64px
+     （responsive.js 在 960/700 两档各多出 8 处差异才暴露出来）。
+     宽窗口才写内联；窄窗口交回样式表，resize 时重新算一次。 */
+  const root = document.documentElement;
+  if (window.innerWidth <= 960) root.style.removeProperty('--rail-w');
+  else root.style.setProperty('--rail-w', Math.round(railClamp(railWidthNow())) + 'px');
+  document.body.classList.toggle('rail-collapsed', !!(settings && settings.railCollapsed));
+}
+function toggleRailCollapse() {
+  const next = !document.body.classList.contains('rail-collapsed');
+  document.body.classList.toggle('rail-collapsed', next);
+  if (typeof saveSettings === 'function') saveSettings({ railCollapsed: next });
+}
+function setupRailManage() {
+  try {
+    applyRailState();
+    /* 两个节点、同一件事（2026-12-12 五改）：
+       railToggle 在**侧栏头顶**（收起；用户要求把边栏管理图标搬到边栏左侧），
+       railExpand 在**顶栏左上角**（展开，只在 body.rail-collapsed 时显示）。
+       必须各绑一次 —— 侧栏收起后 .rail 是 display:none，里面那颗键跟着消失，
+       没有回程键就再也展不开。 */
+    const t = $('railToggle');
+    if (t && !IS_TOUCH) t.addEventListener('click', toggleRailCollapse);
+    const te = $('railExpand');
+    if (te) te.addEventListener('click', toggleRailCollapse);
+    /* 提醒键（2026-12-12 十改）：预约 + 录制合成一个面板，铃铛是它唯一的网页入口
+       （另外两条是 ⇧⌘T / 菜单「录制」与「预约」，都走 openNotifyDrawer(pane)）。
+       挂在这里而不是 60-rec 或 62-book：那颗键同时属于两个功能域，谁挂谁都得反向依赖
+       另一侧 —— 而「打开面板」这件事本身是 core 的（openNotifyDrawer / setNotifyPane）。
+       关闭的三条路径（X / 点遮罩 / Esc）也一并挂在这里，理由相同：面板只有一个壳，
+       关闭动作也只该有一份实现，否则两个域各挂一次，日后再改就要改两处。 */
+    const nb = $('notifyBtn');
+    if (nb) nb.addEventListener('click', () => openNotifyDrawer());
+    const nc = $('notifyClose');
+    if (nc) nc.addEventListener('click', () => closeNotifyDrawer());
+    const ns = $('notifyScrim');
+    if (ns) ns.addEventListener('click', (e) => { if (e.target === ns) closeNotifyDrawer(); });
+    /* 2026-12-13 十五改：分段按钮撤了（两段清单一屏内摞着），这里原来那条
+       `#notifyTabs` 的委托因此一起删掉 —— 留着一颗查不到的节点只会让下一个人
+       以为分段还在。位置在 openNotifyDrawer 里现算，窗口一变就重算。 */
+    window.addEventListener('resize', () => {
+      const sc = $('notifyScrim');
+      if (sc && !sc.hidden) placeNotifyPopup();
+    });
+    /* 跨过 960 那条线要重新落一次：宽窗口写内联、窄窗口撤内联，是两条相反的处理。
+       不重算的话，从 1440 缩到 800 会一直停在用户拖的宽度（媒体查询被内联压住），
+       再放大会把上一档的 236 当成用户宽度。防抖 120ms —— 拖窗口时 resize 眨眼几百次。 */
+    let tmr = 0;
+    window.addEventListener('resize', () => {
+      clearTimeout(tmr);
+      tmr = setTimeout(applyRailState, 120);
+    });
+  } catch (e) {
+    console.error('[rail] 侧栏管理绑定失败', e);
+    if (typeof nativeBridge === 'object' && nativeBridge && nativeBridge.postMessage) {
+      nativeBridge.postMessage({ action: 'jslog', msg: 'setupRailManage: ' + e.message });
+    }
+  }
+}
+/* 顶层先落一次：脚本一解析就把宽度写上，侧栏首帧即正确宽度 */
+applyRailState();
+
 function closeRailOnNarrow() { if (isNarrow()) closeRail(); }
 
 function setupMobileUI() {

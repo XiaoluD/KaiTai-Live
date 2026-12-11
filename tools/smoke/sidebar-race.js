@@ -60,8 +60,11 @@ window.__R.ok = true;
     const m = await page.evaluate(`(() => {
       const R = window.__R;
       /* 分类区的 DOM 总数 = 快捷图标数 + 下拉选项数：railModel() 仍是扁平的全量序列，
-         这两段加起来必须正好等于它（少一段就说明快捷项或分类漏渲染了）。 */
-      const g = document.querySelectorAll('.quick-row .qbtn').length
+         这两段加起来必须正好等于它（少一段就说明快捷项或分类漏渲染了）。
+         ⚠️ 注意 :not([data-guide]) —— 2026-12-12 起 quick-row 第三个按钮是「节目指南」，
+         它故意不在 railModel 里（混进去会让下拉多一个假分类），所以这条口径要排除它；
+         不排除就会永远差 1，而差 1 的含义每次改动都不一样，等于把这条断言废掉。 */
+      const g = document.querySelectorAll('.quick-row .qbtn:not([data-guide])').length
               + document.querySelectorAll('#catSel option:not([data-quick])').length;
       const c = document.querySelectorAll('#list .chan').length;
       const on = document.querySelectorAll('.quick-row .qbtn.on').length

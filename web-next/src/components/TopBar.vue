@@ -2,13 +2,18 @@
 /* 顶栏外壳（B 版迁移 P1，2026-12-09）。
  *
  * 三个刻意的选择：
- * 1. **不用 Tailwind / shadcn**：这一面沿用 web/styles.css 里已有的 .topbar 词汇，
+ * 1. **不用 Tailwind / shadcn**：这一面沿用 theme.css 里已有的 .topbar 词汇，
  *    产物只有 Vue 运行时 + 一个组件，不把 Tailwind 预检带进线上页面（会和现有
  *    reset 打架，CSS 也会从 70KB 涨到几百 KB）。组件库留给后面新建的面。
- * 2. **id 一个不改**：railToggle / q / stageTop / bookBtn / recBtn / recBadge / gridBtn
- *    全保留。50-bindings 的 bindAll() 是按 id 取节点的，改 id 等于让功能静默失效。
- * 3. **多根节点**：模板是三个兄弟（brand / search / stage-top），挂到 header.topbar 里
- *    正好还原原来的 flex 布局；包一层 div 会把 .topbar 的 flex 子项变成一个。
+ * 2. **留着的 id 一个不改**：railExpand。
+ *    50-bindings 的 bindAll() 与各模块都是按 id 取节点的，改 id 等于让功能静默失效。
+ *    （q / aiBtn / bookBtn / recBtn / recBadge 已于 2026-12-12 十改搬去侧栏；
+ *      watchBtn 十三改搬去侧栏页脚，gridBtn 十三改删除 —— 节目指南还有侧栏入口、
+ *      ⇧⌘G 与菜单项三个入口，顶栏那颗是重复的。）
+ * 3. **多根节点**：模板现在只有 brand 一个兄弟（十三改前是 brand / top-tools / stage-top
+ *    三个），挂到 header.topbar 里正好还原 flex 布局；包一层 div 会把 .topbar 的
+ *    flex 子项变成一个（现在只剩一个子项，包不包都一样 —— 但保持「模板直接产子节点」
+ *    这个形状，加回工具组时不用再想一遍）。
  *
  * 挂载时机：产物是 classic IIFE，在 index.html 里排在 99-boot.js **之前**——
  * Vue 先渲染，bindAll() 后绑定，绑到的就是最终节点。
@@ -16,40 +21,50 @@
  * **index.html 里不留同一份静态标记**：留了就是两套 DOM（旧标记被 mount 清掉，
  * 白占一份维护成本，还会诱导人去改错的那份）。b-topbar.js 缺了就当场空白，
  * 由冒烟 + "vendor 引用必须在磁盘上存在"这条单测兜住，而不是靠一份影子标记降级。
+ *
+ * 2026-12-12 顶栏重排（用户要求）：
+ *   · AI 管家 / 一起看 从播放信息条右侧挪到**搜索胶囊左边**，去掉文字标签；
+ *   · 预约 / 录制 / 节目指南 去掉文字标签，只留图标。
+ *   五个按钮统一成 32×32 的图标按钮（.iconbtn / .screen-btn），可访问名全靠
+ *   title + aria-label —— 文字没了，这两样就是唯一的名字，不能省。
  */
-// 台标必须是**运行期字符串**（:src 绑定）。写静态 src="./icons/…" 会被 @vitejs/plugin-vue
-// 的 transformAssetUrls 当成模块去解析，lib 构建当场报 Module not found；
-// 而这一面要的就是 web/ 目录里的真实相对路径（线上页面根目录就是 web/）。
-const brandIcon = './icons/icon-192.png'
+// 2026-12-12 三改后这里**不再需要台标路径**：左上角的 img 与「开台直播」都删了。
+// （当初写运行期字符串而不是静态 src 的原因仍成立——静态 src 会被 plugin-vue 当模块解析，
+//  lib 构建报 Module not found。以后要往顶栏加图，照这个写法来，别写 src="./…"。）
 </script>
 
 <template>
   <div class="brand">
-    <button id="railToggle" class="iconbtn rail-toggle" title="频道列表" aria-label="频道列表">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+    <!-- 2026-12-12 三改：左上角的**台标与「开台直播」四个字一起删掉**（用户原话
+         「上边栏左上角，开台图标和『开台直播』四个字，全部删掉」）。
+         父容器仍叫 .brand 没改名：50-bindings 不按类名取节点，改名只会让
+         face-style 基线和这里的注释对不上。同理 App 图标还在 Dock 与关于面板里，
+         删的只是**窗口内**的重复标识。 -->
+    <!-- 2026-12-12 五改：抽屉开关搬进侧栏（用户要求「边栏管理快捷图标放到边栏左侧」），
+         这里留的是它的**回程键**。
+         为什么必须留一个：侧栏收起时 .rail 整块 display:none，里面那颗「收起」键
+         跟着消失 —— 没有回程键的话，收起一次就再也展不开（静默死键）。
+         所以两个 id、两个节点、同一件事：railToggle 在侧栏里（收起），
+         railExpand 在这里（展开，只在 body.rail-collapsed 时显示）。
+         ⚠️ 别为了"省一个节点"把它们合成一个 —— 一个节点不能同时待在两处。 -->
+    <button id="railExpand" class="iconbtn rail-expand" title="展开频道列表" aria-label="展开频道列表">
+      <!-- 图标与侧栏里那颗「收起」是**同一枚**（panel：面板 + 左列分割线）。
+           两颗键永不同时出现，所以不需要靠图形区分「收起 / 展开」；
+           换成一个反向人字反而会让人以为是两个不同的按钮。 -->
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="4.6" width="17.6" height="14.8" rx="2.6"/><path d="M9.2 4.8v14.4"/></svg>
     </button>
-    <img class="brand-mark" :src="brandIcon" alt="">
-    <span class="brand-name">开台直播</span>
   </div>
 
-  <div class="top-search-wrap" role="search">
-    <svg class="top-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
-    <input id="q" aria-label="搜索频道或节目" class="top-search" type="search" placeholder="搜索频道或节目" autocomplete="off">
-  </div>
-
-  <div class="stage-top" id="stageTop" hidden>
-    <button id="bookBtn" class="screen-btn" title="预约节目，到点自动切台播放" aria-label="预约节目">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-      <span class="screen-btn-label">预约</span>
-    </button>
-    <button id="recBtn" class="screen-btn" title="录制任务（观看与录制互不干扰）" aria-label="录制任务">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
-      <span class="screen-btn-label">录制</span>
-      <span class="rec-badge" id="recBadge" hidden></span>
-    </button>
-    <button id="gridBtn" class="screen-btn" title="节目指南：多频道时间轴，一眼看清接下来演什么（⇧⌘G）" aria-label="节目指南">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>
-      <span class="screen-btn-label">节目指南</span>
-    </button>
-  </div>
+  <!-- 2026-12-12 十三改：右端**清空了**。
+       · 一起看搬进侧栏页脚（AI 管家右边，见 Sidebar.vue 的 .foot-btns）；
+       · 节目指南那颗键删掉 —— 侧栏分类区本来就有 .qbtn[data-guide] 这个入口，
+         加上 ⇧⌘G 与菜单项，顶栏那颗是第三个重复入口。
+       于是顶栏只剩左边「品牌 + 回程键」，中间到右边整片空。
+       ⚠️ 两条连带改动，别只删标记：
+         ① 85-epggrid 的 setupEpgGrid() 原本第一行就 $('gridBtn').addEventListener ——
+            节点没了会抛错并被它自己的 try/catch 吞掉，**后面一整个 try 块的绑定全不执行**
+            （EG 抽屉的关闭键、翻日键、行渲染全部静默失效）。已改成先取再判空。
+         ② 60-rec 的 setupRecording() 原本靠 $('stageTop').hidden = false 露出「画面上方工具条」，
+            那个容器里只有节目指南一颗键，容器一起删了，那行也删掉。
+       留着的 id 仍只有 #railExpand（回程键）。 -->
 </template>

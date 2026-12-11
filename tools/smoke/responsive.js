@@ -38,10 +38,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 //   .topbar 52px + 红绿灯避让 / .layout 高度 / .rail 宽度（1080 收窄、640 变抽屉）
 //   .stage / .screen 是 mpv 观察器的定位基准（改错画面就跑偏）
 //   .brand 640 以下 display:none / .top-search-wrap 640 以下从绝对居中改回整行铺满
+//   2026-12-12 五改：`.rail-toggle` 从顶栏搬进侧栏头顶，锚点跟着换成 `.rail-head`
+//   （那一排整体在 640 以下隐藏；继续量按钮本身只会量到「父级隐藏、自己 display:grid」
+//   这种读不出结论的值）。
+//   `.stage-top` 已删（2026-12-12 十三改）：那个容器里只有一颗「节目指南」键，
+//   键搬到侧栏分类区后容器一起没了，继续量只会每条断点报「现在没有」。
 const ANCHORS = [
-  '.topbar', '.brand', '.brand-name', '.top-search-wrap', '.stage-top',
-  '.layout', '.rail', '.rail-toggle', '.stage', '.screen', '.chans', '.groups',
-  'aside',
+  '.topbar', '.brand', '.brand-name',
+  // 搜索框从顶栏搬进侧栏（2026-12-12），锚点跟着搬 —— 留在 .top-search-wrap 上等于
+  // 每条断点都报「现在没有」，而真正会压坏移动端布局的是侧栏里这一行。
+  '.rail-search',
+  '.layout', '.rail', '.rail-head', '.rail-notify', '.rail-title-sub',
+  '.stage', '.screen', '.chans', '.groups', 'aside',
 ];
 
 const SNAP = `(anchors) => {
@@ -83,13 +91,17 @@ async function snap(browser, url, width) {
 
 function diff(base, now, width) {
   const out = [];
-  for (const sel of Object.keys(base)) {
-    const a = base[sel], b = now[sel];
+  /* 遍历两侧的**并集**：只遍历基线会在「新加了一个锚点」时静默跳过它 ——
+     加锚点本该是加强检查，跳过等于加了个假锚点（2026-12-12 五改踩到：
+     换成 .rail-head 后基线里没有这个选择器，diff 直接崩在 b[k] 上）。 */
+  const sel = [...new Set([...Object.keys(base), ...Object.keys(now)])];
+  for (const s of sel) {
+    const a = base[s], b = now[s];
     if (a === null && b === null) continue;
-    if (a === null || b === null) { out.push(`${width}px ${sel}：${a === null ? '基线没有' : '现在没有'}`); continue; }
+    if (!a || !b) { out.push(`${width}px ${s}：${!a ? '基线没有' : '现在没有'}`); continue; }
     for (const k of Object.keys(a)) {
       if (a[k] === b[k]) continue;
-      out.push(`${width}px ${sel}.${k}：${a[k]} → ${b[k]}`);
+      out.push(`${width}px ${s}.${k}：${a[k]} → ${b[k]}`);
     }
   }
   return out;

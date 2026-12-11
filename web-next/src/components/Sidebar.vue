@@ -101,6 +101,19 @@ function init() {
   }
   inited = true
   view.value = settings.chanView === 'grid' ? 'grid' : 'list'
+  /* 侧栏宽度只**读**一次：真正的落地是 14-shell-mobile.js 的 applyRailState()
+     （它已经写了内联变量），这里同步 ref 只是让 title 文案与「双击复位」的基准对得上。
+     刻意不在这里写变量 —— 两处都写就会在启动时多一次无谓的重排。 */
+  railW.value = clampW(settings.railWidth)
+  /* 设置面板里也能改密度（它自己那组 seg('setDensity')）。订阅一下，否则面板切完
+     侧栏那两个按钮还亮着旧的 —— 同一个设置项两个入口，状态必须同源。 */
+  if (typeof bus === 'object' && bus && typeof EV === 'object' && EV.settingsChanged) {
+    offSettings = bus.on(EV.settingsChanged, () => {
+      railW.value = clampW(settings.railWidth)     // 宽度同理（设置面板也能改它）
+      readTheme()                                 // 外观点了「跟随系统」也要跟上
+    })
+  }
+  readTheme()
   off = onSideRender(() => refresh())
   refresh()
   if (typeof startProgTicker === 'function') startProgTicker()   // 30s 一轮刷新「正在播」
@@ -123,6 +136,47 @@ function setView(v) {
   if (typeof saveSettings === 'function') saveSettings({ chanView: v });
 }
 
+/* 列表密度（2026-12-12 二改）。和 setView 同构：本地 ref 负责「哪个按钮亮」，
+   真正的状态由 saveSettings → settingsChanged → 17-settings-ui 的 applySettings() 落。
+   ⚠️ 这里**不碰 document.body.classList**：applySettings 已经在做，
+   两处都写迟早会出现「按钮亮着但行高没变」。 */
+const density = ref('normal')
+function setDensity(v) {
+  if (density.value === v) return;
+  density.value = v;
+  if (typeof saveSettings === 'function') saveSettings({ density: v });
+}
+let offSettings = null
+
+/* ── 侧栏头顶那排：抽屉开关 + 外观切换（2026-12-12 五改）───────────────────
+ * 用户原话：「把边栏管理快捷图标，放到边栏左侧，并在旁边加上一个浅色/深色的调节图标」。
+ * 抽屉键从顶栏左上角搬进来，位置从「顶栏 18px 处」变成「侧栏 76px 处」
+ * （让开 macOS 红绿灯；网页端没有红绿灯，回到 12px，见 theme.css 的 .rail-head）。
+ *
+ * ⚠️ 收起后本组件整块 display:none，这颗键也就跟着没了 —— 所以顶栏里留了
+ * **回程键 #railExpand**（TopBar.vue），两个节点绑同一个动作。
+ *
+ * 外观键的真相只有一处：`document.documentElement.dataset.theme`
+ * （17-settings-ui 的 applySettings() 写它，`system` 在那里已经解析成 light / dark）。
+ * 所以这里**不读** settings.theme —— 存 'system' 时它不是外观，读了图标会显示反的。
+ *
+ * 订阅用 MutationObserver 而不是 settingsChanged：改外观有四个入口
+ * （这颗键、设置面板的 seg('setTheme')、原生菜单快捷键、系统外观变化时 applySettings
+ * 自己重跑），只有前三个会发 settingsChanged。盯住那个属性，四种路径一起覆盖，
+ * 也不会出现「两处各记一份状态」这种迟早不一致的写法。 */
+const themeNow = ref('light')
+function readTheme() {
+  const t = document.documentElement.dataset.theme
+  themeNow.value = t === 'dark' ? 'dark' : 'light'
+}
+/* 图标画的是**点下去会变成什么**（浅色时显示月亮 = 去深色），title 同步说明。 */
+const themeTip = computed(() => (themeNow.value === 'dark' ? '切换到浅色外观' : '切换到深色外观'))
+function toggleTheme() {
+  if (typeof saveSettings !== 'function') return
+  saveSettings({ theme: themeNow.value === 'dark' ? 'light' : 'dark' })
+}
+let themeMo = null
+
 function onSel(e) {
   pickCat(e.target.value);
 }
@@ -131,19 +185,93 @@ function star(row) {
   toggleFav(row.cat, row.name);
 }
 
+/* 节目指南：85-epggrid.js 的 openEpgGrid()。bundle 排在所有 js/ 之前，
+   首帧它还不存在 —— 用 typeof 兜一层，别让一次误点抛 ReferenceError。 */
+function openGuide() {
+  if (typeof openEpgGrid === 'function') openEpgGrid();
+}
+
 function play(row) {
   playChannel(row.ch, row.src);
 }
 
 onMounted(() => {
   init();   // 顺序变了（bundle 挪到 31 之后）就地初始化；没就绪则由 init 自己排重试
+  /* 外观键的图标跟着 data-theme 走（四个入口都改这一个属性，见上面那段注释）。
+     init() 里已经读过一次；这里挂观察者补「读完之后又被改」的那些路径。 */
+  if (typeof MutationObserver === 'function') {
+    themeMo = new MutationObserver(readTheme);
+    themeMo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
   // load 是确定性信号：所有经典脚本都执行完了。只挂一次，且已就绪时不必挂
   if (!inited && document.readyState !== 'complete') {
     window.addEventListener('load', init, { once: true });
   }
 })
 
-onUnmounted(() => { if (off) off(); })
+onUnmounted(() => {
+  if (off) off();
+  if (offSettings) offSettings();
+  if (themeMo) { themeMo.disconnect(); themeMo = null; }
+})
+
+/* ── 侧栏宽度拖拽（2026-12-12 四改）────────────────────────────────────────
+ * 拖的是 CSS 变量 `--rail-w` —— theme.css 里**唯一的宽度源**：侧栏自己、.topbar 的
+ * margin-left、.layout 的 margin-left 全读它。所以一次写变量，画面 / 顶栏 / 内容区
+ * 三处同时跟手，不需要在 JS 里改任何布局属性（改了就是第二个宽度真相）。
+ *
+ * 落盘分两段：拖动中只写内联变量（每帧一次，不动 localStorage —— 一次拖动几十帧，
+ * 每帧 saveSettings 会把 localStorage 写爆）；松手才落盘一次。
+ *
+ * ⚠️ 上下限与 14-shell-mobile.js 的 railClamp **必须一致**。分工是：那边在**读**取时
+ * 兜底（手改 localStorage 也拖不出 0 宽），这里在**写**入时收边。两处数值不同 =
+ * 拖到 210 松手、下次启动被弹回 220，看起来像「宽度没记住」。 */
+const RAIL_MIN = 220
+const RAIL_MAX = 460
+const RAIL_DEFAULT = 300
+const railW = ref(RAIL_DEFAULT)
+let drag = null
+
+const clampW = (w) => Math.min(RAIL_MAX, Math.max(RAIL_MIN, Math.round(Number(w) || RAIL_DEFAULT)))
+
+function setRailW(w, persist) {
+  railW.value = clampW(w)
+  document.documentElement.style.setProperty('--rail-w', railW.value + 'px')
+  if (persist && typeof saveSettings === 'function') saveSettings({ railWidth: railW.value })
+}
+
+function onResizeStart(e) {
+  if (e.button != null && e.button !== 0) return      // 只认左键（右键拖不调宽）
+  drag = { x: e.clientX, w: railW.value }
+  document.body.classList.add('rail-resizing')        // 拖拽中：全局 col-resize + 禁选中
+  const el = e.currentTarget
+  /* setPointerCapture 是这套手势稳的关键：不捕获的话，指针滑出这 9px 热区（几乎必然，
+     它只有 9px 宽）就收不到 move，侧栏会「拖一下停一下」。捕获之后指针跑到窗口外
+     也仍然归这个元素，直到 pointerup。 */
+  if (el && el.setPointerCapture) el.setPointerCapture(e.pointerId)
+  e.preventDefault()
+}
+
+function onResizeMove(e) {
+  if (!drag) return
+  setRailW(drag.w + (e.clientX - drag.x), false)
+}
+
+function onResizeEnd(e) {
+  if (!drag) return
+  drag = null
+  document.body.classList.remove('rail-resizing')
+  const el = e.currentTarget
+  if (el && el.releasePointerCapture) {
+    try { el.releasePointerCapture(e.pointerId) } catch (_) { /* 已经释放过就算了 */ }
+  }
+  setRailW(railW.value, true)     // 只有松手才落盘
+}
+
+/* 双击复位：拖到 460 之后想回默认宽度，不必精确拖回来 */
+function resetRailW() {
+  setRailW(RAIL_DEFAULT, true)
+}
 
 /* 切台后把当前卡片滚进视野。A 版是每次重画都 scrollIntoView，
    这里加一道「url 变了才滚」的闸，避免搜索/收藏触发重算时列表自己跳。 */
@@ -158,10 +286,49 @@ onUpdated(() => {
 </script>
 
 <template>
-  <div class="rail-title rail-title-sub" id="catTitle">分类</div>
+  <!-- 侧栏头顶那排（2026-12-11 七改，八改挪到右侧）：左边「收起侧栏」，右边「浅色 / 深色」。
+       高度 52 = 顶栏高度 —— 两者顶在同一水平线上，右侧内容区看起来才是一整块。
+       八改：这排改成**靠右对齐**（用户要求「排在边栏顶部右侧」），所以不再需要
+       给 macOS 红绿灯让位（它们在左上角），左边留白归零、右边跟侧栏内衬对齐。 -->
+  <div class="rail-head">
+    <button
+      id="railToggle"
+      class="iconbtn rail-toggle"
+      type="button"
+      title="收起频道列表"
+      aria-label="收起频道列表"
+    ><span class="ri" v-html="ico('panel', 18)"></span></button>
+    <button
+      id="themeToggle"
+      class="iconbtn rail-theme"
+      type="button"
+      :title="themeTip"
+      :aria-label="themeTip"
+      @click="toggleTheme"
+    ><span class="ri" v-html="ico(themeNow === 'dark' ? 'sun' : 'moon', 18)"></span></button>
+    <!-- 提醒（2026-12-12 十改）：预约 + 录制任务从设置面板搬到这儿。
+         为什么放在侧栏头顶而不是顶栏：它们是「状态」，需要随时一眼看到有没有事；
+         设置是「配置」，进去一次改完就走。两类东西不该住同一处。
+         ⚠️ 红点 (#notifyBadge) 的 hidden 由 60-rec.js / 62-book.js 直接翻转 ——
+         数据在它们手上（任务列表 + 预约数组），Vue 侧再订阅一遍就是两份真相。
+         所以这里**不绑响应式**，只给一个空壳节点。 -->
+    <button
+      id="notifyBtn"
+      class="iconbtn rail-notify"
+      type="button"
+      title="提醒：预约与录制任务"
+      aria-label="提醒"
+    ><span class="ri" v-html="ico('bell', 18)"></span><span class="dot-badge" id="notifyBadge" hidden></span></button>
+  </div>
+
+  <!-- 「分类」标题已删（2026-12-12 用户要求）：下面这排快捷图标 + 分类下拉本身就是分类区，
+       再压一行「分类」等于给已经说清楚的东西加标题，白占 33px。
+       **节点保留成空壳**：20-pwa-boot.js 会 $('catTitle') 取它（那一行已同步改成不再写文字），
+       删掉节点就是静默死键。 -->
+  <div class="cat-title-gone" id="catTitle" aria-hidden="true"></div>
 
   <nav class="groups" id="groups">
-    <!-- ① 两个快捷图标（收藏 / 最近观看）：不带文字标签，只留图标 + 条数。
+    <!-- ① 快捷图标（收藏 / 最近观看 / 节目指南）：不带文字标签，只留图标 + 条数。
          可访问名走 aria-label，`:aria-pressed` 让读屏知道当前在不在这一档。 -->
     <div class="quick-row">
       <button
@@ -173,12 +340,25 @@ onUpdated(() => {
         :aria-label="q.label"
         :aria-pressed="q.on ? 'true' : 'false'"
         @click="toggleQuick(q)"
-      ><span class="qi" v-html="ico(q.ico, 17)"></span><span class="qn">{{ q.n }}</span></button>
+      ><span class="qi" v-html="ico(q.ico, 20)"></span><span class="qn">{{ q.n }}</span></button>
+      <!-- 节目指南（2026-12-12 用户要求）：放在「最近观看」右边，打开时间轴抽屉。
+           **刻意不进 railParts()**：那个数组同时喂给下面 <select> 的选项，混一项非分类进去，
+           下拉里就会多出一个「节目指南 · 0」的假分类，点中后列表还不知道该显示什么。 -->
+      <button
+        class="qbtn"
+        type="button"
+        data-guide="1"
+        title="节目指南"
+        aria-label="节目指南"
+        @click="openGuide"
+      ><span class="qi" v-html="ico('calGrid', 20)"></span></button>
     </div>
 
     <!-- ② 分类下拉 + ③ 视图切换。
          下拉里 7 个分类（含 收藏 / 最近观看 / 全部频道）挤在 34px 高的一行里，
-         侧栏最窄 224px 也放得下三个字的标签；快捷图标点下去，这里的选中项跟着走。 -->
+         侧栏最窄 236px 也放得下三个字的标签；快捷图标点下去，这里的选中项跟着走。
+         ③ 的两个按钮 2026-12-12 收成一个「联体」分段控件（同一圈边框、中间一条 1px
+         分隔线）：它们互斥，分成两个独立方块会让人以为是两次独立操作。 -->
     <div class="cat-row">
       <div class="sel-wrap">
         <select
@@ -203,7 +383,7 @@ onUpdated(() => {
           aria-label="列表显示"
           :aria-pressed="view === 'list' ? 'true' : 'false'"
           @click="setView('list')"
-        ><span v-html="ico('list', 16)"></span></button>
+        ><span v-html="ico('list', 17)"></span></button>
         <button
           class="vbtn"
           :class="{ on: view === 'grid' }"
@@ -211,12 +391,70 @@ onUpdated(() => {
           aria-label="网格显示"
           :aria-pressed="view === 'grid' ? 'true' : 'false'"
           @click="setView('grid')"
-        ><span v-html="ico('grid', 16)"></span></button>
+        ><span v-html="ico('grid', 17)"></span></button>
       </div>
     </div>
   </nav>
 
-  <div class="rail-title rail-title-sub">频道</div>
+  <!-- 频道区行头（2026-12-12 二改）：左边「频道」两字 11 → 13px，右边是宽松 / 紧凑的
+       分段控件。密度不是新概念 —— settings.density 早就存在（设置面板里那组
+       seg('setDensity')），17-settings-ui 据此往 body 挂 .compact，只是从来没有
+       伸手可达的入口。这里补上，且**只转发状态**：真正的落盘与 body 类在
+       applySettings() 里，别在这儿再 toggle 一次（两处都改，迟早不同步）。 -->
+  <div class="rail-title rail-title-sub">
+    <!-- 左组：标题 + 更新键 + 状态字。三样必须挨在一起（用户要求「更新图标放在『频道』
+         两个字后面」），而右侧密度组要贴右缘 —— 于是分成两组、靠 space-between 分掉余量。
+         ⚠️ 别改用 `margin-left:auto` 推密度组：那会解析出一段算出来的 px（300 宽时 133px），
+         视觉体检 M2「间距只看偶数步长」会把它当作者写的间距。也别给密度组 `flex:1`：
+         它自己有 1px 边框，撑开就是一条拉满整行的胶囊（实测 58 → 191px）。 -->
+    <span class="rt-lead">
+    <span class="rt-txt">频道</span>
+    <!-- 更新键（2026-12-12 十改）：从页脚搬到「频道」二字右边。
+         ① 它作用的对象就是下面这个列表，放区块标题旁是标准做法；
+         ② 24px 而不是 32px —— 与右侧「宽松 / 紧凑」同族（对列表的操作），
+            32 是应用级工具键（头顶那排、页脚那排）的尺寸，两级别混。
+         ③ #updStatus 跟着搬：原先在页脚，进度文字离按钮十万八千里。
+         hidden 由 35-source-panel-ui 的 setupUpdateButton 控制（没有远程源时藏起来）。 -->
+    <button
+      id="updSourcesBtn"
+      class="upd-btn"
+      type="button"
+      title="更新频道源（实测筛选后保存）"
+      aria-label="更新频道源"
+    ><span class="ri" v-html="ico('refresh', 15)"></span></button>
+    <span class="upd-status" id="updStatus" v-once></span>
+    </span>
+  </div>
+
+  <!-- 搜索框（2026-12-12 十改：从顶栏搬进侧栏，放在「频道」行头下方）。
+       搬家的理由：它过滤的**就是下面这个列表**，放在列表正上方才叫「就地过滤」；
+       在顶栏时它离列表隔着一整个画面区，视觉上像全局搜索。
+       ⚠️ id #q 必须原样保留 —— 50-bindings.js 的 bindAll() 顶层就 $('q')，
+       取不到会在第一行抛错、boot() 整个不执行（页面空白）。
+       ⚠️ 自带焦点态（不是品牌焦点环）：focus-ring.js 的 SELF_STYLED 里点了它，
+       输入框要显自己的边框高亮，套 2px 品牌环会像个按钮。 -->
+  <div class="rail-search-row">
+    <div class="rail-search" role="search">
+      <span class="rs-ico" v-html="ico('search', 15)"></span>
+      <input id="q" aria-label="搜索频道或节目" class="rail-search-input" type="search"
+             placeholder="搜索频道或节目" autocomplete="off">
+    </div>
+    <!-- AI 节目管家（2026-12-12 十四改：从页脚搬到搜索框右侧；2026-12-13 十七改：图标换成星芒）。
+         ① 为什么跟着搜索框：它是「找台」的第二种方式 —— 搜是精确匹配，AI 是「说一句要什么」，
+            两个入口讲的是同一件事，挨着放比埋在页脚角落好找；
+         ② 图标：先是机器人、再是「AI」两个字母、现在是双星（用户从 50 个变体里挑的 07 号）。
+            字母可说清语义，但塞进 36px 方键后横向被拉满、笔画粗细不均，与其他描边图标不同族；
+            星芒是现在最通行的 AI/生成标记。路径在 00-core 的 ICON_PATHS.ai，注释里有半径上限。
+         ③ hidden 初值必须留 —— 70-epg-ai 的 setupAI 在 AI_SUPPORT 为真时摘掉它，
+            否则浏览器端会露出一个点不动的死键。 -->
+    <button
+      id="aiBtn"
+      class="iconbtn rs-ai"
+      hidden
+      title="AI 节目管家：对话推荐 + 一句话建录制"
+      aria-label="AI 节目管家"
+    ><span class="ri" v-html="ico('ai', 18)"></span></button>
+  </div>
 
   <div class="chans" id="list" :class="{ 'grid-mode': view === 'grid' }">
     <button
@@ -229,25 +467,26 @@ onUpdated(() => {
       <ChanLogo :logo="r.logo" :fallback="r.fallback" />
       <div class="col">
         <div class="nm">{{ r.name }}</div>
-        <!-- 「直播」胶囊（2026-12-11）：原来是 .chan.on::after，绝对定位挂在卡片上边框外侧
-             （top:-8px），于是第一张卡的胶囊挤进了上方「频道」标题的底部，还盖住自己那条
-             1px 上边框。挪进卡片内以后有两个候选位：名字行右侧 / 分组行右侧。
-             选后者是因为侧栏最窄只有 224px（卡片 199px），名字行放下胶囊后 "CCTV1综合"
-             会被截成 "CCTV1…" —— 一列里只有正在播的那张卡名字变短，看着像数据出错。
-             分组行（如「央视频」）本来就短，胶囊放这儿不动名字，读起来也顺：央视频 · 直播。
-             网格形态放不下胶囊（96px 宽的卡片减掉内边距只剩 80px，两字胶囊 36px，
-             名字就没地方了），那里改由卡片左上角一枚 6px 圆点表示在播，见 theme.css。 -->
         <div class="meta-row">
           <div class="meta">{{ view === 'grid' ? r.cat : r.meta }}</div>
-          <span v-if="r.playing && view !== 'grid'" class="live-chip">直播</span>
         </div>
         <div v-show="r.pct !== null" class="prog">
           <div class="prog-fill" :style="{ width: (r.pct || 0) + '%' }"></div>
         </div>
       </div>
-      <!-- 收藏星（2026-12-11）：原来是字符 ★/☆。两者在不同平台字重不同，
-           实心/空心切换时还会横向跳 1px（★ 与 ☆ 字形宽度不等）；改成同一路径
-           只切 fill，尺寸固定 14px。 -->
+      <!-- 「直播」角标（2026-12-12 二改：贴卡片转角，不再是浮在卡上的胶囊）：
+           现在是 .chan 的直接子节点 + 绝对定位，不参与 .col 的排版 —— 所以它压不到台名，
+           也不会把分组行挤短。贴转角的做法与「为什么只圆两个角」写在 theme.css 的
+           .live-chip 上方。文档顺序留在收藏星**前面**：读屏先读「直播」再读「收藏」，
+           与视觉上的上下关系一致（角标贴顶、星贴底）。
+           网格形态仍隐藏（96px 宽的格子没地方放），在播状态改由左侧 2px 竖条表示。
+           2026-12-13 十五改：文字「直播」→「Live」（用户点名要的）。宽度几乎不变
+           （2 个汉字 24px ≈ 4 个拉丁字母 24px，12px 字号下同一量级），所以贴转角的
+           几何断言不用改；角标的可读性靠 .live-chip 的 600 字重与品牌底色，不靠字形。 -->
+      <span v-if="r.playing && view !== 'grid'" class="live-chip">Live</span>
+      <!-- 收藏星（2026-12-11 从字符 ★/☆ 改 SVG；16px → 13px 是用户看完成品要求的「变小一点」）：
+           同一路径只切 fill，实心/空心切换不横向跳。它是**状态标记**不是主动作，
+           所以图形小于容器，留出的 2.5px 是误触缓冲。 -->
       <span
         class="fav"
         :class="{ on: r.fav }"
@@ -255,27 +494,58 @@ onUpdated(() => {
         :aria-label="r.fav ? '取消收藏' : '收藏'"
         role="button"
         @click.stop="star(r)"
-      ><svg class="ico" width="14" height="14" viewBox="0 0 24 24" :fill="r.fav ? 'currentColor' : 'none'"
+      ><svg class="ico" width="13" height="13" viewBox="0 0 24 24" :fill="r.fav ? 'currentColor' : 'none'"
              stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"
-      ><path d="M12 3.9l2.55 5.3 5.7.8-4.15 4.05 1 5.65L12 16.9l-5.1 2.8 1-5.65L3.75 10l5.7-.8z"/></svg></span>
+      ><path d="M12 3.6 14.17 9.21 20.18 9.54 15.52 13.34 17.06 19.15 12 15.9 6.94 19.15 8.48 13.34 3.82 9.54 9.83 9.21z"/></svg></span>
     </button>
   </div>
 
   <!-- 页脚：v-once 的三块由旧代码直写（35-source-panel-ui 写 #updStatus、
        17-settings-ui 给两个按钮挂监听），Vue 只管 #count 这一处文案。 -->
   <div class="rail-foot">
-    <div class="upd-status" id="updStatus" v-once></div>
     <div class="foot-row">
       <img v-once class="brand-logo" :src="brandIcon" alt="开台直播" title="开台直播 · 网络电视">
-      <div class="count" id="count">{{ list.countText }}</div>
-      <div class="foot-btns" v-once>
-        <button id="updSourcesBtn" class="iconbtn" title="更新源（实测筛选后保存）" aria-label="更新源">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      <div class="count" id="count" :title="list.countText">{{ list.countText }}</div>
+      <!-- ⚠️ 这里**不能加 v-once**（2026-12-12 十改）：本 bundle 排在 js/00-core.js
+           之前，首帧渲染时全局 icon() 还不存在，ico() 只能返回空串；制服的办法是
+           init() 就绪后 refresh() 触发的那次重绘把图标补上。`v-once` 会让这次重绘失效，
+           于是 AI 与设置两颗键永远是两个空方块（不报错、hover 有效、点了也有效）。
+           加 v-once 的理由本来也不成立：旧代码只给这两颗键**挂监听**，从不往里写内容，
+           而 Vue 重绘同一个 vnode 形状时是就地 patch，元素节点与监听都还在。 -->
+      <div class="foot-btns">
+        <!-- 页脚现在只剩两颗（2026-12-12 十四改：AI 键搬到搜索框右侧）：
+             一起看 + 设置。留一行注释是防止后来者以为「页脚少了一颗」是漏写。 -->
+        <!-- 一起看（2026-12-12 十三改：从顶栏右端搬到 AI 管家右边）。
+             顶栏删掉节目指南那颗键以后，右端只剩它一颗、孤零零贴在窗口边上；
+             既然 AI 与设置已经是「全局工具」排，一起看也是同一类东西，并进来更整齐。
+             id 不变 —— 80-watch 的 $('watchBtn') 与 watch-pair/audio 冒烟都按这个 id 点。
+             ⚠️ 页脚这一排不能加 v-once：bundle 排在所有 js/ 之前，首帧 icon() 还不存在，
+             v-once 会把空字符串永久固化 → 按钮变成空方块（不报错，stage.js 才抓得到）。 -->
+        <button id="watchBtn" class="iconbtn" title="一起看：语音房间，房主切台全员跟随" aria-label="一起看">
+          <span v-html="ico('users', 18)"></span>
         </button>
         <button id="settingsBtn" class="iconbtn" title="设置" aria-label="设置">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span v-html="ico('gear', 18)"></span>
         </button>
       </div>
     </div>
   </div>
+  <!-- 宽度拖拽条（2026-12-12 四改）：绝对定位贴在侧栏右缘，9px 热区里只画 1px 线，
+       平时透明、悬停/拖拽时变品牌色。感受上像「隐形的边」，不像一条滚动条。
+       role=separator + aria-orientation 是这类控件的无障碍口径（读屏会报「分隔条」）。
+       窄屏（<=640px）由 theme.css 的 .rail-resizer{display:none} 干掉 —— 那一档侧栏
+       已经回到普通流、宽度 100%，没有可拖的余地。 -->
+  <div
+    class="rail-resizer"
+    id="railResizer"
+    role="separator"
+    aria-orientation="vertical"
+    aria-label="调整侧栏宽度"
+    :title="`拖动调整宽度（双击复位为 ${RAIL_DEFAULT}px）`"
+    @pointerdown="onResizeStart"
+    @pointermove="onResizeMove"
+    @pointerup="onResizeEnd"
+    @pointercancel="onResizeEnd"
+    @dblclick="resetRailW"
+  ></div>
 </template>

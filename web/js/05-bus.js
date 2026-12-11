@@ -70,6 +70,7 @@ const EV = {
   playbackFailed: 'playback:failed',   // 拉流失败（{detail}）
   firstFrame: 'play:firstframe',       // 原生首帧渲染完成 → 控制条开始淡出倒计时（10 只报事实，50 订阅）
   sourcesReloaded: 'sources:reloaded', // 清单重载完成（{reason}）→ 界面重画分类/频道/源列表
+  epgUpdated: 'epg:updated',           // 节目单拉到/刷新完 → 信息条节目名、EPG 面板重算
   prefsChanged: 'prefs:changed',       // 收藏或历史变化（{from}）→ 界面重画分类/频道
   settingsChanged: 'settings:changed', // 设置项变化（patch）→ 启动/界面层应用主题·画质·菜单勾选
   uiToast: 'ui:toast',                 // 下层请求一条轻提示（{text}）
@@ -77,6 +78,14 @@ const EV = {
                                        // 2026-12-09：计数行归 Vue 渲染后，直写 textContent 会被下一次 patch 覆盖，
                                        // 改成广播事实、由 31-sources-ui 记下来交给模型
   drawerClosed: 'ui:drawerClosed',     // 任一抽屉收起（抽屉 id）；原「恢复画面覆盖层」订阅已退役
+  /* 打开提醒面板（2026-12-12 十改）。原先是 recScrim / bookScrim 两个抽屉各开各的，
+     现在合并成一个「预约 + 录制」的分段面板，打开时带上是哪一段。 */
+  notifyOpened: 'ui:notifyOpened',     // 提醒面板打开（pane: 'book' | 'rec'）
+  /* 设置面板换分类（2026-12-13 十五改）。存在的唯一理由：预约页里那条甘特由
+     62-book 的 renderBookList() 画，而它只在本域需要时重画（30 秒 tick / 数据变 /
+     浮层打开）。不在这儿补一刀，切到预约页看到的是「上次画完就再没动过」的时间线。
+     广播事实而不是直接调 renderBookList —— 17-settings-ui 不认识预约域。 */
+  settingsTabChanged: 'ui:settingsTabChanged',   // 设置面板切换分类（stab 名）
   recTasksChanged: 'rec:tasksChanged', // 录制任务/定时规则有变（增删改、tick 派发后）→ 录制抽屉重画
   bookChanged: 'book:changed',         // 预约有变（弹层里删掉一条）→ 预约列表重画
 };

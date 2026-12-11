@@ -193,23 +193,29 @@ function setupUpdateButton() {
 
   const run = async (ev) => {
     const btnEl = ev && ev.currentTarget;
-    if (btnEl) btnEl.disabled = true;
-    if (!remote.length) { st.textContent = '没有可更新的远程源'; if (btnEl) btnEl.disabled = false; return; }
-    const started = Date.now();
+    if (btnEl) { btnEl.disabled = true; btnEl.classList.add('spin'); }
     try {
-      await (nativeBridge ? runUpdate(remote, st) : runUpdateWeb(remote, st));
-      st.textContent += ' · 用时 ' + Math.round((Date.now() - started) / 1000) + ' 秒';
-      // 清单文件被覆盖了，聚合结果整份作废——原先走 selectSource 只重读当前源，
-      // 而列表早就不看 state.channels 了，结果是「更新成功但界面还是旧频道」
-      await refreshAfterSourceChange();
-    } catch (e) {
-      st.textContent = '更新失败：' + ((e && e.message) || e);
-      // 契约 §6：界面文案给用户看，jslog 给排查用——静默失败时这是唯一线索
+      if (!remote.length) { st.textContent = '没有可更新的远程源'; return; }
+      const started = Date.now();
       try {
-        if (nativeBridge) nativeBridge.postMessage({ action: 'jslog', msg: 'setupUpdateButton: ' + ((e && e.message) || e) });
-      } catch (_) {}
+        await (nativeBridge ? runUpdate(remote, st) : runUpdateWeb(remote, st));
+        st.textContent += ' · 用时 ' + Math.round((Date.now() - started) / 1000) + ' 秒';
+        // 清单文件被覆盖了，聚合结果整份作废——原先走 selectSource 只重读当前源，
+        // 而列表早就不看 state.channels 了，结果是「更新成功但界面还是旧频道」
+        await refreshAfterSourceChange();
+      } catch (e) {
+        st.textContent = '更新失败：' + ((e && e.message) || e);
+        // 契约 §6：界面文案给用户看，jslog 给排查用——静默失败时这是唯一线索
+        try {
+          if (nativeBridge) nativeBridge.postMessage({ action: 'jslog', msg: 'setupUpdateButton: ' + ((e && e.message) || e) });
+        } catch (_) {}
+      }
+    } finally {
+      /* finally 而不是每条 return 前各收一次（2026-12-12 十改）：这颗键从页脚搬到
+         「频道」行头后只剩图标，转圈成了唯一的「我点到了」反馈 —— 漏收一次的后果
+         是图标永远在转，比没有转圈更糟。 */
+      if (btnEl) { btnEl.disabled = false; btnEl.classList.remove('spin'); }
     }
-    if (btnEl) btnEl.disabled = false;
   };
 
   // macOS App：设置面板触发用的隐藏按钮（原生桥 download/save 链路）
@@ -233,9 +239,14 @@ async function setupExternalButton() {
     }
     btn.hidden = false;
     btn.disabled = true;
-    btn.textContent = '用 ' + externalPlayers[0] + ' 打开';
+    /* 2026-12-12：这个按钮从「文字键」改成图标键，所以**不能**再写 textContent ——
+       一次写入就把模板里的 <svg> 冲掉，按钮变成一个什么都没有的空方块。
+       名字改走 title / aria-label（原来的 title 里已经有播放器名单，这里把
+       「用 X 打开」这层动作补在最前面，读屏才听得出是干什么的）。 */
     btn.title =
-      '检测到：' + externalPlayers.join(' / ') + '。点一下把这个直链交给它播放，流量走你本机。';
+      '用 ' + externalPlayers[0] + ' 打开（检测到：' + externalPlayers.join(' / ') +
+      '）。点一下把这个直链交给它播放，流量走你本机。';
+    btn.setAttribute('aria-label', '用 ' + externalPlayers[0] + ' 打开');
 
     btn.addEventListener('click', async () => {
       const ch = state.current;

@@ -43,27 +43,49 @@
   <!-- 频道名角标：全屏时 nowbar 隐藏，频道名改显示在画面右上角（与 #now 同源，见 40-playback） -->
   <div class="screen-chip" id="screenChip" hidden></div>
   <!-- 画面内控制条（通用播放器做法）：暂停/音量/重试/画质/画中画/全屏集成到画面底部。
-       按钮 id 与原先完全一致，50-bindings 的绑定不用改；自动隐藏逻辑见 pbWake。 -->
+       按钮 id 与原先完全一致，50-bindings 的绑定不用改；自动隐藏逻辑见 pbWake。
+       2026-12-12 五改（用户：「播放区这边也改造下，去掉文字，更换大一点的图标」）：
+       五个按钮**全部只留图标**，统一 18px。
+       2026-12-12 六改（用户：「可以模仿播放软件的标准图标吗？现在的太丑了，还加了个框，更丑了」）：
+       上一版只去掉了文字，按钮还是 `.ctl` 的方框（1px 边框 + 面板底 + 阴影），
+       五个框并排贴在画面上 = 一条工具栏，比带文字更难看。这一版按标准播放器重做：
+         · **裸图标**：没有边框、没有底色、没有阴影，只有图形本身；
+         · **36×36 的点击区 + 20px 的图形**，悬停时出现一个圆形半透明高亮；
+         · 图形换成标准媒体字形 —— 暂停是**实心双竖条**、播放是**实心三角**、
+           重试是环形箭头、画质是调节滑杆、画中画/全屏是标准 4 角与内嵌小窗。
+       实心而不是描边：20px 下 1.8 描边的细节会糊成一团，标准播放器（YouTube / IINA /
+       QuickTime）在两个传输键上都是实心块。 -->
   <div class="playbar" id="playbar">
-    <button id="pause" class="ctl" disabled>
-      <span class="ctl-ico"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9.5 5.5v13M14.5 5.5v13"/></svg></span><span class="ctl-label">暂停</span>
+    <button id="pause" class="ctl" disabled title="暂停 / 继续（空格）" aria-label="暂停">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5" width="3.8" height="14" rx="1.7" fill="currentColor"/><rect x="13.2" y="5" width="3.8" height="14" rx="1.7" fill="currentColor"/></svg>
     </button>
     <div class="volwrap" id="volwrap">
       <span id="volico" role="button" tabindex="0" title="静音（M）" aria-label="静音"></span>
       <input id="vol" type="range" min="0" max="100" value="100" aria-label="音量">
     </div>
     <span class="pb-flex"></span>
-    <button id="retry" class="ctl" title="重试当前频道">
-      <span class="ctl-ico"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.75 12a7.75 7.75 0 1 1-2.55-5.75"/><path d="M19.75 4.5v5.25H14.5"/></svg></span><span class="ctl-label">重试</span>
+    <button id="retry" class="ctl" title="重试当前频道" aria-label="重试">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.4 12a7.4 7.4 0 1 1-2.17-5.23"/><path d="M19.4 4.4v5.2h-5.2"/></svg>
     </button>
-    <button id="hqBtn" class="ctl" title="画质增强：关 → 标准 → 锐化（点击切换）">
-      <span class="ctl-ico"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5c.7 3.9 2.6 5.8 6.5 6.5-3.9.7-5.8 2.6-6.5 6.5-.7-3.9-2.6-5.8-6.5-6.5 3.9-.7 5.8-2.6 6.5-6.5z"/><path d="M17.5 16.5c.3 1.7 1.1 2.5 2.75 2.75-1.65.35-2.45 1.15-2.75 2.75-.3-1.6-1.1-2.4-2.75-2.75 1.65-.25 2.45-1.05 2.75-2.75z"/></svg></span><span class="ctl-label" id="hqLabel">画质</span>
+    <button id="hqBtn" class="ctl" title="画质增强：关 → 标准 → 锐化（点击切换）" aria-label="画质增强" aria-pressed="false">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3.6 8h6.6M14.4 8h6M3.6 16h8.4M17.4 16h3"/><circle cx="12" cy="8" r="2.3" fill="currentColor" stroke="none"/><circle cx="15" cy="16" r="2.3" fill="currentColor" stroke="none"/></svg>
     </button>
-    <button id="pipBtn" class="ctl" title="画中画：悬浮小窗边看边干活（⇧⌘P）">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+    <button id="pipBtn" class="ctl" title="画中画：悬浮小窗边看边干活（⇧⌘P）" aria-label="画中画">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.6" y="4.4" width="18.8" height="15.2" rx="2.6"/><rect x="12" y="12" width="7" height="5" rx="1.2" fill="currentColor" stroke="none"/></svg>
     </button>
-    <button id="fullscreen" class="ctl" title="全屏 / 退出全屏（F）">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+    <button id="fullscreen" class="ctl" title="全屏 / 退出全屏（F）" aria-label="全屏">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3.6H5.4a1.8 1.8 0 0 0-1.8 1.8V9"/><path d="M15 3.6h3.6a1.8 1.8 0 0 1 1.8 1.8V9"/><path d="M20.4 15v3.6a1.8 1.8 0 0 1-1.8 1.8H15"/><path d="M3.6 15v3.6a1.8 1.8 0 0 0 1.8 1.8H9"/></svg>
     </button>
   </div>
+  <!-- 流信息（2026-12-12）：画面右上角一枚图标，点开就是「这条流在放什么」的清单
+       （源 / 协议 / 内核 / 画面 / 缓冲 / 中继 / 地址）。
+       放在最后两个子节点，是为了让上面那 8 个既有节点的**顺序与数量**在快照里保持可读；
+       面板本身仍是全静态空壳，内容由 50-bindings 在打开那一刻填一次（缓冲这类值每秒都变，
+       挂响应式只会不断重画整棵子树，而这棵子树被旧代码按 id 抓着）。
+       按钮与面板必须能被 #screen 的 click 处理器排除，否则点它 = 点画面 = 暂停。 -->
+  <button id="streamInfoBtn" class="stream-info-btn" type="button"
+    title="正在播放的流信息" aria-label="流信息" aria-expanded="false" aria-controls="streamInfoPop">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.9" r="1.05" fill="currentColor" stroke="none"/></svg>
+  </button>
+  <div class="stream-info" id="streamInfoPop" role="dialog" aria-label="正在播放的流信息" hidden></div>
 </template>

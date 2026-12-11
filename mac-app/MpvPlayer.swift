@@ -45,11 +45,19 @@ final class MpvPlayerView: NSView {
     var onFailed: ((String) -> Void)?
     /// 正常播完 / 被停止
     var onEnded: (() -> Void)?
+    /// 画面参数就绪 / 变化：一次给出「这条流在放什么」的结构化描述
+    /// （宽 高 编码 帧率 码率）。mpv 走原生层渲染，#video 的 videoWidth 永远是 0，
+    /// 网页侧读不到任何画面信息 —— 这是把读数送回网页的唯一通道。
+    var onMediaInfo: (([String: Any]) -> Void)?
 
     // MARK: 内部状态
 
     private var mpv: OpaquePointer?
     private var rctx: OpaquePointer?
+    /// 已上报过的画面尺寸（去重用，见 reportMediaInfo）。换台不必手动清 —
+    /// 新流的分辨率几乎不可能与旧流完全相同，真的相同也就少报一次，无害。
+    private var lastReportedW: Int64 = 0
+    private var lastReportedH: Int64 = 0
 
     // GPU 渲染资源：离屏 context + FBO。nil 说明回退到了软件渲染。
     private var glCtx: NSOpenGLContext?
@@ -150,6 +158,10 @@ final class MpvPlayerView: NSView {
             return
         }
         mpv_request_log_messages(h, "warn")
+        // 订阅画面尺寸（2026-12-12）：mpv 要拿到 SPS/PMT 才知道分辨率，所以首次有效值
+        // 一定晚于加载命令。只订阅 width —— height 必然同时变，一次事件里把两个值一起读，
+        // 省一半回调。id 用 1（userdata，本类只订阅这一个属性）。
+        mpv_observe_property(h, 1, "width", MPV_FORMAT_INT64)
         // 自检用：初始化后用 setProperty（与前端按钮 setopt 同一条路径）设档位，
         // 用来验证「运行时切档」是否真的让 GPU renderer 重读参数。
         if let hq = ProcessInfo.processInfo.environment["IPTV_HQ_RUNTIME"], !hq.isEmpty {
@@ -330,6 +342,61 @@ final class MpvPlayerView: NSView {
         }
     }
 
+    // MARK: 画面参数上报
+
+    /// 读一个 int64 属性；读不到返回 nil（不是 0 —— 0 会被当成合法尺寸）
+    private func propInt(_ name: String) -> Int64? {
+        guard let h = mpv else { return nil }
+        var v: Int64 = 0
+        return mpv_get_property(h, name, MPV_FORMAT_INT64, &v) >= 0 ? v : nil
+    }
+
+    private func propDouble(_ name: String) -> Double? {
+        guard let h = mpv else { return nil }
+        var v: Double = 0
+        return mpv_get_property(h, name, MPV_FORMAT_DOUBLE, &v) >= 0 ? v : nil
+    }
+
+    private func propString(_ name: String) -> String? {
+        guard let h = mpv, let c = mpv_get_property_string(h, name) else { return nil }
+        defer { mpv_free(c) }
+        let s = String(cString: c)
+        return s.isEmpty ? nil : s
+    }
+
+    /// 把「这条流在放什么」报给网页：宽高 + 编码 + 帧率 + 码率。
+    ///
+    /// 为什么必须由原生侧做：mpv 用 libmpv 渲染到自己的图层，`#video` 元素是空的，
+    /// 网页的 `videoWidth` 恒为 0 —— 流信息面板里「画面」那一行只能写「读不到」。
+    /// 用户点开面板就是想看这个（2026-12-12 反馈），所以从 mpv 读出来送过去。
+    ///
+    /// 只在**尺寸真的变了**的时候报：width 属性在 seek / 换台 / 广告切换时都会触发，
+    /// 每次都 evaluateJavaScript 会把主线程刷成流水账。
+    private func reportMediaInfo() {
+        guard let w = propInt("width"), w > 0,
+              let hgt = propInt("height"), hgt > 0 else { return }
+        if w == lastReportedW, hgt == lastReportedH { return }
+        lastReportedW = w
+        lastReportedH = hgt
+
+        var info: [String: Any] = ["w": Int(w), "h": Int(hgt)]
+        // video-format 是 h264 / hevc / av1 / vp9 这种；pixelformat 用来分 8bit / 10bit
+        if let fmt = propString("video-format") { info["fmt"] = fmt }
+        if let pix = propString("video-params/pixelformat") { info["pix"] = pix }
+        // container-fps 是容器声明的帧率；个别流缺失，退回实测值
+        if let f = propDouble("container-fps") ?? propDouble("estimated-vf-fps"),
+           f.isFinite, f > 0 {
+            info["fps"] = (f * 100).rounded() / 100
+        }
+        // video-bitrate 单位 bit/s；直播流常常报 0 或缺失，那就干脆不给
+        if let b = propDouble("video-bitrate"), b.isFinite, b > 0 {
+            info["kbps"] = Int((b / 1000).rounded())
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.onMediaInfo?(info)
+        }
+    }
+
     private func handle(_ ev: mpv_event) {
         switch ev.event_id {
         case MPV_EVENT_END_FILE:
@@ -366,6 +433,14 @@ final class MpvPlayerView: NSView {
 
         case MPV_EVENT_SHUTDOWN:
             NSLog("[mpv] 内核退出")
+
+        case MPV_EVENT_PROPERTY_CHANGE:
+            // 只认自己订阅的那一条（width）。mpv 会把所有 observe 的属性变化都发到这个
+            // 事件里，不按 name 判就会把别人的变化当成本类的。
+            guard let raw = ev.data else { return }
+            let pc = raw.assumingMemoryBound(to: mpv_event_property.self).pointee
+            guard pc.name != nil, String(cString: pc.name) == "width" else { return }
+            reportMediaInfo()
 
         default:
             break

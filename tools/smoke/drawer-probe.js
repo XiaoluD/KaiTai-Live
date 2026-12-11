@@ -87,9 +87,11 @@ window.__D.ok = true;
     wires.listeners + ' @ ' + wires.name);
 
   // 2) 五个抽屉逐个开→关（关的动作走 core 的 closeDrawer）
+  /* 2026-12-12 十改：录制与预约合成一个「提醒」壳，两条打开路径进同一扇门、
+     两条关闭路径出同一扇门 —— 所以这里要逐个验「都经过同一个 scrim」。 */
   const drawers = [
-    ['recScrim', 'openRecDrawer', 'closeRecDrawer', '录制'],
-    ['bookScrim', 'openBookDrawer', 'closeBookDrawer', '预约'],
+    ['notifyScrim', 'openRecDrawer', 'closeRecDrawer', '录制'],
+    ['notifyScrim', 'openBookDrawer', 'closeBookDrawer', '预约'],
     ['aiScrim', 'openAiDrawer', 'closeAiDrawer', 'AI 管家'],
   ];
   for (const [id, openFn, closeFn, label] of drawers) {

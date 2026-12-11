@@ -32,9 +32,20 @@ function makeStorage() {
 
 /** 最小 DOM：脚本顶层只做定义，运行时才取元素；这里给空壳即可 */
 function makeElement(tag) {
+  /* style 必须像真 DOM 那样支持 setProperty / removeProperty（2026-12-12）：
+     侧栏宽度是在 documentElement 上写 `--rail-w` 这个**自定义属性**实现的，
+     裸对象 `{}` 上 setProperty 不存在，加载 14-shell-mobile.js 直接抛
+     「root.style.setProperty is not a function」。
+     桩要跟着代码用的 API 走 —— 桩缺方法时该补桩，不该给业务代码套 try-catch 掩盖。 */
+  const cssVars = new Map();
+  const style = {
+    getPropertyValue: (k) => cssVars.get(String(k)) ?? '',
+    setProperty: (k, v) => { cssVars.set(String(k), String(v)); },
+    removeProperty: (k) => { const old = cssVars.get(String(k)) ?? ''; cssVars.delete(String(k)); return old; },
+  };
   const el = {
     tagName: String(tag || 'div').toUpperCase(),
-    style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    style, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
     children: [], childNodes: [], attributes: {},
     appendChild(c) { this.children.push(c); return c; },
     append(...cs) { this.children.push(...cs); },

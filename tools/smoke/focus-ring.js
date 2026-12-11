@@ -18,7 +18,7 @@
 // 而不是直接判红——否则这个闸门会自己制造假红。
 //
 // 用法: node tools/smoke/focus-ring.js [--deep] [url]
-//   --deep  连六个抽屉也逐个打开扫一遍（抽屉里控件最多，发版前必跑）
+//   --deep  连五个抽屉也逐个打开扫一遍（抽屉里控件最多，发版前必跑）
 const { chromium } = require('./pw-launch.js');
 
 const argv = process.argv.slice(2);
@@ -30,10 +30,12 @@ const TAB_LIMIT = 96;
 const MIN_PER_SURFACE = 4;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// 五个抽屉；提醒面板的两个分段各扫一轮（它们是同一个外壳里的两块内容，
+// 关掉另一块就扫不到 —— 所以用两次打开分别落在 book / rec 段）。
 const DRAWERS = [
   ['settings', 'setSettingsOpen', [true]],
-  ['rec', 'openRecDrawer', []],
-  ['book', 'openBookDrawer', []],
+  ['notifyRec', 'openNotifyDrawer', ['rec']],
+  ['notifyBook', 'openNotifyDrawer', ['book']],
   ['ai', 'openAiDrawer', []],
   ['epggrid', 'openEpgGrid', []],
   ['watch', 'openWatchDrawer', []],
@@ -174,7 +176,7 @@ async function sweep(page, theme, label, seen, stats) {
       await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
       await sleep(320);
     }
-    console.log(`== ${theme}：主界面${DEEP ? ' + 六个抽屉' : ''}`);
+    console.log(`== ${theme}：主界面${DEEP ? ' + 五个抽屉（提醒面板两个分段各一轮）' : ''}`);
     await sweep(page, theme, theme + '/main', seen, stats);
 
     if (DEEP) {

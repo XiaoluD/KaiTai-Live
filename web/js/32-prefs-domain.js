@@ -83,17 +83,48 @@ function loadPrefs() {
   stateW.history(store.json(HIS_KEY, []));
 }
 
-/* 落盘：切台会连续触发 recordHistory，用 400ms 节流合并写入 */
+/* 落盘：切台会连续触发 recordHistory，用 400ms 节流合并写入
+ *
+ * 2026-12-12 十四改：**设置项也进这个文件**（v 1 → 2）。用户原话「设置内容要可以保存为
+ * 配置文件，更新应用后配置仍然保存」—— 收藏/历史早在 2026-11-30 就改成磁盘为准了
+ * （第 71 行那段注释写了原因：WKWebView 的 data store 不在包内，重装/换 bundle id/清缓存都会丢），
+ * 但 settings 一直只在 localStorage 里，所以「更新一次就回到默认值」的老问题对它仍然成立。
+ * 现在一个文件装三样：favs + history + settings，它就是这个应用的配置文件。
+ * ⚠️ 改动 payload 结构必须同时改 syncPrefsFromDisk 的兼容分支，否则老文件（v1，无 settings）
+ * 会被判成「文件为准」把设置清空。
+ */
 let prefsFlushTimer = null;
-function flushPrefsToDisk() {
-  if (!nativeBridge) return;   // 网页版没有原生桥，保持 localStorage 单轨
-  const payload = JSON.stringify({
-    v: 1,
+function configPayload() {
+  return {
+    v: 2,
     favs: state.favs,
     history: state.history,
-    updatedAt: Date.now()
-  }, null, 2);
+    settings: settings,      // 01-settings 的全局对象，键全集见其默认值
+    /* 「上一次看的节目」也进配置文件（用户要求「支持自动打开上一次观看的节目」）。
+       它本来只在 localStorage 的 kaitai-last 里，而 localStorage 是 WKWebView 的
+       data store —— 换 bundle id / 清缓存就没了，正好是「更新后还想续播」这个场景。 */
+    last: (() => {
+      try { return store.json(STORE_KEYS.last, null); } catch (e) { return null; }
+    })(),
+    updatedAt: Date.now(),
+  };
+}
+function flushPrefsToDisk() {
+  if (!nativeBridge) return;   // 网页版没有原生桥，保持 localStorage 单轨
+  const payload = JSON.stringify(configPayload(), null, 2);
   nativeBridge.postMessage({ action: 'save', file: PREFS_FILE, content: payload }).catch(() => {});
+}
+
+/* 设置变化 → 落盘（同样 400ms 节流：拖侧栏宽度时会连发几十次 settingsChanged）。
+ * 订阅放这里而不是 01-settings：那一层不认识原生桥（它加载在 03-bridge 之前），
+ * 这个文件本来就是「用户数据的磁盘出口」。 */
+let settingsFlushHandle = null;
+function scheduleConfigFlush() {
+  clearTimeout(settingsFlushHandle);
+  settingsFlushHandle = setTimeout(flushPrefsToDisk, 400);
+}
+if (typeof bus === 'object' && bus && typeof EV === 'object' && EV.settingsChanged) {
+  bus.on(EV.settingsChanged, scheduleConfigFlush);
 }
 
 function savePrefs() {
@@ -119,8 +150,26 @@ async function syncPrefsFromDisk() {
   } catch (e) { /* 读不到按不存在处理 */ }
 
   if (!disk) {
-    if (state.favs.length || state.history.length) flushPrefsToDisk();
+    // 首次运行新版本 / 旧文件被删：把内存里的现状写过去，完成迁移（含 settings）
+    flushPrefsToDisk();
     return false;
+  }
+
+  /* 设置以磁盘为准（2026-12-12 十四改）。只取内存里已经认识的键：文件可能是旧版本写的、
+     或用户手工编辑过，多出来的键不往 settings 上挂（那会让 saveSettings 的 patch 里
+     漂着一堆陌生字段）。空对象 / 非对象一律当「文件里没有设置」，不动当前设置。 */
+  let settingsChangedByDisk = false;
+  if (disk.settings && typeof disk.settings === 'object' && !Array.isArray(disk.settings)
+      && typeof saveSettings === 'function') {
+    const patch = {};
+    Object.keys(settings).forEach((k) => {
+      if (Object.prototype.hasOwnProperty.call(disk.settings, k)) patch[k] = disk.settings[k];
+    });
+    const diff = Object.keys(patch).filter((k) => JSON.stringify(patch[k]) !== JSON.stringify(settings[k]));
+    if (diff.length) {
+      saveSettings(patch);        // 写 localStorage + 广播 → applySettings 重新落地
+      settingsChangedByDisk = true;
+    }
   }
 
   const diskFavs = Array.isArray(disk.favs) ? disk.favs : [];
@@ -145,6 +194,18 @@ async function syncPrefsFromDisk() {
     needWriteBack = true;
   }
 
+  /* 「上一次看的节目」：本地丢了（重装 / 换 bundle id / 清缓存）才用文件里的补回。
+     两边都有时以本地为准 —— 它是**播放事实**，文件那份是上一次落盘时的快照。 */
+  if (disk.last && typeof disk.last === 'object' && disk.last.url) {
+    let localLast = null;
+    try { localLast = store.json(STORE_KEYS.last, null); } catch (e) { localLast = null; }
+    if (!localLast || !localLast.url) {
+      try { store.setJson(STORE_KEYS.last, disk.last); changed = true; } catch (e) {}
+    }
+  }
+
+  // 文件里没有 settings（旧版本写的 v1 文件）→ 把当前设置补写进去，下次就能带回来
+  if (!disk.settings) needWriteBack = true;
   if (needWriteBack) flushPrefsToDisk();
 
   if (changed) {
@@ -154,7 +215,7 @@ async function syncPrefsFromDisk() {
     } catch (e) {}
     bus.emit(EV.prefsChanged, { from: 'disk' });
   }
-  return changed;
+  return changed || settingsChangedByDisk;
 }
 const favKeyOf = (cat, name) => cat + '::' + name;
 const isFav = (cat, name) => state.favs.includes(favKeyOf(cat, name));

@@ -135,11 +135,15 @@ const FACES = {
     ],
   },
   drawers: {
-    desc: '六个抽屉',
+    desc: '五个抽屉（提醒浮层采一次：两份清单同屏）',
+    /* 2026-12-12 十改：recScrim / bookScrim 合并成 notifyScrim。一个壳两段内容，
+       两段都要采 —— 而且必须**分两步**：可见的那段与 hidden 的那段几何完全不同。
+       2026-12-13 十五改：分段条撤了，两份清单上下摞着同屏可见，`[data-npane]` 一个不剩，
+       于是两步合成一步（原 notifyBook / notifyRec 采的是**同一份内容**的两个滚动位置，
+       `openNotifyDrawer('rec')` 只会把 body 滚下去一屏 —— 那不是两个面，是同一个面的两种滚动）。 */
     steps: [
       { name: 'settings', root: '#settingsScrim', open: ['setSettingsOpen', [true]] },
-      { name: 'rec', root: '#recScrim', open: ['openRecDrawer', []] },
-      { name: 'book', root: '#bookScrim', open: ['openBookDrawer', []] },
+      { name: 'notify', root: '#notifyScrim', open: ['openNotifyDrawer', ['book']] },
       { name: 'ai', root: '#aiScrim', open: ['openAiDrawer', []] },
       { name: 'epggrid', root: '#epgGridScrim', open: ['openEpgGrid', []], post: EG_GRID_POST },
       { name: 'watch', root: '#watchScrim', open: ['openWatchDrawer', []] },
@@ -263,7 +267,64 @@ async function grab(browser, base, theme) {
   return out;
 }
 
+// 按**元素身份**对齐的比对（KEYED=1 时启用）。
+//
+// 为什么需要它：索引比对的前提是「DOM 顺序不变」。可面板结构重排（设置面板加左侧分类栏、
+// 侧栏顶部多插一颗提醒键）会让插入点之后的**每一个**元素都算差异，几百条红里
+// 真回归混在位移噪声中看不出来 —— 这正是重采基线前最危险的时刻。
+// 按身份对齐后只剩三类可读信息：新增了谁、消失了谁、同一元素哪个值变了。
+// 判据：新增/消失必须能逐条对上「本次改动的设计意图」；值变化必须是零或能解释。
+function compareKeyed(label, a, b) {
+  if (!a || !b) { ok(false, label + '：有一侧没抓到'); return 1; }
+  const SHOW = Number(process.env.KEYED_SHOW || 40);
+  let diffs = 0;
+  const lines = [];
+  const note = (m) => { if (lines.length < SHOW) lines.push(m); diffs += 1; };
+  // 身份标签里带序号（`#12:span.ri`），插入一个元素就让它后面所有标签平移，
+  // 直接按标签对齐会退化成「全新增 / 全消失」。这里剥掉序号前缀，用
+  // 「tag.class + 该 tag.class 第几次出现」当身份 —— 对插入/删除稳定，
+  // 只有同类元素的相对顺序变了才失效。
+  const identOf = (r) => String(r[0]).replace(/^#\d+:/, '');
+  const keyed = (arr) => {
+    const seen = new Map(), m = new Map();
+    arr.forEach((r) => {
+      const k0 = identOf(r);
+      const n = (seen.get(k0) || 0) + 1;
+      seen.set(k0, n);
+      const k = k0 + '@' + n;
+      if (!m.has(k)) m.set(k, r);
+    });
+    return m;
+  };
+  const ma = keyed(a), mb = keyed(b);
+  const added = [...mb.keys()].filter((k) => !ma.has(k));
+  const gone = [...ma.keys()].filter((k) => !mb.has(k));
+  added.forEach((k) => note('+ ' + k));
+  gone.forEach((k) => note('- ' + k));
+  for (const [k, x] of ma) {
+    const y = mb.get(k);
+    if (!y) continue;
+    let hit = false;
+    for (let i = 1; i <= 4; i++) {
+      if (Math.abs(x[i] - y[i]) > 1) { note(`${k} 位置/尺寸 ${x.slice(1, 5)} → ${y.slice(1, 5)}`); hit = true; break; }
+    }
+    if (hit) continue;
+    for (let i = 5; i < x.length; i++) {
+      const p = PROPS[i - 5];
+      const same = LOOSE.includes(p) ? looseEqual(x[i], y[i]) : norm(x[i]) === norm(y[i]);
+      if (!same) note(`${k}.${p}: ${JSON.stringify(x[i])} → ${JSON.stringify(y[i])}`);
+    }
+  }
+  lines.forEach((l) => console.log('  ' + l));
+  if (diffs > lines.length) console.log('  …另有 ' + (diffs - lines.length) + ' 条未显示');
+  ok(diffs === 0, `${label}（${a.length}→${b.length} 个元素，按身份对齐）`,
+    diffs === 0 ? '0 处差异'
+      : `新增 ${added.length} / 消失 ${gone.length} / 存续元素值变化 ${diffs - added.length - gone.length}`);
+  return diffs;
+}
+
 function compare(label, a, b) {
+  if (process.env.KEYED) return compareKeyed(label, a, b);
   let diffs = 0;
   const note = (m) => { if (diffs < 20) console.log('  ' + m); diffs += 1; };
   if (!a || !b) { ok(false, label + '：有一侧没抓到'); return 1; }

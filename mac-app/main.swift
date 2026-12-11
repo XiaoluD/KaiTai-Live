@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import UniformTypeIdentifiers   // NSSavePanel.allowedContentTypes = [.json]（配置文件导出/导入，macOS 11+）
 
 // MARK: - JS ↔ 原生 桥
 
@@ -155,6 +156,11 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     /// 一起看会议窗口：{action:"watch-win", url/op} 由 AppDelegate 注入实现
     var watchWinHandler: (([String: Any]) -> Void)?
+
+    /// 应用自更新的进度：阶段 + 已下字节 + 总字节（2026-12-13 十八改）
+    var updateProgress: ((AppUpdate.Stage, Int64, Int64) -> Void)?
+    /// 应用自更新失败：原因原样交给网页（别让按钮永远停在「更新中」）
+    var updateFailed: ((String) -> Void)?
 
     func userContentController(_ ucc: WKUserContentController,
                                didReceive message: WKScriptMessage,
@@ -442,6 +448,59 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
                 reply(nil, error.localizedDescription)
             }
 
+        // ---- 配置文件：导出 / 导入 / 显示位置（2026-12-12 十四改）----
+        // 用户要求「设置内容要可以保存为配置文件，更新应用后配置仍然保存」。
+        // 常驻那一份在 playlists/user-prefs.json（App 的用户数据区，更新不碰），
+        // 这三个 action 是「看得见、能带走」的部分：存一份副本 / 读回来 / 在访达里定位。
+        // 都用 sheet 挂在主窗口上，不阻塞 webview；用户取消不算错误（reply 带 cancelled）。
+        case "config-export":
+            guard let content = body["content"] as? String else { reply(nil, "missing content"); return }
+            guard let win = NSApp.windows.first(where: { $0.isVisible }) else { reply(nil, "找不到主窗口"); return }
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "开台直播-配置.json"
+            panel.allowedContentTypes = [.json]
+            panel.canCreateDirectories = true
+            panel.message = "导出一份配置副本（设置 + 收藏 + 最近观看）"
+            panel.beginSheetModal(for: win) { resp in
+                guard resp == .OK, let url = panel.url else { reply(["cancelled": true], nil); return }
+                do {
+                    try content.write(to: url, atomically: true, encoding: .utf8)
+                    NSLog("[IPTV] 配置已导出 %@", url.path)
+                    reply(["path": url.path], nil)
+                } catch {
+                    reply(nil, error.localizedDescription)
+                }
+            }
+
+        case "config-import":
+            guard let win = NSApp.windows.first(where: { $0.isVisible }) else { reply(nil, "找不到主窗口"); return }
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.allowedContentTypes = [.json]
+            panel.message = "选择要导入的配置文件（会覆盖当前设置与收藏）"
+            panel.beginSheetModal(for: win) { resp in
+                guard resp == .OK, let url = panel.url else { reply(["cancelled": true], nil); return }
+                do {
+                    let text = try String(contentsOf: url, encoding: .utf8)
+                    reply(["content": text, "path": url.path], nil)
+                } catch {
+                    reply(nil, error.localizedDescription)
+                }
+            }
+
+        case "config-reveal":
+            // 在访达里选中那份常驻配置文件（文件可能还没生成，那就打开所在目录）
+            let dir = playlistsDir()
+            let file = dir.appendingPathComponent("user-prefs.json")
+            if FileManager.default.fileExists(atPath: file.path) {
+                NSWorkspace.shared.activateFileViewerSelecting([file])
+            } else {
+                NSWorkspace.shared.open(dir)
+            }
+            reply(["path": file.path], nil)
+
         case "appupdate":
             let op = body["op"] as? String ?? "check"
             switch op {
@@ -473,9 +532,23 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
                     reply(nil, "missing tag/url")
                     return
                 }
+                // 先回 started，进度随后由原生推 window.__upd（2026-12-13 十八改）。
+                // 顺序不能反：reply 之后网页才把按钮切成「准备下载」，而下载几毫秒后就开始了。
                 reply(["started": true], nil)
+                let onProgress = updateProgress
+                let onFailure = updateFailed
                 Task {
-                    try? await AppUpdate.install(AppUpdate.Info(tag: tag, zipURL: url))
+                    do {
+                        try await AppUpdate.install(AppUpdate.Info(tag: tag, zipURL: url)) {
+                            stage, done, total in
+                            onProgress?(stage, done, total)
+                        }
+                    } catch {
+                        // 老代码是 `try?` —— 失败被吞掉，网页那颗按钮永远停在「更新中，即将重启…」，
+                        // 除了重启 App 没有任何线索（契约 §7：失败提示必须带原因）。
+                        NSLog("[IPTV] update install error: %@", error.localizedDescription)
+                        onFailure?(error.localizedDescription)
+                    }
                 }
             default:
                 reply(nil, "unknown appupdate op")
@@ -786,6 +859,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             bridge.playlistsDir = { Self.writableRoot().appendingPathComponent("playlists", isDirectory: true) }
             bridge.editingChanged = { [weak self] on in self?.webIsEditing = on }
             bridge.watchWinHandler = { [weak self] body in self?.handleWatchWin(body) }
+            // 应用更新进度（2026-12-13 十八改）：下载期间 delegate 每收一块数据就回调一次，
+            // 节流在 pushUpdateProgress 里做 —— 一次 100MB 的下载会回调上千次。
+            bridge.updateProgress = { [weak self] stage, done, total in
+                self?.pushUpdateProgress(stage, done, total)
+            }
+            bridge.updateFailed = { [weak self] msg in self?.pushUpdateFailed(msg) }
             bridge.uiStateChanged = { [weak self] st in
                 guard let self else { return }
                 self.uiState = st
@@ -860,6 +939,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             player?.isHidden = true
             wv?.notifyMPV("ended", "")
         }
+        // 画面参数（2026-12-12）：mpv 渲染在自己的图层里，网页的 videoWidth 恒为 0，
+        // 流信息面板的「画面」一行只能写「读不到」。这里把宽高/编码/帧率/码率送回去，
+        // 面板就有真读数了。走 text 传 JSON 字符串 —— notifyMPV 只有两个参数，
+        // 加第三个会让网页侧的 window.__mpv(kind, text) 签名失真。
+        player.onMediaInfo = { [weak wv] info in
+            guard let wv else { return }
+            let data = (try? JSONSerialization.data(withJSONObject: info)) ?? Data()
+            wv.notifyMPV("media", String(data: data, encoding: .utf8) ?? "{}")
+        }
 
         // 自检：IPTV_PLAY_URL=<直链> 时直接起播并播报结果，用来验证「内核接得通」
         if let u = ProcessInfo.processInfo.environment["IPTV_PLAY_URL"], !u.isEmpty {
@@ -889,6 +977,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         container.alignStripNow()   // 创建即按实际容器高度对齐（autosave 可能已恢复成非 840 高度）
 
         win.makeKeyAndOrderFront(nil)
+        /* 红绿灯下移要等标题栏 layout 完：orderFront 那一刻 NSTitlebarContainerView 的 bounds
+           还是 0，同步调会算出 base = -28 的错值（函数里对 h=0 有 guard，直接返回），
+           所以同步那次只是「试一次」，真正生效的是这一轮 runloop 结束后的第二次。 */
+        Self.lowerTrafficLights(win)
+        DispatchQueue.main.async { Self.lowerTrafficLights(win) }
         NSApp.activate(ignoringOtherApps: true)
         // 键盘焦点直接交给网页（2026-11-30 修）：窗口刚起来时 firstResponder 是窗口自己，
         // 键盘事件不会进 WKWebView —— 表现为「刚启动时按空格 / ↑↓ / 数字键全都没反应，
@@ -988,6 +1081,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         true
     }
 
+    // MARK: - 应用自更新进度（2026-12-13 十八改）
+
+    /// 上一次真的推给网页的百分点与时刻（节流用）
+    private var updPushedPct = -1
+    private var updPushedAt = Date.distantPast
+
+    /// 下载进度 → 网页 `window.__upd(stage, done, total)`
+    ///
+    /// 为什么要节流：`URLSessionDownloadDelegate` 每收到一块数据就回调一次（100MB 的包在
+    /// 40MB/s 的网下能到上千次），每次 `evaluateJavaScript` 都要过一遍 WebKit IPC 并落到
+    /// 主线程。不节流的表现不是"更流畅"，而是主线程被自己的进度更新压住 —— 连下载都变慢。
+    /// 判据取「百分点变了」或「距上次 ≥250ms」，两者满足其一才推（小文件也能立刻看到动）。
+    private func pushUpdateProgress(_ stage: AppUpdate.Stage, _ done: Int64, _ total: Int64) {
+        let js = "window.__upd && window.__upd('\(stage.rawValue)', \(done), \(total));"
+        // 节流判断也放在主线程：`onProgress` 有两个来源 —— 下载期间是 URLSession 的
+        // delegate 队列，`unzip` / `swap` 与首个 `download(0,-1)` 是 install 的 async 上下文。
+        // 两处都能改写 updPushedPct / updPushedAt，所以整段收进 main（顺带 evaluateJavaScript
+        // 本来就必须在主线程）。
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let now = Date()
+            if stage == .download, total > 0 {
+                let pct = Int(Double(done) * 100 / Double(total))
+                if pct == self.updPushedPct && now.timeIntervalSince(self.updPushedAt) < 0.25 { return }
+                self.updPushedPct = pct
+            } else if stage == .download, now.timeIntervalSince(self.updPushedAt) < 0.25 {
+                // 服务端没给 Content-Length（total<0）：没有百分点可比，只能按时推
+                return
+            }
+            self.updPushedAt = now
+            self.webView?.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    /// 更新失败 → 网页 `window.__updErr(msg)`。参数走 JSON 序列化，省得手工拼引号
+    /// （错误文案里有引号、括号、路径，拼串必踩）。
+    private func pushUpdateFailed(_ msg: String) {
+        let arr = (try? JSONSerialization.data(withJSONObject: [msg]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
+        DispatchQueue.main.async { [weak self] in
+            self?.webView?.evaluateJavaScript(
+                "window.__updErr && window.__updErr.apply(null, \(arr));", completionHandler: nil)
+        }
+    }
+
     /// 一起看会议窗口：网页 {action:"watch-win", op/url} 的落点
     func handleWatchWin(_ body: [String: Any]) {
         let op = body["op"] as? String ?? "open"
@@ -1008,7 +1146,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         meeting?.open(url: url)
     }
 
+    /// 红绿灯下移，与顶栏搜索胶囊同一水平线（2026-12-12 用户要求：「关闭 / 最小化 /
+    /// 最大化往下挪，与搜索框横向对齐」）。
+    ///
+    /// 实测数（探针跑的是同尺寸同 styleMask 的空窗口，1280×840）：
+    ///   内容是 .fullSizeContentView → 标题栏高 28（contentLayoutRect 高 812）；
+    ///   三枚按钮 frame = (x, 6, 14, 16)，即灯心距窗口顶 6 + 8 = 14px；
+    ///   而 .topbar 高 52、搜索胶囊垂直居中 → 胶囊中心距顶 26px。差 12px。
+    ///
+    /// 为什么不直接改三枚按钮自己的 origin.y：按钮高 16，下移 12 后 origin.y 变 -5，
+    /// 底部 5px 落在 NSTitlebarView 的 bounds 之外 —— AppKit 的 hitTest 对 bounds 外
+    /// 一律不命中，那 5px 会变成点不动的死区（探针 B 方案实测就是这个结果）。
+    /// 所以整条 NSTitlebarView 往下挪：它自己不裁子视图（masksToBounds 为 false），
+    /// 按钮百分百留在 bounds 内，点击热区完整。
+    ///
+    /// 幂等：这里写的是**绝对值**而不是「-= 12」。resize 与全屏进出后系统会把标题栏
+    /// 归位成 0，所以每次事件都重新摆一次；调十次和调一次结果相同。
+    private static func lowerTrafficLights(_ win: NSWindow, by dy: CGFloat = 12) {
+        // 全屏时标题栏不在，也让系统自己排（强行改会和退出动画打架）
+        guard !win.styleMask.contains(.fullScreen),
+              let bar = win.standardWindowButton(.closeButton)?.superview,
+              let box = bar.superview,
+              box.bounds.height > 0 else { return }   // 还没 layout（bounds 为 0）就等下一次事件
+        let base = box.bounds.height - bar.frame.height   // 归位位置（常规是 28 - 28 = 0）
+        let y = base - dy
+        if bar.frame.origin.y != y { bar.frame.origin.y = y }
+        if ProcessInfo.processInfo.environment["IPTV_WIN_PROBE"] != nil {
+            NSLog("[IPTV] 红绿灯 box.h=%.0f base=%.0f y=%.0f frame=%@",
+                  box.bounds.height, base, y, NSStringFromRect(bar.frame))
+        }
+    }
+
+    /// 退出全屏后系统把标题栏摆回原处，这里补一次（全屏里不插手，见上面的 guard）
+    func windowDidExitFullScreen(_ notification: Notification) {
+        if let win = window { Self.lowerTrafficLights(win) }
+    }
+
     func windowDidResize(_ notification: Notification) {
+        if let win = window { Self.lowerTrafficLights(win) }
         // 顶栏拖动条跟随窗口。autoresizingMask([.width, .minYMargin]) 实测不生效
         // （2026-12-02 拖动失灵根因：窗口从 840 缩到 755 后拖动条还停在 y=788，
         // 飘出可视区上方，点击永远命中 WKWebView）。这里手动重排兜死。

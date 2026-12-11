@@ -23,16 +23,29 @@ const SET_KEY = STORE_KEYS.settings;
 const settings = Object.assign(
   { theme: 'light', density: 'normal', resume: true, hwdec: true, hq: 'off',
     hotkeys: true, autoCheck: true, autoInstall: true, favOnly: false,
+    // skin：配色皮肤（2026-12-13 十五改），'default'（中性灰）| 'graphite'（冷灰）| 'paper'（米黄宣纸）。
+    // **与 theme 正交**：theme 管明暗（light/dark/system），skin 管色相与冷暖。
+    // 合成一档的话「跟随系统」就没法回答「系统切深色时用哪个皮肤」，见 theme.css 的皮肤块。
+    skin: 'default',
     // chanView：频道区形态，'list'（一列大卡，带节目行）| 'grid'（两列小卡，只有台名+分类）。
     // 2026-12-11 加，入口在侧栏分类行右侧的两个图标。必须持久化：不存的话
     // 刷新页面 / 重开 App 就跳回列表，用户会以为按钮没生效。
-    chanView: 'list' },
+    chanView: 'list',
+    // 侧栏宽度与收起（2026-12-12 四改）：桌面侧栏到顶后可以横向拉、可以整个收起来。
+    // railWidth 只记「用户拖到多宽」，实际落地走 14-shell-mobile 的 applyRailState()。
+    railWidth: 300, railCollapsed: false },
   store.json(SET_KEY, {})
 );
 // hq 早期是布尔开关（true=标准、false=关），归一成三档的字符串，兼容已存的旧值
 if (settings.hq === true) settings.hq = 'std';
 if (settings.hq === false || settings.hq == null) settings.hq = 'off';
 if (['off', 'std', 'sharp'].indexOf(settings.hq) < 0) settings.hq = 'off';
+
+/* 配色皮肤的三档（2026-12-13 十五改）。归一放在这里与 hq 同一个位置：
+ * 配置文件可能来自旧版本，也可能被用户手改过 —— 非法值落回 'default'，
+ * 否则 data-skin 会写上一个没有任何 CSS 块匹配的值，症状是「切了没反应」。 */
+const SKINS = ['default', 'graphite', 'paper'];
+if (SKINS.indexOf(settings.skin) < 0) settings.skin = 'default';
 
 const HQ_LEVELS = ['off', 'std', 'sharp'];
 

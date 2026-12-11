@@ -1,4 +1,4 @@
-// 六个抽屉的**结构快照对比**：证明「标记从 index.html 搬进 Vue」没有改变任何一个节点。
+// 五个抽屉的**结构快照对比**：证明「标记从 index.html 搬进 Vue」没有改变任何一个节点。
 //
 // 为什么要这么较真：抽屉里 115 个 id 全是旧代码按 id 取节点在用的（绑监听、刷状态、填列表），
 // 搬错一个 id、少一个 class、丢了 hidden 初值，症状都是「面板能开但某项设置点了没反应」——
@@ -30,14 +30,15 @@ const ok = (cond, label, extra) => {
   if (!cond) fail = 1;
 };
 
-const DRAWERS = ['settingsScrim', 'recScrim', 'bookScrim', 'aiScrim', 'epgGridScrim', 'watchScrim'];
+/* 2026-12-12 十改：六个抽屉变五个 —— recScrim + bookScrim 合成 notifyScrim
+   （预约与录制是同一件事的两种「待办」，用户在侧栏点一颗铃铛就该看到全部）。 */
+const DRAWERS = ['settingsScrim', 'notifyScrim', 'aiScrim', 'epgGridScrim', 'watchScrim'];
 
 // 打开函数：[函数名, 参数]。settings 那个有幂等闸 `if (sc.hidden === !open) return`，
 // 不传 true 会被当成 open=undefined → 直接 return，看起来像「打不开」。
 const OPENERS = {
   settingsScrim: ['setSettingsOpen', [true]],
-  recScrim: ['openRecDrawer', []],
-  bookScrim: ['openBookDrawer', []],
+  notifyScrim: ['openRecDrawer', []],
   aiScrim: ['openAiDrawer', []],
   epgGridScrim: ['openEpgGrid', []],
   watchScrim: ['openWatchDrawer', []],
@@ -48,8 +49,12 @@ const OPENERS = {
 // 那不算迁移失败 —— 所以它们的「空态兄弟节点」在不在才是判据，见 EMPTY_SIBLING。
 const CONTENT = {
   settingsScrim: ['srcList'],            // 播放源列表：内置源恒定渲染
-  recScrim: ['ruleChannel'],             // 定时录制的频道下拉：选项来自频道清单
-  bookScrim: ['bookChannel'],
+  // 2026-12-13 十五改：「打开后填东西」的容器搬走了 —— 定时录制的频道下拉与预约的
+  // 频道下拉都挪进了设置面板（#ruleChannel / #bookChannel），提醒浮层里只剩纯清单。
+  // 清单本身**天生可以是空的**，这里退到空态三件套（图标/标题/说明）——它验的是
+  // 「模板没少渲染一层」，不再是原来那种「旧代码把节点填满了」的判据。
+  // 清单渲染本身由 62-book / 60-rec 的单测和真机复验兜，别指望这一条。
+  notifyScrim: ['bookEmpty'],
   aiScrim: ['aiQuick'],                  // 三个快捷问句按钮
   epgGridScrim: ['egScroll'],            // 含 #egGrid 容器
   watchScrim: ['watchLobby'],            // 未加入态的大厅
@@ -141,8 +146,30 @@ const CONTENT = {
       }
     }
   }
-  ok(diffLines.length === 0, '六个抽屉结构逐节点与基线一致（' + nodeTotal + ' 个元素）',
-    diffLines.length ? diffLines.slice(0, 8).join(' | ') : '0 处差异');
+  // 默认只打前 8 条（读得下）；重采基线前要逐条核对时用 DIFF_ALL=1 打全量。
+  ok(diffLines.length === 0, '五个抽屉结构逐节点与基线一致（' + nodeTotal + ' 个元素）',
+    diffLines.length ? diffLines.slice(0, process.env.DIFF_ALL ? 500 : 8).join('\n  | ') : '0 处差异');
+
+  // ---------- id 集合比对（与节点顺序无关） ----------
+  // 上面那条按索引逐节点比，是「一字不改」的严格快照；面板结构重排（比如设置面板加左侧分类栏）
+  // 会让它满屏红，而红的全是位移噪声。旧代码真正依赖的是 **id 还在不在**，
+  // 所以这条用集合比：丢一个 id（旧模块取不到节点）或凭空多一个（模板写重了）都报红。
+  for (const id of DRAWERS) {
+    const a = base[id], b = shape[id];
+    // 基线缺失必须显式报红：旧写法这里 continue，合并抽屉后 notifyScrim 一直没有基线，
+    // 等于这个抽屉的结构从来没被验过（而它装着预约+录制两块最复杂的列表）。
+    if (!a || !b) {
+      ok(false, id + ' 的 id 集合与基线一致', !a ? '基线缺失（先 --write 采一份）' : '当前页面缺这个抽屉');
+      continue;
+    }
+    const sa = new Set(a.map((x) => x.id).filter(Boolean));
+    const sb = new Set(b.map((x) => x.id).filter(Boolean));
+    const lost = [...sa].filter((x) => !sb.has(x));
+    const added = [...sb].filter((x) => !sa.has(x));
+    const detail = (lost.length ? '丢了：' + lost.join(',') : '') +
+      (added.length ? '多了：' + added.join(',') : '') || '增删均为 0';
+    ok(lost.length === 0 && added.length === 0, id + ' 的 id 集合与基线一致（' + sb.size + ' 个）', detail);
+  }
 
   // ---------- id 唯一性 ----------
   const dup = await page.evaluate((ids) => {
@@ -185,7 +212,7 @@ const CONTENT = {
   }
   const idsNow = await page.evaluate(() => DRAWER_IDS.slice());
   ok(idsNow.length === DRAWERS.length && DRAWERS.every((d) => idsNow.includes(d)),
-    'DRAWER_IDS 仍是那六个（单点维护）', idsNow.length + ':' + idsNow.join(','));
+    'DRAWER_IDS 仍是那五个（单点维护）', idsNow.length + ':' + idsNow.join(','));
 
   // ---------- 内容真渲染：打开后旧代码有没有把列表填进去 ----------
   const filled = await page.evaluate(async ({ openers, content }) => {
@@ -212,11 +239,11 @@ const CONTENT = {
 
   // Esc 关最上层：开一个 → Escape → 应关掉
   await page.evaluate(() => {
-    try { openRecDrawer(); } catch (e) { document.getElementById('recScrim').hidden = false; }
+    try { openRecDrawer(); } catch (e) { document.getElementById('notifyScrim').hidden = false; }
   });
   await page.keyboard.press('Escape');
   await sleep(150);
-  const escClosed = await page.evaluate(() => document.getElementById('recScrim').hidden);
+  const escClosed = await page.evaluate(() => document.getElementById('notifyScrim').hidden);
   ok(escClosed === true, 'Escape 关掉最上层抽屉');
 
   // 点遮罩空白处关闭（settings 那条历史 bug 的回归）

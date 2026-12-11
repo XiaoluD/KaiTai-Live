@@ -122,6 +122,9 @@ async function loadEpg(force) {
   });
   aliasAdd.forEach(([a, list]) => map.set(a, list));
   stateW.epg({ map, fetchedAt: Date.now(), from });
+  /* 广播事实：节目单到了。信息条那条「正在播」的节目名靠它立刻刷新——
+     没有这条的话，起播时 EPG 还没到，节目名要等到 30s 的 ticker 才会出现。 */
+  bus.emit(EV.epgUpdated, { from });
   return state.epg;
 }
 

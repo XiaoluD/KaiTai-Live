@@ -171,20 +171,23 @@ test('画面区只有一处标记源：screen / nowbar 为空挂载点，播放�
     assert.strictEqual(n, 1, '<div id="' + id + '"> 在 index.html 里出现了 ' + n + ' 次');
   }
   // 播放区控件与容器：这些 id 现在只该由 Vue 渲染出来
+  // ⚠️ 2026-12-12 五改：`hqLabel` 已不存在（控制条去掉文案），从名单里摘掉 ——
+  // 留着它不会红（index.html 里本来就没有），但会让人以为那个节点还在。
   const leaked = ['video', 'watchFloat', 'watchShareVideo', 'watchShareTag', 'playState',
     'playStateBadge', 'overlay', 'screenChip', 'playbar', 'pause', 'volwrap', 'vol', 'volico',
-    'retry', 'hqBtn', 'hqLabel', 'pipBtn', 'fullscreen', 'now', 'srcSwitch',
+    'retry', 'hqBtn', 'pipBtn', 'fullscreen', 'now', 'srcSwitch',
     'aiBtn', 'watchBtn', 'epgBtn', 'openVlc', 'openInfuse', 'player']
     .filter((id) => html.includes('id="' + id + '"'));
   assert.deepStrictEqual(leaked, [], 'index.html 里又出现了播放区的静态标记：' + leaked.join(','));
 });
 
-/* 抽屉（P4）：六个 scrim 只留空壳，标记全在 Vue。
+/* 抽屉（P4）：五个 scrim 只留空壳，标记全在 Vue。
+ * 2026-12-12 十改：recScrim + bookScrim 合成 notifyScrim（六个变五个）。
  * 这条闸门刻意**从组件源码反向扫 id**，不硬编码那 115 个——组件里加了新 id，
  * 闸门自动覆盖它，不会因为「忘了同步常量」而漏。 */
-test('抽屉只有一处标记源：六个 scrim 为空挂载点，抽屉内 id 不许再出现在 index.html', () => {
+test('抽屉只有一处标记源：五个 scrim 为空挂载点，抽屉内 id 不许再出现在 index.html', () => {
   const html = fs.readFileSync(path.join(JS_DIR, '..', 'index.html'), 'utf8');
-  const DRAWERS = ['settingsScrim', 'recScrim', 'bookScrim', 'aiScrim', 'epgGridScrim', 'watchScrim'];
+  const DRAWERS = ['settingsScrim', 'notifyScrim', 'aiScrim', 'epgGridScrim', 'watchScrim'];
   for (const id of DRAWERS) {
     // 外壳（class + hidden）刻意留给 HTML：openDrawer 那句 el.hidden=false 作用的就是它
     assert.ok(new RegExp('<div class="settings-scrim" id="' + id + '" hidden></div>').test(html),
@@ -198,7 +201,7 @@ test('抽屉只有一处标记源：六个 scrim 为空挂载点，抽屉内 id 
     const src = fs.readFileSync(path.join(dir, f), 'utf8');
     for (const m of src.matchAll(/\bid="([^"]+)"/g)) ids.push(m[1]);
   }
-  // 六个 scrim 的 id 本来就在 index.html 里（那是挂载点本身），不算泄漏
+  // 五个 scrim 的 id 本来就在 index.html 里（那是挂载点本身），不算泄漏
   const inner = ids.filter((id) => !DRAWERS.includes(id));
   assert.ok(inner.length > 100, '抽屉组件里只扫到 ' + inner.length + ' 个 id，看起来模板没读对');
   const leaked = inner.filter((id) => html.includes('id="' + id + '"'));

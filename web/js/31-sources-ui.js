@@ -69,7 +69,7 @@ function railParts() {
   const item = (label, val, n, ico) => ({ label, val, n, ico: ico || '', on: state.activeCat === val });
   const quick = [
     item(FAV_CAT, FAV_CAT, state.favs.length, 'star'),
-    item(HIS_CAT, HIS_CAT, nOf(historyRows()), 'clock'),
+    item(HIS_CAT, HIS_CAT, nOf(historyRows()), 'history'),
   ];
   const cats = order.filter((c) => counts.get(c) > 0).map((c) => item(c, c, counts.get(c) || 0));
   cats.push(item('全部频道', '', nOf(state.aggregated)));
@@ -207,10 +207,72 @@ function renderChannelList() {
 /* 30s 一轮：节目换场、进度条推进。
  * 原来是直接改每个 .chan 里 .prog-fill 的 width；现在只 bump 版本号，
  * 由 Sidebar 重算 pct —— .prog-fill 带 transition，视觉上仍是连续推进。 */
+/* ---------- 信息条：收藏星 + 滚动节目名（2026-12-12） ----------
+
+   为什么放在这个文件：这两块是「当前频道的镜像」，和频道列表上的「正在播」胶囊同源，
+   而且它们依赖的两个事件（prefsChanged / channelSwitched）的订阅者本来就在本文件里。
+   ⚠️ tools/smoke/layer-probe.js 有一条「三个事实事件各 1 个订阅者」——它守的是
+   「一个事实事件只有一个重画入口」。这两块如果单独在别的文件再订阅一次 prefsChanged，
+   订阅者就变成 2 个，闸门立刻红（2026-12-12 实际踩过）。所以它们只能挂在下面
+   已有的两个 handler 里，不能再自己 bus.on 一遍。
+
+   #nowFav 是**按钮**不是装饰：项目里不留「点不动的死键」，点了就走 favCurrent()，
+   和菜单「收藏当前频道」、侧栏卡片上的星是同一条路径（toggleFav → prefsChanged → 重画）。
+   只在有当前频道时出现（未播放时藏起来，否则台名后面会挂一颗无意义的空心星）。
+*/
+function nowCat() {
+  const ch = state.current;
+  if (!ch) return '';
+  const agg = state.aggregated.find((a) => a.items.some((it) => it.ch.url === ch.url));
+  return agg ? agg.cat : (ch.group || '');
+}
+
+function renderNowFav() {
+  const el = $('nowFav');
+  if (!el) return;
+  const ch = state.current;
+  if (!ch) { el.hidden = true; return; }
+  const on = isFav(nowCat(), ch.name);
+  el.hidden = false;
+  el.classList.toggle('on', on);
+  el.setAttribute('aria-pressed', on ? 'true' : 'false');
+  el.title = on ? '已收藏（点击取消）' : '收藏当前频道';
+  el.setAttribute('aria-label', el.title);
+}
+
+/* 节目名走马灯：两份同文副本，位移 −50% 正好接回起点，所以是无缝循环。
+   只有「文字宽 > 容器宽」才滚动，速度固定 40px/s（时长 = 距离 / 速度）——
+   短节目名静止不动，不做无意义的抖动；长节目名滚完一圈的时间与长度成正比。 */
+const PROG_PAD = 48;      // 两份副本之间的间隔，必须与 .prog-run .pt 的 padding-right 一致
+const PROG_SPEED = 40;    // px/s
+function renderNowProg() {
+  const run = $('nowProgRun'), a = $('nowProgA'), b = $('nowProgB'), box = $('nowProgText');
+  if (!run || !a || !b || !box) return;
+  const ch = state.current;
+  let text = '';
+  if (ch) {
+    const p = state.epg ? nowProgram(ch) : null;
+    text = p ? p.title : '暂无节目信息';
+  }
+  if (a.textContent !== text) { a.textContent = text; b.textContent = text; }
+  box.title = text;
+  run.classList.remove('run');
+  if (!text) return;
+  // offsetWidth 含 padding-right，减掉才是真实文字宽
+  const textW = a.offsetWidth - PROG_PAD;
+  if (textW <= box.clientWidth + 4) return;   // 装得下就不滚
+  const secs = (textW + PROG_PAD) / PROG_SPEED;
+  run.style.animationDuration = (Math.round(secs * 10) / 10) + 's';
+  run.classList.add('run');
+}
+
+function renderNowMeta() { renderNowFav(); renderNowProg(); }
+
 function startProgTicker() {
   if (window.__progTimer) return;
   window.__progTimer = setTimeout(function tick() {
     bumpSideRender();
+    renderNowProg();   // 节目换场：走马灯跟着换（同一份 30s 节奏）
     window.__progTimer = setTimeout(tick, 30000);
   }, 30000);
 }
@@ -230,6 +292,7 @@ bus.on(EV.sourcesReloaded, () => {
 bus.on(EV.prefsChanged, () => {
   renderGroups();
   renderList();
+  renderNowFav();   // 信息条那颗星的唯一重画点（侧栏点星/菜单收藏/信息条点星都汇到这里）
 });
 
 /* 切台后重算列表：卡片高亮（.on）与「正在播」节目都变了。
@@ -250,5 +313,9 @@ bus.on(EV.uiToast, (p) => {
   if (p && p.text) toast(p.text);
 });
 
-/* 切台后节目单跟着刷新（面板关闭时 renderEpg 内部直接 return，代价可忽略） */
-bus.on(EV.channelSwitched, () => { renderEpg(); });
+/* 切台后节目单跟着刷新（面板关闭时 renderEpg 内部直接 return，代价可忽略）；
+   信息条的台名星与节目名也一起重算。 */
+bus.on(EV.channelSwitched, () => { renderEpg(); renderNowMeta(); });
+
+/* 节目单拉到之后信息条的节目名立刻刷新（否则起播时 EPG 未到，要等 30s 的 ticker） */
+bus.on(EV.epgUpdated, () => renderNowProg());

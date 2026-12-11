@@ -3,12 +3,17 @@
    原生拖动条钉在顶栏整条（x≥80、高 52px），不知道网页哪里有按钮——
    不上报的话顶栏按钮（预约/录制/设置/一起看等）的点击全被拖动条吃掉。
    这里把 header 内可交互元素的矩形推给原生，DragStripView.hitTest 命中即穿透，
-   空白处才拖窗口。坐标系：AppKit 左下原点，y = innerHeight - cssY - cssH */
+   空白处才拖窗口。坐标系：AppKit 左下原点，y = innerHeight - cssY - cssH
+
+   ⚠️ `.rail-head button` 也在这条拖动条的覆盖范围里（侧栏升到窗口顶以后，
+   它的头顶 52px、x≥80 那一段正是拖动条）。2026-12-12 五改把抽屉开关和外观键
+   搬进侧栏头顶，**必须一起上报**，否则两颗键在 App 里是静默死键 ——
+   网页端（无桥）一切正常，只有真机点不动，最难查的一类。 */
 function sendHeaderControls() {
   if (!nativeBridge || !nativeBridge.postMessage) return;
   const H = window.innerHeight;
   const rects = [];
-  document.querySelectorAll('header button, header input, header select, header [role="button"], header .volwrap')
+  document.querySelectorAll('header button, header input, header select, header [role="button"], header .volwrap, .rail-head button')
     .forEach((el) => {
       if (el.hidden || el.offsetParent === null) return;   // 隐藏态（如全屏 UI 隐藏）不上报
       const r = el.getBoundingClientRect();
@@ -1054,6 +1059,10 @@ function openWatchDrawer() {
   if (!WATCH.api) {
     toast(ENDPOINTS.missingHint('一起看服务地址'));
     if (typeof setSettingsOpen === 'function') setSettingsOpen(true);
+    /* 十改：服务地址搬进了「连接」这一页，默认页是「通用」——
+       不先切页的话 focus() 打在一个 hidden 的输入框上，静默无效，
+       用户看到的还是「面板开了但不知道该填哪儿」。 */
+    if (typeof showSettingsTab === 'function') showSettingsTab('conn');
     const input = $('epWatchApi');
     if (input) {
       input.scrollIntoView({ block: 'center' });
