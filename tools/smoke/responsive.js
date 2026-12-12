@@ -18,7 +18,7 @@
 //   node tools/smoke/responsive.js --against http://127.0.0.1:39119   # 与另一份代码 A/B 比
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const FIXTURE = path.join(ROOT, 'tools/test/fixtures/responsive.json');
@@ -109,7 +109,7 @@ function diff(base, now, width) {
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   console.log(`== 响应式几何（${WIDTHS.join(' / ')} × ${HEIGHT}）` + (AGAINST ? ` · A/B vs ${AGAINST}` : ''));

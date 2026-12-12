@@ -18,7 +18,7 @@
 // 没验到「旧模块能不能正常操作 Vue 渲染出来的抽屉」。
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('/Users/sean/WorkBuddy/2026-11-20-12-18-08/iptv-web/tools/smoke/pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const BASE = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 'http://127.0.0.1:39107';
 const WRITE = process.argv.includes('--write');
@@ -62,7 +62,7 @@ const CONTENT = {
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const page = await (await browser.newContext()).newPage();

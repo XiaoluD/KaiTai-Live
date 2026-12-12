@@ -9,14 +9,14 @@
 // 与 `face-style`（基线在空闲态采样）都抓不到。
 //
 // 用法: node tools/smoke/app-update.js [baseURL]   （默认 http://127.0.0.1:39107）
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const page = await (await browser.newContext()).newPage();

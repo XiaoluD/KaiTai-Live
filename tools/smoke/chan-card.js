@@ -14,7 +14,7 @@
  *
  * 用法：node tools/smoke/chan-card.js http://127.0.0.1:39107
  */
-const { chromium } = require('/Users/sean/WorkBuddy/2026-11-20-12-18-08/iptv-web/tools/smoke/pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 let fail = 0;
@@ -43,7 +43,7 @@ const lum = (s) => {
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });

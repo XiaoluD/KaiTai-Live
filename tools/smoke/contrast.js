@@ -16,7 +16,7 @@
 // 用法: node tools/smoke/contrast.js [--deep] [url]
 //   --deep  连六个抽屉也打开扫一遍（慢一倍，发版前用）
 const path = require('path');
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const argv = process.argv.slice(2);
 const DEEP = argv.includes('--deep');
@@ -102,7 +102,7 @@ const SCAN = `(() => {
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   console.log(`== 文字对比度审计（WCAG AA：正文 4.5 / 大字 3.0）${DEEP ? ' · 含六个抽屉' : ''}`);

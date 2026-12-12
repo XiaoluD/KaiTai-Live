@@ -7,7 +7,7 @@
 //
 // 注意：必须 stub __yspRelay + yspIds，否则 resolvePlayUrl 走网页分支把 /ysp/<台>.m3u8
 // 映射到远程 akira 中继（2026-12-03 网页端修复），自愈逻辑按设计不接管那种地址。
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -19,7 +19,7 @@ const check = (name, ok) => {
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const page = await (await browser.newContext()).newPage();

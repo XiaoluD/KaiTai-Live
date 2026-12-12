@@ -2,13 +2,12 @@
 // 用法: node tools/smoke/watch-pair.js [baseURL]   （默认 http://127.0.0.1:39107）
 // 场景一（断言 1-6）：建房/加入/双向聊天/切台跟随/房主离开自动退出
 // 场景二（断言 7-10）：进房自动开播 / 手动选线不被房主广播打回 / 关自动跟随不打扰 / 手动跟上
-const { chromium } = require('./pw-launch.js');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const { chromium, executablePath } = require('./pw-launch.js');
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--no-first-run', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const browser = await chromium.launch({ executablePath, headless: true, args: ['--no-first-run', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   // 端点配置化适配（2026-12-08）：源码零硬编码地址，冒烟用测试夹具注入。
   // 默认 ECS watch-svc；可用 KAITAI_WATCH_API 覆盖（如 LiveKit Cloud Worker）。
   const WATCH_API = process.env.KAITAI_WATCH_API || 'http://101.132.78.110:7882';

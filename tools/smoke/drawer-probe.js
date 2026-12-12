@@ -13,7 +13,7 @@
 //
 // 取全局符号的坑见 layer-probe.js 顶部注释：顶层 const/let 在全局词法环境里，
 // page.evaluate 的局部 eval 看不见，必须 addScriptTag 桥接到 window。
-const { chromium } = require('/Users/sean/WorkBuddy/2026-11-20-12-18-08/iptv-web/tools/smoke/pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -41,7 +41,7 @@ window.__D.ok = true;
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const page = await (await browser.newContext()).newPage();

@@ -1,0 +1,76 @@
+name: smoke-web
+
+# 前端契约冒烟：自起静态服务 + 无头 Chrome，不需要真 App、不需要 ECS、不产出资产。
+# 这正是原来「三层闸门只有第一层进 CI」缺的那一层 —— 而结构 / 计算样式 / 响应式 /
+# 对比度 / 焦点环恰恰是改得最频繁、又最容易静默回归的部分。
+#
+# 清单在 tools/smoke/run-web.sh 里（23 项，本地与 CI 共用同一份，不两处维护）。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'web-next/**'
+      - 'tools/smoke/**'
+      - 'tools/test/**'
+      - 'mac-app/**'
+      - 'docs/ui-contract.md'
+      - '.github/workflows/smoke-web.yml'
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'web-next/**'
+      - 'tools/smoke/**'
+      - 'tools/test/**'
+      - 'docs/ui-contract.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    # 必须是 macOS：face-style / topbar-style 是**计算样式快照**，Linux 与 macOS 的
+    # 字体度量、滚动条宽度、抗锯齿都不同，同一份断言换平台会整片红——那是环境差异，
+    # 不是代码坏了。用错平台比不跑更糟：会训练出「红了先重跑」的习惯。
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      TZ: Asia/Shanghai
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # 第一层：纯函数 + 分层契约（秒级，失败就不必再起浏览器）
+      - name: 单测与静态闸门
+        run: bash tools/test/run.sh
+
+      # 只装驱动，不下载内核：run-web.sh 优先用系统 Chrome（自带内核对本项目的
+      # WebKit 媒体栈不稳，2026-12-02 实测三内核全崩）
+      - name: 安装 playwright-core
+        run: npm i --no-save playwright-core
+
+      - name: 没有系统 Chrome 时装一个内核
+        run: |
+          if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then
+            echo "系统 Chrome 可用：$(/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --version)"
+          elif [ -x node_modules/.bin/playwright-core ]; then
+            echo "回落：安装 playwright 自带 chromium"
+            node_modules/.bin/playwright-core install chromium
+          else
+            npx --yes playwright install chromium
+          fi
+
+      # 第二层：前端契约（23 项）
+      - name: 前端契约冒烟
+        run: bash tools/smoke/run-web.sh
+
+      - name: 失败时打印静态服务日志
+        if: failure()
+        run: |
+          echo "---- /tmp/kaitai-smoke-web.log ----"
+          tail -40 /tmp/kaitai-smoke-web.log 2>/dev/null || echo "(无日志)"

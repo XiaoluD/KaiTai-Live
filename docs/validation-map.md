@@ -49,6 +49,36 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 
 ## 2. 冒烟脚本（tools/smoke/）
 
+### 2.0 一键跑前端契约（本地与 CI 同一份清单，不需要真 App）
+
+```bash
+bash tools/smoke/run-web.sh            # 23 项，自起静态服务 + 无头 Chrome
+bash tools/smoke/run-web.sh --list     # 只看清单
+PORT=39198 bash tools/smoke/run-web.sh # 换端口（默认 39199，被占会直接退出）
+```
+
+这条覆盖**不依赖原生**的那一层：结构 / 计算样式 / 响应式 / 对比度 / 焦点环 / 抽屉开关。
+它在 `.github/workflows/smoke-web.yml` 里跑 —— 补上的正是原来「三层闸门只有第一层进 CI」
+缺的那一层。依赖只有一个：`npm i --no-save playwright-core`（或全局安装）；Chrome 用系统的，
+没有时回落到 playwright 自带内核（`pw-launch.js` 会打印实际用的是哪一个）。
+
+⚠️ 三条都是踩出来的：
+
+- **必须在 macOS 上跑。** `face-style` / `topbar-style` 是**计算样式快照**，Linux 与 macOS 的
+  字体度量、滚动条宽度不同，同一份断言换平台会整片红。CI 因此钉 `runs-on: macos-15`；
+  用错平台比不跑更糟 —— 会训练出「红了先重跑」的习惯。
+- **端口被占要换，不要硬测。** 曾经 39108 上跑着另一个 python 服务（根目录有 `index.html`、
+  子目录全 404），表现成「Vue 没加载、UI 全红」，排查半小时才发现测的不是自己的服务。
+  `run-web.sh` 现在先探端口，再抽样 `js/00-config.js` 与 `vendor/b-topbar.js` 确认是自己的服务
+  —— 只验 `/index.html` 200 恰恰是「连到别人服务」的特征。
+- **依赖原生能力的用例不在这里**（`watch-*` 要 ECS LiveKit、mpv 画面、录像、自更新装包），
+  那些仍然走 §2.5 的 `run-all.sh` + 真 App。
+
+2026-12-12 实跑基线：23 项全绿，耗时约 4 分钟（`contrast --deep` 与 `focus-ring --deep`
+合计占一半以上）。**不需要注入任何原生桥桩**：`web/js/03-bridge.js` 的浏览器分支虽然不建
+部分顶栏控件，但现有 23 项断言全都落在两侧共有的节点上，所以静态环境与真机的判据一致。
+（曾以为差异来自桥，实测是端口被占导致 Vue 404 —— 别再从 DOM 差异倒推原因，先看服务日志。）
+
 ### 2.1 页面健康检查（最快，无头 Chrome 一次跑完）
 
 ```bash

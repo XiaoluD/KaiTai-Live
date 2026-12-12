@@ -9,8 +9,7 @@
 //   F 访客（会议窗）发起共享 → 房主主槽=远端共享，停止后恢复
 //   G 胶片条布局：共享主区 + 底部胶片条几何正确
 // 用法: node tools/smoke/watch-meeting-visual.js http://127.0.0.1:39108
-const { chromium } = require('./pw-launch');
-const PW = '/Users/sean/.workbuddy/binaries/node/versions/22.22.2-6/lib/node_modules/@playwright/cli/node_modules/playwright-core';
+const { chromium, webkit, executablePath } = require('./pw-launch.js');
 const USE_WEBKIT = process.env.BROWSER === 'webkit';
 // WebKit 不支持 fake-device 参数：摄像头用 canvas 假流注入
 const FAKE_CAM = () => {
@@ -32,7 +31,8 @@ const FAKE_CAM = () => {
 const BASE = process.argv[2] || 'http://127.0.0.1:39108';
 const SVC = 'http://101.132.78.110:7882';
 const fs = require('fs');
-const SHOTS = '/Users/sean/Documents/kimi/tasks/2026-12-02/20-44-16-0b56601f/shots/meet';
+// 截图目录可覆盖：默认落在系统临时目录，别写死某次任务的路径
+const SHOTS = process.env.KAITAI_SHOTS || require('path').join(require('os').tmpdir(), 'kaitai-smoke/meet');
 fs.mkdirSync(SHOTS, { recursive: true });
 
 // 页面内假 getDisplayMedia：彩色变化 canvas，断言依据 videoWidth + 帧非黑
@@ -90,7 +90,7 @@ function snapInfo() {
 (async () => {
   const out = {};
   const browser = USE_WEBKIT
-    ? await require(PW).webkit.launch({ headless: true })
+    ? await webkit.launch({ headless: true })
     : await chromium.launch({
         channel: 'chrome', headless: true,
         args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',

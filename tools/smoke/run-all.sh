@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # 冒烟全量入口（发版前必跑，见 docs/validation-map.md §2.5）
 # 用法: bash tools/smoke/run-all.sh [--with-watch]
+#
+# 连真 App（127.0.0.1:39107），覆盖依赖原生能力的用例。**不需要真 App** 的纯前端契约
+# 另有一份可在任意机器与 CI 上跑的清单：bash tools/smoke/run-web.sh（见 validation-map §2.0）。
+# 两份清单刻意不合并：合了就等于让 CI 去测它测不了的原生能力。
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 

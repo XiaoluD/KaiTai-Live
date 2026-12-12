@@ -20,7 +20,7 @@
 //   · 浅色与深色各跑一轮：token 有两套值，只验浅色等于没验深色
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const argv = process.argv.slice(2);
 const urlArg = argv.find((a) => !a.startsWith('--') && argv[argv.indexOf(a) - 1] !== '--against');
@@ -118,7 +118,7 @@ function compare(label, a, b) {
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   let diffs = 0;

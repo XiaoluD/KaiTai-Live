@@ -20,7 +20,7 @@
 //     否则基线不可复现（详见 EG_GRID_POST 上面那段）。
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 const { STRICT, LOOSE } = require('./topbar-props.js');
 
 const PROPS = [...STRICT, ...LOOSE];
@@ -348,7 +348,7 @@ function compare(label, a, b) {
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   console.log(`== ${face}：${DEF.desc}（${DEF.steps.length} 步，浅色 + 深色）`);

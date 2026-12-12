@@ -4,14 +4,13 @@
 //       5) A 开摄像头 → B 订阅视频轨且小窗渲染；B 开摄像头 A 侧同理
 //       6) 屏幕共享：环境支持时 A 共享 → B 收到 screen_share 画面（不支持则跳过不判负）
 // 用法: node tools/smoke/watch-audio.js [baseURL]
-const { chromium } = require('./pw-launch.js');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const { chromium, executablePath } = require('./pw-launch.js');
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: CHROME, headless: true,
+    executablePath, headless: true,
     args: ['--no-first-run', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
       '--autoplay-policy=no-user-gesture-required', '--auto-select-desktop-capture-source=Entire screen'],
   });

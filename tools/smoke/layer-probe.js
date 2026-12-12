@@ -7,7 +7,7 @@
 //   - page.evaluate(...)      → 局部 eval，看不见 const
 //   - <script> 标签注入       → 脚本级代码，看得见全局词法环境
 // 所以这里先用 addScriptTag 把需要的符号桥到 window.__L，后续断言都走它。
-const { chromium } = require('/Users/sean/WorkBuddy/2026-11-20-12-18-08/iptv-web/tools/smoke/pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,7 +28,7 @@ window.__L.ok = true;
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const page = await (await browser.newContext()).newPage();

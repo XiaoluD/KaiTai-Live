@@ -1,7 +1,7 @@
 // 冒烟：「共享开台节目画面」免系统选择器路径（captureStream 隐藏 video）
 // 前置：web/__test-pattern.mp4（ffmpeg 生成的测试片）
 // 断言：点 app 选项 → 走 captureStream（appCapture=true）→ 共享发布成功 → 停止后清理
-const { chromium } = require('./pw-launch');
+const { chromium } = require('./pw-launch.js');
 const BASE = process.argv[2] || 'http://127.0.0.1:39108';
 const SVC = 'http://101.132.78.110:7882';
 

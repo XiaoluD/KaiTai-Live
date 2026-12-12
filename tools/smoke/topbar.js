@@ -7,7 +7,7 @@
 //   3. 几何没漂（顶栏左缘接住侧栏右缘；2026-12-12 十三改后顶栏只剩品牌，
 //      原先「工具组靠右 / 顺序 / 尺寸」那几条随按钮一起搬到侧栏页脚去量）
 //   4. 监听真的绑在 Vue 渲染出来的节点上（输入能过滤、按钮能开抽屉）
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -19,7 +19,7 @@ const ok = (cond, label, extra) => {
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });

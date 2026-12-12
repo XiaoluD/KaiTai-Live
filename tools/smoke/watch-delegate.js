@@ -3,7 +3,7 @@
 // 会议窗口用心跳接管 → 主程序保持 delegated；窗口关闭 → 心跳归零 →
 // 主程序 /api/resume 自动回接（joined=true, isHost=true, delegated=false）
 // 用法: node tools/smoke/watch-delegate.js http://127.0.0.1:39108
-const { chromium } = require('./pw-launch');
+const { chromium } = require('./pw-launch.js');
 const BASE = process.argv[2] || 'http://127.0.0.1:39108';
 
 (async () => {

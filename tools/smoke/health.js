@@ -1,14 +1,14 @@
 // 页面健康冒烟：无头 Chrome 加载 App 内嵌页，断言核心元素与无 JS 错误。
 // 用法: node tools/smoke/health.js [baseURL]   （默认 http://127.0.0.1:39107）
 // 通过标准: 全部断言 OK 且 pageerror 为 0 —— 见 docs/validation-map.md §2.1
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const page = await (await browser.newContext()).newPage();

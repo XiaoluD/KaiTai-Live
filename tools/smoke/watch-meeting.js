@@ -5,7 +5,7 @@
 //   3. 文字聊天双向到达
 //   4. 房主关窗（pagehide）→ 心跳归零 → 主程序轮询可回接（/api/room meeting=0）
 // 用法: node tools/smoke/watch-meeting.js http://127.0.0.1:39108
-const { chromium } = require('./pw-launch');
+const { chromium } = require('./pw-launch.js');
 const BASE = process.argv[2] || 'http://127.0.0.1:39108';
 const SVC = 'http://101.132.78.110:7882';
 

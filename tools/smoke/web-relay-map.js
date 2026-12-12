@@ -2,7 +2,7 @@
 // 断言 resolvePlayUrl 把 /ysp/<台>.m3u8（相对/127.0.0.1 两种形态）改写到远程 akira 中继，
 // 且普通线路原样不动、会员台不动。
 // 用法: node tools/smoke/web-relay-map.js [baseURL]   （默认 http://127.0.0.1:39109）
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:39109';
 const REMOTE = 'https://iptv.wusi321.top/akira/relay/ysp-cctv1.m3u8';
@@ -10,7 +10,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const page = await (await browser.newContext()).newPage();

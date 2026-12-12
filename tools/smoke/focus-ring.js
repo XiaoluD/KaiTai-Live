@@ -19,7 +19,7 @@
 //
 // 用法: node tools/smoke/focus-ring.js [--deep] [url]
 //   --deep  连五个抽屉也逐个打开扫一遍（抽屉里控件最多，发版前必跑）
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const argv = process.argv.slice(2);
 const DEEP = argv.includes('--deep');
@@ -154,7 +154,7 @@ async function sweep(page, theme, label, seen, stats) {
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const seen = new Set();

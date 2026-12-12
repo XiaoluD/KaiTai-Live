@@ -9,7 +9,7 @@
 // 另外这些节点被旧代码命令式写得很深（#now 26 处、#video 27 处、#pause 17 处，
 // setOverlay/renderSrcSwitch 还会 innerHTML='' 重造内部）。所以组件做成全静态：
 // 挂载一次后永不 patch。这里也顺带验证「旧代码写进去的东西没被 Vue 抹掉」。
-const { chromium } = require('/Users/sean/WorkBuddy/2026-11-20-12-18-08/iptv-web/tools/smoke/pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -21,7 +21,7 @@ const ok = (cond, label, extra) => {
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const page = await (await browser.newContext()).newPage();

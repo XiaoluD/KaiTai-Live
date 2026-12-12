@@ -10,7 +10,7 @@
 //
 // 复现手法：给 31 / 32 两个文件各加 300ms 网络延迟，把那个空档从「毫秒级」放大到「百毫秒级」。
 // 这样回归是**确定性**的，不靠碰运气 —— 旧写法在这个条件下必挂。
-const { chromium } = require('/Users/sean/WorkBuddy/2026-11-20-12-18-08/iptv-web/tools/smoke/pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,7 +28,7 @@ window.__R.ok = true;
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const ctx = await browser.newContext();

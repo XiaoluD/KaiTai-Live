@@ -1,13 +1,13 @@
 // 按钮可点性冒烟：顶栏穿透回归（DragStripView 曾吃掉整条顶栏点击，2026-12-02）。
 // 用法: node tools/smoke/buttons.js [baseURL]
 // 断言: notifyBtn（侧栏铃铛）点击 → notifyScrim 打开，预约与录制两份清单同屏可见（JS 层）。原生 hitTest 穿透仍需 App 内人工点一下确认。
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   /* 2026-12-08：一起看的端点已从源码移出（见 web/js/00-config.js）。

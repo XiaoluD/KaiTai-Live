@@ -3,7 +3,7 @@
 //
 // 判定口径一律「DOM 与模型一致」，不写死 30/61 这类数字——条数随源变化，
 // 写死只会在换源那天变成假红。要钉住的是「Vue 画出来的和旧模块算出来的是同一份」。
-const { chromium } = require('./pw-launch.js');
+const { chromium, executablePath } = require('./pw-launch.js');
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -16,7 +16,7 @@ const skip = (label, why) => console.log(`SKIP ${label} — ${why}`);
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: true, args: ['--no-first-run'],
   });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
