@@ -63,10 +63,22 @@ jobs:
           Compress-Archive -Path publish/* -DestinationPath kaitai-windows-x64.zip
           Get-Item kaitai-windows-x64.zip | Select-Object Name, Length
 
+      # 校验清单与资产一一对应（<资产名>.sha256），口径与 release.yml 一致。
+      # Windows 客户端目前没有自更新（appupdate 是空实现），这份校验值先给手工下载
+      # 与第三方镜像分发用，同时保证两个平台的 Release 资产结构相同。
+      - name: Generate checksum
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash kaitai-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path kaitai-windows-x64.zip.sha256 -Value $h -NoNewline -Encoding ascii
+          Get-Content kaitai-windows-x64.zip.sha256
+
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          files: kaitai-windows-x64.zip
+          files: |
+            kaitai-windows-x64.zip
+            kaitai-windows-x64.zip.sha256
           body: |
             开台直播 Windows 版（自带 libmpv 内核）
 

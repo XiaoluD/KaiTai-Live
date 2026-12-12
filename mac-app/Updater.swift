@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 // MARK: - 源更新器的原生部分
 //
@@ -53,6 +54,21 @@ enum Updater {
         return String(decoding: body, as: UTF8.self)
     }
 
+    /// 文件的 SHA-256（小写 hex）。
+    ///
+    /// 分块喂给 hasher 而不是 `Data(contentsOf:)`：安装包 60–100 MB，整包读进内存
+    /// 只是为了让 hasher 过一遍，峰值内存没必要翻倍（这条与下载改用 downloadTask
+    /// 是同一个理由，见 `ProgressDownloader`）。
+    static func sha256(of file: URL) throws -> String {
+        let fh = try FileHandle(forReadingFrom: file)
+        defer { try? fh.close() }
+        var hasher = SHA256()
+        while let chunk = try fh.read(upToCount: 1 << 20), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
     /// 写到可写的 playlists 目录，返回落盘路径
     @discardableResult
     static func save(file: String, content: String, playlistsDir: URL) throws -> String {
@@ -72,8 +88,21 @@ enum Updater {
 // MARK: - 应用自更新（GitHub Releases）
 //
 // 机制：App 启动后前端点「检查更新」→ 拉 releases/latest 比对版本 →
-// 下载对应 variant 的 zip → 解压 → 用一段延迟脚本换包重启。
+// 下载 `<zip>` 与随包发布的 `<zip>.sha256` → **哈希比对** → 解压 →
+// **codesign 完整性校验** → 用一段延迟脚本「备份 → 换包 → 失败回滚」重启。
 // 脚本在本进程退出后才动手，避免「自己删自己」。
+//
+// ⚠️ 完整性校验的边界（别把这两道当成"发布链路已被信任"）：
+//   * `.sha256` 与 zip 同源（同一个 Release），挡的是**传输污染**：下载截断、
+//     代理/CDN 返回错误内容、磁盘写坏。挡不了「Release 资产被整体替换」——
+//     那种攻击者改 zip 的同时也会改 .sha256。
+//   * `codesign --verify` 在 adhoc 签名下只证明**包内自洽**（CodeResources 没被
+//     改动/截断），同样不构成来源信任：攻击者可以重新 adhoc 签名。
+//   * 真正对抗「GitHub 账号或 Release 被控」需要来源信任：Developer ID 签名 +
+//     公证（`spctl` 判据），或客户端内置离线公钥验签。当前两者都未启用，
+//     见 docs/architecture.md「发布与更新」一节的待办。
+// 这两道仍然值得做：它们把「静默装上一个坏包/被中间人换过的包」从可能变成不可能，
+// 且成本是一次哈希 + 一次本地进程调用。
 
 enum AppUpdate {
 
@@ -101,9 +130,25 @@ enum AppUpdate {
 
     enum AppUpdateError: LocalizedError {
         case noMatchingAsset
+        case checksumMissing
+        case checksumMismatch(expected: String, actual: String)
+        case signatureInvalid(String)
+
         var errorDescription: String? {
             switch self {
-            case .noMatchingAsset: return "Release 里没有适配本机（\(variant) / arm64）的安装包"
+            case .noMatchingAsset:
+                return "Release 里没有适配本机（\(AppUpdate.variant) / arm64）的安装包"
+            case .checksumMissing:
+                // fail-closed：宁可让用户手动装一次，也不装一个没有校验值的包。
+                // 否则「删掉 .sha256 资产」就成了绕过校验的开关。
+                return "发布包缺少校验清单（.sha256），已拒绝安装。"
+                    + "请到 Releases 页面手动下载安装包"
+            case .checksumMismatch:
+                return "安装包校验值不一致，已中止安装（下载被截断或被中间人改写）。"
+                    + "重试一次；仍失败请到 Releases 页面手动下载"
+            case .signatureInvalid(let detail):
+                return "安装包签名完整性校验未通过（\(detail)），已中止安装。"
+                    + "请到 Releases 页面手动下载安装包"
             }
         }
     }
@@ -162,6 +207,33 @@ enum AppUpdate {
         return tag
     }
 
+    /// 取发布包附带的一次性校验值：`<zipURL>.sha256`，内容是一行 hex
+    /// （CI 里由 `shasum -a 256 | awk '{print $1}'` 生成，见 .github/workflows/release.yml）。
+    ///
+    /// 为什么用「随资产走的 .sha256」而不是单一 `SHA256SUMS`：macOS 与 Windows 两个
+    /// workflow 各自往**同一个** Release 追加资产（这样 releases/latest 才不会指向
+    /// 错误的那一半）。共用一个清单文件时，后跑的 job 会把先跑的清单覆盖掉，
+    /// 而覆盖是静默的 —— 客户端只会看到「校验值对不上」，排查起来像乱码。
+    static func expectedSHA256(for zipURL: String) async throws -> String {
+        let text: String
+        do {
+            text = try await Updater.download(zipURL + ".sha256", limit: 4096, timeout: 20)
+        } catch {
+            throw AppUpdateError.checksumMissing
+        }
+        guard let line = text.split(whereSeparator: { $0 == "\n" || $0 == "\r" }).first else {
+            throw AppUpdateError.checksumMissing
+        }
+        // 兼容 `hash`（只有值）与 `hash  filename`（shasum 原样输出）两种写法
+        let hex = String(line.split(whereSeparator: { $0 == " " || $0 == "\t" }).first ?? "")
+            .lowercased()
+        // 只认 64 位 hex：拿到 HTML 报错页、空文件、被截断的半行都归到「缺清单」
+        guard hex.count == 64, hex.allSatisfy({ $0.isHexDigit }) else {
+            throw AppUpdateError.checksumMissing
+        }
+        return hex
+    }
+
     /// 更新阶段：网页据此决定文案（download 给百分比，unzip / swap 只能给不确定态）
     enum Stage: String {
         case download, unzip, swap
@@ -199,11 +271,33 @@ enum AppUpdate {
         try? fm.removeItem(at: zip)
         try fm.moveItem(at: fetched, to: zip)
 
-        // 解压没有逐块进度可报（unzip 是黑盒进程），只推阶段 —— 网页那边切不确定态
+        // ① 包体哈希比对（在解压前做：下错了就不必再花几秒解压 100 MB）
+        //    失败不自动降级重试 —— 同一台机器同一网络下重试大概率还是同一个坏包，
+        //    而"自动重试直到成功"恰好会把一次中间人攻击变成一次成功安装。
+        let expected = try await expectedSHA256(for: info.zipURL)
+        let actual = try Updater.sha256(of: zip)
+        guard actual == expected else {
+            NSLog("[IPTV] update checksum mismatch: expected=%@ actual=%@ zip=%@",
+                  expected, actual, info.zipURL)
+            throw AppUpdateError.checksumMismatch(expected: expected, actual: actual)
+        }
+        NSLog("[IPTV] update checksum ok: %@", actual)
+
+        // 解压没有逐块进度可报（这是黑盒进程），只推阶段 —— 网页那边切不确定态
+        //
+        // ⚠️ 必须用 `ditto -x -k`，不能用 `unzip`（2026-12-12 实测踩坑）：
+        //    CI 端用 `ditto -c -k` 打的 zip 里，凡带 xattr 的文件（每个 dylib 与主二进制
+        //    都有系统自动加的 `com.apple.provenance`，`xattr -cr` 删不掉）都会附一份
+        //    AppleDouble 伴随文件。`unzip` 不认识 AppleDouble，把它解成真实的 `._xxx`
+        //    文件 —— 90 个垃圾文件落在 .app 里，**且它们不在 CodeResources 清单内**，
+        //    于是 `codesign --verify` 必然报 `a sealed resource is missing or invalid`。
+        //    也就是说：旧实现每装一次更新，都在用户机器上换出一个「签名已损坏」的包。
+        //    `ditto -x -k` 会把 AppleDouble 合并回 xattr，解完 0 个 `._` 文件、签名校验通过
+        //    （实测：同一 zip，unzip → 89 个 `._` + verify 失败；ditto → 0 个 + verify 通过）。
         onProgress(.unzip, 0, -1)
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        p.arguments = ["-q", "-o", zip.path, "-d", tmp.path]
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        p.arguments = ["-x", "-k", zip.path, tmp.path]
         try p.run(); p.waitUntilExit()
         guard p.terminationStatus == 0 else { throw Updater.UpdateError.badStatus(-2) }
 
@@ -212,17 +306,20 @@ enum AppUpdate {
         let newPath = tmp.appendingPathComponent(appName).path
         let curPath = Bundle.main.bundlePath
 
+        // ② 解出来的 .app 做一次签名完整性校验。
+        //    判据：adhoc 签名也带 _CodeSignature/CodeResources，包内任一文件被替换、
+        //    截断、多塞一个文件，`--deep --strict` 都会失败。所以它证明的是
+        //    「解压得到的东西和打 zip 时一致」，不是「这是官方发布的」——
+        //    后者要 Developer ID（见文件头注释的边界说明）。
+        //    这一道比哈希多拦一类情况：zip 完好但 unzip 过程中落盘损坏、或 tmp 里
+        //    残留了上一次失败的旧 .app（`contentsOfDirectory` 会把两者都列出来）。
+        try verifySignature(newPath)
+        NSLog("[IPTV] update signature ok: %@", appName)
+
         onProgress(.swap, 0, -1)
         let scriptPath = tmp.appendingPathComponent("swap.sh")
-        let script = """
-        #!/bin/bash
-        sleep 1
-        pkill -x KaiTai
-        sleep 1
-        rm -rf "\(curPath)"
-        ditto "\(newPath)" "\(curPath)"
-        open "\(curPath)"
-        """
+        let script = swapScript(curPath: curPath, newPath: newPath,
+                                backupPath: curPath + ".old-" + info.tag)
         try script.write(to: scriptPath, atomically: true, encoding: .utf8)
 
         let sh = Process()
@@ -230,6 +327,70 @@ enum AppUpdate {
         sh.arguments = [scriptPath.path]
         try sh.run()
         exit(0)
+    }
+
+    /// 换包脚本（纯字符串，便于单测与人工核对）。
+    ///
+    /// 换包必须可回滚。旧实现是「rm -rf 旧的 → ditto 新的 → open」，三个致命点：
+    ///   1. rm 之后进程已死、没有第二个人能修，ditto 一旦失败（磁盘满、权限、
+    ///      iCloud/杀毒占用）用户就同时失去新旧两版，只能手动重装；
+    ///   2. 没有中间态校验：ditto 也可能"成功退出但结果不完整"；
+    ///   3. 没有告知：脚本在后台跑，失败与成功对用户都是「App 没起来」。
+    /// 现在：同卷 `mv` 做原子备份 → ditto → 校验可执行文件存在且可执行 →
+    /// 成功才删备份，任一步失败都把备份 mv 回来并弹通知说明发生了什么。
+    static func swapScript(curPath: String, newPath: String, backupPath: String) -> String {
+        """
+        #!/bin/bash
+        # 由 AppUpdate.install 生成，本进程退出后才执行（避免自己删自己）
+        sleep 1
+        /usr/bin/pkill -x KaiTai
+        sleep 1
+        CUR="\(curPath)"
+        NEW="\(newPath)"
+        BAK="\(backupPath)"
+        rollback() {
+          /bin/rm -rf "$CUR"
+          if [ -d "$BAK" ]; then /bin/mv "$BAK" "$CUR"; fi
+          /usr/bin/osascript -e 'display notification "'"$1"'" with title "开台直播"' >/dev/null 2>&1
+          /usr/bin/open "$CUR"
+          exit 1
+        }
+        /bin/rm -rf "$BAK"
+        if [ -d "$CUR" ]; then
+          /bin/mv "$CUR" "$BAK" || { /usr/bin/open "$CUR"; exit 1; }
+        fi
+        /usr/bin/ditto "$NEW" "$CUR" || rollback "更新失败（文件替换未完成），已回滚到原版本"
+        [ -x "$CUR/Contents/MacOS/KaiTai" ] || rollback "更新包不完整，已回滚到原版本"
+        /bin/rm -rf "$BAK"
+        /usr/bin/open "$CUR"
+        """
+    }
+
+    /// `codesign --verify --deep --strict`；失败时把 codesign 的最后一行原文带出来
+    /// （它通常直接指出是哪个文件不匹配，比"签名无效"四个字有用得多）。
+    private static func verifySignature(_ appPath: String) throws {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        p.arguments = ["--verify", "--deep", "--strict", appPath]
+        let errPipe = Pipe()
+        p.standardError = errPipe
+        p.standardOutput = Pipe()
+        do {
+            try p.run()
+        } catch {
+            throw AppUpdateError.signatureInvalid("无法调用 codesign")
+        }
+        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else {
+            let detail = String(decoding: errData, as: UTF8.self)
+                .split(whereSeparator: { $0 == "\n" })
+                .last.map { $0.trimmingCharacters(in: .whitespaces) }
+                ?? "codesign 退出码 \(p.terminationStatus)"
+            NSLog("[IPTV] update signature invalid: %@", detail)
+            throw AppUpdateError.signatureInvalid(
+                detail.isEmpty ? "codesign 退出码 \(p.terminationStatus)" : detail)
+        }
     }
 
     /// 远端版本是否严格高于本地：按数字段逐位比较，缺位补 0。

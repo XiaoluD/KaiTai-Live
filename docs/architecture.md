@@ -89,8 +89,44 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
   正确处理：先把旧包 `mv` 进废纸篓——**移动不是删除**，闸门不触发——`build/` 空掉后构建即可完整跑完。
   **不要**因此退化成「把 web/ 覆盖进旧包」：那会跳过 `build.sh` 自带的 js 清单自检、
   Info.plist 与签名重写，看起来冒烟全绿，实际没验证打包链路。
-- 发版：双 tag `v<ver>` + `windows-<ver>` → push 触发双 CI → `gh release view <tag>` 核对资产（mac zip + windows zip）
+- 发版：双 tag `v<ver>` + `windows-<ver>` → push 触发双 CI → `gh release view <tag>` 核对资产（mac zip + windows zip + 各自 `.sha256`）
 - Windows 版共享同一套 web/（UI 自动可用），但 WebView2 麦克风权限未实现（一起看连麦无声，待补）
+
+### 自更新链路的四道闸门（2026-12-12）
+
+`AppUpdate.install` 的顺序是**有意**的，每一步失败都能给用户一句可执行的话：
+
+| 步骤 | 手段 | 挡的是什么 | 失败文案落点 |
+|---|---|---|---|
+| ① 版本比较 | `isNewer`（数字段逐位） | 降级安装、本地自构建版本被线上覆盖 | 检查更新的「无更新」 |
+| ② 包体哈希 | `<zip>.sha256` vs `Updater.sha256(of:)` | 下载截断、代理/CDN 返回错误内容、落盘损坏 | `checksumMismatch` |
+| ③ 解压 | `ditto -x -k`（**不是 unzip**） | 见下 | `badStatus(-2)` |
+| ④ 签名完整性 | `codesign --verify --deep --strict` | 解压出的包内文件被替换/截断、tmp 残留旧包 | `signatureInvalid` |
+| ⑤ 替换 | `mv` 备份 → `ditto` → 校验可执行位 → 删备份 | 换包失败导致应用目录半毁 | 回滚 + 通知 |
+
+**③ 为什么必须是 `ditto` 而不是 `unzip`（实测）。** CI 用 `ditto -c -k` 打包，凡带 xattr 的文件
+（每个 dylib 与主二进制都有系统自动加的 `com.apple.provenance`，`xattr -cr` 删不掉）都附一份
+AppleDouble 伴随文件。`unzip` 把它解成真实的 `._xxx` 文件：一个 30 MB 的包里会多出 89 个，
+**且它们不在 `CodeResources` 清单内** → `codesign --verify` 必然报
+`a sealed resource is missing or invalid`。也就是说旧实现每装一次更新，都在用户机器上换出
+一个「签名已损坏」的包。同一 zip 实测对比：`unzip` → 89 个 `._` + verify 失败；`ditto -x -k`
+→ 0 个 + verify 通过。
+
+**② 与 ④ 的边界（别把它们当成来源信任）。** 两者都取自同一个 Release：`codesign` 在 adhoc
+签名下只证明「包内自洽」，哈希清单与 zip 同源。它们挡的是传输与落盘环节的污染；**挡不了
+「GitHub 账号/Release 被整体替换」**——那种攻击者会同时替换 zip 与 `.sha256`，也能重新
+adhoc 签名。对抗它需要来源信任：Developer ID 签名 + 公证（`spctl` 判据），或客户端内置
+离线公钥验签。当前两者都未启用（无付费证书，见下）。因此这两道闸门的正确说法是
+「消除了静默安装坏包这一类故障」，不是「更新链路已经安全」。
+
+**运维约束：`.sha256` 缺失时客户端 fail-closed（拒绝安装）。** 所以 `release.yml` 生成校验
+清单与客户端读取校验清单**必须同版本发布**：带校验的客户端发布后，任何漏掉 `.sha256` 的
+Release 都会让全部用户卡在「无法更新」。CI 里已加「校验清单非空」的出厂自检来兜住这一点。
+
+**未启用：Developer ID + 公证。** `build.sh` 目前是 adhoc 签名（`codesign --force --deep --sign -`），
+`spctl -a` 直接 rejected，新机首次打开要右键 →「打开」。等有付费账号后，把证书导入 CI、
+在 `build.sh` 里按 `SIGN_IDENTITY` 是否存在分支签名，再 `xcrun notarytool submit --wait` +
+`xcrun stapler staple`；届时 ④ 可以升级成 `--strict` + `spctl -a` 双重判据。
 
 ## 五、前端分层（P2，2026-12-07）
 

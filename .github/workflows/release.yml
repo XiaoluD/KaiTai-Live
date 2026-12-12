@@ -40,8 +40,29 @@ jobs:
           mkdir -p dist
           ditto -c -k --keepParent "mac-app/build/开台直播.app" "dist/kaitai-full-arm64.zip"
 
+      # 校验清单与资产一一对应（<资产名>.sha256），不产单一大清单：
+      # macOS 与 Windows 两个 workflow 会往同一个 Release 追加资产，
+      # 共用 SHA256SUMS 时后跑的会静默覆盖先跑的，客户端只会看到「校验对不上」。
+      - name: 生成校验清单
+        run: |
+          cd dist
+          for z in *.zip; do
+            shasum -a 256 "$z" | awk '{print $1}' > "$z.sha256"
+            echo "$z  $(cat "$z.sha256")"
+          done
+
+      # 出厂自检：签名完整性是客户端更新时的第二道闸门，坏在这就等于用户装了也起不来。
+      # 放在发布前跑，避免「构建成功、Release 也发了、所有客户端更新全部拒绝」这种回滚最贵的故障。
+      - name: 出厂自检（签名完整性 + 校验清单非空）
+        run: |
+          codesign --verify --deep --strict "mac-app/build/开台直播.app"
+          test -s dist/kaitai-full-arm64.zip.sha256
+          wc -c dist/kaitai-full-arm64.zip.sha256
+
       - name: 发布 Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.zip
+          files: |
+            dist/*.zip
+            dist/*.sha256
           generate_release_notes: true
