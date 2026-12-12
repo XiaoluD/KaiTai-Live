@@ -27,6 +27,10 @@ const settings = Object.assign(
     // **与 theme 正交**：theme 管明暗（light/dark/system），skin 管色相与冷暖。
     // 合成一档的话「跟随系统」就没法回答「系统切深色时用哪个皮肤」，见 theme.css 的皮肤块。
     skin: 'default',
+    // layout：外壳骨架（2026-12-12 布局变体），'classic'（现在这样）| 'cinema'（影院）。
+    // **与 theme / skin 第三条正交轴**：theme 管明暗，skin 管色相，layout 管顶栏/侧栏/舞台怎么摆。
+    // 缺省 classic 就是零改动的那一套，所以旧配置文件里没有这个键也一切照旧。
+    layout: 'classic',
     // chanView：频道区形态，'list'（一列大卡，带节目行）| 'grid'（两列小卡，只有台名+分类）。
     // 2026-12-11 加，入口在侧栏分类行右侧的两个图标。必须持久化：不存的话
     // 刷新页面 / 重开 App 就跳回列表，用户会以为按钮没生效。
@@ -41,11 +45,22 @@ if (settings.hq === true) settings.hq = 'std';
 if (settings.hq === false || settings.hq == null) settings.hq = 'off';
 if (['off', 'std', 'sharp'].indexOf(settings.hq) < 0) settings.hq = 'off';
 
-/* 配色皮肤的三档（2026-12-13 十五改）。归一放在这里与 hq 同一个位置：
+/* 配色皮肤（2026-12-13 十五改；2026-12-12 加青瓷/靛蓝两档）。归一放在这里与 hq 同一个位置：
  * 配置文件可能来自旧版本，也可能被用户手改过 —— 非法值落回 'default'，
- * 否则 data-skin 会写上一个没有任何 CSS 块匹配的值，症状是「切了没反应」。 */
-const SKINS = ['default', 'graphite', 'paper'];
+ * 否则 data-skin 会写上一个没有任何 CSS 块匹配的值，症状是「切了没反应」。
+ * 前三个换整盘材质（bg/surface/ink 一起换），后两个只换色相（bg 沿用 default）。 */
+const SKINS = ['default', 'graphite', 'paper', 'celadon', 'indigo'];
 if (SKINS.indexOf(settings.skin) < 0) settings.skin = 'default';
+
+/* 外壳骨架的三档（2026-12-12）。归一与 SKINS 同一个理由、同一个位置：
+ * 写一个没有任何 CSS 块匹配的值，症状同样只是「切了没反应」。
+ * classic 必须是第一项 —— 它是缺省值，也是唯一不动几何的那一套。 */
+/* 二十改：毛玻璃那档撤掉了（用户：「去掉毛玻璃主题吧，效果太差了」）。
+   数组里没有 'glass'，所以①界面不再出现这颗按钮 ②旧配置里存着 glass 的用户
+   会被下一行的归一化自动落回 classic，不会卡在一个不存在的布局上。
+   CSS 那 250 行已整体挪进 patches/glass.removed.css，要恢复照文件头的说明贴回。 */
+const LAYOUTS = ['classic', 'cinema'];
+if (LAYOUTS.indexOf(settings.layout) < 0) settings.layout = 'classic';
 
 const HQ_LEVELS = ['off', 'std', 'sharp'];
 

@@ -691,3 +691,41 @@ web/js/00-core.js
   失败态必须弹出且给重试 / 关闭、收起与关闭后两处入口的状态。
 - `tools/smoke/drawer-hidden.js`：`#updDlg` 与五个抽屉同列，验「删掉全局 `[hidden]` 兜底
   之后仍藏得住」。
+
+## 10. 布局变体：把「骨架」抽成第三根轴（2026-12-12）
+
+原来说「换个样子」只有两根轴：`data-theme`（明暗）与 `data-skin`（皮肤）——两者都只换**颜色**。
+新增 `data-layout`（`classic` | `cinema`）换的是**几何**，三根轴正交：2 布局 × 2 明暗 × 5 皮肤。
+
+**`classic` 的 CSS 一条都不写。** 主题层（`web/patch-layouts.css`）里所有规则都以
+`html[data-layout=cinema]` 开头，所以「不选影院」＝一个像素都不动，也不需要给默认形态写兜底。
+这是能边跑边加变体的前提：新变体不许改默认形态的规则，只许加自己的前缀段。
+
+### 六个只能这么做的地方（每条都踩过）
+
+1. **`layout` 归一化必须写回 `settings`**，不能只在渲染层兜。只在渲染层兜的症状是：面板高亮对了、
+   画面也对了，但旧配置里那个不存在的档位每次启动都要再兜一次 —— 而写配置的地方会把它原样存回去。
+2. **`--rail-w` 覆盖不了。** `applyRailState()` 用**内联样式**写在 `<html>` 上，优先级压过任何
+   样式表规则。要「侧栏不占位」只能把**消费方**归零（`.topbar` / `.layout` 的 `margin-left`）。
+   症状：写 `.rail{--rail-w:0}` 毫无反应，还得怀疑人生。
+3. **自定义属性不能自引用。** `--x: color-mix(in srgb, … var(--x) …)` 是环 → 计算期无效值 →
+   读它的整条声明作废，**且不报错**。要混就得两级：`--g-x: var(--x)` 先抄基础值，再拿 `--g-x` 去混。
+   症状：整块卡片颜色消失。
+4. **`.screen video` 的黑边是 `background` 画的**（`background: var(--color-bg-deep)` 铺满元素，
+   `object-fit: contain` 只是把画面缩进中间）。要铺满必须把 background 清成 `0 0`，
+   改 `object-fit` 没用。
+5. **`.rail` 是 Vue 挂载点**，往里塞节点会被下一次 patch 抹掉。挂在画面上的图标轨必须是 `.rail`
+   的**兄弟节点**，按钮点击用 `.click()` 转发给原节点，别复制逻辑。
+6. **强制深色只改 `dataset.theme`，不动 `settings.theme`**，否则用户退出影院回不到原来的明暗。
+   顺带：「明暗」整行在影院里要 `hidden`，而 `.row` 是 `display:flex` —— 必须补
+   `.row[hidden]{display:none}`，否则 hidden 属性形同虚设。同理 `.seg button:disabled` 要显式给
+   降级外观，灰掉但看着还能点等于没灰。
+
+### 闸门
+
+- 本仓库：`bash tools/smoke/run-web.sh` 23 项。主题行是**结构增量**，`drawers.json` 与
+  `face-style-drawers.json` 需随功能变更重采（`--write`）；重采前先比对节点数，确认只是新增
+  `#setLayout` / `#setLayoutNote` 与它们的容器，没有节点被删 —— 否则就是回归被基线吃掉了。
+- 几何矩阵（20 组合 × 8 视口）、切换链（面板点击 → 属性 → 几何 → 持久化）、图标轨 8 项转发，
+  本轮跑在工作区 `kt/` 的脚本里（`ktaudit.js` / `kthemeswitch.js` / `krailbar.js`），尚未移植进
+  `tools/smoke/`。移植是下一步，别以为 `run-web.sh` 全绿就等于变体级几何也被守着。

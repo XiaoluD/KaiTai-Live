@@ -750,6 +750,62 @@
    "id": "",
    "cls": "row-label",
    "hidden": false,
+   "text": "主题"
+  },
+  {
+   "depth": 8,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "原生＝保持现状；影院＝画面铺满整窗、侧栏浮在画面上"
+  },
+  {
+   "depth": 8,
+   "tag": "em",
+   "id": "setLayoutNote",
+   "cls": "row-note",
+   "hidden": true,
+   "text": "窗口宽度需 ≥ 961px 才生效；当前窗口自动按「原生」显示"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "setLayout",
+   "cls": "seg",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "on",
+   "hidden": false,
+   "text": "原生"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "影院"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row-label",
+   "hidden": false,
    "text": "配色"
   },
   {
@@ -758,7 +814,7 @@
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "默认＝中性灰；石墨＝冷灰、层次更硬；宣纸＝米黄纸感、赭红点缀"
+   "text": "默认＝中性灰；石墨＝冷灰、层次更硬；宣纸＝米黄纸感、赭红点缀；青瓷＝青绿冷调；靛蓝＝深蓝紫，夜里不刺眼"
   },
   {
    "depth": 7,
@@ -791,6 +847,22 @@
    "cls": "",
    "hidden": false,
    "text": "宣纸"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "青瓷"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "靛蓝"
   },
   {
    "depth": 6,

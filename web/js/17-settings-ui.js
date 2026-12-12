@@ -31,13 +31,31 @@ function applySettings() {
   const t = settings.theme === 'system'
     ? (sysDark.matches ? 'dark' : 'light')
     : settings.theme;
-  document.documentElement.dataset.theme = t;
+  /* 外壳骨架（2026-12-12 布局变体；十八改扩到毛玻璃）：三条轴各管一摊 ——
+     theme 管明暗值，skin 管色相，layout 管顶栏/侧栏/舞台怎么摆。
+     非法值兜到 classic：理由同 skin，写一个没有 CSS 块匹配的值 = 「点了没反应」。
+     **毛玻璃与影院一律按深色渲染**：两者的浮层都压在画面上，浅色主题的深色文字
+     没有一处可读。settings.theme 本身**不改**（用户的选择要留着），
+     所以退出这两个主题后明暗原样回来。 */
+  const layout = typeof LAYOUTS !== 'undefined' && LAYOUTS.indexOf(settings.layout) >= 0
+    ? settings.layout : 'classic';
+  /* 归一化要**写回 settings**，不能只在渲染层兜。二十改撤了 glass 之后，
+     旧配置里存着的 'glass' 会在每次启动被兜成 classic，但内存/存储里那个
+     已不存在的名字一直留着 —— 面板里高亮也会因为 seg 找不到对应按钮而空掉。
+     写回后下一次任何一次保存就把它彻底换掉。 */
+  if (settings.layout !== layout) settings.layout = layout;
+  const darkOnly = layout === 'cinema';
+  document.documentElement.dataset.layout = layout;
+  document.documentElement.dataset.theme = darkOnly ? 'dark' : t;
   /* 配色皮肤（2026-12-13 十五改）：与明暗**分开写**，两条轴各管一摊 ——
      theme 决定走哪一套明暗值，skin 决定在那一套上叠哪个色相。
      非法值兜到 default：配置文件可能是手改的，写一个没被任何 CSS 块匹配的值
      等于「点了一下什么都没发生」。 */
   document.documentElement.dataset.skin =
     typeof SKINS !== 'undefined' && SKINS.indexOf(settings.skin) >= 0 ? settings.skin : 'default';
+  // 主题/明暗两行的可用态跟着走：切到影院时「浅色/跟随系统」当场灰掉，
+  // 不用等面板重开（否则面板开着切主题，会看到一排「能点但没用」的按钮）
+  if (typeof updateThemeAvailability === 'function') updateThemeAvailability();
   document.body.classList.toggle('compact', settings.density === 'compact');
   // 侧栏宽度 / 收起（2026-12-12 四改）：与紧凑密度同一类 —— 设置的落地点只在本函数，
   // 组件不自己改 DOM。applyRailState 在 14-shell-mobile（本文件依赖方向的下游）。
@@ -157,6 +175,101 @@ function setupSettingsTabs() {
   showSettingsTab(settingsTab);
 }
 
+/* ---------- 外观页的两处补充控件（2026-12-12 十七改：三主题） ----------
+ *
+ * 用户的要求是「加上原生一共三个主题、能切」。所以这里把三档叫**主题**而不是布局：
+ * 对使用者来说「原生 / 毛玻璃 / 影院」换的是整个应用长什么样，不是某个面板的摆法。
+ *   · 主题（data-layout）＝ 骨架：顶栏/侧栏/舞台怎么摆
+ *   · 配色（data-skin）  ＝ 色相：在骨架上换哪套颜色
+ *   · 明暗（data-theme） ＝ 明暗值：走浅色那套还是深色那套
+ * 三条轴正交，各写各的属性（见 applySettings）。行顺序按「结构 → 色相 → 明暗」排，
+ * 与心智顺序一致：先决定长成什么样，再决定什么颜色。
+ *
+ * ⚠️ 这三块的**标记源**是 web-next/src/components/SettingsDrawer.vue，产物是
+ * vendor/b-drawers.js —— 那份是编译出来的 render 函数，手改它下次构建就没了。
+ * 所以正式做法是在 .vue 里补（见 patches/SettingsDrawer.vue.snippet.txt），
+ * 这里做的是**幂等**的运行时补齐：已有就跳过，没有才插。幂等不只是防重复 ——
+ * 等 .vue 真的补上以后，这段自动变成空操作，不需要有人记得回来删它。
+ *
+ * 插完立即返回，不接管任何事件：这一段只负责「让控件存在」，
+ * 行为仍然交给下面那个统一的 seg(id,key) 绑定（它按 .seg 里的 button[data-v] 认值）。
+ */
+function widenAppearanceUI() {
+  const skinSeg = $('setSkin');
+  if (!skinSeg) return;
+
+  [['celadon', '青瓷'], ['indigo', '靛蓝']].forEach(([v, label]) => {
+    if (skinSeg.querySelector('[data-v="' + v + '"]')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.v = v;
+    b.textContent = label;
+    skinSeg.appendChild(b);
+  });
+  // 皮肤那行说明只写了前三种，补上后两种说人话的解释
+  const rowEl = skinSeg.closest('.row');
+  const em = rowEl && rowEl.querySelector('.row-label em');
+  if (em && em.textContent.indexOf('青瓷') < 0) {
+    em.textContent += '；青瓷＝青绿冷调；靛蓝＝深蓝紫，夜里不刺眼';
+  }
+
+  if (!$('setLayout') && rowEl && rowEl.parentNode) {
+    // 插在配色行**之前**：主题是第一等公民，配色是它上面的着色
+    rowEl.insertAdjacentHTML('beforebegin', [
+      '<div class="row"><div class="row-label">主题',
+      '<em>原生＝保持现状；影院＝画面铺满整窗、侧栏浮在画面上</em>',
+      '<em id="setLayoutNote" class="row-note" hidden>窗口宽度需 ≥ 961px 才生效；当前窗口自动按「原生」显示</em>',
+      '</div><div class="seg" id="setLayout">',
+      '<button type="button" data-v="classic">原生</button>',
+      '<button type="button" data-v="cinema">影院</button>',
+      '</div></div>'
+    ].join(''));
+  }
+
+  // 十八改：原来这里给「明暗」行补一条"影院强制深色"的说明。现在影院固定深色，
+  // 整行直接隐藏（见 updateThemeAvailability），说明位一起撤掉 —— 留着就是死标记。
+  updateThemeAvailability();
+  // 窗口跨过 961px 时可用态要跟着变（拖窄了主题变灰、拖宽了恢复）
+  if (!widenAppearanceUI._onResize) {
+    widenAppearanceUI._onResize = true;
+    let rt = 0;
+    window.addEventListener('resize', () => {
+      clearTimeout(rt);
+      rt = setTimeout(updateThemeAvailability, 160);
+    });
+  }
+}
+
+/* 主题行的**可用态**（不是选中态 —— 选中态归 seg 的 sync 管）。
+ *
+ * 唯一要处理的是「切了也不会有任何事」的那种情况：
+ *   窗口 ≤960px 时整套变体几何都关在 @media (min-width:961px) 里，
+ *   切过去 CSS 一条都不命中。与其让人以为坏了，不如灰掉并写明门槛。
+ *
+ * 十八改：原来是「影院下把浅色/跟随系统灰掉」，现在毛玻璃也固定深色了，
+ * 继续一颗颗灰下去等于留一排永远点不动的按钮 —— 直接把「明暗」整行**隐藏**。
+ * 隐藏的是行，不是功能：settings.theme 照旧存着，退出变体主题就回来。
+ * 只改 disabled / hidden，不动 .on —— 选中态与可用态是两件事，
+ * 混在一个函数里早晚互相踩。 */
+function updateThemeAvailability() {
+  const seg = $('setLayout');
+  const narrow = window.innerWidth <= 960;
+  if (seg) {
+    seg.querySelectorAll('button').forEach((b) => {
+      const off = narrow && b.dataset.v !== 'classic';
+      b.disabled = off;
+      b.title = off ? '窗口宽度 ≥ 961px 才生效（窄窗口自动用原生版式）' : '';
+    });
+  }
+  const note = $('setLayoutNote');
+  if (note) note.hidden = !narrow;
+
+  const themeSeg = $('setTheme');
+  const themeRow = themeSeg && themeSeg.closest('.row');
+  const darkOnly = typeof settings !== 'undefined' && settings.layout === 'cinema';
+  if (themeRow) themeRow.hidden = darkOnly;
+}
+
 function bindSettingsUI() {
   window.__bindDone = true; // 自检标记：绑定流程是否跑过
   $('settingsBtn').addEventListener('click', () => setSettingsOpen(true));
@@ -182,6 +295,10 @@ function bindSettingsUI() {
   try {
     // 分类栏先上：后面那些 syncers 会改控件状态，但它们不关心当前在哪一页
     setupSettingsTabs();
+    // 补齐外观页的皮肤档与「布局」行。必须在下面 seg() 之前跑：
+    // seg() 在绑定时就读一遍 box.querySelectorAll('button') 建立 sync 闭包，
+    // 晚插的按钮既收不到点击、也不会被高亮。
+    widenAppearanceUI();
     // 每个控件把「按当前 settings 刷新自身显示」的闭包登记进来，
     // 面板打开时统一跑一遍 —— 菜单里改了设置，面板打开也要显示对
     const syncers = (window.__settingsSyncers = window.__settingsSyncers || []);
@@ -201,6 +318,21 @@ function bindSettingsUI() {
   };
   seg('setTheme', 'theme');
   seg('setSkin', 'skin');
+  seg('setLayout', 'layout');
+  /* 切主题顺带把侧栏收起来（十八改）：毛玻璃/影院里侧栏是**抽屉**，默认关着 ——
+     否则切过去第一眼看到的是浮在画面上的抽屉，而不是画面。
+     不这么做就得让 applySettings 每次都强制收起，那用户手动展开后一改别的设置
+     又会被收回去，比现在更烦。这里是"切换这个动作"带来的副作用，语义清楚。 */
+  const layoutBox = $('setLayout');
+  if (layoutBox) {
+    layoutBox.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('button');
+      if (!b || b.disabled) return;
+      saveSettings({ railCollapsed: b.dataset.v !== 'classic' });
+    });
+  }
+  // 面板打开时也重算一次可用态：窗口可能是在面板关着的时候被拖窄/拖宽的
+  syncers.push(updateThemeAvailability);
   seg('setDensity', 'density');
 
   const sw = (id, key) => {

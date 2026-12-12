@@ -30,6 +30,10 @@
      以前是 b-theme.css + styles.css 两份无层样式靠先后顺序压，顺序错了就是「某个面突然
      不听话」；现在顺序写死在文件里，没有第二个 <link> 可排错。 -->
 <link rel="stylesheet" href="./vendor/b-theme.css">
+<!-- 布局变体验证注入（本地验证用，不属于正式改动）：
+     正式提交时这段 CSS 要并进 web-next/src/theme/theme.css 末尾，
+     本行随之删除 —— 见交付说明。 -->
+<link rel="stylesheet" href="./patch-layouts.css">
 </head>
 <body>
 
@@ -174,6 +178,7 @@
 <script src="./js/16-auth.js"></script>
 <script src="./js/17-settings-ui.js"></script>
 <script src="./js/18-app-update.js"></script>
+<script src="./js/19-railbar.js"></script>
 <script src="./js/20-pwa-boot.js"></script>
 <script src="./js/30-sources-domain.js"></script>
 <script src="./js/31-sources-ui.js"></script>

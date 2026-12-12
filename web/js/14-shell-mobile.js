@@ -62,9 +62,40 @@ function toggleRailCollapse() {
   document.body.classList.toggle('rail-collapsed', next);
   if (typeof saveSettings === 'function') saveSettings({ railCollapsed: next });
 }
+
+/* 「点别处收起侧栏」（2026-12-12 十八改）
+ *
+ * 毛玻璃与影院里侧栏是**浮在内容上的抽屉**（不是占位三栏），所以它必须能被
+ * 「点一下旁边」关掉 —— 否则开着抽屉想看画面只能再去找那颗按钮。
+ *
+ * 三条边界，缺一条就会咬到自己的脚：
+ *  1. 只在变体主题下生效。经典版的侧栏是常驻的，点画面就收起会把人烦死。
+ *  2. 抽屉里点任何东西**都不算**「点别处」：换台、搜索、拖 resizer 都要留在原地。
+ *  3. 抽屉里开出来的浮层（设置/节目单/提醒/AI）也不算：那是从抽屉延伸出去的动作，
+ *     点浮层就收侧栏等于把用户刚打开的面板连根拔了。
+ *
+ * 用捕获阶段：侧栏里的频道项、搜索框都可能在冒泡路上 stopPropagation，
+ * 用冒泡会漏掉「点了个占位的空白处」这类情况，抽屉就关不掉了。
+ */
+function setupVariantRailDismiss() {
+  if (window.__variantRailDismiss) return;
+  window.__variantRailDismiss = true;
+  document.addEventListener('click', (e) => {
+    const layout = document.documentElement.dataset.layout;
+    if (layout !== 'cinema') return;
+    if (document.body.classList.contains('rail-collapsed')) return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('.rail') || t.closest('.rb-railbar') || t.closest('#railToggle')) return;
+    if (t.closest('.settings-scrim') || t.closest('.settings')) return;
+    toggleRailCollapse();
+  }, true);
+}
 function setupRailManage() {
   try {
     applyRailState();
+    // 变体主题下"点别处收起侧栏"（十八改）
+    setupVariantRailDismiss();
     /* 两个节点、同一件事（2026-12-12 五改）：
        railToggle 在**侧栏头顶**（收起；用户要求把边栏管理图标搬到边栏左侧），
        railExpand 在**顶栏左上角**（展开，只在 body.rail-collapsed 时显示）。
