@@ -12,7 +12,10 @@
 //      兜底规则在，任何 id 级 display 的错误都测不出来。
 const { chromium } = require('./pw-launch.js');
 
-const URL = process.env.KAITAI_URL || 'http://127.0.0.1:39107/index.html';
+// 端口不写死：run-web.sh 会导出 KAITAI_BASE/KAITAI_URL（它自己起服务，端口可能换），
+// 直接 `node drawer-hidden.js <url>` 的老用法仍然可用。
+const URL = process.env.KAITAI_URL
+  || (process.env.KAITAI_BASE ? process.env.KAITAI_BASE + '/index.html' : 'http://127.0.0.1:39107/index.html');
 // 五个抽屉 + 更新对话框：后者是 2026-12-12 二十改新增的裸 id 浮层，同一个坑（(1,0,0) 压过
 // [hidden]），所以它必须进这张名单，否则「哪天 style 顺序一变对话框关不掉」没人拦。
 const DRAWERS = ['notifyScrim', 'aiScrim', 'watchScrim', 'epgGridScrim', 'settingsScrim', 'updDlg'];

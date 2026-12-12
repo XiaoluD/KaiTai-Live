@@ -52,7 +52,8 @@ diff -r web mac-app/build/开台直播.app/Contents/Resources/web
 ### 2.0 一键跑前端契约（本地与 CI 同一份清单，不需要真 App）
 
 ```bash
-bash tools/smoke/run-web.sh            # 23 项，自起静态服务 + 无头 Chrome
+bash tools/smoke/run-web.sh            # 23 项，自起静态服务 + 无头 Chrome（本地全量）
+SMOKE_VISUAL=0 bash tools/smoke/run-web.sh  # 18 项，跳过 5 项视觉快照（CI 用这一档）
 bash tools/smoke/run-web.sh --list     # 只看清单
 PORT=39198 bash tools/smoke/run-web.sh # 换端口（默认 39199，被占会直接退出）
 ```
@@ -62,21 +63,31 @@ PORT=39198 bash tools/smoke/run-web.sh # 换端口（默认 39199，被占会直
 缺的那一层。依赖只有一个：`npm i --no-save playwright-core`（或全局安装）；Chrome 用系统的，
 没有时回落到 playwright 自带内核（`pw-launch.js` 会打印实际用的是哪一个）。
 
-⚠️ 三条都是踩出来的：
+⚠️ 四条都是踩出来的：
 
-- **必须在 macOS 上跑。** `face-style` / `topbar-style` 是**计算样式快照**，Linux 与 macOS 的
+- **必须在 macOS 上跑。** `topbar-style` 等是**计算样式快照**，Linux 与 macOS 的
   字体度量、滚动条宽度不同，同一份断言换平台会整片红。CI 因此钉 `runs-on: macos-15`；
   用错平台比不跑更糟 —— 会训练出「红了先重跑」的习惯。
+- **5 项 `face-style` 视觉快照不进 CI（`SMOKE_VISUAL=0`）。** 它比的是仓库里的基线 JSON，
+  而基线是**某一台机器**上抓的：卡片高度不是写死的 px，是 flex 被内容撑出来的，文本宽度随
+  字体度量变。2026-12-12 首次进 CI 实测：同一个 commit，本机 rail 0 处差异，runner 上整版
+  变高（`button.chan` 53→60px）、`div.prog` 由 none 变 block、`div.meta` 宽 33→109px，
+  5 项全红而布局其实完全正确。这类比对的正确用法是同一台机器上 `--against <另一份 url>`
+  做前后对比，不是拿别人机器的基线当金标准。本地仍默认跑全量，别让它彻底失守。
 - **端口被占要换，不要硬测。** 曾经 39108 上跑着另一个 python 服务（根目录有 `index.html`、
   子目录全 404），表现成「Vue 没加载、UI 全红」，排查半小时才发现测的不是自己的服务。
   `run-web.sh` 现在先探端口，再抽样 `js/00-config.js` 与 `vendor/b-topbar.js` 确认是自己的服务
   —— 只验 `/index.html` 200 恰恰是「连到别人服务」的特征。
+- **地址只认环境变量，别在脚本里写死端口。** `run-web.sh` 导出 `KAITAI_BASE` / `KAITAI_URL`。
+  写死 `39107` 的脚本（`drawer-hidden.js`）在 CI 上直接 `ERR_CONNECTION_REFUSED`；更坏的是
+  本机 *恰好* 那个端口上有服务时会假绿。同理，断言别绑绝对像素（「卡高 < 45」），要写成
+  相对判据（「比宽松档更矮」）—— 见 `chan-card.js` 2026-12-12 的订正。
 - **依赖原生能力的用例不在这里**（`watch-*` 要 ECS LiveKit、mpv 画面、录像、自更新装包），
   那些仍然走 §2.5 的 `run-all.sh` + 真 App。
 
-2026-12-12 实跑基线：23 项全绿，耗时约 4 分钟（`contrast --deep` 与 `focus-ring --deep`
-合计占一半以上）。**不需要注入任何原生桥桩**：`web/js/03-bridge.js` 的浏览器分支虽然不建
-部分顶栏控件，但现有 23 项断言全都落在两侧共有的节点上，所以静态环境与真机的判据一致。
+2026-12-12 实跑基线：本地 23 项全绿（约 4 分钟，`contrast --deep` 与 `focus-ring --deep`
+合计占一半以上）；CI 18 项全绿。**不需要注入任何原生桥桩**：`web/js/03-bridge.js` 的浏览器
+分支虽然不建部分顶栏控件，但现有断言全都落在两侧共有的节点上，所以静态环境与真机的判据一致。
 （曾以为差异来自桥，实测是端口被占导致 Vue 404 —— 别再从 DOM 差异倒推原因，先看服务日志。）
 
 ### 2.1 页面健康检查（最快，无头 Chrome 一次跑完）

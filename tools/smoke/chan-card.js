@@ -153,8 +153,10 @@ const lum = (s) => {
   }
 
   // ---------- 2b. 紧凑密度下再量一次居中 ----------
-  // 卡片高度是**真实设置项**（53 / 45），角标也跟着 19 → 16。只量宽松那一档，
+  // 2b. 紧凑密度下再量一次居中。角标也跟着 19 → 16。只量宽松那一档，
   // 「写死 top:19 的居中规则」在紧凑档会偏 —— 那才是这条断言存在的理由。
+  // ⚠️ 卡高**不是**固定 53/45：它由内容撑开，不同机器字体度量不同，实测本机 53/45、
+  // CI runner 60/50。所以下面只比「相对宽松档更矮」，不比绝对值。
   const geoC = await page.evaluate(async () => {
     document.body.classList.add('compact');
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -171,9 +173,14 @@ const lum = (s) => {
       off: Math.round((f.top + f.height / 2 - c.top) - bandMid),
     };
   });
-  ok(geoC.cardH < 50 && Math.abs(geoC.off) <= 2,
-    '紧凑密度下收藏星仍然居中（卡高 45 档）',
-    `卡片高 ${geoC.cardH} / 偏 ${geoC.off}px`);
+  // 判据是「比宽松档更矮」而不是「< 50」：绝对值不可移植。这张卡的高度不是写死的
+  // px，是 flex 撑出来的 —— 换一台机器（字体度量不同、文本变宽）宽松档就是 60 而非 53，
+  // 紧凑档跟着变成 50，「< 50」这条在 CI 上必红而布局其实完全正确（2026-12-12 首次进 CI
+  // 就这么假红了一次）。要守的不变式只有两个：紧凑档确实更矮（否则这条断言退化成上一档
+  // 的重复）、以及星仍然居中。
+  ok(geoC.cardH < geo.cardH && geo.cardH - geoC.cardH >= 3 && Math.abs(geoC.off) <= 2,
+    '紧凑密度下卡片变矮且收藏星仍然居中',
+    `卡片高 ${geo.cardH} → ${geoC.cardH} / 偏 ${geoC.off}px`);
 
   // ---------- 3. 网格形态：台标要真的显示出来 ----------
   const grid = await page.evaluate(async () => {

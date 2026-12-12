@@ -22,6 +22,11 @@ BASE="http://127.0.0.1:$PORT"
 FAIL=0
 FAILED=()
 
+# 脚本一律从这两个变量取地址：有的脚本读 argv[2]、有的读 argv 末位、drawer-hidden 只读
+# 环境变量（2026-12-12 首次进 CI 就因为它写死 39107 而 ERR_CONNECTION_REFUSED）。
+export KAITAI_BASE="$BASE"
+export KAITAI_URL="$BASE/index.html"
+
 # 清单：实测于 2026-12-12 全部通过（macOS + 系统 Chrome，静态服务，无原生桥）
 SCRIPTS=(
   "health"
@@ -40,14 +45,29 @@ SCRIPTS=(
   "chan-card"
   "rail-manage"
   "responsive"
+  "contrast --deep"
+  "focus-ring --deep"
+)
+
+# 视觉快照（face-style）**不放进可移植清单**。它比的是仓库里 tools/test/fixtures/
+# face-style-*.json 这份基线，而基线是在某台机器上抓的：卡片高度、文本宽度都由字体撑出来，
+# 换一台机器（runner 上字体度量不同）同一个 commit 会刷出上千条差异 —— 2026-12-12 首次进 CI
+# 实测：本机 0 处差异、runner 上 rail 一项就整版变高（53→60px）。这类比对只在「同一台机器
+# 上前后两份代码」之间有意义（`--against <url>` 才是它的正确用法）。
+#   本地全量：bash tools/smoke/run-web.sh            （默认跑，别让它彻底失守）
+#   CI：      SMOKE_VISUAL=0 bash tools/smoke/run-web.sh
+VISUAL=(
   "face-style --face rail"
   "face-style --face now"
   "face-style --face drawers"
   "face-style --face stage"
   "face-style --face chrome"
-  "contrast --deep"
-  "focus-ring --deep"
 )
+if [ "${SMOKE_VISUAL:-1}" = "1" ]; then
+  SCRIPTS+=("${VISUAL[@]}")
+else
+  echo "== 跳过 ${#VISUAL[@]} 项视觉快照（SMOKE_VISUAL=0，跨机器字体差异不可比）"
+fi
 
 if [[ "${1:-}" == "--list" ]]; then
   printf '%s\n' "${SCRIPTS[@]}"
