@@ -77,6 +77,11 @@ const EV = {
   playRequested: 'play:requested',     // 非播放层请求播放（{ch, src}）→ 播放层执行
   playbackFailed: 'playback:failed',   // 拉流失败（{detail}）
   firstFrame: 'play:firstframe',       // 原生首帧渲染完成 → 控制条开始淡出倒计时（10 只报事实，50 订阅）
+  /* 画面参数到达（2026-12-13）：原生侧从 mpv 读出宽高/编码/帧率/码率/已播/缓冲后，
+     经 __mpv('media') 送过来。可能是推送（换台、分辨率变化），也可能是面板主动要的
+     快照（openStreamInfo → mpvCall('media')）。10 只负责存进 window.__mpvMedia 并广播
+     事实；「面板开着才重画」由 50-bindings 判断（分层约束：10 不认识界面）。 */
+  mpvMedia: 'play:mpvMedia',
   sourcesReloaded: 'sources:reloaded', // 清单重载完成（{reason}）→ 界面重画分类/频道/源列表
   epgUpdated: 'epg:updated',           // 节目单拉到/刷新完 → 信息条节目名、EPG 面板重算
   prefsChanged: 'prefs:changed',       // 收藏或历史变化（{from}）→ 界面重画分类/频道

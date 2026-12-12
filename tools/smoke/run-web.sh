@@ -47,6 +47,7 @@ SCRIPTS=(
   "book-tick"
   "playback-failover"
   "rec-bridge"
+  "stream-info"
   "rail-manage"
   "responsive"
   "contrast --deep"

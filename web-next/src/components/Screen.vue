@@ -59,14 +59,18 @@
     <button id="pause" class="ctl" disabled title="暂停 / 继续（空格）" aria-label="暂停">
       <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5" width="3.8" height="14" rx="1.7" fill="currentColor"/><rect x="13.2" y="5" width="3.8" height="14" rx="1.7" fill="currentColor"/></svg>
     </button>
+    <!-- 重置（环形箭头）紧贴暂停键右侧（2026-12-13 用户要求）。
+         原来它在弹性空档右边、和画质/画中画排在一起，被推到画面最右侧 ——
+         但它的语义是「这一台重来一次」，属于**传输控制**，不是显示设置，
+         和暂停是同一类动作，挨着放才找得到。 -->
+    <button id="retry" class="ctl" title="重试当前频道" aria-label="重试">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.4 12a7.4 7.4 0 1 1-2.17-5.23"/><path d="M19.4 4.4v5.2h-5.2"/></svg>
+    </button>
     <div class="volwrap" id="volwrap">
       <span id="volico" role="button" tabindex="0" title="静音（M）" aria-label="静音"></span>
       <input id="vol" type="range" min="0" max="100" value="100" aria-label="音量">
     </div>
     <span class="pb-flex"></span>
-    <button id="retry" class="ctl" title="重试当前频道" aria-label="重试">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.4 12a7.4 7.4 0 1 1-2.17-5.23"/><path d="M19.4 4.4v5.2h-5.2"/></svg>
-    </button>
     <button id="hqBtn" class="ctl" title="画质增强：关 → 标准 → 锐化（点击切换）" aria-label="画质增强" aria-pressed="false">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3.6 8h6.6M14.4 8h6M3.6 16h8.4M17.4 16h3"/><circle cx="12" cy="8" r="2.3" fill="currentColor" stroke="none"/><circle cx="15" cy="16" r="2.3" fill="currentColor" stroke="none"/></svg>
     </button>

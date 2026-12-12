@@ -54,8 +54,8 @@ final class MpvPlayerView: NSView {
 
     private var mpv: OpaquePointer?
     private var rctx: OpaquePointer?
-    /// 已上报过的画面尺寸（去重用，见 reportMediaInfo）。换台不必手动清 —
-    /// 新流的分辨率几乎不可能与旧流完全相同，真的相同也就少报一次，无害。
+    /// 已上报过的画面尺寸（推送去重用，见 pushMediaInfo）。
+    /// ⚠️ 只在**推送**路径上生效，而且必须换台/重配置时清零 —— 见 pushMediaInfo 的注释。
     private var lastReportedW: Int64 = 0
     private var lastReportedH: Int64 = 0
 
@@ -364,20 +364,16 @@ final class MpvPlayerView: NSView {
         return s.isEmpty ? nil : s
     }
 
-    /// 把「这条流在放什么」报给网页：宽高 + 编码 + 帧率 + 码率。
+    /// 把「这条流在放什么」读成一份结构化读数。
     ///
     /// 为什么必须由原生侧做：mpv 用 libmpv 渲染到自己的图层，`#video` 元素是空的，
     /// 网页的 `videoWidth` 恒为 0 —— 流信息面板里「画面」那一行只能写「读不到」。
-    /// 用户点开面板就是想看这个（2026-12-12 反馈），所以从 mpv 读出来送过去。
     ///
-    /// 只在**尺寸真的变了**的时候报：width 属性在 seek / 换台 / 广告切换时都会触发，
-    /// 每次都 evaluateJavaScript 会把主线程刷成流水账。
-    private func reportMediaInfo() {
+    /// 尺寸读不到就返回 nil（不是给 0 —— 0 会被界面当成合法尺寸）；
+    /// 其余字段**缺哪段少哪段**，绝不编数字。
+    func readMediaInfo() -> [String: Any]? {
         guard let w = propInt("width"), w > 0,
-              let hgt = propInt("height"), hgt > 0 else { return }
-        if w == lastReportedW, hgt == lastReportedH { return }
-        lastReportedW = w
-        lastReportedH = hgt
+              let hgt = propInt("height"), hgt > 0 else { return nil }
 
         var info: [String: Any] = ["w": Int(w), "h": Int(hgt)]
         // video-format 是 h264 / hevc / av1 / vp9 这种；pixelformat 用来分 8bit / 10bit
@@ -392,6 +388,55 @@ final class MpvPlayerView: NSView {
         if let b = propDouble("video-bitrate"), b.isFinite, b > 0 {
             info["kbps"] = Int((b / 1000).rounded())
         }
+        // 播放进度（2026-12-13 补）：网页那边 #video 也是空的，`video.currentTime`
+        // 恒为 0 —— 面板里的「已播 / 缓冲」两行在 App 内**从来没有过读数**，
+        // 一直写着「—」。既然已经从 mpv 读属性了，顺手一起给。
+        if let pos = propDouble("time-pos"), pos.isFinite, pos >= 0 { info["pos"] = pos }
+        // 直播没有 duration，回看/点播才有；0 或缺失就不给
+        if let dur = propDouble("duration"), dur.isFinite, dur > 0 { info["dur"] = dur }
+        // demuxer-cache-time 是**本地已缓存到的流时间戳**，减掉当前播放位置才是
+        // 「还剩多少缓冲可播」。两者都读得到才算，否则这一行宁可空着。
+        if let ct = propDouble("demuxer-cache-time"), ct.isFinite,
+           let pos = info["pos"] as? Double {
+            let ahead = ct - pos
+            if ahead.isFinite, ahead >= 0 { info["buf"] = ahead }
+        }
+        return info
+    }
+
+    /// 推送路径：只在**尺寸真的变了**的时候报。
+    /// width 属性在 seek / 换台 / 广告切换时都会触发，每次都 evaluateJavaScript
+    /// 会把主线程刷成流水账。
+    ///
+    /// ⚠️ 去重是这条路径上最脆的一环（2026-12-13 修）：网页在 `mpvPlay()` 里会把
+    /// `window.__mpvMedia` 清成 null（防换台后显示上一台的分辨率），而 mpv 对
+    /// **相同分辨率**的新流不会再发一次 width 变化事件 —— 两边一夹，换到一个同样
+    /// 1080p 的台之后，面板就永远停在「等待流解析…」。所以：
+    ///   · `play()` 起播时清零 lastReported*（新流一律重报一次）；
+    ///   · `MPV_EVENT_VIDEO_RECONFIG` 也清零并重报（换台/切分辨率时一定发这个事件，
+    ///     它比 width 属性可靠 —— 属性相同就不通知，重配置事件照发）；
+    ///   · 最重要的是：面板打开时会主动来要一次快照（readMediaInfo，走 op=media），
+    ///     那条路**完全不去重**，所以即使推送全漏了，读数也不会缺。
+    private func pushMediaInfo() {
+        guard let info = readMediaInfo() else { return }
+        let w = Int64(info["w"] as? Int ?? 0)
+        let hgt = Int64(info["h"] as? Int ?? 0)
+        if w == lastReportedW, hgt == lastReportedH { return }
+        lastReportedW = w
+        lastReportedH = hgt
+        // 只在变化时打一行：这是「面板说读不到」时唯一能自证的一手证据
+        // （`log stream --predicate 'process == "KaiTai"'` 或从终端启动看 stderr）
+        NSLog("[mpv] 画面参数: %@", info.description)
+        DispatchQueue.main.async { [weak self] in
+            self?.onMediaInfo?(info)
+        }
+    }
+
+    /// 网页来要快照（op=media）：**不去重**，读到什么给什么。
+    /// 面板是「打开时取值」的设计，这一次请求就是它的唯一数据来源；
+    /// 读不到就回空字典，网页那边按「—」处理。
+    func sendMediaSnapshot() {
+        let info = readMediaInfo() ?? [:]
         DispatchQueue.main.async { [weak self] in
             self?.onMediaInfo?(info)
         }
@@ -440,7 +485,16 @@ final class MpvPlayerView: NSView {
             guard let raw = ev.data else { return }
             let pc = raw.assumingMemoryBound(to: mpv_event_property.self).pointee
             guard pc.name != nil, String(cString: pc.name) == "width" else { return }
-            reportMediaInfo()
+            pushMediaInfo()
+
+        case MPV_EVENT_VIDEO_RECONFIG:
+            // 视频输出重建（换台 / 分辨率变化 / 硬解切换）。补这一条是因为 width 属性
+            // **值没变就不通知** —— 两个 1080p 的台之间切，光靠上面那条属性变化是永远
+            // 等不到的（2026-12-13 定位，用户报「画面信息一直获取不到」）。
+            // ⚠️ 这里**不能**清 lastReported*：一次起播会连着发好几个 RECONFIG
+            // （实测 30ms 内 5 次），清了去重就会刷屏。去重清零只放在 play() 里，
+            // 「换台后重新报一次」由它保证，这里只负责「尺寸真的变了也要报」。
+            pushMediaInfo()
 
         default:
             break
@@ -457,6 +511,10 @@ final class MpvPlayerView: NSView {
         }
         playing = true
         gotFirstFrame = false
+        // 换台清零画面参数的去重标记：网页在 mpvPlay() 里已经把 window.__mpvMedia
+        // 清空了，新流必须重新报一次，否则面板会一直停在「等待流解析…」（2026-12-13）
+        lastReportedW = 0
+        lastReportedH = 0
         dumpedFrame = false   // 自检用：每个台的第一帧都落一次盘
         dumpedFrame2 = false
         playStart = Date()

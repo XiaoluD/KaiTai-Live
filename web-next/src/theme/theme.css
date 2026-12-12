@@ -3811,6 +3811,20 @@ html[data-layout=cinema] .screen {
   margin-bottom: var(--ub-h);
 }
 
+/* 全屏下没有控制带可住：那条 96px 的预留位必须一起撤掉（2026-12-13 用户反馈
+   「影院模式下全屏底部有一道黑栏」）。
+   几何链条很清楚：body.fs-mode 已经把 .nowbar 设成 display:none，带子里空了，
+   但 .screen 还让着 var(--ub-h)，那 96px 就只有 .stage::after 的渐变带在画 ——
+   看起来就是凭空多出一条黑栏。
+   两件事一起做才对：
+     · 变量归零 → .screen 的 margin-bottom 变 0，画面（以及 mpv 那个跟着 #screen
+       矩形走的视图，见 js/10-mpv-pip.js）真的铺到底；
+     · ::after 直接 display:none → 否则它高度虽然 0，那 1px 的 border-top 还在，
+       全屏底部会留一根发丝亮线。
+   只写一条都不够，所以没有合并成「设个 class」之类的捷径。 */
+html[data-layout=cinema] body.fs-mode { --ub-h: 0px; }
+html[data-layout=cinema] body.fs-mode .stage::after { display: none; }
+
 /* 带子的底：一条从透明压到近黑的渐变 + 一道 1px 高光线，
    让视频下沿"沉"进控制带，而不是被一刀切断。z-index 5 低于 nowbar(7)。 */
 html[data-layout=cinema] .stage::after {

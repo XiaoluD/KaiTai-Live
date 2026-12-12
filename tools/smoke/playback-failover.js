@@ -86,17 +86,20 @@ const ok = (cond, label, extra) => {
       `ret=${r4} last=${plays[2] && plays[2].url}`);
 
     // 5. 主动点击（auto=false）清空失败记录 → 三条 m3u8 又都可试
-    //    走真 playChannel 的同步部分（第一行就 `if (!auto) playerFailedUrls = null`），
-    //    立刻把 current 置空，让随后的异步失败路径直接 bail，不污染计数
+    //    ⚠️ 这里**不能**用「再触发一次换线、数第 4 次播放」来验（2026-12-13 改）。
+    //    那条路要先调真的 playChannel，而无头环境里 http://t/a.m3u8 必然异步失败，
+    //    失败回调又会自己换线 —— 数出来的播放次数取决于这个异步赛跑谁先到，
+    //    实测 3 次里挂 2 次。改成直接看那条被清空的记录本身：
+    //    playChannel 第一行就是 `if (!auto) playerFailedUrls = null`，同步可读、无歧义。
+    //    ⚠️ 它是 40-playback.js 里的 `let`（全局词法绑定，不是 window 属性）——
+    //    必须按裸标识符读，写成 window.playerFailedUrls 只会拿到 undefined。
+    const hadFailures = !!(playerFailedUrls && playerFailedUrls.size > 0);
     window.playChannel = realPlay;
     try { realPlay(entry.items[0].ch, null, false); } catch (e) { /* 播放本身在无头环境会失败，不影响判定 */ }
-    R.state.current = null;
-    window.playChannel = (ch, src, auto) => { plays.push({ url: ch.url, auto: !!auto }); };
-    R.state.current = entry.items[0].ch;
-    const r5 = R.tryNextItemOnFail();
-    await wait(1700);
-    put('manual-reset', r5 === true && plays.length === 4 && plays[3].url === 'http://t/b.m3u8',
-      `ret=${r5} last=${plays[3] && plays[3].url}`);
+    const cleared = playerFailedUrls === null;
+    R.state.current = null;   // 让随后异步失败路径直接 bail，不污染后续用例
+    put('manual-reset', hadFailures && cleared === true,
+      `挂之前有失败记录=${hadFailures} 点击后清空=${cleared}`);
 
     R.state.aggregated = origAgg;
     R.state.current = null;

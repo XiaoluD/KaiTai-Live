@@ -587,6 +587,14 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             DispatchQueue.main.async { view.stop() }
             reply(["ok": true], nil)
 
+        // 画面参数快照（2026-12-13）：流信息面板是「打开时取值」，所以它来要一次。
+        // 为什么不能只靠推送：换台时网页会把 window.__mpvMedia 清空，而 mpv 对
+        // **相同分辨率**的新流不会再发 width 变化通知 —— 推送链一断，面板就永远
+        // 写着「等待流解析…」。这条请求路径不去重，读到什么给什么。
+        case "media":
+            DispatchQueue.main.async { view.sendMediaSnapshot() }
+            reply(["ok": true], nil)
+
         case "rect":
             let x = body["x"] as? Double ?? 0
             let y = body["y"] as? Double ?? 0

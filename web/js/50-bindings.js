@@ -363,6 +363,19 @@ function siWake() {
   siIdleTimer = setTimeout(() => btn.classList.add('idle'), SI_IDLE_MS);
 }
 
+/* 秒数说成人话：不足 1 分钟写「42 秒」，以上写「1 小时 03 分」/「12 分 05 秒」。
+ * 直播看久了「已播 3712 秒」这种读数没有意义，得让人一眼读出来。 */
+function secText(s) {
+  const n = Math.max(0, Math.round(s));
+  if (n < 60) return n + ' 秒';
+  const h = Math.floor(n / 3600);
+  const m = Math.floor((n % 3600) / 60);
+  const sec = n % 60;
+  const pad = (v) => (v < 10 ? '0' + v : String(v));
+  if (h > 0) return h + ' 小时 ' + pad(m) + ' 分';
+  return m + ' 分 ' + pad(sec) + ' 秒';
+}
+
 function streamInfoRows() {
   const ch = state.current;
   if (!ch) return null;
@@ -381,14 +394,30 @@ function streamInfoRows() {
   const mse = !!(video && /^blob:/.test(video.currentSrc || video.src || ''));
   const engine = mpvOn ? 'mpv（libmpv 硬解）' : mse ? 'hls.js（MSE）' : '原生 video';
   const res = mediaText();
+  /* 已播 / 缓冲（2026-12-13 修）
+   * 原来这两行只从 #video 取 —— 但 App 里 mpv 渲染在自己的图层，#video 是空的，
+   * `currentTime` 恒为 0、`buffered` 恒为空表，于是**这两行在 App 内永远是「—」**。
+   * 现在优先用原生从 mpv 读来的 pos / buf（见 mac-app/MpvPlayer.readMediaInfo），
+   * 读不到再回落到 #video（网页版 / hls.js 走的是这条）。
+   * 口径不变：都取不到就写「—」，不猜。 */
+  const mm = window.__mpvMedia || {};
   let buf = '—';
-  try {
-    const b = video && video.buffered;
-    // 无 MSE 的内核里 buffered 可能是空表，end() 还会抛 IndexSizeError —— 一并兜住
-    if (b && b.length) buf = Math.max(0, b.end(b.length - 1) - video.currentTime).toFixed(1) + ' 秒';
-  } catch (e) { /* 按「—」处理 */ }
-  const played = video && isFinite(video.currentTime) && video.currentTime > 0
-    ? Math.round(video.currentTime) + ' 秒' : '—';
+  if (mm.buf > 0) {
+    buf = Math.round(mm.buf) + ' 秒';
+  } else {
+    try {
+      const b = video && video.buffered;
+      // 无 MSE 的内核里 buffered 可能是空表，end() 还会抛 IndexSizeError —— 一并兜住
+      if (b && b.length) buf = Math.max(0, b.end(b.length - 1) - video.currentTime).toFixed(1) + ' 秒';
+    } catch (e) { /* 按「—」处理 */ }
+  }
+  let played = '—';
+  if (mm.pos > 0) {
+    played = secText(mm.pos) + (mm.dur > 0 ? ' / ' + secText(mm.dur) : '');
+  } else if (video && isFinite(video.currentTime) && video.currentTime > 0) {
+    played = secText(video.currentTime) + (isFinite(video.duration) && video.duration > 0
+      ? ' / ' + secText(video.duration) : '');
+  }
   const relay = isYspRelayUrl(url) ? '央视频 · 本机中继'
     : /\/akira\/relay\//.test(url) ? '央视频 · 远程中继' : '源站直连';
   return [
@@ -424,7 +453,14 @@ function setStreamInfo(on) {
   const btn = $('streamInfoBtn');
   if (!pop || !btn) return;
   siOpen = !!on;
-  if (siOpen) renderStreamInfo();
+  if (siOpen) {
+    renderStreamInfo();      // 先用缓存画一帧，面板立刻有内容，不等原生回包
+    // 再向原生要一次实时快照（2026-12-13）。只靠推送是不够的：换台时 10-mpv-pip 会把
+    // window.__mpvMedia 清空，而 mpv 对**相同分辨率**的新流不再发 width 变化通知 ——
+    // 推送一漏，面板就永远停在「等待流解析…」。请求路径不去重，读到什么给什么。
+    // 回包经 __mpv('media') → bus 的 mpvMedia 事件回到本文件重画。
+    if (mpvOn) mpvRefreshMedia();
+  }
   pop.hidden = !siOpen;
   btn.setAttribute('aria-expanded', siOpen ? 'true' : 'false');
   if (siOpen) pbWake();   // 免得刚看清就被控制条的 2.6s 淡出带走
@@ -465,6 +501,9 @@ function bindAll() {
   // 切台时若面板开着，就地重算（不订阅的话它会一直显示上一个台的地址）
   // 顺带唤醒按钮：换台是「画面里的东西全变了」的时刻，这时让人看见那儿有个信息入口
   bus.on(EV.channelChanged, () => { if (siOpen) renderStreamInfo(); siWake(); });
+  // 画面参数到达（推送 或 面板刚主动要的那份快照）→ 面板开着就重画一次。
+  // 不在 10-mpv-pip 里直接调 renderStreamInfo 是为了守分层：播放层只报事实。
+  bus.on(EV.mpvMedia, () => { if (siOpen) renderStreamInfo(); });
 
   // 启动就露一次（5s 后自己躲起来）。不这么做的话，用户第一眼看到的是空画面，
   // 根本不知道右上角有个入口 —— 一个要等鼠标动过才第一次出现的东西约等于不存在。

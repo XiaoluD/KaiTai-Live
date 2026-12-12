@@ -100,6 +100,16 @@ async function mpvStop() {
   await mpvCall('stop');
 }
 
+/* 向原生要一份「当前画面参数」快照（2026-12-13）。
+ * 流信息面板是「打开时取值」的设计，所以它由面板来要，而不是靠原生不停推：
+ * 换台时上面 mpvPlay() 会把 __mpvMedia 清空，而 mpv 对相同分辨率的新流不会再发
+ * width 变化通知 —— 两条一夹，推送就断了。请求这条路原生侧不去重（readMediaInfo），
+ * 读到什么给什么。回包走 window.__mpv('media', json)，与本函数无关。 */
+async function mpvRefreshMedia() {
+  if (!mpvOn) return;
+  await mpvCall('media');
+}
+
 // 原生菜单入口已迁到 15-menu.js（走 cmds 命令表，本文件只登记自己负责的命令，
 // 见文件末尾的 cmds.on 块）。这样菜单层不再需要逐个认识各功能模块。
 
@@ -122,13 +132,18 @@ window.__mpv = function (kind, text) {
     bus.emit(EV.firstFrame);   // 只报事实：控制条淡出计时由 50-bindings 订阅（分层约束，10 不能调上层函数）
     return;
   }
-  // 画面参数（2026-12-12）：mpv 渲染在自己图层里，网页的 video.videoWidth 永远是 0，
-  // 流信息面板「画面」那行只能写「读不到」。原生侧从 mpv 读出宽高/编码/帧率/码率后
-  // 用这条消息送过来，这里只存不渲染 —— 谁要谁读（50-bindings 打开面板那一刻取一次），
-  // 因为面板是「打开时取值」的设计，挂响应式会让整棵画面子树不停重画。
+  // 画面参数（2026-12-12，2026-12-13 补请求路径）：mpv 渲染在自己图层里，
+  // 网页的 video.videoWidth 永远是 0，流信息面板「画面」那行只能写「读不到」。
+  // 原生侧从 mpv 读出宽高/编码/帧率/码率（以及已播/缓冲）后送过来，这里只存 ——
+  // 谁要谁读（面板打开那一刻取一次），因为面板是「打开时取值」的设计，
+  // 挂响应式会让整棵画面子树不停重画，而这棵子树还被旧代码按 id 抓着。
   // text 是一段 JSON 字符串（notifyMPV 只有两个参数，没地方放结构体）。
+  //
+  // 回包时如果面板正开着就重画一次：这条消息既可能是推送（换台/分辨率变化），
+  // 也可能是面板主动要的快照 —— 两种情况下用户都在看着那九行，都得跟着更新。
   if (kind === 'media') {
     try { window.__mpvMedia = JSON.parse(text || '{}'); } catch (e) { window.__mpvMedia = null; }
+    bus.emit(EV.mpvMedia);   // 只报事实：面板是否要重画由 50-bindings 决定（分层约束）
     return;
   }
   if (kind === 'fail') {
