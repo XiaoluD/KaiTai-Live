@@ -30,8 +30,10 @@ for (const f of files) {
 const mine = notes.filter((n) => n.since === version);
 if (!mine.length) { console.error(`没有 since: ${version} 的笔记`); process.exit(1); }
 
-const TYPE_TITLE = { feature: '✨ 新功能', fix: '🛠 修复', perf: '⚡ 性能', docs: '📄 文档' };
-const order = { feature: 0, fix: 1, perf: 2, docs: 3 };
+// 兜底是 `${TYPE_TITLE[type] || type}`：不在表里的 type 会原样当标题（2026-12-12 就出现过
+// `### refactor` 夹在中文标题中间）。所以新 type 要往这两张表里同时加，否则风格会破。
+const TYPE_TITLE = { feature: '✨ 新功能', fix: '🛠 修复', perf: '⚡ 性能', refactor: '♻️ 重构', docs: '📄 文档' };
+const order = { feature: 0, fix: 1, perf: 2, refactor: 3, docs: 4 };
 const grouped = {};
 for (const n of mine) (grouped[n.type] ||= []).push(n);
 
