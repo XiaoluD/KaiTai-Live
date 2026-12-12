@@ -639,14 +639,6 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             DispatchQueue.main.async { view.setOption(key, value) }
             reply(["ok": true], nil)
 
-        case "share":
-            // 一起看·共享播放器画面开关。帧总线是全局的，停止时清掉旧帧，
-            // 成员侧读不到新帧会保持最后一帧直至收到下一条，不会误播旧频道。
-            let on = body["on"] as? Bool ?? false
-            WatchFrameBus.shared.isEnabled = on
-            if !on { WatchFrameBus.shared.clear() }
-            reply(["ok": true, "on": on], nil)
-
         default:
             reply(nil, "unknown mpv op")
         }

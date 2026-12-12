@@ -15,8 +15,9 @@
  * 模式 B「共享画面」：已由「独立会议窗口」（82 的委托 + meeting.html）承接。
  *   历史：曾有一条「原生渲染帧 → 127.0.0.1/watchframe.jpg → canvas.captureStream →
  *   LiveKit publishTrack」链路（watchStartShare）。2026-12-12 查出它的唯一入口零调用、
- *   且 watchStopShare 被同名函数覆盖，整段是死代码，已删除。原生侧 WatchFrameBus.swift
- *   与 StaticServer 的 /watchframe.jpg 仍在（前端不再请求），留待清理。
+ *   且 watchStopShare 被同名函数覆盖，整段是死代码，已删除；原生侧的 WatchFrameBus.swift
+ *   与 StaticServer 的 /watchframe.jpg 也于同日一并清掉（连 mpv 每帧发布、`mpv op=share`
+ *   开关一起移除），整条链路现在只剩前端这一处墓碑注释。
  * 语音：LiveKit audio track。远端音轨必须 attach 到 <audio> 才出声 —— 过去只调了
  *   setMicrophoneEnabled、从没监听 trackSubscribed，这是「麦克风开了也没声音」的根因。
  * 服务端只签 token，同步全走 LiveKit DataChannel。

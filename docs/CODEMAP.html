@@ -345,7 +345,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <tr><td><code>60-rec.js</code></td><td>649</td><td>功能</td><td>录制任务 + EPG 定时规则 + 录制抽屉</td><td>规则在网页层、60s tick；原生每路独立 headless mpv，上限 5 并发 / 10GB 余量</td></tr>
 <tr><td><code>62-book.js</code></td><td>576</td><td>功能</td><td>预约时间线 + 甘特图 + 预约抽屉</td><td>与录制只共享 55；冲突取最新一条；4 小时自动清理</td></tr>
 <tr><td><code>70-epg-ai.js</code></td><td>379</td><td>功能</td><td>AI 会话、预设、<code>&lt;&lt;REC&gt;&gt;…&lt;&lt;END&gt;&gt;</code> 协议</td><td>地址必须带版本段（<code>/v1</code>）；经原生桥代理绕 CORS</td></tr>
-<tr><td><code>80-watch.js</code></td><td>461</td><td>功能</td><td>房间码/成员/共享画面/语音、<code>WATCH.api</code> getter</td><td>端点必须现取（快照＝改了不生效）；共享画面走 <code>watchframe.jpg → captureStream</code></td></tr>
+<tr><td><code>80-watch.js</code></td><td>315</td><td>功能</td><td>房间码/成员/语音、<code>WATCH.api</code> getter（共享画面已由独立会议窗口承接）</td><td>端点必须现取（快照＝改了不生效）；视觉与媒体拆在 81–84</td></tr>
 <tr><td><code>85-epggrid.js</code></td><td>258</td><td>功能</td><td>节目指南多频道时间轴</td><td>mpv 视图在上层，打开要收覆盖层</td></tr>
 <tr><td><code>99-boot.js</code></td><td>8</td><td>启动</td><td><code>bindAll()</code> → <code>boot()</code>，EPG 静默预载</td><td>必须最后加载；单测默认跳过它（加载即跑完整启动）</td></tr>
 </tbody>
@@ -360,7 +360,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <tr><td><code>PlayerBridge.swift</code> / <code>MpvPlayer.swift</code></td><td>JS↔mpv 控制、视图合成</td><td><code>mpv</code> action 按 op 分发；视图在网页之上</td></tr>
 <tr><td><code>RecordingManager.swift</code></td><td>每路任务独立 headless mpv，字节级流拷贝</td><td>mp4 走 AVFoundation 无损转封装；并发/磁盘闸不能去掉</td></tr>
 <tr><td><code>Updater.swift</code>（232）</td><td>检查 Releases + 下载 + 换包重启</td><td>资产名固定 <code>kaitai-full-arm64.zip</code>；版本号陷阱的源头</td></tr>
-<tr><td><code>WatchFrameBus.swift</code> / <code>YspTicket.swift</code> / <code>YspRelay.swift</code> / <code>YspChannels.swift</code></td><td>共享画面帧、央视票据与换票中继</td><td>与一起看的画面链、源解析相关；改动需双端验证</td></tr>
+<tr><td><code>YspTicket.swift</code> / <code>YspRelay.swift</code> / <code>YspChannels.swift</code></td><td>央视票据与换票中继</td><td>与源解析相关；改动需验证央视频频道能否出流</td></tr>
 <tr><td><code>windows-app/KaiTai/*.cs</code>（433）</td><td>WebView2 壳 + 本地服务 + mpv 控制</td><td>共用 web/；<b>WebView2 麦克风权限未实现</b>，连麦无声</td></tr>
 <tr><td><code>server/livekit-token/src/worker.mjs</code></td><td>零依赖 CF Worker：HS256 JWT、6 位房间码、hostKey、KV 房间</td><td>不用 livekit-server-sdk（依赖 Node crypto/stream）；CORS 不许 <code>*</code>；secret 走 <code>wrangler secret put</code></td></tr>
 </tbody>

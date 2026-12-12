@@ -52,10 +52,10 @@ setupHeaderHitTest();
 
 /* ===== 一起看：两种模式 =====
    模式 A「同步播放」：成员各自拉源，房主切台广播（可带房主线路 URL，成员直接照拉）。
-   模式 B「共享画面」：房主把本机 mpv 播放器画面通过 LiveKit 视频轨推给成员——
-     mpv 画在原生 NSView 的 layer.contents 上，WKWebView 里的 <video> 根本看不到，
-     所以走「原生渲染帧 → 127.0.0.1/watchframe.jpg → canvas.captureStream →
-     LiveKit publishTrack」这条链；成员收到轨后 attach 到屏幕上的 <video>。
+   模式 B「共享画面」：现由「独立会议窗口」（82 的委托 + meeting.html）承接。
+     早先的做法是「原生渲染帧 → /watchframe.jpg → canvas.captureStream → LiveKit 推视频轨」，
+     因为 mpv 画在原生 NSView 的 layer.contents 上、WKWebView 里的 <video> 根本看不到；
+     该链路（含原生 WatchFrameBus 与 StaticServer 路由）已于 2026-12-12 整体删除。
    语音：房主/成员都用 LiveKit 的 audio track。此前只调了 setMicrophoneEnabled，
    从没监听 trackSubscribed / 把远端音频轨 attach 到 <audio>——所以「麦克风开了
    也没声音」。这条监听在本文件里补齐。

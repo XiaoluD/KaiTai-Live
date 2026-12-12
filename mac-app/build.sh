@@ -67,7 +67,7 @@ mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
 echo "== 编译 Swift"
 SRC=("$HERE/main.swift" "$HERE/Updater.swift"
-     "$HERE/WatchFrameBus.swift" "$HERE/StaticServer.swift" "$HERE/PlayerBridge.swift"
+     "$HERE/StaticServer.swift" "$HERE/PlayerBridge.swift"
      "$HERE/YspTicket.swift" "$HERE/YspRelay.swift" "$HERE/YspChannels.swift"
      "$HERE/RecordingManager.swift")
 FLAGS=(-O -swift-version 5 -target "${ARCH}-apple-macosx13.0")

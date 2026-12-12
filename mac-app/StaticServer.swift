@@ -1,5 +1,5 @@
 // 本地静态文件服务 + 进程内中继（从 main.swift 拆出，2026-12-07）
-// 只依赖 Network/Foundation；/watchframe.jpg 是唯一与业务相关的路由。
+// 只依赖 Network/Foundation；与业务相关的路由只剩央视频中继（/ysp、/seg）与 EPG 代理。
 import Foundation
 import Network
 
@@ -124,35 +124,6 @@ final class StaticServer {
                         return
                     }
                 }
-            }
-
-            // 一起看·共享画面：/watchframe.jpg?seq=<前端上一帧序号>
-            // 没有新帧时挂住最多 2 秒再答 204，前端收到就立刻再拉——比定时轮询
-            // 省流量，且切台/停播时不会一直传同一张旧 JPEG。
-            if path.hasPrefix("/watchframe.jpg") {
-                let q = path.split(separator: "?", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
-                let lastSeq = UInt64(q.split(separator: "=").dropFirst().first ?? "0") ?? 0
-                let deadline = Date().addingTimeInterval(2)
-                var shot = WatchFrameBus.shared.snapshot()
-                while shot == nil || shot!.1 == lastSeq, Date() < deadline {
-                    Thread.sleep(forTimeInterval: 0.05)
-                    shot = WatchFrameBus.shared.snapshot()
-                }
-                if let (data, seq) = shot, seq != lastSeq {
-                    Self.respond(conn, response: YspRelay.Response(
-                        status: 200,
-                        headers: ["Content-Type": "image/jpeg",
-                                  "X-Frame-Seq": String(seq),
-                                  "Cache-Control": "no-store",
-                                  "Access-Control-Allow-Origin": "*"],
-                        body: data))
-                } else {
-                    Self.respond(conn, response: YspRelay.Response(
-                        status: 204,
-                        headers: ["Cache-Control": "no-store"],
-                        body: Data()))
-                }
-                return
             }
 
             if let q = path.firstIndex(of: "?") { path = String(path[path.startIndex..<q]) }

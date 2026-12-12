@@ -380,8 +380,11 @@ catch 补上 jslog（原先只 toast 给用户看，排查时没有任何线索�
 - `watchStopShare` 有**两个**同名函数：一个停「播放器画面共享」（被覆盖，永不执行），
   一个停「屏幕共享」。后者覆盖前者，于是 `WATCH.sharing` 恒为 false，
   `participantConnected` 里那句 `if (WATCH.sharing) watchSendRaw({t:'share'})` 也永远不为真。
-- 合计删除 80 行。原生侧 `WatchFrameBus.swift` 与 `StaticServer` 的 `/watchframe.jpg` 仍在
-  （前端已不再请求），留待单独清理 —— 动原生要重新构建并验证解码路径，不该混在这次里。
+- 合计删除 80 行。原生侧的 `WatchFrameBus.swift` 与 `StaticServer` 的 `/watchframe.jpg` 当时
+  没一起动（动原生要重新构建并验证解码路径，不该混在拆分里），同日已单独清理：删掉整个
+  `WatchFrameBus.swift`、`/watchframe.jpg` 路由、`MpvPlayer` 的换台清帧与每帧发布调用、
+  `main.swift` 里 `mpv op=share` 那个已无调用方的开关。清理后重新编译零新增警告，真机
+  `health` / `topbar` / `buttons` / `drawer-hidden` 全绿，该路由从 200 变 404。
 
 顶栏命中测试（`sendHeaderControls` / `setupHeaderHitTest`）也一并挪出到
 `76-topbar-hittest.js`：它是原生拖动条的配套，与「一起看」零耦合，混在 watch 文件里
