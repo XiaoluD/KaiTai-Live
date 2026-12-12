@@ -96,7 +96,7 @@
   东西用的：预约页的甘特（`#bookGantt`）由 `62-book` 画，它只在数据变/tick/浮层打开时重画，
   切到这一页不补一刀就会看到十几分钟前的时间线。
 - **深层入口要先 `showSettingsTab`**：服务地址在「连接」页、节目源在「播放」页。
-  `openSourcePanel()` 补 `showSettingsTab('play')`；`80-watch.js` 的「未配端点」引导补
+  `openSourcePanel()` 补 `showSettingsTab('play')`；`82-watch-room.js` 的 `openWatchDrawer`「未配端点」引导补
   `showSettingsTab('conn')` —— 不切就直接 `focus()`，焦点打在一个 `hidden` 的输入框上，
   静默无效（`buttons.js` 抓的）。
 - **导航栏刻意不放图标**：bundle 排在所有 `js/` 之前，静态模板首帧 `icon()` 不存在；
@@ -486,7 +486,7 @@ body.rail-collapsed .rail { display:none }
   「收得起、展不开」的死键。`rail-manage.js` 三个状态各守一条（默认 / 收起后 / 展开后）。
 - **两颗键用同一枚 `panel`（面板 + 竖分割线），收起态也用它**。因为两键永不同时出现，不需要靠
   图形区分状态；另画一个「反向人字」只会让人以为是两个不同的按钮。原来的 `collapse`（人字 + 竖条）
-  在 17px 下读起来像播放器的「后退」，已被替掉；但**别删它** —— `80-watch.js` 的小窗折叠键还在用（14px）。
+  在 17px 下读起来像播放器的「后退」，已被替掉；但**别删它** —— `81-watch-media.js` 的小窗折叠键还在用（14px）。
 - **`.brand .rail-expand` 的选择器必须带 `.brand`**：`.iconbtn` 的 `display:grid` 在文件后段，
   同特异性下后者胜，单写 `.rail-expand{display:none}` 会被它压掉 —— 症状是「没收起也看得见回程键」。
 - **外观键 `#themeToggle` 的真相是 `document.documentElement.dataset.theme`**，不是
@@ -496,7 +496,7 @@ body.rail-collapsed .rail { display:none }
   —— 后者漏掉系统那次。图标画的是**点下去会变成什么**（浅色时显示月亮），`title` / `aria-label`
   同步写成「切换到深色外观」。
 - **侧栏头顶这排落在原生拖动条（顶部 52px、x≥80）的覆盖范围里**，所以
-  `80-watch.js` 的 `sendHeaderControls` 必须把 `.rail-head button` 一起上报，
+  `76-topbar-hittest.js` 的 `sendHeaderControls` 必须把 `.rail-head button` 一起上报，
   否则两颗键在 App 里是静默死键（网页端一切正常，只有真机点不动）。
 - **间距三档**（用户要求「排列过于紧密」）：行内衬 8（图标与计数之间）< 同组相邻 8–10
   （快捷图标之间 / 两个区块之间）< 区块之间 12–16（分类区到「频道」行头 16、列表到页脚 12）。

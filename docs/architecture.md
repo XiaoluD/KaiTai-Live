@@ -18,7 +18,7 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 **关键事实（都是踩过的坑）：**
 
 1. **层级翻转（播放器重设计）**：mpv 视图垫在 WKWebView **下方**，网页层整体透明盖在其上（`drawsBackground=false` + `html.native` 块）。抽屉/弹层天然可见，原「打开必须 `mpvCall('overlay',{hidden:true})` 收画面层」的机制已整体退役。
-2. **DragStripView 覆盖顶栏整条**：网页按钮想可点，必须通过 `headerrects` 桥消息上报矩形（实现在 `web/js/80-watch.js` 的 `sendHeaderControls`，不是早期的 app.js），原生 `hitTest` 命中即穿透。改顶栏布局后要确认上报逻辑仍覆盖新按钮。
+2. **DragStripView 覆盖顶栏整条**：网页按钮想可点，必须通过 `headerrects` 桥消息上报矩形（实现在 `web/js/76-topbar-hittest.js` 的 `sendHeaderControls`（2026-12-12 从 80-watch.js 拆出），不是早期的 app.js），原生 `hitTest` 命中即穿透。改顶栏布局后要确认上报逻辑仍覆盖新按钮。
 3. **reply 异步回写**：WKScriptMessageHandlerWithReply 的 replyHandler 必须先退出调用栈再回调（`DispatchQueue.main.async`），同步回会偶发 Promise 永挂。
 4. **窗口 autosave**：`setFrameUsingName` 先于 `setFrameAutosaveName`；系统状态恢复 `isRestorable=false` 关闭（它会把全屏状态一起恢复）。
 5. **焦点**：窗口首次 makeKey 后必须显式 `makeFirstResponder(wv)`，否则网页 keydown 收不到键盘。
@@ -283,7 +283,7 @@ catch 补上 jslog（原先只 toast 给用户看，排查时没有任何线索�
 
 ### 外部服务端点：`00-config.js`（2026-12-08，同日晚补界面入口）
 
-基础功能依赖的外部服务（一起看的 RTC token 签发）原先硬编码在 `80-watch.js` 里，
+基础功能依赖的外部服务（一起看的 RTC token 签发）原先硬编码在 `80-watch.js` 里（现拆为 80–84 五个文件），
 是个 `http://<公网 IP>:7882`。三个毛病：源码里躺着服务器 IP、明文 HTTP 传 token、
 换服务商要改业务文件。
 
@@ -323,6 +323,44 @@ catch 补上 jslog（原先只 toast 给用户看，排查时没有任何线索�
 
 签发服务本身挪到 Serverless 了（`server/livekit-token/`，Cloudflare Worker，零依赖），
 自带 HTTPS，原先明文传 token 的问题顺带消失。部署与回填见该目录 README。
+
+### 一起看模块的二次拆分（2026-12-12）
+
+`80-watch.js` 一度是 1,482 行、60 个顶层函数，是全仓唯一没拆的大文件。拆成五个的前提是
+**先算函数级依赖矩阵再动刀**，不是按行数切：
+
+| 文件 | 职责 | 依赖方向 |
+|---|---|---|
+| `80-watch.js` | 状态、会话基础、成员列表、跟随切台、模式、状态条 | 只依赖基础层 |
+| `81-watch-media.js` | 远端轨 attach/detach、胶片条、拖拽、说话避让、聚焦、`watchReset` | → 80、83 |
+| `82-watch-room.js` | 建房/加入/连接/断开、抽屉入口、会议窗口委托与回接轮询 | → 80、81、83 |
+| `83-watch-share.js` | 三种共享入口、麦克风/摄像头、设备自检、邀请、房间 UI | → 80 |
+| `84-watch-boot.js` | `setupWatch()` 装配 + 入口调用 | → 80/81/82/83 |
+
+拆完：文件数 32 → 37，单向边 179 → 199，**双向依赖 0 对、强连通分量 0、2–6 节点环 0**，
+最大文件 1,482 → 378 行。
+
+两条硬约束（都是动手前算矩阵看出来的，不是拆完回滚）：
+
+1. **`watchConnect` 与 `watchPollMeeting` 必须同文件。** 前者连上后开始轮询，后者发现会议
+   窗口关了再调前者回接 —— 拆开就是文件级双向依赖，`coupling.js` 会红。
+2. **`84` 必须最后加载。** 入口调用是立即执行的顶层语句；函数声明提升只保证「同名可见」，
+   不保证调用时已定义（`watchShare` 之类还是 `undefined`）。装配半途抛错会被 try/catch
+   吞掉，表现为「抽屉能开、按钮点了没反应」这类最难查的故障。
+
+顺带清掉的死代码（**拆之前必须先做**，否则同名覆盖会变成加载顺序赌博）：
+
+- `watchStartShare`（61 行，「mpv 渲染帧 → canvas.captureStream → LiveKit」那条链）**零调用**。
+  `docs/B-MIGRATION.md` 当时点名的「293 个顶层函数里唯一零引用的一个」就是它，一个月没人发现。
+- `watchStopShare` 有**两个**同名函数：一个停「播放器画面共享」（被覆盖，永不执行），
+  一个停「屏幕共享」。后者覆盖前者，于是 `WATCH.sharing` 恒为 false，
+  `participantConnected` 里那句 `if (WATCH.sharing) watchSendRaw({t:'share'})` 也永远不为真。
+- 合计删除 80 行。原生侧 `WatchFrameBus.swift` 与 `StaticServer` 的 `/watchframe.jpg` 仍在
+  （前端已不再请求），留待单独清理 —— 动原生要重新构建并验证解码路径，不该混在这次里。
+
+顶栏命中测试（`sendHeaderControls` / `setupHeaderHitTest`）也一并挪出到
+`76-topbar-hittest.js`：它是原生拖动条的配套，与「一起看」零耦合，混在 watch 文件里
+只是当年一起改顶栏时顺手写进去的。
 
 > 为什么不用相对路径当默认值：App 内页面是 `http://127.0.0.1`，相对路径只能落在
 > 同一个本地服务器上，等于没有配置能力。
