@@ -86,6 +86,15 @@
 
 到 [Releases](https://github.com/XiaoluD/KaiTai-Live/releases/latest) 下载对应平台压缩包，解压即用。应用内「设置 → 关于」支持检查更新与静默升级。
 
+> **⚠️ macOS 首次打开会被系统拦一次。** 安装包用的是 adhoc 签名（本仓库未购买 Apple 付费开发者
+> 证书），系统会提示「无法验证开发者」。处理方式任选其一，**做一次就够**：
+>
+> - 在「应用程序」里**右键点图标 → 打开 → 再点「打开」**；
+> - 或终端执行 `xattr -dr com.apple.quarantine "/Applications/开台直播.app"`。
+>
+> 这是签名问题，不是包坏了。签名与公证的接入点已经做好（配上证书与密钥即自动走 Developer ID +
+> 硬化运行时 + 公证，无需改代码），边界见 `docs/architecture.md`「构建与发布」一节。
+
 ## 🛠 构建与发版
 
 ```bash
