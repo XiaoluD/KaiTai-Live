@@ -89,6 +89,15 @@ async function snap(browser, url, width) {
   return data;
 }
 
+/* 数据相关的锚点：高度由「这次解析到多少个频道」决定，不是布局常量。
+ * `.chans` 是频道列表容器，其 h = 内容高度 —— 换一次清单就变几行。
+ * 这份 fixture 记的是采基线那天解析到的条数，于是**本机绿、CI 红**（2026-12-13：
+ * 390px 1886 → 2040，差的是 3~4 行频道，布局其实完全正确）。
+ * 处理方式是「比布局、不比内容」：这些选择器跳过 h，但仍要求 h > 0（塌成 0 要抓）；
+ * 真正守布局的 w / padding / display / overflowY 一个不减。
+ * 不要用「重采基线」了事 —— 那只是把红的日子推到下一次换清单。 */
+const DATA_DEPENDENT_H = new Set(['.chans']);
+
 function diff(base, now, width) {
   const out = [];
   /* 遍历两侧的**并集**：只遍历基线会在「新加了一个锚点」时静默跳过它 ——
@@ -100,6 +109,10 @@ function diff(base, now, width) {
     if (a === null && b === null) continue;
     if (!a || !b) { out.push(`${width}px ${s}：${!a ? '基线没有' : '现在没有'}`); continue; }
     for (const k of Object.keys(a)) {
+      if (k === 'h' && DATA_DEPENDENT_H.has(s)) {
+        if (!(b.h > 0)) out.push(`${width}px ${s}.h：塌成 ${b.h}（数据相关锚点也只许>0）`);
+        continue;
+      }
       if (a[k] === b[k]) continue;
       out.push(`${width}px ${s}.${k}：${a[k]} → ${b[k]}`);
     }
