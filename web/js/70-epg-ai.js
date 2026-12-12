@@ -1,8 +1,8 @@
 'use strict';
-/* AI 支持标记 + 配置/会话存储键（2026-12-07 从 60-rec-book 归位：只有 AI 功能在用） */
-const AI_SUPPORT = !!(nativeBridge && window.__aiSupport);
+/* AI 支持标记（判据在 03-bridge 的 capOn，这里只取名；调用时才判定见 aiSupport()） */
 const AI_CFG_KEY = STORE_KEYS.aiCfg;
 const AI_CHAT_KEY = STORE_KEYS.aiChat;
+function aiSupport() { return capOn('ai'); }
 /* ---------- AI 节目管家（App 内；对话式推荐 + 一句话建录制任务） ----------
  * 请求由原生 ai 桥代理（绕 CORS，OpenAI 兼容 /chat/completions）。
  * 协议：模型用 <<REC>>{json}<<END>> 标记要录的节目，前端解析成任务按钮。 */
@@ -29,6 +29,27 @@ function saveAiCfg(cfg) {
 /* 上下文里最多给多少个台。原来是写死在 push 里的 30，实测聚合清单 61 个台，
  * 后半截对模型完全不可见 —— 用户问「XX 台今晚有什么」，它只能答「节目表里没有」。 */
 const AI_CTX_MAX = 60;
+
+/* 节目表里的「哪天」。原来只给 HH:MM，跨零点的节目对模型是不透明的：
+ * 「今晚 01:30 那场」到底是今天还是明天，它只能猜 —— 一旦猜错，预约就落在 24 小时之外。
+ * 今天不加前缀（最常见、最省 token），跨日才标「明天 / M/D」。 */
+function aiDayTag(ts, now) {
+  const dayOf = (t) => Math.floor(new Date(t).setHours(0, 0, 0, 0) / 86400000);
+  const d = dayOf(ts) - dayOf(now);
+  if (d === 0) return '';
+  if (d === 1) return '明天 ';
+  if (d === -1) return '昨天 ';
+  const t = new Date(ts);
+  return (t.getMonth() + 1) + '/' + t.getDate() + ' ';
+}
+
+/* 一段节目：`[明天 ]HH:MM-[次日]HH:MM 片名`。
+ * 结束时间跨日要单独标「次日」，否则「23:00-01:30」看起来像倒退。 */
+function aiProgLine(p, now) {
+  const sameDay = new Date(p.start).setHours(0, 0, 0, 0) === new Date(p.stop).setHours(0, 0, 0, 0);
+  return aiDayTag(p.start, now) + hm(p.start) + '-' + (sameDay ? '' : '次日') +
+    hm(p.stop) + ' ' + (p.title || '?');
+}
 
 /* 给模型的节目上下文：按**相关性**挑台（用户点名 > 收藏 > 当前台 > 其余），
  * 不再「砍前 N 个」；未来 12 小时节目表，每行带可录地址（AI 原样回传即可建任务）。
@@ -80,7 +101,7 @@ async function buildAIContext(query) {
     const url = chanPlayUrl(c);
     const head = c.name + ' [url=' + url + ']';
     if (!progs.length) { lines.push(head + ': 节目表暂无'); continue; }
-    lines.push(head + ': ' + progs.map((p) => hm(p.start) + '-' + hm(p.stop) + ' ' + (p.title || '?')).join('、'));
+    lines.push(head + ': ' + progs.map((p) => aiProgLine(p, now)).join('、'));
   }
   return '当前时间：' + new Date().toLocaleString('zh-CN') +
     '。用户正在看：' + (cur ? cur.name : '无') +
@@ -117,6 +138,11 @@ function aiChatRender(msgs) {
         '<button class="ai-rec-btn play" data-mi="' + mi + '" data-pi="' + pi + '">' +
         icon('play', 13) + ' 切到 ' + escapeHtml(p.channel) + '</button>').join('');
     }
+    // 坏指令块留痕（复用「思考中…」那档 dim 样式，不新造视觉）：
+    // 模型偶尔把块写坏，吞掉它等于让用户以为「这功能根本不存在」
+    if (m.bad) {
+      html += '<div class="ai-msg bot dim">有 ' + m.bad + ' 条指令格式不对，没能变成按钮 —— 可以再问一次</div>';
+    }
     return html;
   }).join('');
   $('aiMsgs').querySelectorAll('.ai-rec-btn').forEach((el) => {
@@ -152,6 +178,13 @@ function aiChatRender(msgs) {
           const d = new Date(); d.setHours(hh || 0, mm || 0, 0, 0);
           startTs = d.getTime();
         }
+        // 一次性预约不收过去时间：模型常把「今晚」算成已经过去的点，建出来就是一条
+        // 永不触发、还占着甘特图的任务。重复预约（每天/工作日）不看这个——它按 timeHM 每天触发。
+        if (days === 'once' && startTs < Date.now() - 60 * 1000) {
+          el.innerHTML = icon('close', 13) + ' 时间已过，未创建';
+          toast('这个时间已经过去了：' + ((b.date || '') + ' ' + timeHM).trim());
+          return;
+        }
         const list = loadBook();
         const entry = {
           id: 'b' + Date.now() + Math.random().toString(36).slice(2, 6),
@@ -183,6 +216,10 @@ function aiChatRender(msgs) {
 /* 会话态：文本 + REC 块都挂在 aiMsgs 各消息上，渲染和按钮引用同一份数据 */
 let aiMsgs = [];
 let aiBusy = false;
+/* 上一次问的话：失败时「重试」要能原样再发一次（localStorage 存 60 条，但喂给模型的
+ * 只有 AI_HIST_MAX 条 —— 存是给人翻的，喂是给模型续上下文的，两者目的不同别混用）。 */
+let aiLastText = '';
+const AI_HIST_MAX = 20;
 
 /* AI 会话持久化（2026-12-01 用户要求）：重启 App 后二次打开抽屉仍能看到历史。
  * 存 localStorage，保留最近 60 条；恢复的「创建录制」按钮仍可用（rec.url 存在消息里）。 */
@@ -204,16 +241,22 @@ async function aiSendFlow(text) {
   }
   if (aiBusy || !text.trim()) return;
   aiBusy = true;
+  aiLastText = text.trim();
   $('aiHint').textContent = '';
-  aiMsgs.push({ role: 'user', text: text.trim() });
+  aiMsgs.push({ role: 'user', text: aiLastText });
   saveAiChat();
   aiChatRender(aiMsgs);
   $('aiSend').disabled = true;
   $('aiInput').value = '';
+  const t0 = Date.now();
   const thinking = document.createElement('div');
   thinking.className = 'ai-msg bot dim';
   thinking.textContent = '思考中…';
   $('aiMsgs').appendChild(thinking);
+  // 秒表：没有它，慢和卡死长得一模一样。60s 才超时，中间这 59 秒用户只能靠猜。
+  const spin = setInterval(() => {
+    thinking.textContent = '思考中… ' + ((Date.now() - t0) / 1000).toFixed(1) + 's';
+  }, 200);
   $('aiMsgs').scrollTop = $('aiMsgs').scrollHeight;
 
   try {
@@ -243,7 +286,7 @@ async function aiSendFlow(text) {
       model: cfg.model,
       messages: [
         { role: 'system', content: sys + '\n\n' + context },
-        ...aiMsgs.slice(-8).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.text })),
+        ...aiMsgs.slice(-AI_HIST_MAX).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.text })),
       ],
       temperature: 0.5,
     };
@@ -265,38 +308,45 @@ async function aiSendFlow(text) {
     }
     // GLM 等推理模型把正文放 reasoning_content、content 为 null 的兜底已含在上面
     if (!content) throw new Error('模型返回为空');
+    // bad 计数：坏块原来被 catch 静默吞掉，症状是「模型说建了任务，界面一个按钮都没有」。
+    // 静默丢弃 = 让用户以为成了，必须留痕。
+    let bad = 0;
     const recs = [];
     const re = /<<REC>>([\s\S]*?)<<END>>/g;
     let m;
     while ((m = re.exec(content))) {
       try {
         const rec = JSON.parse(m[1].trim());
-        if (rec && rec.url) recs.push(rec);
-      } catch (e) { /* 单块坏了不拖垮整体 */ }
+        if (rec && rec.url) recs.push(rec); else bad++;
+      } catch (e) { bad++; }
     }
     const books = [];
     const reB = /<<BOOK>>([\s\S]*?)<<END>>/g;
     while ((m = reB.exec(content))) {
       try {
         const b = JSON.parse(m[1].trim());
-        if (b && b.channel) books.push(b);
-      } catch (e) { /* 同上 */ }
+        if (b && b.channel) books.push(b); else bad++;
+      } catch (e) { bad++; }
     }
     const plays = [];
     const reP = /<<PLAY>>([\s\S]*?)<<END>>/g;
     while ((m = reP.exec(content))) {
       try {
         const p = JSON.parse(m[1].trim());
-        if (p && p.channel) plays.push(p);
-      } catch (e) { /* 同上 */ }
+        if (p && p.channel) plays.push(p); else bad++;
+      } catch (e) { bad++; }
     }
-    aiMsgs.push({ role: 'assistant', text: content, recs, books, plays });
+    aiMsgs.push({ role: 'assistant', text: content, recs, books, plays, bad });
     saveAiChat();
     aiChatRender(aiMsgs);
+    // 耗时写状态行而不是塞进气泡：气泡里多一行会给每条回复都加高度，聊天窗能看的条数变少
+    $('aiHint').textContent = '用时 ' + ((Date.now() - t0) / 1000).toFixed(1) + 's · ' + cfg.model;
   } catch (e) {
     thinking.remove();
-    $('aiHint').textContent = '请求失败：' + ((e && e.message) || e);
+    $('aiHint').innerHTML = '请求失败：' + escapeHtml((e && e.message) || String(e)) +
+      ' <button class="ai-rec-btn" data-retry="1">重试</button>';
   } finally {
+    clearInterval(spin);
     aiBusy = false;
     $('aiSend').disabled = false;
   }
@@ -346,7 +396,7 @@ function closeAiDrawer() {
 }
 
 function setupAI() {
-  if (!AI_SUPPORT) return;
+  if (!aiSupport()) return;
   try {
     $('aiBtn').hidden = false;          // 控制条 AI 管家入口（浏览器/无支持时保持隐藏）
     $('setAiSection').hidden = false;   // 设置面板露出 AI 配置（此前漏了这行，配置区一直藏着）
@@ -431,6 +481,10 @@ function setupAI() {
     });
     const send = () => aiSendFlow($('aiInput').value);
     $('aiSend').addEventListener('click', send);
+    // 失败重试：那颗按钮是失败时才内联进状态行的，用事件委托一次绑好，不随重绘丢绑
+    $('aiHint').addEventListener('click', (e) => {
+      if (e.target.closest('[data-retry]') && aiLastText) aiSendFlow(aiLastText);
+    });
     // textarea：Enter 发送，Shift+Enter 换行
     $('aiInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
