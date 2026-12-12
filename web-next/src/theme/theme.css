@@ -3462,3 +3462,508 @@ body.fs-mode #watchFloat .watch-tile { width: 200px; }
 }
 /* 全屏时胶片条作为悬浮 overlay 浮在共享大窗之上（屏12：共享全屏=共享大+视频条） */
 :root:fullscreen #watchFilm { z-index: 10001; bottom: 16px; }
+
+
+/* ============ 以下：布局变体（2026-12-12），并入本文件而非新增 <link> ============ */
+/* 影院档的中性色阶：压在人脸上的那层只能用「黑/白透明阶」，不能用色板 token ——
+   换皮肤时色板会跟着变，而画面上的浮层不该跟着变。集中定义在这里，下游一律 var()：
+   静态闸门（tools/test/tokens.lint.js / b-visual.lint.js）要求颜色要么是定义行、
+   要么是 var()，散在规则里就是裸 hex，加一次判一次。 */
+html[data-layout=cinema] {
+  --kt-on-dark: #fff;          /* 画面上的正文白 */
+  --kt-on-dark-2: #ffffff94;   /* 次级图标白 */
+  --kt-clear: #ffffff00;       /* 透明端点，渐变收尾用 */
+  --kt-veil-1: #ffffff08;
+  --kt-veil-2: #ffffff10;
+  --kt-veil-3: #ffffff14;
+  --kt-veil-4: #ffffff17;      /* 悬停底 */
+  --kt-veil-5: #ffffff1a;
+  --kt-veil-6: #ffffff1f;      /* 选中底 */
+  --kt-veil-7: #ffffff24;      /* 描边 */
+  --kt-veil-8: #ffffff26;
+  --kt-veil-9: #ffffff2e;      /* 内高光边 */
+  --kt-veil-10: #ffffff59;     /* 强内高光 */
+  --kt-void: #050608;          /* 画面外的近黑（黑边底色） */
+  --kt-void-2: #07080b;        /* 原生端黑边（比 void 略亮一档） */
+  --kt-film-0: #05060a00;      /* 底栏渐隐 */
+  --kt-film-1: #05060a94;
+  --kt-film-2: #050609e8;
+  --kt-rail-1: #000000e6;      /* 图标轨左侧渐隐 */
+  --kt-rail-2: #000000a6;
+  --kt-glass: #0b0f18cf;       /* 浮卡（不支持 color-mix 时的兜底） */
+  --kt-glass-2: #0b0f18dd;
+  --kt-shadow-deep: #000f;
+  --kt-shadow-1: #0000004d;
+  --kt-shadow-2: #00000096;
+  --kt-brand-glow: #ff8a5c66;  /* 品牌标外发光（兜底） */
+}
+
+/* ============================================================
+   开台直播 · 色相皮肤与布局变体（2026-12-12）
+   落地：整段进了 web-next/src/theme/theme.css 末尾，编成 web/vendor/b-theme.css
+   —— 单一 stylesheet 铁律：不新增 <link>，全部并入这一份。
+
+   三条轴互不干扰：
+     data-theme   明暗（原有）      light | dark
+     data-skin    色相 / 材质配色（原有 default|graphite|paper，新增 celadon|indigo）
+     data-layout  布局骨架（新增 classic|cinema，缺省 classic = 现有外观，零改动）
+
+   为什么布局走属性而不是改组件：三个布局只动外壳（顶栏/侧栏/舞台/信息条）
+   的排布与表面，不动任何 DOM 结构。改组件会让 side-open、rail-resizer、
+   DragStripView 的命中区全部重算；只在样式层做，这些交互一条都不用碰。
+   ============================================================ */
+
+/* ------------------------------------------------------------
+   一、色相皮肤：青瓷 / 靛蓝
+   只覆写品牌色四件套，bg/surface/ink 沿用 default 那一套 ——
+   这两套是「换色相」，不是 graphite/paper 那种「换整盘材质」。
+   浅色与深色必须分开给值：#37d6c6 在白底上做文字色只有 2.1:1，
+   所以浅色档压到 #0f8f84（白底 4.8:1）。这一条是硬约束，不能省。
+   选择器带 html 前缀：与 graphite/paper 同一写法，也为了稳压 :root,:host
+   里的浅色默认值（那条是 (0,1,0)，html[attr] 是 (0,1,1)）。
+   ------------------------------------------------------------ */
+html[data-skin=celadon] {
+  --color-brand: #0f8f84;
+  --color-brand-soft: #0f8f8417;
+  --color-on-brand: var(--kt-on-dark);
+  --color-brand-from: #17a094;
+  --color-brand-to: #0a6b62;
+}
+html[data-skin=celadon][data-theme=dark] {
+  --color-brand: #37d6c6;
+  --color-brand-soft: #37d6c626;
+  --color-on-brand: #04211e;
+  --color-brand-from: #5ce8d8;
+  --color-brand-to: #0d7d72;
+}
+html[data-skin=indigo] {
+  --color-brand: #3b4fd8;
+  --color-brand-soft: #3b4fd817;
+  --color-on-brand: var(--kt-on-dark);
+  --color-brand-from: #5468e8;
+  --color-brand-to: #2c3aa8;
+}
+html[data-skin=indigo][data-theme=dark] {
+  --color-brand: #7f96ff;
+  --color-brand-soft: #7f96ff26;
+  --color-on-brand: #0b1130;
+  --color-brand-from: #94a8ff;
+  --color-brand-to: #3a49b8;
+}
+
+/* ------------------------------------------------------------
+   二、窄屏一律不启用布局变体
+   ≤960px 时 applyRailState 根本不给 --rail-w，且 ≤640px 的媒体查询把
+   .layout 改成纵向、.rail 改成 position:static 的底部列表 —— 骨架已经是
+   另一套了，在这里再叠玻璃/影院只会把手机版拆掉。所以整段包在 961px 起。
+   ------------------------------------------------------------ */
+/* 影院图标轨的默认态：它由 js/19-railbar.js 无条件建出来（一次，之后不再碰），
+   但只有影院布局用得上。不在这里按掉的话，`.layout` 的 display:flex 会把它
+   当成一个真实的 flex 项，classic 下凭空多出一条 64px 的空列。
+   常驻节点 + 按属性显隐，比「切布局时增删 DOM」少一条时序路径。 */
+.rb-railbar { display: none; }
+
+@media (min-width: 961px) {
+
+/* ============================================================
+   四、布局 cinema：画面铺满全窗，侧栏与信息条浮在画面上
+   只在这种布局下强制深色（settings 侧保证 theme=dark）：
+   浮层压在视频上，浅色主题的深色文字没有一处可读。
+   ============================================================ */
+
+/* 不碰 --rail-w，改为把两个消费方归零：顶栏与舞台不再给侧栏让位。
+   （--rail-w 是内联在 html 上的，样式表里写它一律被压 —— 改消费方是唯一解。） */
+html[data-layout=cinema] .topbar,
+html[data-layout=cinema] .layout { margin-left: 0; }
+
+/* 顶栏降到 52px：原生 DragStripView 就是覆盖顶部 52px，
+   把它挪成 56px 会让最下面 4px 落在拖拽命中区之外，看着能拖、其实拖不动。
+   渐隐只做到 52px 内，再往下只留很淡一层：顶栏下面就是画面，
+   压得太长等于给视频盖一条黑纱，16:10 的窗口里正好把整条黑边吃掉。
+   ::after 是伪元素，不进 children，topbar.js「只有一个子节点」的断言不受影响。 */
+html[data-layout=cinema] .topbar {
+  position: absolute;
+  left: 64px;
+  right: 0;
+  top: 0;
+  height: 52px;
+  z-index: 9;
+  background: linear-gradient(180deg, var(--kt-shadow-2), transparent);
+  border-bottom: 0;
+}
+html[data-layout=cinema] .topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 30px;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--kt-shadow-1), transparent);
+}
+/* 顶栏从 x=0 起时，macOS 的窗口红绿灯正好压住 brand —— 现有规则只在
+   侧栏收起时补了 84px，影院是「侧栏不占位」的另一种形态，同样要补。
+   原生端把 left 退回 0（只在里面补内边距），是为了让顶栏的渐隐从窗口左沿
+   开始 —— 否则图标轨（64）到顶栏（84）之间会露出一条 20px 宽的原始画面。 */
+html[data-layout=cinema] body.mac .topbar { left: 0; padding-left: 84px; }
+html[data-layout=cinema] .topbar .brand { opacity: .55; transition: opacity var(--dur-base) var(--ease-out); }
+html[data-layout=cinema] .topbar:hover .brand { opacity: 1; }
+html[data-layout=cinema] .topbar .iconbtn { color: var(--kt-on-dark); }
+
+/* ---------- 左侧 64px 图标轨 ----------
+   原型 .skin-cinema .side（64 宽、整高、右侧渐隐到透明）+ .railbar 里的
+   品牌标 / 图标 / 分隔线 / 弹性空隙。它是 #rail 的**兄弟**节点，
+   由 js/19-railbar.js 建一次 —— #rail 是 Vue 挂载点，往里塞节点会被 patch 抹掉。
+   按钮全部转发给现有元素（.click()），不复制逻辑，所以这里只有外观。
+
+   z-index 12 的理由：高于顶栏 9 与信息条 7，低于 .scrim 的 20 ——
+   弹层遮罩必须压得住它，否则开着设置面板还能点图标轨。 */
+html[data-layout=cinema] .rb-railbar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 64px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 0 14px;
+  background: linear-gradient(90deg, var(--kt-rail-1), var(--kt-rail-2) 62%, transparent);
+}
+html[data-layout=cinema] .rb-railbar .rb-mk {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-btn);
+  display: grid;
+  place-items: center;
+  background: linear-gradient(148deg, var(--color-brand-from), var(--color-brand-to));
+  color: var(--kt-on-dark);
+  font-size: var(--text-micro);
+  font-weight: 800;
+  margin-bottom: 14px;
+  box-shadow: 0 6px 18px -6px var(--kt-brand-glow), inset 0 1px 0 var(--kt-veil-10);
+  box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--color-brand) 35%, transparent),
+    inset 0 1px 0 var(--kt-veil-10);
+  /* 它正好压在顶栏的拖拽区上；不显式给 drag，这 30×30 就是一块拖不动的死区 */
+  -webkit-app-region: drag;
+}
+html[data-layout=cinema] .rb-railbar .rb {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-card);
+  position: relative;
+  display: grid;
+  place-items: center;
+  color: var(--kt-on-dark-2);
+  background: 0 0;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  -webkit-appearance: none;
+  -webkit-app-region: no-drag;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+html[data-layout=cinema] .rb-railbar .rb svg { width: 20px; height: 20px; }
+html[data-layout=cinema] .rb-railbar .rb:hover { color: var(--kt-on-dark); background: var(--kt-veil-4); }
+html[data-layout=cinema] .rb-railbar .rb:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+html[data-layout=cinema] .rb-railbar .rb.on {
+  color: var(--kt-on-dark);
+  background: var(--kt-veil-6);
+  box-shadow: inset 0 1px 0 var(--kt-veil-9);
+}
+/* 选中态左侧那道 3px 光条：按钮 44 宽居中在 64 列里，left:-10 正好落到 x=0 */
+html[data-layout=cinema] .rb-railbar .rb.on::before {
+  content: "";
+  position: absolute;
+  left: -10px;
+  top: 13px;
+  bottom: 13px;
+  width: 3px;
+  border-radius: 0;
+  background: var(--color-brand);
+  box-shadow: 0 0 12px var(--color-brand-soft);
+}
+html[data-layout=cinema] .rb-railbar .rb-div {
+  width: 22px;
+  height: 1px;
+  background: var(--kt-veil-8);
+  margin: 7px 0;
+}
+html[data-layout=cinema] .rb-railbar .rb-sp { flex: 1; }
+/* 原生端顶部 52px 是 DragStripView，红绿灯就落在这段的左端 ——
+   品牌标留在 y=16 会被三个按钮压住，所以 mac 上把整列下移一个顶栏的高度。 */
+html[data-layout=cinema] body.mac .rb-railbar { padding-top: 58px; }
+
+/* 侧栏：不占位，浮在画面上，起始 x 让开图标轨（原型 .panel left:72）。
+   收起（body.rail-collapsed）时**不用 display:none**，改成淡出 + 左移 +
+   visibility:hidden —— 原型 .panel 的开关是一段 180ms 的位移淡入，
+   display 切不了过渡。visibility 同时把焦点和命中测试一起撤掉，
+   不像 opacity:0 那样留一堆看不见还能 Tab 到的按钮。 */
+html[data-layout=cinema] .rail {
+  --color-ink-3: color-mix(in srgb, var(--g-ink-3) 72%, var(--g-ink));
+  left: 72px;
+  top: 14px;
+  bottom: 14px;
+  /* 跟随 --rail-w 并夹在合理区间：写死宽度会让 rail-resizer 变成死键 ——
+     拖了没反应，比没有这个把手更糟。clamp 下限保证窄栏也放得下搜索框。 */
+  width: clamp(260px, var(--rail-w), 392px);
+  border-radius: var(--radius-player);
+  border: 1px solid var(--kt-veil-7);
+  padding-top: 8px;
+  z-index: 8;
+  background:
+    linear-gradient(178deg, var(--kt-veil-4), var(--kt-veil-1) 58%, var(--kt-veil-2)),
+    linear-gradient(180deg, var(--kt-glass), var(--kt-glass-2));
+  background:
+    linear-gradient(178deg, var(--kt-veil-4), var(--kt-veil-1) 58%, var(--kt-veil-2)),
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--color-bg) 92%, transparent),
+      color-mix(in srgb, var(--color-bg) 96%, transparent));
+  -webkit-backdrop-filter: blur(26px) saturate(1.4);
+  backdrop-filter: blur(26px) saturate(1.4);
+  box-shadow: 0 34px 90px -32px var(--kt-shadow-deep), inset 0 1px 0 var(--kt-veil-5);
+  /* 展开方向不过渡 visibility：离散属性会把它压到 50% 才翻转，抽屉先「隐形 60ms」
+     再出现，紧接着那次 focus() 就打在隐藏元素上、静默失败（搜索键点开不聚焦）。
+     隐藏方向的延迟只写在下面的收起态里。 */
+  transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out);
+}
+html[data-layout=cinema] body.rail-collapsed .rail {
+  display: flex;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-16px) scale(.99);
+  pointer-events: none;
+  transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out),
+    visibility var(--dur-fast) var(--ease-out);
+  /* 收起时「先淡出、再真正 hidden」：延迟放在 transition-delay 上 —— 写进
+     transition 简写会被动画闸门判配套不合规（visibility 也得给 token 时长，
+     所以真正隐藏的时刻是 150+120=270ms，不是原来的 180ms，肉眼无差）。 */
+  transition-delay: 0s, 0s, var(--dur-base);
+}
+/* 浮卡会盖住画面左上角，原坐标上的台标胶囊要往下让，
+   否则两个都贴着内边距，看着像叠在一起 */
+html[data-layout=cinema] .screen-chip { top: 66px; }
+
+/* 舞台：顶栏已 absolute，舞台自己占满高度。position:relative 是给
+   下面那条 absolute 的 nowbar 当参考系用的。 */
+html[data-layout=cinema] .stage {
+  position: relative;
+  padding: 0;
+  gap: 0;
+}
+
+/* 黑边的氛围光：让 .screen 的底色带一层品牌色外溢。
+   ⚠️ 必须同时把 video 自己的背景清掉 —— base 里
+   `.screen video{background:var(--color-bg-deep)}` 会铺满整个元素，
+   object-fit:contain 留下的上下黑边**是它画的**；不清掉这条，这层光根本看不见。
+   注意：窗口比 16:9 宽时才看得到。1440×900 这类 16:10 的窗口，黑边只有 45px，
+   又被顶栏渐隐和 dock 各压掉一半 —— 这是几何事实，不是样式没生效。
+
+   原生端不写背景（那会盖死 mpv），黑边只能靠 100vmax 阴影，
+   用 color-mix 上一档品牌色；不支持 color-mix 的浏览器保留前一行纯色。 */
+html[data-layout=cinema]:not(.native) .screen {
+  /* 四边各一支，而不是只给上下两支：窗口比 16:9 宽时黑边在**左右**，
+     只给上下就等于宽屏上一点颜色都没有（实测 1920×800 两侧黑边恒为 var(--kt-void)）。 */
+  background:
+    radial-gradient(70% 130% at 0% 50%, color-mix(in srgb, var(--color-brand) 26%, transparent), transparent 62%),
+    radial-gradient(70% 130% at 100% 50%, color-mix(in srgb, var(--color-brand) 26%, transparent), transparent 62%),
+    radial-gradient(120% 40% at 50% 0%, color-mix(in srgb, var(--color-brand) 22%, transparent), transparent 74%),
+    radial-gradient(120% 40% at 50% 100%, color-mix(in srgb, var(--color-brand) 30%, transparent), transparent 72%),
+    var(--kt-void);
+}
+html[data-layout=cinema]:not(.native) .screen video { background: 0 0; }
+html[data-layout=cinema].native .screen {
+  background: 0 0;
+  box-shadow: 0 0 0 100vmax var(--kt-void-2);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--color-brand) 9%, var(--kt-void-2));
+}
+
+/* ---------- 底部控制带（2026-12-12 十八改） ----------
+   v1 是把 chrome **叠在画面上**：playbar 贴 .screen 底 80px，nowbar 再往上 94px，
+   两层加起来占掉画面下沿 150px 左右。用户的原话是「节目简介挡住播放画面了」——
+   这不是观感问题，是几何问题：浮层压着的就是画面本身。
+   这一版改成**预留一条带**：.screen 的下边界抬到带子之上，信息条住进带子里，
+   画面不再被压住。敢这么改的依据：原生端 mpv 视图的位置是 js/10-mpv-pip.js
+   按 #screen 的 getBoundingClientRect 实时同步的（ResizeObserver 兜底），
+   .screen 变矮，视频跟着变矮 —— 不存在「网页让了、视频没让」。
+   playbar 留在 .screen 里不动：它本来就是 `:not(:focus-within){opacity:0}` 的
+   悬停态控件（基础样式里写死的），属于「操作时出现、不动就消失」，不占常驻视野。 */
+html[data-layout=cinema] {
+  --ub-h: 96px;
+  /* 先抄基础墨色，再让侧栏的半透明面去混（自引用会失效，见 git 记录与
+     INTEGRATION.md 第 4.4 节） */
+  --g-ink: var(--color-ink);
+  --g-ink-2: var(--color-ink-2);
+  --g-ink-3: var(--color-ink-3);
+}
+
+/* margin 而不是 bottom：.screen 是 flex 项（position:relative），
+   给 bottom 对相对定位元素不改变尺寸，只有 margin 才真的把它的盒子压矮。 */
+html[data-layout=cinema] .screen {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-bottom: var(--ub-h);
+}
+
+/* 带子的底：一条从透明压到近黑的渐变 + 一道 1px 高光线，
+   让视频下沿"沉"进控制带，而不是被一刀切断。z-index 5 低于 nowbar(7)。 */
+html[data-layout=cinema] .stage::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--ub-h);
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--kt-film-0), var(--kt-film-1) 42%, var(--kt-film-2));
+  /* 带子上沿那道线：不写死白色，改成品牌色掺一点白 —— 画面下方接一条
+     "环境光"，黑带子才不是凭空贴上去的一块胶布。26% 是实测能看见、
+     又不至于在纯黑画面上显成一条亮线的档。 */
+  border-top: 1px solid color-mix(in srgb, var(--color-brand) 26%, var(--kt-veil-3));
+}
+
+/* 带子顶部的一层"环境光"：视频下沿透出的品牌色，让带子跟画面有过渡。
+   用 ::before 而不是再叠一层 div：::before 不进 children，
+   顶栏/舞台的"只有一个子节点"类断言不会被打乱。 */
+html[data-layout=cinema] .stage::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--ub-h);
+  height: 120px;
+  z-index: 4;
+  pointer-events: none;
+  background: radial-gradient(120% 100% at 50% 100%,
+      color-mix(in srgb, var(--color-brand) 18%, transparent),
+      transparent 68%);
+  opacity: .85;
+}
+html[data-layout=cinema] .stage:has(.epg:not([hidden]))::before { display: none; }
+
+/* 信息条：住进带子里。左侧让开 64px 图标轨，右侧到窗口边 ——
+   通栏而不是胶囊，是为了让"这条是 chrome、不是画面上的浮窗"一眼能读出来。 */
+html[data-layout=cinema] .nowbar {
+  position: absolute;
+  left: 64px;
+  right: 0;
+  bottom: 0;
+  transform: none;
+  width: auto;
+  height: var(--ub-h);
+  z-index: 7;
+  border: 0;
+  border-radius: 0;
+  background: 0 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  padding: 0 28px 0 24px;
+  gap: 18px;
+  align-items: center;
+}
+/* 影院是用来"看"的：频道名放大到 26（原型 ub-tx b 是 27）。
+   now-main 得给个上限 —— 它不带 max-width，长台名会把进度区挤成 0。 */
+html[data-layout=cinema] .nowbar .now {
+  font-size: var(--text-title);
+  letter-spacing: -.025em;
+  font-weight: 650;
+  /* 带子底下是视频，字幕白字上可能压到亮画面 —— 一层极淡的暗影兜住 */
+  text-shadow: 0 1px 12px var(--kt-rail-2);
+}
+html[data-layout=cinema] .nowbar .now-main { max-width: 46%; }
+/* 名字与进度之间立一道竖线：带子是通栏的，没有这条线，
+   「频道名」和「节目信息」会像两段并排的散字。 */
+html[data-layout=cinema] .nowbar .now-main::after {
+  content: "";
+  position: absolute;
+  right: -9px;
+  top: 50%;
+  width: 1px;
+  height: 28px;
+  transform: translateY(-50%);
+  background: linear-gradient(180deg, var(--kt-clear),
+      color-mix(in srgb, var(--color-brand) 55%, var(--kt-on-dark)) 50%, var(--kt-clear));
+  opacity: .5;
+}
+html[data-layout=cinema] .nowbar .now-main { position: relative; }
+/* 带子里的小字抬一档：12 → 12.5 并提亮，远看才不是一条灰线 */
+html[data-layout=cinema] .nowbar .prog-text,
+html[data-layout=cinema] .nowbar .prog-text .pt { font-size: var(--text-meta); }
+html[data-layout=cinema] .nowbar .prog-text { color: color-mix(in srgb, var(--color-ink) 62%, var(--kt-on-dark)); }
+/* 影院的进度胶囊：给一条细的品牌色底线，替代"什么都没有" */
+html[data-layout=cinema] .nowbar .prog-run { position: relative; }
+
+/* 节目单展开时（.epg 是舞台里的 flex 项）：画面让回可伸缩、带子交给 .epg。
+   此时 nowbar 回到流里（压在节目单下沿），带子的渐变撤掉 —— 否则会盖住节目单底部。 */
+html[data-layout=cinema] .stage:has(.epg:not([hidden])) .screen { margin-bottom: 0; }
+html[data-layout=cinema] .stage:has(.epg:not([hidden]))::after { display: none; }
+html[data-layout=cinema] .stage:has(.epg:not([hidden])) .nowbar {
+  position: static;
+  transform: none;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  padding: 12px 30px 0;
+}
+/* 没有 :has() 时的兜底：节目单自己让出下沿，宁可多 96px 空白也不压内容 */
+@supports not selector(:has(a)) {
+  html[data-layout=cinema] .epg { margin-bottom: 96px; }
+}
+
+/* ---------- 影院：底部带与图标轨的对齐（十八改） ---------- */
+
+/* 图标轨最下面那颗（设置）与控制带里的播放键**同一条中线**。
+   用户的原话是「设置键和播放键对齐」—— 一个是左列贴底的图标、一个是带子里的按钮，
+   两条各自贴底就会差十几像素，看着像没对齐。写计算而不是写死 26：
+   改 --ub-h 时两者不会各跑各的。 */
+html[data-layout=cinema] .rb-railbar {
+  padding-bottom: calc((var(--ub-h) - 44px) / 2);
+}
+
+/* 影院不要顶栏那枚「展开频道列表」：图标轨第一颗就是同一个动作，
+   顶上再留一枚只会让人以为侧栏还能从上面开。 */
+html[data-layout=cinema] #railExpand { display: none; }
+
+/* 影院的图标轨去掉节目单（用户要求）：节目单在影院是铺满舞台的面板，
+   跟"看画面"这个主题打架。键盘 ⇧⌘G 仍然可用，不是把功能删了。
+   ⚠️ 节目单有**两个**入口：图标轨那颗（#rb-epg）和信息条里的那颗（#epgBtn）。
+   只删前者的话，信息条里还留着一枚 —— 用户看到的仍然是"影院有节目单按钮"。
+   两处一起隐藏，才算把这条要求做完。 */
+html[data-layout=cinema] #rb-epg { display: none; }
+html[data-layout=cinema] #epgBtn { display: none; }
+
+/* 抽屉不压控制带：底边从带子上沿起算 */
+html[data-layout=cinema] .rail { bottom: calc(var(--ub-h) + 14px); }
+
+} /* @media (min-width:961px) */
+
+/* ---------- 设置面板里「主题」三档的可用态 ----------
+   两处「切了也不会发生任何事」的情况，一律灰掉 + 写明原因（见
+   js/17-settings-ui.js 的 updateThemeAvailability）：
+    ① 窗口 ≤960px —— 变体几何整块关在 @media (min-width:961px) 里；
+    ② 影院主题下的浅色/跟随系统 —— applySettings 里 cinema 一律按 dark 渲染。
+   灰着比消失诚实：用户看得出「这功能在，只是现在用不了」，而不是「找不到入口」。
+   也不做成 tooltip 唯一载体：桌面端 hover 才有 title，界面上得有一行常驻的话。 */
+.seg button:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+.row-label em.row-note {
+  color: var(--color-brand);
+  font-style: normal;
+  opacity: .9;
+}
+.row-label em.row-note[hidden] { display: none; }
+
+/* `.row` 是 display:flex，会压过浏览器给 [hidden] 的 display:none ——
+   直接给 .row 设 hidden 是不生效的（设置面板里「明暗」整行在毛玻璃/影院下要隐藏）。
+   一条独立规则，不依赖任何布局属性。 */
+.row[hidden] { display: none; }
