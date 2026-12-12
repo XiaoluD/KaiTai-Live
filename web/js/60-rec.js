@@ -13,7 +13,7 @@
  * 转封装。网页侧职责：入口按钮/徽标、任务抽屉、EPG「每天」循环规则（存
  * localStorage，60s tick 到点派发 rec-create；规则在网页层，重启 App 也不丢）。 */
 
-const REC_SUPPORT = !!(nativeBridge && window.__recSupport);
+const recSupport = () => capOn('rec');
 const REC_FORMAT_KEY = STORE_KEYS.recFormat;
 const REC_RULES_KEY = STORE_KEYS.recRules;
 /* 一次性迁移（v1.4.5，2026-12-01）：旧版 dispatch 先设 lastDay 后创建任务，创建失败
@@ -80,7 +80,10 @@ async function recCall(action, extra, timeoutMs) {
       nativeBridge.postMessage(Object.assign({ action }, extra || {})),
       new Promise((resolve) => {
         timer = setTimeout(
-          () => resolve({ __error: '原生桥 ' + Math.round(ms / 1000) + ' 秒无响应（' + action + '）' }),
+          () => resolve({
+            __error: '原生桥 ' + (ms >= 1000 ? Math.round(ms / 1000) + ' 秒' : ms + ' 毫秒') +
+              '无响应（' + action + '）',
+          }),
           ms);
       }),
     ]);
@@ -98,7 +101,7 @@ async function recListTasks() {
 
 /* 返回 [id, err]：err 为 null 即成功。startAt/stopAfter 毫秒（stopAfter=录多久）。 */
 async function recCreate(url, channel, title, startAt, stopAfter) {
-  if (!REC_SUPPORT) return [null, '录制仅 App 内可用'];
+  if (!recSupport()) return [null, '录制仅 App 内可用'];
   if (!url) return [null, '该频道地址不支持录制'];
   const r = await recCall('rec-create', {
     url, channel, title: title || channel,
@@ -510,7 +513,7 @@ function closeRecDrawer() {
   closeNotifyDrawer();
 }
 function setupRecording() {
-  if (!REC_SUPPORT) return;
+  if (!recSupport()) return;
   try {
     // 2026-12-12 十三改：`$('stageTop').hidden = false` 这行删了 —— 那个「画面上方工具条」
     // 里只有一颗节目指南键，容器随顶栏一起删掉。这行原本又是 try 块第一行，

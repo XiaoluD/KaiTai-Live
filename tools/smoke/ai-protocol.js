@@ -33,10 +33,11 @@ const ok = (cond, label, extra) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
 
-  // ⚠️ 必须在任何页面脚本之前：nativeBridge / AI_SUPPORT 都是**顶层 const**，
-  // 加载那一刻就定死了。用 page.evaluate 事后补 window.webkit 完全无效。
+  // ⚠️ 必须在任何页面脚本之前：capOn 在启动时被 setupAI 查询一次。
+  // 能力开关走 03-bridge 的 __kaitaiCaps（2026-12-13 起），不再需要伪造 window.__aiSupport；
+  // 但**桥本身**仍要假一个 —— recCall 真的会去 call。（绑定时机可否重入是网页版那一轮的活。）
   await page.addInitScript(() => {
-    window.__aiSupport = true;
+    window.__kaitaiCaps = { ai: true };
     window.__bridgeCalls = [];
     window.__stubContent = '';
     window.webkit = {
@@ -102,7 +103,7 @@ const ok = (cond, label, extra) => {
       bound: !!window.__aiBound,
     };
   });
-  ok(boot.bound === true, 'setupAI 已绑定（假桥让 AI_SUPPORT 成立）', 'window.__aiBound=' + boot.bound);
+  ok(boot.bound === true, 'setupAI 已绑定（__kaitaiCaps 打开 + 假桥）', 'window.__aiBound=' + boot.bound);
   ok(boot.aiBtnHidden === false, '控制条 AI 管家入口已露出', 'hidden=' + boot.aiBtnHidden);
 
   // ---------- 1. 发一句话，三种指令块都要变按钮 ----------

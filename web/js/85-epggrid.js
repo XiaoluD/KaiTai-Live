@@ -105,7 +105,7 @@ function renderEpgGrid() {
       // 快捷图标常显：预约 / 录制（块 >72px 即放，图标区 46px 常态预留，点击直接执行）
       const ops = cls !== 'past' && w > 72 ? '<span class="eg-ops">' +
         '<button class="eg-ic" data-act="book" title="预约：到点自动切台播放">' + IC_CAL + '</button>' +
-        (REC_SUPPORT ? '<button class="eg-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
+        (recSupport() ? '<button class="eg-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
         '</span>' : '';
       blocks += '<div class="eg-block ' + cls + (ops ? ' has-ops' : '') + '" style="left:' + left.toFixed(1) + 'px;width:' + Math.max(3, w - 3).toFixed(1) + 'px"' +
         ' data-s="' + p.start + '" data-e="' + p.stop + '" data-t="' + escapeHtml(p.title || '') + '"' +
@@ -177,7 +177,7 @@ function egShowDetail(start, stop, title, rowIdx) {
     '<div class="egd-ops">' +
     (past ? '<button class="ec-btn" id="egReplay">回看</button>' : '') +
     (!past ? '<button class="ec-btn book" id="egBook">预约</button>' : '') +
-    (REC_SUPPORT && !past ? '<button class="ec-btn" id="egRec">录制</button>' : '') +
+    (recSupport() && !past ? '<button class="ec-btn" id="egRec">录制</button>' : '') +
     '<button class="ec-btn" id="egWatch">看这个台</button>' +
     '</div></div>';
   det.hidden = false;
@@ -242,7 +242,7 @@ function setupEpgGrid() {
         if (!row) return;
         const start = +block.dataset.s, stop = +block.dataset.e, title = block.dataset.t || '';
         if (ic.dataset.act === 'book') { bookQuick(row.pick.ch, { start, stop, title }); return; }
-        if (ic.dataset.act === 'rec' && REC_SUPPORT) {
+        if (ic.dataset.act === 'rec' && recSupport()) {
           const url = resolvePlayUrl(row.pick.ch.url);
           const [, err] = await recCreate(url, row.a.name, title, start - 120000, (stop - start) / 1000 + 240);
           toast(err ? '创建失败：' + err : '已创建录制：' + title);

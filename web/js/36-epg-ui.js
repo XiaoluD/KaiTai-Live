@@ -34,7 +34,7 @@ function epgTimelineHtml(list, canReplay, now) {
     }
     const ops = (cls !== 'past' && w > 72) ? '<span class="tl-ops">' +
       '<button class="tl-ic" data-act="book" title="预约：到点自动切台播放">' + IC_CAL + '</button>' +
-      (REC_SUPPORT ? '<button class="tl-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
+      (recSupport() ? '<button class="tl-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
       '</span>' : '';
     blocks += '<div class="eg-block tl-block ' + cls + (ops ? ' has-ops' : '') + '" style="left:' + left.toFixed(0) + 'px;width:' + Math.max(6, w - 3).toFixed(0) + 'px"' +
       ' data-s="' + p.start + '" data-e="' + p.stop + '" data-t="' + escapeHtml(p.title || '') + '"' +
@@ -64,7 +64,7 @@ function epgTimelineBind(box, ch, canReplay) {
       const block = ic.closest('.eg-block');
       const start = +block.dataset.s, stop = +block.dataset.e, title = block.dataset.t || '';
       if (ic.dataset.act === 'book') { bookQuick(ch, { start, stop, title }); return; }
-      if (ic.dataset.act === 'rec' && REC_SUPPORT) {
+      if (ic.dataset.act === 'rec' && recSupport()) {
         const url = resolvePlayUrl(ch.url);
         const [, err] = await recCreate(url, ch.name, title, start - 120000, (stop - start) / 1000 + 240);
         toast(err ? '创建失败：' + err : '已创建录制：' + title);

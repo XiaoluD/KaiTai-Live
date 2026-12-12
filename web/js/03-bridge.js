@@ -47,6 +47,25 @@ const nativeBridge =
   (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iptv) ||
   (WIN_BRIDGE ? { postMessage: winPost } : null);
 
+/* ---------- 能力开关（2026-12-13） ----------
+ * 原先每个能力各写一句加载期常量：
+ *   const AI_SUPPORT  = !!(nativeBridge && window.__aiSupport);
+ *   const REC_SUPPORT = !!(nativeBridge && window.__recSupport);
+ * 两个毛病：① 同一条判据抄两遍，加第三个能力就得抄第三遍；② 算出来就定死，
+ * 于是冒烟测试要验证「有桥」那条分支，只能在页面脚本之前伪造整个 window.webkit。
+ * 收成一个查询口：**调用时**才判定，并允许 window.__kaitaiCaps 显式覆盖
+ * （部署环境想关掉某个能力时不必去改原生注入）。
+ * 注意：这只解决「判据」的注入，不解决「绑定时机」—— setupAI/setupRecording 仍是
+ * 启动时跑一次，运行中打开能力要等网页版那一轮把绑定做成可重入。 */
+function capOn(name) {
+  const over = window.__kaitaiCaps;
+  if (over && typeof over[name] === 'boolean') return over[name];
+  if (!nativeBridge) return false;
+  if (name === 'ai') return !!window.__aiSupport;
+  if (name === 'rec') return !!window.__recSupport;
+  return false;
+}
+
 /* 把「内部异常写原生日志」这个能力推给事件总线（2026-12-07）
  * 总线自己不该认识 nativeBridge——那是本文件的东西，它一引用就变成 core ↔ bus 的环。
  * 现在是反向注入：底层总线零依赖，能力由上层递下来。 */
