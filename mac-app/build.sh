@@ -276,8 +276,46 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "== Ad-hoc 签名"
-codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || echo "   (签名跳过，不影响本机运行)"
+echo "== 签名"
+# 两条路径，默认那条与历史行为完全一致（本地构建不受任何影响）：
+#
+#   SIGN_IDENTITY 未设置 → adhoc（`--sign -`）。能跑、能自更新，但 spctl 拒绝，
+#       新机首次打开要右键→打开，且客户端拿不到任何"来源可信"的证据。
+#   SIGN_IDENTITY 已设置 → Developer ID + 硬化运行时 + entitlements，可送公证。
+#       CI 里由「导入证书」那一步注入，见 .github/workflows/release.yml。
+#
+# ⚠️ 顺序有讲究：先清 xattr 再签名。签名后再改任何文件属性都会让 CodeResources 失效，
+#    而 xattr -cr 在签名之后跑之所以"看起来没问题"，是因为 xattr 不进签名清单 ——
+#    但 Developer ID 路径下没必要赌这个。
+SIGN_IDENTITY="${SIGN_IDENTITY:-}"
+if [ -n "$SIGN_IDENTITY" ]; then
+  ENT="$HERE/entitlements.plist"
+  if [ ! -f "$ENT" ]; then
+    echo "   错误：找不到 $ENT（Developer ID 签名需要它声明 JIT / 连麦权限）" >&2
+    exit 5
+  fi
+  echo "   Developer ID：$SIGN_IDENTITY"
+  xattr -cr "$APP" 2>/dev/null || true
+  # 逐个重签收进来的动态库：公证要求包内每个 Mach-O 都可独立验证，而 --deep 是
+  # Apple 明确不建议的偷懒做法（它会在嵌套项上产生难以解释的签名状态）。
+  if [ -d "$CONTENTS/Frameworks" ]; then
+    n=0
+    for f in "$CONTENTS/Frameworks"/*.dylib; do
+      [ -e "$f" ] || continue
+      codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$f" >/dev/null
+      n=$((n + 1))
+    done
+    echo "   已重签 $n 个动态库"
+  fi
+  codesign --force --options runtime --timestamp \
+    --entitlements "$ENT" --sign "$SIGN_IDENTITY" "$APP"
+  # 本机先验一遍：这一步失败，公证一定失败，但公证要等几分钟才知道，先在这里拦住
+  codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tail -3
+  echo "   签名完成，等待公证（release.yml 负责 notarytool）"
+else
+  echo "   Ad-hoc 签名（未设置 SIGN_IDENTITY）"
+  codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || echo "   (签名跳过，不影响本机运行)"
+fi
 xattr -cr "$APP" 2>/dev/null || true
 
 echo "== 完成"

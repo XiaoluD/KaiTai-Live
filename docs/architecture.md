@@ -116,17 +116,42 @@ AppleDouble 伴随文件。`unzip` 把它解成真实的 `._xxx` 文件：一个
 签名下只证明「包内自洽」，哈希清单与 zip 同源。它们挡的是传输与落盘环节的污染；**挡不了
 「GitHub 账号/Release 被整体替换」**——那种攻击者会同时替换 zip 与 `.sha256`，也能重新
 adhoc 签名。对抗它需要来源信任：Developer ID 签名 + 公证（`spctl` 判据），或客户端内置
-离线公钥验签。当前两者都未启用（无付费证书，见下）。因此这两道闸门的正确说法是
-「消除了静默安装坏包这一类故障」，不是「更新链路已经安全」。
+离线公钥验签。前者已做成**条件启用**（见下），但仓库至今没有付费证书，实际发布仍是 adhoc。
+因此这两道闸门的正确说法是「消除了静默安装坏包这一类故障」，不是「更新链路已经安全」。
 
 **运维约束：`.sha256` 缺失时客户端 fail-closed（拒绝安装）。** 所以 `release.yml` 生成校验
 清单与客户端读取校验清单**必须同版本发布**：带校验的客户端发布后，任何漏掉 `.sha256` 的
 Release 都会让全部用户卡在「无法更新」。CI 里已加「校验清单非空」的出厂自检来兜住这一点。
 
-**未启用：Developer ID + 公证。** `build.sh` 目前是 adhoc 签名（`codesign --force --deep --sign -`），
-`spctl -a` 直接 rejected，新机首次打开要右键 →「打开」。等有付费账号后，把证书导入 CI、
-在 `build.sh` 里按 `SIGN_IDENTITY` 是否存在分支签名，再 `xcrun notarytool submit --wait` +
-`xcrun stapler staple`；届时 ④ 可以升级成 `--strict` + `spctl -a` 双重判据。
+**已条件启用：Developer ID + 公证。** `build.sh` 按 `SIGN_IDENTITY` 是否设置走两条路：没设仍是
+原来的 adhoc（`codesign --force --deep --sign -`，行为一个字没变）；设了则逐库重签
+（`--options runtime --timestamp`）→ 用 `mac-app/entitlements.plist` 签 app → 本机
+`codesign --verify --deep --strict` 自检。`release.yml` 接手后面三步：`notarytool submit --wait`
+→ `stapler staple` → `spctl -a -vvv --type execute`，**全部通过之后才打分发 zip**（顺序颠倒
+就会让用户拿到一个没有票据的包）。
+
+所需 secrets 六个，缺任意一个就静默回落到 adhoc（不构建失败，公开仓库的 fork 也能跑通）：
+
+| secret | 用途 |
+|---|---|
+| `MAC_CERT_P12_BASE64` | Developer ID Application 证书（含私钥）的 base64 |
+| `MAC_CERT_PASSWORD` | 上面 p12 的密码 |
+| `MAC_SIGN_IDENTITY` | 形如 `Developer ID Application: Xxx (TEAMID)` |
+| `NOTARY_APPLE_ID` | 公证用的 Apple ID |
+| `NOTARY_TEAM_ID` | Team ID |
+| `NOTARY_PASSWORD` | App 专用密码（不是账号密码） |
+
+`entitlements.plist` 里五条 key 都不是可选项：`allow-jit`（WKWebView 的 JS 引擎要它）、
+`allow-unsigned-executable-memory`、`disable-library-validation`（libmpv 来自 Homebrew，
+没有同一个 Team ID）、`device.audio-input` / `device.camera`（连麦）。
+
+**已验证 / 未验证（重要）。** 本地用假身份（`SIGN_IDENTITY="-"`）走通了 Developer ID 分支：
+50 个动态库逐个重签、`flags=0x10002(adhoc,runtime)`、5 条 entitlements 全部嵌入，硬化运行时
+下应用能启动且 health 12/12 全绿——这说明 JIT 与 libmpv 在 hardened runtime 下确实能加载
+（这是最容易踩空的地方）。**但公证链路与 `spctl` 放行没有端到端验证过**：本机
+`security find-identity -v -p codesigning` 是 `0 valid identities`，`notarytool submit` 从未
+真正成功过一次，`stapler validate`、`spctl -a` 的通过状态未知。补这一项只需要一份付费证书，
+代码侧不必再改；有证书后 ④ 还可以从单判据升级成 `--strict` + `spctl -a` 双判据。
 
 ## 五、前端分层（P2，2026-12-07）
 

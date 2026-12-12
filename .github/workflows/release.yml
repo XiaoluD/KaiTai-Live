@@ -2,6 +2,15 @@ name: release
 
 # 推 tag（v*）自动构建内嵌版 macOS zip 并发 GitHub Release。
 # runner 是原生 arm64 macOS，Homebrew 安装 mpv 走正常流程（无本机沙箱问题）。
+#
+# 签名与公证是**条件启用**的：配了 secrets 就走 Developer ID + notarytool，
+# 没配则保持 adhoc（与历史行为一致，本地构建完全不受影响）。需要的 secrets：
+#   MAC_CERT_P12_BASE64  Developer ID Application 证书的 .p12（base64 编码）
+#   MAC_CERT_PASSWORD    .p12 的导出密码
+#   MAC_SIGN_IDENTITY    证书全名，如 "Developer ID Application: Xxx (TEAMID)"
+#   NOTARY_APPLE_ID      公证用的 Apple ID
+#   NOTARY_TEAM_ID       团队 ID
+#   NOTARY_PASSWORD      App 专用密码（appleid.apple.com 生成，不是账号密码）
 
 on:
   push:
@@ -31,8 +40,71 @@ jobs:
       - name: 装配 libmpv 本地前缀（版本对齐）
         run: python3 mac-app/setup-mpv-local.py
 
+      # 在 step 里判断而不是用 `if: secrets.X != ''`：secrets 不能直接用于条件表达式，
+      # 而"没配证书"必须是**正常路径**（fork、本地验证、还没买证书时都要能出包）。
+      - name: 判断签名材料是否齐备
+        id: sign
+        run: |
+          if [ -n "${{ secrets.MAC_CERT_P12_BASE64 }}" ] \
+             && [ -n "${{ secrets.MAC_CERT_PASSWORD }}" ] \
+             && [ -n "${{ secrets.MAC_SIGN_IDENTITY }}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "identity=${{ secrets.MAC_SIGN_IDENTITY }}" >> "$GITHUB_OUTPUT"
+            echo "::notice::已配置签名证书，本次产出 Developer ID 签名 + 公证包"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "identity=" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置签名证书，本次为 adhoc 签名（新机首次打开需右键→打开，spctl 会拒绝）"
+          fi
+
+      - name: 导入 Developer ID 证书
+        if: steps.sign.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          KC="$RUNNER_TEMP/build.keychain"
+          P12="$RUNNER_TEMP/cert.p12"
+          echo "${{ secrets.MAC_CERT_P12_BASE64 }}" | base64 --decode > "$P12"
+          security create-keychain -p actions "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p actions "$KC"
+          security import "$P12" -k "$KC" -P "${{ secrets.MAC_CERT_PASSWORD }}" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          # 没有这一步，codesign 会弹钥匙串授权框并卡住（CI 上表现为挂起直到超时）
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k actions "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d ' "')
+          rm -f "$P12"
+          echo "---- 可用签名身份 ----"
+          security find-identity -v -p codesigning
+
       - name: 构建内嵌版
+        env:
+          SIGN_IDENTITY: ${{ steps.sign.outputs.identity }}
         run: APP_VERSION="${GITHUB_REF_NAME#v}" ./mac-app/build.sh
+
+      # 公证只接受 zip / dmg / pkg。装订（staple）会把票据写进 .app，
+      # 所以必须**先**公证、**再**装订、**最后**重新打包分发用的 zip —— 顺序错了，
+      # 用户拿到的包里没有票据，离线时 Gatekeeper 仍会拦。
+      - name: 打公证用的 zip
+        if: steps.sign.outputs.enabled == 'true'
+        run: ditto -c -k --keepParent "mac-app/build/开台直播.app" "$RUNNER_TEMP/notarize.zip"
+
+      - name: 提交公证（阻塞等结果）
+        if: steps.sign.outputs.enabled == 'true'
+        run: |
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --wait \
+            --apple-id "${{ secrets.NOTARY_APPLE_ID }}" \
+            --team-id "${{ secrets.NOTARY_TEAM_ID }}" \
+            --password "${{ secrets.NOTARY_PASSWORD }}"
+
+      - name: 装订票据并复核
+        if: steps.sign.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          APP="mac-app/build/开台直播.app"
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+          # 这是用户双击时 Gatekeeper 的真实判据：通过才叫"零摩擦"
+          spctl -a -vvv --type execute "$APP"
 
       # 资产名必须 ASCII：GitHub 上传中文资产名会丢失前缀（v1.0.2 实测踩坑）
       - name: 打包 zip
@@ -58,6 +130,7 @@ jobs:
           codesign --verify --deep --strict "mac-app/build/开台直播.app"
           test -s dist/kaitai-full-arm64.zip.sha256
           wc -c dist/kaitai-full-arm64.zip.sha256
+          echo "签名身份：$(codesign -dv --verbose=2 "mac-app/build/开台直播.app" 2>&1 | grep -E '^(Authority|TeamIdentifier|Signature)' | tr '\n' ' ')"
 
       - name: 发布 Release
         uses: softprops/action-gh-release@v2
