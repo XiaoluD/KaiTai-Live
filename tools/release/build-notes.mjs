@@ -54,7 +54,10 @@ const clPath = path.join(root, 'CHANGELOG.md');
 let cl = fs.existsSync(clPath) ? fs.readFileSync(clPath, 'utf8') : '# 更新日志\n\n';
 const headerEnd = cl.indexOf('\n\n') + 2;   // 头部标题后
 const re = new RegExp(`## ${version}[\\s\\S]*?(?=\\n## |$)`);
-if (re.test(cl)) cl = cl.replace(re, section.trimEnd() + '\n\n');
+// 替换路径只补一个 \n：正则用的是前瞻 `(?=\n## |$)`，匹配段本身没吃掉那个换行，
+// 补两个就在下一版标题前多出一行空白 —— 而且**每重跑一次多一行**（2026-12-13 发 v1.9.10
+// 时为了取 Release 正文重跑了一遍，CHANGELOG.md 就多出 1 行 diff）。插入路径不受影响。
+if (re.test(cl)) cl = cl.replace(re, section.trimEnd() + '\n');
 else cl = cl.slice(0, headerEnd) + section + cl.slice(headerEnd);
 fs.writeFileSync(clPath, cl);
 console.log(`CHANGELOG.md 已更新（${mine.length} 条笔记 → ${version}）`);
