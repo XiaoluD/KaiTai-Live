@@ -43,6 +43,7 @@ SCRIPTS=(
   "drawer-probe"
   "layer-probe"
   "chan-card"
+  "ai-protocol"
   "rail-manage"
   "responsive"
   "contrast --deep"

@@ -64,13 +64,30 @@ function recFormat() {
 }
 
 /* 桥调用统一包装：原生 reply(nil, err) 会让 Promise reject（WKWebView 语义），
- * 这里不吞掉——包成 {__error} 让调用方能拿到错误文案（如「并发已满」「磁盘空间不足」） */
-async function recCall(action, extra) {
+ * 这里不吞掉——包成 {__error} 让调用方能拿到错误文案（如「并发已满」「磁盘空间不足」）。
+ *
+ * 2026-12-12 加超时（timeoutMs，默认 30s）：此前桥**不回包**时 Promise 永不 settle，
+ * 症状是 AI 抽屉永远停在「思考中…」，且 aiBusy 一直为 true —— 之后每次发送都在
+ * `if (aiBusy) return;` 处静默返回，只能重启 App。这不是 AI 独有：录制列表、更新检查
+ * 走的是同一个包装，任何一处卡住都会得到同样的死锁。
+ * 超时不取消底层请求（WKWebView 没给取消口），只是让上层能继续走 finally 复位状态。 */
+async function recCall(action, extra, timeoutMs) {
   if (!nativeBridge) return null;
+  const ms = timeoutMs || 30000;
+  let timer = null;
   try {
-    return await nativeBridge.postMessage(Object.assign({ action }, extra || {}));
+    return await Promise.race([
+      nativeBridge.postMessage(Object.assign({ action }, extra || {})),
+      new Promise((resolve) => {
+        timer = setTimeout(
+          () => resolve({ __error: '原生桥 ' + Math.round(ms / 1000) + ' 秒无响应（' + action + '）' }),
+          ms);
+      }),
+    ]);
   } catch (e) {
     return { __error: (e && e.message) || String(e) };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -26,25 +26,50 @@ function saveAiCfg(cfg) {
   store.setJson(AI_CFG_KEY, cfg);
 }
 
-/* 给模型的节目上下文：收藏频道 + 当前台优先，最多 30 个台、未来 12 小时，
- * 每行带可录地址（resolvePlayUrl 解析过，AI 原样回传即可建任务）。 */
-async function buildAIContext() {
+/* 上下文里最多给多少个台。原来是写死在 push 里的 30，实测聚合清单 61 个台，
+ * 后半截对模型完全不可见 —— 用户问「XX 台今晚有什么」，它只能答「节目表里没有」。 */
+const AI_CTX_MAX = 60;
+
+/* 给模型的节目上下文：按**相关性**挑台（用户点名 > 收藏 > 当前台 > 其余），
+ * 不再「砍前 N 个」；未来 12 小时节目表，每行带可录地址（AI 原样回传即可建任务）。
+ * query 是用户这句话 —— 没有它就无法判断「用户点的是哪个台」。 */
+async function buildAIContext(query) {
   const now = Date.now();
   const horizon = now + 12 * 3600 * 1000;
   let epg = null;
   try { epg = await loadEpg(); } catch (e) {}
   const cur = state.current;
-  const favNames = state.favs.map((k) => k.split('::').pop());
+  const curKey = cur ? normName(cur.name) : '';
+  const favKeys = new Set(state.favs.map((k) => normName(k.split('::').pop())));
+  const q = normName(query || '');
+  // 频道名要 ≥2 字才参与「点名」匹配：单字名会让任何一句话都误命中，
+  // 把真正相关的那几台挤出上下文（比截断更糟——错的台占位，对的台看不见）。
+  const named = (k) => k.length >= 2 && q.includes(k);
+  const score = (c) => {
+    const k = normName(c.name);
+    let s = 0;
+    if (k && k === curKey) s += 100;
+    if (k && named(k)) s += 60;
+    if (k && favKeys.has(k)) s += 40;
+    if (c.cat && q && q.includes(normName(c.cat))) s += 8;   // 点名了分组（「体育台」）
+    return s;
+  };
+  // 同分保持清单原序；取前 N 后**排回原序**，让模型看到的顺序和界面上一致
+  const ranked = state.aggregated
+    .map((c, i) => ({ c, i, s: score(c) }))
+    .sort((a, b) => (b.s - a.s) || (a.i - b.i))
+    .slice(0, AI_CTX_MAX)
+    .sort((a, b) => a.i - b.i);
   const seen = new Set();
   const chans = [];
-  const push = (c) => {
+  for (const { c } of ranked) {
     const k = normName(c.name);
-    if (!k || seen.has(k) || chans.length >= 30) return;
+    if (!k || seen.has(k)) continue;
     seen.add(k); chans.push(c);
-  };
-  if (cur) push(cur);
-  state.aggregated.filter((c) => favNames.includes(c.name)).forEach(push);
-  state.aggregated.forEach(push);
+  }
+  // 正在看的台可能不在 aggregated 里（源刚刷新/条目被过滤）——补在最前面，
+  // 否则「把现在这个台录下来」这类指代就没有落点
+  if (cur && curKey && !seen.has(curKey)) chans.unshift(cur);
   const lines = [];
   for (const c of chans) {
     const key = epgKey(c.tvgId, c.name);
@@ -59,16 +84,22 @@ async function buildAIContext() {
   }
   return '当前时间：' + new Date().toLocaleString('zh-CN') +
     '。用户正在看：' + (cur ? cur.name : '无') +
-    '。可用频道及未来 12 小时节目表（url 为录制用地址，为空 = 该频道当前线路不支持录制，但预约播放不受影响）：\n' + lines.join('\n');
+    '。本清单共 ' + state.aggregated.length + ' 个频道，下面列出与本次提问最相关的 ' +
+    chans.length + ' 个（当前台 / 用户点名的 / 收藏的优先）及未来 12 小时节目表' +
+    '（url 为录制用地址，为空 = 该频道当前线路不支持录制，但预约播放不受影响）：\n' + lines.join('\n');
 }
 
 function aiChatRender(msgs) {
   $('aiMsgs').innerHTML = msgs.map((m, mi) => {
     if (m.role === 'user') return '<div class="ai-msg user">' + escapeHtml(m.text) + '</div>';
-    // 助手消息：<<REC>>/<<BOOK>> 块解析成创建按钮，其余按纯文本显示
+    // 助手消息：<<REC>>/<<BOOK>>/<<PLAY>> 块解析成按钮，其余按纯文本显示
     const recs = m.recs || [];
     const books = m.books || [];
-    const plain = (m.text || '').replace(/<<REC>>[\s\S]*?<<END>>/g, '').replace(/<<BOOK>>[\s\S]*?<<END>>/g, '');
+    const plays = m.plays || [];
+    const plain = (m.text || '')
+      .replace(/<<REC>>[\s\S]*?<<END>>/g, '')
+      .replace(/<<BOOK>>[\s\S]*?<<END>>/g, '')
+      .replace(/<<PLAY>>[\s\S]*?<<END>>/g, '');
     let html = '<div class="ai-msg bot">' + escapeHtml(plain.trim()).replace(/\n/g, '<br>') + '</div>';
     if (recs.length) {
       html += recs.map((r, ri) =>
@@ -80,12 +111,33 @@ function aiChatRender(msgs) {
         '<button class="ai-rec-btn book" data-mi="' + mi + '" data-bi="' + bi + '">⏰ 创建预约：' + escapeHtml(b.title || b.channel) +
         (b.time ? '（' + escapeHtml(b.date || '') + ' ' + escapeHtml(b.time) + (b.days && b.days !== 'once' ? ' · ' + escapeHtml(b.days) : '') + '）' : '') + '</button>').join('');
     }
+    // 切台按钮放在最后：它改的是「现在看什么」，比建任务更即时，不该被任务按钮压下去
+    if (plays.length) {
+      html += plays.map((p, pi) =>
+        '<button class="ai-rec-btn play" data-mi="' + mi + '" data-pi="' + pi + '">' +
+        icon('play', 13) + ' 切到 ' + escapeHtml(p.channel) + '</button>').join('');
+    }
     return html;
   }).join('');
   $('aiMsgs').querySelectorAll('.ai-rec-btn').forEach((el) => {
     el.addEventListener('click', async () => {
       const msg = aiMsgs[+el.dataset.mi] || {};
       el.disabled = true;
+      // 切台按钮：复用「预约到点切台」那条已验证的路径（62-book.js 的 bookPlay 同构），
+      // 不新造链路——playChannel 内部会广播 channel:changed，界面层（高亮/节目单/角标）自己重画。
+      if (el.dataset.pi !== undefined) {
+        const p = (msg.plays || [])[+el.dataset.pi] || {};
+        const a = state.aggregated.find((x) => normName(x.name) === normName(p.channel));
+        if (!a || !a.items.length) {
+          el.disabled = false;
+          toast('频道不在当前清单里：' + (p.channel || ''));
+          return;
+        }
+        hideAllDrawers();
+        playChannel(a.items[0].ch, null, false);
+        el.innerHTML = icon('check', 13) + ' 已切到 ' + escapeHtml(p.channel);
+        return;
+      }
       // 预约按钮：date+time+days 组装成 kaitai-book-list 条目（与手动添加同构）
       if (el.dataset.bi !== undefined) {
         const b = (msg.books || [])[+el.dataset.bi] || {};
@@ -165,12 +217,12 @@ async function aiSendFlow(text) {
   $('aiMsgs').scrollTop = $('aiMsgs').scrollHeight;
 
   try {
-    const context = await buildAIContext();
+    const context = await buildAIContext(text);
     const sys = '你是 IPTV 应用的「AI 节目管家」。根据节目表回答用户问题、推荐节目。' +
       '介绍节目时：节目表里的信息（频道/时间/片名）必须与给出的节目表一致；' +
       '剧情、演员等背景知识可以用你自己的知识补充，但没把握就明说「我不确定」，绝不编造。' +
       '节目表里没有的深度资料（剧情简介等），如实说明拿不到，再用自己的知识尽力介绍。\n' +
-      '你有两种任务能力，按用户意图选用：\n' +
+      '你有三种任务能力，按用户意图选用：\n' +
       '① 录制（用户说录/录制/记下来，想存成视频文件）：输出录制指令，格式严格为：\n' +
       '<<REC>>{"channel":"频道名","title":"节目名","url":"上面给的url原样","startAt":毫秒时间戳,"durMin":分钟数,"time":"HH:MM"}<<END>>\n' +
       '录制规则：startAt = 节目开播时间减 2 分钟；durMin = 节目时长加 4 分钟；录制指令只基于节目表给出的 url；' +
@@ -178,8 +230,14 @@ async function aiSendFlow(text) {
       '② 预约播放（用户说预约/预约任务/到点自动切台/想看，不想存文件）：输出预约指令，格式严格为：\n' +
       '<<BOOK>>{"channel":"频道名","title":"节目名","date":"YYYY-MM-DD","time":"HH:MM","durMin":分钟数,"days":"once或all或weekday或weekend"}<<END>>\n' +
       '预约规则：date 用当前时间推算（今天=今天的日期）；days 缺省 once（每天/工作日/周末用 all/weekday/weekend）；' +
-      'durMin = 节目时长（拿不准就 30）；预约不需要 url，任何频道都能约；' +
-      '两种指令都只基于节目表里真实存在的节目，不编造；同一类任务可一次输出多条指令块。\n' +
+      'durMin = 节目时长（拿不准就 30）；预约不需要 url，任何频道都能约。\n' +
+      '③ 立即切台（用户说切到/换到/放到/打开/现在就看 XX 台 —— 要的是**马上**看到，不是定时）：输出切台指令，格式严格为：\n' +
+      '<<PLAY>>{"channel":"频道名"}<<END>>\n' +
+      '切台规则：channel 必须是频道清单里**原样存在**的名字（不要改写、不要补「高清/HD」后缀、不要造名字）；' +
+      '名字对不上任何一个频道时不要猜，先反问用户是哪一台。切台不需要节目在播，也不需要 url。\n' +
+      '硬约束（三种指令共用，违反即为欺骗用户）：**只有真的输出了对应指令块，才可以声称「已切到 / 已创建」**。' +
+      '没有输出指令就绝对不能说你已经执行了，必须如实说做不到，并给替代方案（例如「我没法直接切台，要我帮你约到点自动切吗」）。\n' +
+      '三种指令都只基于节目表/频道清单里真实存在的内容，不编造；同一类任务可一次输出多条指令块。\n' +
       '回复用简体中文，简洁口语。';
     const payload = {
       model: cfg.model,
@@ -189,7 +247,9 @@ async function aiSendFlow(text) {
       ],
       temperature: 0.5,
     };
-    const r = await recCall('ai', { url: cfg.url, apiKey: cfg.key || '', payload });
+    // 60s：非流式对话里推理模型（GLM/DeepSeek-R1 一类）首包常常 20~40s，
+    // 沿用默认 30s 会把「正常但慢」误判成超时；超过 60s 基本可判定链路已断。
+    const r = await recCall('ai', { url: cfg.url, apiKey: cfg.key || '', payload }, 60000);
     thinking.remove();
     if (!r) throw new Error('原生桥无响应');
     if (r.__error) throw new Error(r.__error);
@@ -222,7 +282,15 @@ async function aiSendFlow(text) {
         if (b && b.channel) books.push(b);
       } catch (e) { /* 同上 */ }
     }
-    aiMsgs.push({ role: 'assistant', text: content, recs, books });
+    const plays = [];
+    const reP = /<<PLAY>>([\s\S]*?)<<END>>/g;
+    while ((m = reP.exec(content))) {
+      try {
+        const p = JSON.parse(m[1].trim());
+        if (p && p.channel) plays.push(p);
+      } catch (e) { /* 同上 */ }
+    }
+    aiMsgs.push({ role: 'assistant', text: content, recs, books, plays });
     saveAiChat();
     aiChatRender(aiMsgs);
   } catch (e) {
