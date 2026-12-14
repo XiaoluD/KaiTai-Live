@@ -1022,15 +1022,31 @@ body.compact .fav { top: 16px; bottom: 0; right: 5px; width: 16px; height: 16px;
   transition: background var(--dur-fast) var(--ease-out);
 }
 /* 网格里也放台标（2026-12-12 用户要求，此前是 display:none）。
-   **为什么是「图标在上、台名在下」而不是横排**：两列宽度分别是 133.5px（300 侧栏）
-   与 101.5px（236 侧栏）。横排要扣掉 内边距 16 + 图标 40 + 间隙 6 + 收藏星 16 = 78px，
-   窄档只剩 23px —— 台名会被截成一个字，网格就失去「扫一眼找台」的意义。
-   换成上下：图标占一行，台名独占整宽（117 / 85.5px），14px 下 "CCTV1综合" 约 62px 两档都装得下。
-   代价是卡片高 79px（+23），一屏少一排；换来的是不必靠读文字就能认出频道。 */
+   **为什么是「图标在上、台名在下」而不是横排**：两列宽度见下方实测。
+   横排要扣掉 内边距 16 + 图标 + 间隙 6 + 收藏星 16，
+   窄档只剩二十几像素 —— 台名会被截成一个字，网格就失去「扫一眼找台」的意义。
+   换成上下：图标占一行，台名独占整宽。
+
+   ---------- 2026-12-14 晚：图标放大、字号缩小 ----------
+   用户原话：「网格显示频道的时候，把频道图标放大一点，字反倒是可以小一点。」
+   判断依据（也是这次敢放大的原因）：列表形态的台标是 48×32，网格里反倒被压到
+   40×22 —— 网格本来就是「只靠台标认台」的形态，结果图标比列表还小，是本末倒置。
+   现在 40×22 → **56×32**（高与列表齐平，宽多 8px 把 16:9 的横向余量吃掉），
+   台名 14 → **13**、分类 12 → **11**：腾出来的高度还给图标，卡片总高 79 → 88。
+
+   ⚠️ `minmax(96px, 1fr)` 的下限**不能**跟着放大。这个数不是"图标多宽"，
+     而是"卡宽下限"——它同时决定了列数。实测（探针读 computed style，2026-12-14）：
+       --rail-w=300 → .chans 可用 274px → floor(278/100)=2 → 133px/列
+       --rail-w=236 → 侧栏被 clamp 下限抬到 260 → 可用 234px → 2 → 113px/列
+     下限一旦抬到 110，窄档就掉成 1 列（234+4 装不下两个 110），
+     整块网格当场变成单列大卡。
+     56px 的图在 113px 宽的卡里还剩 97px 内宽，与右上角那颗 18px 的收藏星
+     （right:4）也不打架：图右缘 64 < 星左缘 91。
+   台名 13px 下 "CCTV1综合" 约 58px，窄档 97px 内宽有富余，长台名照旧走省略号。 */
 .chans.grid-mode .chan img {
   display: block;
   align-self: flex-start;
-  width: 40px; height: 22px;
+  width: 56px; height: 32px;
   border-radius: var(--radius-btn);
 }
 .chans.grid-mode .chan .col {
@@ -1044,11 +1060,11 @@ body.compact .fav { top: 16px; bottom: 0; right: 5px; width: 16px; height: 16px;
   flex: 0 0 auto;
   width: 100%;
   text-align: left;
-  font-size: 14px;
+  font-size: var(--text-page);
   font-weight: 600;
 }
 .chans.grid-mode .chan .meta-row { justify-content: flex-start; width: 100%; }
-.chans.grid-mode .chan .meta { font-size: 12px; }
+.chans.grid-mode .chan .meta { font-size: var(--text-micro); }
 .chans.grid-mode .chan .prog,
 .chans.grid-mode .chan .live-chip { display: none; }
 .chans.grid-mode .chan:hover {
@@ -3632,23 +3648,16 @@ html[data-layout=cinema] .rb-railbar {
   padding: 16px 0 14px;
   background: linear-gradient(90deg, var(--kt-rail-1), var(--kt-rail-2) 62%, transparent);
 }
-html[data-layout=cinema] .rb-railbar .rb-mk {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-btn);
-  display: grid;
-  place-items: center;
-  background: linear-gradient(148deg, var(--color-brand-from), var(--color-brand-to));
-  color: var(--kt-on-dark);
-  font-size: var(--text-micro);
-  font-weight: 800;
-  margin-bottom: 14px;
-  box-shadow: 0 6px 18px -6px var(--kt-brand-glow), inset 0 1px 0 var(--kt-veil-10);
-  box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--color-brand) 35%, transparent),
-    inset 0 1px 0 var(--kt-veil-10);
-  /* 它正好压在顶栏的拖拽区上；不显式给 drag，这 30×30 就是一块拖不动的死区 */
-  -webkit-app-region: drag;
-}
+/* ---------- 「开」品牌标已删（2026-12-14 晚，用户「影院模式下，去掉顶部开图标」） ----------
+ * 原来这里是一条 30×30 圆角方块 + 一个「开」字的规则（另有 js/19-railbar.js 里建那个节点）。
+ * 删它不影响整列的对齐：下面 `.rb` 是 44×44 居中在 64 列里，本来就不依赖这颗锚点
+ * 的尺寸，只是先前「列首有一块东西」让它看起来像锚点。
+ * ⚠️ 连带别动的两处（都和品牌标无关，删完仍在用）：
+ *   · `.rb-railbar` 自己的 `padding-top: 16px` 是**基准值**；
+ *   · `body.mac` 那条 58px 是给**红绿灯**让位（原生 DragStripView 常驻顶部 52px，
+ *     三个窗口按钮就落在这一列的上端），**不是**给品牌标让位 —— 品牌标只是恰好
+ *     第一个住进这块空地。删了品牌标，58px 仍要留着，否则第一颗图标直接顶到红绿灯上。
+ */
 html[data-layout=cinema] .rb-railbar .rb {
   width: 44px;
   height: 44px;
@@ -3697,7 +3706,10 @@ html[data-layout=cinema] .rb-railbar .rb-div {
 }
 html[data-layout=cinema] .rb-railbar .rb-sp { flex: 1; }
 /* 原生端顶部 52px 是 DragStripView，红绿灯就落在这段的左端 ——
-   品牌标留在 y=16 会被三个按钮压住，所以 mac 上把整列下移一个顶栏的高度。 */
+   图标轨第一颗（现在品牌标已删，就是「频道列表」）留在 y=16 会被三个窗口按钮压住，
+   所以 mac 上把整列下移一个拖拽条的高度。
+   ⚠️ 这条和品牌标**没有**关系：品牌标只是第一个住进这块空地的元素，
+   它删了以后 58px 仍然要留 —— 顶到红绿灯上的是窗口按钮，不是品牌标。 */
 html[data-layout=cinema] body.mac .rb-railbar { padding-top: 58px; }
 
 /* 侧栏：不占位，浮在画面上，起始 x 让开图标轨（原型 .panel left:72）。
@@ -3801,7 +3813,20 @@ html[data-layout=cinema].native .screen {
    playbar 留在 .screen 里不动：它本来就是 `:not(:focus-within){opacity:0}` 的
    悬停态控件（基础样式里写死的），属于「操作时出现、不动就消失」，不占常驻视野。 */
 html[data-layout=cinema] {
-  --ub-h: 96px;
+  /* 96 → 48（2026-12-14 晚，用户「影院模式下，底栏可以窄一半」）。
+   * 这是个**单一出口**的变量，五个消费方全走 calc / 变量：
+   *   .screen 的 margin-bottom、.stage::after 的高度、.stage::before 的 bottom、
+   *   .nowbar 的高度、.rail 的 bottom、.rb-railbar 的 padding-bottom。
+   * 所以减半只需要改这一行 —— 下面几条跟着收的是**带子里面的内容**，
+   * 不是这套几何：48px 装不下 22px 的台名 + 28px 的竖分隔线，
+   * 那两条得单独按新高度重新配（见 .nowbar .now / .now-main::after）。
+   *
+   * 为什么是 48 而不是「能塞下就行的 40」：图标轨的 `.rb` 是 44×44，
+   * `.rb-railbar` 的 padding-bottom 算的是 `(ub-h - 44) / 2`；
+   * ub-h 低于 44 会算出负数，内边距被浏览器判无效掉回 0，
+   * 图标轨最底下那颗设置键就贴到窗口最低一行（这条坑 12-13 已经踩过一次，
+   * 见下方「播放条避让左侧两件家具」那段注释）。48 是 44 之上最近的一档。 */
+  --ub-h: 48px;
   /* 先抄基础墨色，再让侧栏的半透明面去混（自引用会失效，见 git 记录与
      INTEGRATION.md 第 4.4 节） */
   --g-ink: var(--color-ink);
@@ -3869,7 +3894,10 @@ html[data-layout=cinema] .stage::before {
 html[data-layout=cinema] .stage:has(.epg:not([hidden]))::before { display: none; }
 
 /* 信息条：住进带子里。左侧让开 64px 图标轨，右侧到窗口边 ——
-   通栏而不是胶囊，是为了让"这条是 chrome、不是画面上的浮窗"一眼能读出来。 */
+   通栏而不是胶囊，是为了让"这条是 chrome、不是画面上的浮窗"一眼能读出来。
+   2026-12-14 晚：带子从 96 减到 48，左右内边距与项间距各收一档
+   （28/24/18 → 20/18/14）。收窄后**必须** nowrap：基础样式里 .nowbar 是
+   flex-wrap: wrap，48px 高度下任何一次换行都是直接溢出到画面里去。 */
 html[data-layout=cinema] .nowbar {
   position: absolute;
   left: 64px;
@@ -3885,14 +3913,19 @@ html[data-layout=cinema] .nowbar {
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  padding: 0 28px 0 24px;
-  gap: 18px;
+  padding: 0 20px 0 18px;
+  gap: 14px;
   align-items: center;
+  flex-wrap: nowrap;
 }
-/* 影院是用来"看"的：频道名放大到 26（原型 ub-tx b 是 27）。
-   now-main 得给个上限 —— 它不带 max-width，长台名会把进度区挤成 0。 */
+/* 影院是用来"看"的，台名要比 classic 大：22 → 现在回到 18（--text-brand）。
+ * 2026-12-14 晚带子减半到 48 之后，22px 的字在带子里只剩 13px 上下留白，
+ * 加上 font-weight 650 的粗笔画，视觉上会顶到带子上下沿；18px 在 48px 里
+ * 留出 15px/15px，也仍然比基础档（.now 本来就是 --text-brand）显得出头，
+ * 因为 650 字重 + -.025em 字距 + text-shadow 这三样一起还留着。
+ * now-main 得给个上限 —— 它不带 max-width，长台名会把进度区挤成 0。 */
 html[data-layout=cinema] .nowbar .now {
-  font-size: var(--text-title);
+  font-size: var(--text-brand);
   letter-spacing: -.025em;
   font-weight: 650;
   /* 带子底下是视频，字幕白字上可能压到亮画面 —— 一层极淡的暗影兜住 */
@@ -3900,14 +3933,16 @@ html[data-layout=cinema] .nowbar .now {
 }
 html[data-layout=cinema] .nowbar .now-main { max-width: 46%; }
 /* 名字与进度之间立一道竖线：带子是通栏的，没有这条线，
-   「频道名」和「节目信息」会像两段并排的散字。 */
+   「频道名」和「节目信息」会像两段并排的散字。
+   高度 28 → 20（2026-12-14 晚带子减半）：竖线得比行高略长才看得出是一条分隔，
+   但不能长到顶出带子；48px 里 20px 是「明显高出 18px 文字、又留 14px 上下气」的那一档。 */
 html[data-layout=cinema] .nowbar .now-main::after {
   content: "";
   position: absolute;
   right: -9px;
   top: 50%;
   width: 1px;
-  height: 28px;
+  height: 20px;
   transform: translateY(-50%);
   background: linear-gradient(180deg, var(--kt-clear),
       color-mix(in srgb, var(--color-brand) 55%, var(--kt-on-dark)) 50%, var(--kt-clear));
@@ -3932,10 +3967,14 @@ html[data-layout=cinema] .stage:has(.epg:not([hidden])) .nowbar {
   height: auto;
   border-radius: 0;
   padding: 12px 30px 0;
+  /* 回到流里时不受带子高度约束，wrap 是好事（窄窗口下宁可折行也别溢出），
+     把上面那条 nowrap 还回去。 */
+  flex-wrap: wrap;
 }
-/* 没有 :has() 时的兜底：节目单自己让出下沿，宁可多 96px 空白也不压内容 */
+/* 没有 :has() 时的兜底：节目单自己让出下沿，宁可多一截空白也不压内容。
+   2026-12-14 晚：写死的 96 跟着 --ub-h 走，否则带子减半后这里会多出 48px 空白。 */
 @supports not selector(:has(a)) {
-  html[data-layout=cinema] .epg { margin-bottom: 96px; }
+  html[data-layout=cinema] .epg { margin-bottom: var(--ub-h); }
 }
 
 /* ---------- 影院：底部带与图标轨的对齐（十八改） ---------- */
@@ -3952,13 +3991,41 @@ html[data-layout=cinema] .rb-railbar {
    顶上再留一枚只会让人以为侧栏还能从上面开。 */
 html[data-layout=cinema] #railExpand { display: none; }
 
-/* 影院的图标轨去掉节目单（用户要求）：节目单在影院是铺满舞台的面板，
+/* 影院的**图标轨**去掉节目单：节目单在影院是铺满舞台的面板，
    跟"看画面"这个主题打架。键盘 ⇧⌘G 仍然可用，不是把功能删了。
-   ⚠️ 节目单有**两个**入口：图标轨那颗（#rb-epg）和信息条里的那颗（#epgBtn）。
-   只删前者的话，信息条里还留着一枚 —— 用户看到的仍然是"影院有节目单按钮"。
-   两处一起隐藏，才算把这条要求做完。 */
+   节目单有**两个**入口：图标轨那颗（#rb-epg）和信息条里的那颗（#epgBtn）。
+   2026-12-14 晚用户改口：「然后补上原版的节目清单图标。」
+   → 入口收回到**信息条**里那一颗，图标轨那颗继续隐藏。
+   这样只有一处入口、且落在底栏里（跟"底栏窄一半"是同一条要求的一部分），
+   不会在 64px 竖列里再挤一颗。下面 .nowbar .prog-ico 那几条是给它配的可见度。 */
 html[data-layout=cinema] #rb-epg { display: none; }
-html[data-layout=cinema] #epgBtn { display: none; }
+
+/* 补回来的那一颗：基础档 .prog-ico 的 color 是 --color-ink-3，
+   在 classic 的浅色面板上够灰、在影院的近黑带子上就不够亮了。
+   ⚠️ 不能混 --color-ink：浅色主题下它是 #1d1d1f（近黑），混完只有 oklab L≈0.53
+   的中灰，压在近黑的影院带子上几乎看不见（本轮第一版就是这个毛病）。
+   影院底栏的底色（--kt-rail-2）与主题无关、永远是深色，所以前景也不该跟着
+   ink 走，只该用「白 + 透明度」这一条轴 —— 与图标轨那条 64px 竖列的语义一致。
+   58% 是照 --kt-on-dark-2（#ffffff94）取的同一档，用 color-mix 从 #fff 派生
+   而不是直接引用那个变量：本文件里 .nowbar .prog-text 也是这么写的，且这样
+   构建时会自带一条 `color: var(--kt-on-dark)` 的 @supports 兜底。
+   ⚠️ 排查时注意：这一整段（含上面的 #rb-epg / 下面的 #player）都在
+   `@media (min-width: 961px)` 里。用无头浏览器或 iframe 探针验证时，
+   视口窄于 961 就整段不匹配，读出来永远是"规则没生效"的样子 ——
+   本轮为此把 8 位 hex、CSS 变量、@supports 吞规则全怀疑了一遍，其实只是视口太窄。
+   验这一条要 `--window-size=1400,900`。 */
+html[data-layout=cinema] #epgBtn.prog-ico {
+  color: color-mix(in srgb, var(--kt-on-dark) 58%, transparent);
+}
+
+/* 影院底栏不要「用外部播放器打开」（用户：「去掉最右侧的其他播放器图标」）。
+   只压 #player 一颗，不整块 display:none 掉 .controls —— 那里面还装着 iOS 的
+   VLC / Infuse（#openVlc / #openInfuse），它们只在 IS_IOS 时解除 hidden，
+   iPad 横屏也能是影院布局，整块藏掉等于把那两个出口一起断了。
+   桌面端 #player 是 .controls 里唯一会显示的一颗，所以视觉结果与"整块删掉"一致。
+   注意：**只隐藏，不从 DOM 删**。35-source-panel-ui 的 setupExternalButton()
+   要读 $('player') 并写 title / aria-label、挂 click —— 节点没了就是 null 崩。 */
+html[data-layout=cinema] #player { display: none; }
 
 /* 抽屉不压控制带：底边从带子上沿起算 */
 html[data-layout=cinema] .rail { bottom: calc(var(--ub-h) + 14px); }
