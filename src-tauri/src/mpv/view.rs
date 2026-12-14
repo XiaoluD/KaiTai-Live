@@ -336,6 +336,7 @@ pub fn ensure_window_visible(_ns_window: *mut c_void) -> String {
     "非 macOS 平台".into()
 }
 
+
 // 这里原来有个 describe_view_tree()：把 contentView 的子树打成 `类名[tag] frame`，
 // 用来判定"材质到底有没有进窗口"。2026-12-14 晚整套毛玻璃被移除（用户：难看，还原），
 // 它再没有调用点，删掉以免留一个只吃警告的死函数。
@@ -514,6 +515,51 @@ impl MpvView {
                 msg_insert(host, "addSubview:positioned:relativeTo:", view, -1, below);
             }
             let _ = on_top;
+
+            // ---- 不透明底板（2026-12-15，用户「切台的时候镂空显示应用后面的内容」）----
+            //
+            // 这条链上每一层都是**刻意透明**的：
+            //   窗口 `.transparent(true)`（main.rs）→ webview `drawsBackground=false`
+            //   → 影院布局下 `#screen` 的 background-color 实测就是 `rgba(0,0,0,0)`
+            // 目的只有一个：让垫在最底下的 mpv 视频层从网页的透明区透出来。
+            //
+            // 代价是「任何一层缺席 = 用户直接看到桌面壁纸」。而缺席不是异常路径：
+            // `set_hidden(true)` 在**切台失败 / 放完 / 首帧未到**都会走（见 mpv/mod.rs
+            // 的 end-file 分支，`action != Silent` 才隐藏）。央视频中继 403 那阵子，
+            // 每一次切台都必然走一遍 —— 屏幕上就是「原来那张画面被抠掉，露出桌面」。
+            //
+            // 底板是这条链的最后一道保险：比视频视图更底、比窗口更上，不参与任何显隐
+            // 逻辑，所以不可能「忘记显示」。黑色是它唯一的职责，不是装饰。
+            //
+            // 为什么是 #12151b 而不是纯黑：影院带子（`--kt-rail-2` = #000000a6）与暗色
+            // 侧栏都是这个色系，切台那一瞬不会看到一块比周围更黑的方块。
+            //
+            // ⚠️ 插入顺序不能反：必须**先**把视频视图放好，再把底板插到它下面。
+            // 反过来（先插底板，再插视频到 webview 下方）会让底板停在 webview 与
+            // 视频之间，把画面整个盖住 —— 现象是「画面全黑，声音正常」。
+            let alloc2 = msg_0(cls, "alloc");
+            // ⚠️ 初始 frame **必须**取 host 的 bounds，不能像上面视频视图那样写 960×540。
+            // 视频视图有人管：`apply_rect` / `apply_insets` 每次都会按网页报的点位重设
+            // frame，960×540 只是它出生时的临时值。底板没人管（它不参与任何布局同步，
+            // 就是为了"不可能忘记显示"），而 `setAutoresizingMask` 只在 **superview
+            // 尺寸变化时**重算 —— 如果 attach 时 contentView 已经是 1700×980，
+            // 之后不再变，960×540 就会一直停在左上角，剩下一大块照样透桌面。
+            let host_bounds = msg_rect_get(host, "bounds");
+            let plate = f(alloc2, sel("initWithFrame:"), host_bounds);
+            if !plate.is_null() {
+                msg_bool(plate, "setWantsLayer:", true);
+                let pl = msg_0(plate, "layer");
+                if !pl.is_null() {
+                    // 18/255, 21/255, 27/255
+                    let dark = CGColorCreateGenericRGB(0.0706, 0.0824, 0.1059, 1.0);
+                    msg_obj(pl, "setBackgroundColor:", dark);
+                    CGColorRelease(dark);
+                }
+                // 和视频视图同一套：左右上下边距固定，中间宽高吸收
+                msg_void_usize(plate, "setAutoresizingMask:", 2 | 16);
+                msg_insert(host, "addSubview:positioned:relativeTo:", plate, -1, view);
+            }
+
             Some(MpvView { raw: view })
         }
     }
