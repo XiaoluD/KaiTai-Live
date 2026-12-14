@@ -27,3 +27,49 @@ boot();
     window.addEventListener('load', function () { setTimeout(function () { log('load+1s'); }, 1000); });
   } catch (e) { /* 取证失败不许影响启动 */ }
 })();
+
+/* 启动动画摘除（2026-12-14）。
+ *
+ * 遮罩本身是纯 HTML+CSS（见 index.html 的 #boot 与 theme.css 的「启动动画」一节），
+ * 这里只负责**在正确的时刻把它去掉** —— 三个触发源，先到先算：
+ *   1. 原生首帧上屏（bus 的 play:firstframe）：这才是「可以开始看了」的真信号。
+ *      用事件而不是轮询：轮询查不出"首帧到了"这件事，只能猜时间。
+ *   2. <video> 的 playing：网页壳和浏览器里没有 mpv，__mpv 永远不会来，
+ *      只挂 1 就会把这两种环境的遮罩留到超时。
+ *   3. 2.6s 兜底：断网、源全挂、解码失败时，第一个信号可能永远不来。
+ *      遮罩不能变成一块把人锁在门外的白板 —— 宁可早一点露出「正在连接…」，
+ *      那个提示本来就有，而且它说得比遮罩更清楚。
+ *
+ * 为什么摘而不是 opacity:0：留一个全屏合成层在 DOM 里既占显存，又会吃掉整窗的命中测试
+ * （下一次"某个按钮点不动"的排查会多绕一圈）。所以 transitionend 之后 remove()。
+ * 兜底 400ms 必须留着：prefers-reduced-motion 下没有过渡，页面切到后台时 transitionend
+ * 也可能不来 —— 只靠事件会留一块永远不会消失的遮罩。 */
+(function () {
+  var alive = function () { return document.getElementById('boot'); };
+
+  function dismiss(why) {
+    var el = alive();
+    if (!el || el.dataset.gone) return;
+    el.dataset.gone = '1';
+    try { ktLog('boot[splash] 摘除：' + why); } catch (_) {}
+    el.classList.add('gone');
+    var drop = function () { var n = alive(); if (n && n.parentNode) n.parentNode.removeChild(n); };
+    el.addEventListener('transitionend', drop, { once: true });
+    setTimeout(drop, 400);
+  }
+
+  try {
+    if (typeof bus !== 'undefined' && bus && typeof bus.on === 'function' && typeof EV !== 'undefined') {
+      bus.on(EV.firstFrame, function () { dismiss('首帧'); });
+    }
+  } catch (_) { /* 订阅失败不许影响启动 */ }
+
+  try {
+    var v = document.getElementById('video');
+    if (v && v.addEventListener) {
+      v.addEventListener('playing', function () { dismiss('video playing'); }, { once: true });
+    }
+  } catch (_) {}
+
+  setTimeout(function () { dismiss('超时兜底 2.6s'); }, 2600);
+})();

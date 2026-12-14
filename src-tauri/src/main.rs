@@ -253,6 +253,40 @@ fn main() {
                             bridge::append_line(&handle, &format!("[win] 窗口材质未生效：{e}"))
                         }
                     }
+                    // 上面那行 Ok 只说明 `set_effects` 没报错，**不等于材质进了窗口**：
+                    // Tauri 对回退路径 `apply_vibrancy` 的返回值直接丢弃。所以再打一行
+                    // 视图树 —— 有没有 NSGlassEffectView / NSVisualEffectView，一眼可判。
+                    // 用户报「看不到毛玻璃」时，这一行能直接分成三种情况：
+                    //   有 → 材质在，是被网页不透明背景挡住（改 CSS）
+                    //   没有 → 真没上（改调用）
+                    //   有但 frame 为 0 → 尺寸没跟上（改时机）
+                    if let Ok(ns) = win.ns_window() {
+                        let tree = crate::mpv::view::describe_view_tree(ns);
+                        bridge::append_line(&handle, &format!("[win] 视图树(刚建) {tree}"));
+                    }
+                    // 再量一次「布好局之后」。刚建那一刻 NSGlassEffectView 自己的
+                    // frame 是对的，但 AppKit 还没跑 layout —— 内部那两个
+                    // ContentHolderView / _NSCoreHostingView 此时是 0x0，玻璃画不出来。
+                    // 只量第一次就会误判成「材质坏了」，实际只是量早了。
+                    {
+                        let h2 = handle.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(2500));
+                            // 内层闭包要拿走一份自己的句柄，否则外层 `h2` 被借出后再 move 会 E0505
+                            let h3 = h2.clone();
+                            let _ = h2.run_on_main_thread(move || {
+                                if let Some(w) = h3.get_webview_window("main") {
+                                    if let Ok(ns) = w.ns_window() {
+                                        let t = crate::mpv::view::describe_view_tree(ns);
+                                        bridge::append_line(
+                                            &h3,
+                                            &format!("[win] 视图树(2.5s) {t}"),
+                                        );
+                                    }
+                                }
+                            });
+                        });
+                    }
                 }
             }
 

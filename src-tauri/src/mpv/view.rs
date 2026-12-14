@@ -329,6 +329,80 @@ pub fn ensure_window_visible(_ns_window: *mut c_void) -> String {
     "非 macOS 平台".into()
 }
 
+/// 把窗口 contentView 的子树打成一行：`类名[tag] frame`，最多三层。
+///
+/// 为什么需要它（2026-12-14）：`set_effects` 的返回值**证明不了任何事** —
+/// Tauri 内部对 `apply_vibrancy` 的返回值直接丢弃（`macos.rs` 末尾是
+/// `apply_vibrancy(...);`），失败只走 `log::error!`，而本程序没装 logger，
+/// 于是"材质没上"和"材质上了但被挡住"在日志里一模一样，界面上也一模一样
+/// （都是看不到毛玻璃）。唯一可信的判据是：窗口视图树里到底有没有那个 view。
+///
+/// 认两个类名：`NSGlassEffectView`（macOS 26+ 液态玻璃）与
+/// `NSVisualEffectView`（旧系统回退）。两者都没有 = 真没上。
+#[cfg(target_os = "macos")]
+pub fn describe_view_tree(ns_window: *mut c_void) -> String {
+    use sys::*;
+    if ns_window.is_null() {
+        return "窗口为空".into();
+    }
+    extern "C" {
+        fn object_getClassName(obj: *mut c_void) -> *const c_char;
+    }
+    unsafe fn name_of(obj: *mut c_void) -> String {
+        let p = object_getClassName(obj);
+        if p.is_null() {
+            return "?".into();
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
+    unsafe fn walk(view: *mut c_void, depth: usize, out: &mut Vec<String>) {
+        if depth > 2 {
+            return;
+        }
+        let subs = msg_0(view, "subviews");
+        if subs.is_null() {
+            return;
+        }
+        let n = msg_usize(subs, "count");
+        for i in 0..n {
+            let v = msg_usize_obj(subs, "objectAtIndex:", i);
+            if v.is_null() {
+                continue;
+            }
+            let r = msg_rect_get(v, "frame");
+            let tag = msg_usize(v, "tag");
+            out.push(format!(
+                "{}{}[{}] {:.0}x{:.0}+{:.0}+{:.0}",
+                "  ".repeat(depth),
+                name_of(v),
+                tag,
+                r.size.width,
+                r.size.height,
+                r.origin.x,
+                r.origin.y
+            ));
+            walk(v, depth + 1, out);
+        }
+    }
+    unsafe {
+        let cv = msg_0(ns_window, "contentView");
+        if cv.is_null() {
+            return "没有 contentView".into();
+        }
+        let mut out = Vec::new();
+        walk(cv, 0, &mut out);
+        if out.is_empty() {
+            return "contentView 没有任何子视图".into();
+        }
+        out.join(" | ")
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn describe_view_tree(_ns_window: *mut c_void) -> String {
+    "非 macOS 平台".into()
+}
+
 
 pub struct MpvView {
     #[cfg(target_os = "macos")]
