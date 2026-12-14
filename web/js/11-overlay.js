@@ -1,37 +1,39 @@
 'use strict';
-/* ---------- 画面内叠加层：频道台标 + 静音提示 ----------
+/* ---------- 画面内叠加层：静音角标 + 画中画占位 ----------
  *
- * ## 为什么是 DOM（2026-12-14）
+ * ## 为什么是 DOM
  *
  * mpv 的画面视图垫在 webview **下层**，网页本身是透明的（见 main.rs 里
  * `.transparent(true)` 那一行）。所以任何要浮在画面上的东西，一个绝对定位元素
  * 就够了 —— 不需要碰 Objective-C，也不需要每帧 layout。
  *
- * Swift 版是 `NSImageView` 贴在 mpv 视图上，`setFrameSize` 里手动重排
- * （MpvPlayer.swift:599 layoutLogo）。那份逻辑今天可以直接翻译成 CSS：
- *   右上角 · 宽度 14% · 边距 2%/3% · 0.85 不透明
- * 见 web-next/src/theme/theme.css 的 .chan-logo（2026-12-14 从 web/css/overlay.css
- * 并入主题源：全站只许一份 CSS，见 tools/test/theme-wiring.test.js）。
+ * ## 曾经有过的「频道台标」（2026-12-14 晚整块删除，不要加回来）
  *
- * ## 一个必须知道的事实
+ * 移植时按 Swift 版 `MpvPlayer.swift:599 layoutLogo()` 补了一个右上角台标：
+ * 宽 14%、边距 2%/3%、0.85 不透明，外加换台令牌、图片预载、同台不重复拉图那一套。
  *
- * 原版的台标**从来没显示过**：`main.swift:634` 有 `case "logo"`，但网页层
- * 从头到尾没发过这条消息（全仓库搜 `op:'logo'` 零命中）。所以这不是"回迁原功能"，
- * 是第一次真正实现它 —— 不要去找"原版是怎么接线"的参考，没有。
+ * 用户看到后的原话：
  *
- * ## 三条容易踩的坑（都已在下面处理）
+ *   「播放界面右上角，你自作聪明加什么频道台标，直接删除好了。」
  *
- * 1. **换台竞态**：A 台的图还没下完就切到 B 台，A 的图晚到会盖住 B。
- *    用 `ovLogoToken` 递增作废：回调里 token 不匹配就丢弃。
- * 2. **同台重复下载**：A→B→A 来回切，不该每次重新拉图。
- *    用 `el.dataset.want` + `el.complete` 判断已加载好，直接显形。
- * 3. **画中画**：视图搬进悬浮窗后，这些 DOM 仍留在主窗口，会浮在空画面上。
- *    由 `setOverlayPip(true)` 加 `.pip-on` 收起（CSS 里 display:none）。
+ * 这个判断是对的，不是审美分歧：**直播画面本来就有台标**（在画面里、由电视台烧录），
+ * 再贴一张只在视觉上重复一遍，而且它是 T 形或圆形构图，压在 16:9 的角落上永远
+ * 格格不入。原版 `main.swift:634` 那个 `case "logo"` 从头到尾没有调用方，说明
+ * 作者自己也放弃了这条，我在移植时把它当成"漏了的待办"补上，属于过度解读。
  *
- * ## 不受影响的路径
+ * 删掉的东西（一并记在这里，免得将来又从 Swift 版"补回来"）：
+ *   · `ovEnsureLogo` / `ovLoadImage` / `ovApplyLogoVisible` / `ovHideLogo` /
+ *     `setChanLogo` / `ovLogoToken`
+ *   · `#screen` 的 `has-logo` 状态类（它唯一的作用是把 `.screen-chip` 从 3% 顶边
+ *     下移到 17%，给台标让位）
+ *   · 主题源里的 `.chan-logo` / `#screen.has-logo .screen-chip` /
+ *     `#screen.pip-on .chan-logo`
  *
- * 播放走 `<video>`（网页版 / PWA / 非内嵌包）时同样显示 —— 叠加层是纯 CSS 定位，
- * 与画面由谁渲染无关。这正是 DOM 方案相比 NSImageView 的额外收益。
+ * ⚠️ 别误伤的两处「台标」：
+ *   · `.screen-chip`（画面内的**频道名文字**角标，`Screen.vue` + `40-playback.js`）
+ *     —— 全屏时 nowbar 被隐藏，频道名只靠它显示，是功能不是装饰。
+ *   · 侧栏列表的高清台标（`ChanLogo.vue`）与 iOS 锁屏封面（`14-shell-mobile.js`）
+ *     —— 它们走 `premiumLogo()`，与这份叠加层无关。
  */
 
 /* 静音角标的图标：与控制条同一套实心喇叭字形（10-mpv-pip.js 的 VOL_OFF 同源），
@@ -42,8 +44,6 @@ const OV_MUTE_SVG =
   '<path d="M11 5 6.4 9H2.8v6h3.6L11 19z" fill="currentColor"/>' +
   '<path d="M15.6 9.2l5.2 5.6"/><path d="M20.8 9.2l-5.2 5.6"/></svg>';
 
-let ovLogoToken = 0;        // 换台令牌：在途下载的图如果 token 过期就丢弃
-
 function ovScreen() {
   return $('screen');
 }
@@ -52,24 +52,6 @@ function ovScreen() {
  * #screen 的子节点由 Vue 挂载一次、之后永不 patch（Screen.vue 头注释），
  * 而这份叠加层是纯命令式的。走模板就要动 Vue 源码 + 重建 b-stage.js 产物，
  * 收益为零、风险是一次构建差异。50-bindings 往里 append OSD 也是这么做的。 */
-function ovEnsureLogo() {
-  let el = $('chanLogo');
-  if (el) return el;
-  const host = ovScreen();
-  if (!host) return null;
-  el = document.createElement('img');
-  el.id = 'chanLogo';
-  el.className = 'chan-logo';
-  el.alt = '';
-  el.hidden = true;
-  // 图床（fastly.jsdelivr 代理 fanmingming/live）对 referer 敏感；
-  // ChanLogo.vue 的侧栏台标同样加了这条，两边保持一致。
-  el.referrerPolicy = 'no-referrer';
-  el.draggable = false;
-  host.appendChild(el);
-  return el;
-}
-
 function ovEnsureMute() {
   let el = $('muteBadge');
   if (el) return el;
@@ -82,66 +64,6 @@ function ovEnsureMute() {
   el.innerHTML = OV_MUTE_SVG + '<span>静音</span>';
   host.appendChild(el);
   return el;
-}
-
-/* 依次尝试候选地址，第一个成功就回调。
- * 用 Image 预载而不是直接改 <img>.src：后者在失败时会先画出破图占位，
- * 表现为"台标位置闪一下方块"。 */
-function ovLoadImage(candidates, done) {
-  const list = candidates.filter((u) => !!u);
-  let i = 0;
-  const next = () => {
-    if (i >= list.length) { done(''); return; }
-    const url = list[i++];
-    const probe = new Image();
-    probe.referrerPolicy = 'no-referrer';
-    probe.onload = () => {
-      // 有的图床会回 200 + 空图，naturalWidth 能挡住这种"假的成功"
-      if (probe.naturalWidth > 0) done(url);
-      else next();
-    };
-    probe.onerror = next;
-    probe.src = url;
-  };
-  next();
-}
-
-function ovApplyLogoVisible(el, on) {
-  const host = ovScreen();
-  if (el) el.hidden = !on;
-  if (host) host.classList.toggle('has-logo', !!on);
-}
-
-function ovHideLogo() {
-  ovLogoToken++;              // 作废在途下载
-  const el = $('chanLogo');
-  if (el) { el.dataset.want = ''; ovApplyLogoVisible(el, false); }
-  else { const host = ovScreen(); if (host) host.classList.remove('has-logo'); }
-}
-
-/* 设置当前频道台标。primary 顺序：高清台标 → 源里的 tvg-logo → 都没有就隐藏。 */
-function setChanLogo(primary, fallback) {
-  const el = ovEnsureLogo();
-  if (!el) return;
-  const want = String(primary || '').trim() || String(fallback || '').trim();
-  if (!want) { ovHideLogo(); return; }
-
-  // 已经在显示同一张，且图确实加载好了 → 不重新拉（A→B→A 最常见）
-  if (el.dataset.want === want && el.complete && el.naturalWidth > 0) {
-    ovApplyLogoVisible(el, true);
-    return;
-  }
-
-  const token = ++ovLogoToken;
-  el.dataset.want = want;
-  ovApplyLogoVisible(el, false);   // 先收起来：避免上一台的台标在新台上闪一下
-
-  ovLoadImage([primary, fallback], (ok) => {
-    if (token !== ovLogoToken) return;   // 已换台，旧图丢弃
-    if (!ok) { ovApplyLogoVisible(el, false); return; }
-    el.src = ok;
-    ovApplyLogoVisible(el, true);
-  });
 }
 
 /* 静音角标：只在真的静音时出现。

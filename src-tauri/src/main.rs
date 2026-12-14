@@ -100,6 +100,33 @@ fn main() {
                         let _ = crate::mpv::view::lower_traffic_lights(ns, 12.0);
                     }
                 }
+
+                // ---- 画面视图跟随窗口尺寸（2026-12-14 晚）----
+                //
+                // autosizing 已经替我们做了大半：`attach()` 里给播放视图设了
+                // `autoresizingMask = WidthSizable|HeightSizable`（四边距固定），
+                // contentView 一变尺寸 AppKit 就在同一次 layout 里把视图排好，
+                // 不经过网页、不经过 ipc。所以**绝大多数情况下下面这行是空转**
+                // （`apply_rect` 读到几何没变就早退，不落日志）。
+                //
+                // 留着它是要兜住「内缩量真的变了」的那一小部分：窗口窄到某个断点时
+                // nowbar 换行 / 侧栏收成图标条，底边和左边距跟着变，autoresizing
+                // 算不出来（它只会按比例吸收）。这一步在主线程、和这次 resize 在
+                // 同一个 runloop turn，落在同一帧，不会表现为「画面抖一下」。
+                //
+                // 不能省略：省略之后那种断点宽度下画面会比界面错一行，而且一直错着，
+                // 直到网页自己下一次报点位才修回来。
+                if window.label() == "main" {
+                    let st = window.app_handle().state::<crate::bridge::AppState>();
+                    // 先把锁的 Result 绑到名字上：写成 `if let Ok(g) = st.player.lock()`
+                    // 时那个临时 Result 会活到块尾，借用检查会报「临时值析构早于 st」。
+                    let guard = st.player.lock();
+                    if let Ok(g) = guard {
+                        if let Some(p) = g.as_ref() {
+                            p.apply_rect("窗口缩放");
+                        }
+                    }
+                }
             }
 
             // ---- 画中画窗口被外部销毁时的兜底（2026-12-14）----

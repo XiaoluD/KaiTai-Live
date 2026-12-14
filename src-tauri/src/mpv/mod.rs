@@ -39,6 +39,27 @@ pub fn available() -> bool {
     ffi::load().is_some()
 }
 
+/// 当前线程是不是主线程（macOS 上即 AppKit 那条）。
+///
+/// 为什么需要它：`AppHandle::run_on_main_thread` 是**投递**语义 —— 即使调用方
+/// 本来就在主线程，它也会把闭包丢进队列、等下一个 runloop 轮次再执行。播放视图
+/// 的 frame 必须和窗口 resize 在同一轮里落地，白等一轮就是画面比窗口慢一帧
+/// （2026-12-14 晚「缩放不跟手」的一半原因）。
+///
+/// `pthread_main_np()` 在 libSystem 里，macOS 上总是已链接，不需要额外 framework。
+#[cfg(target_os = "macos")]
+pub fn on_main_thread() -> bool {
+    extern "C" {
+        fn pthread_main_np() -> c_int;
+    }
+    unsafe { pthread_main_np() != 0 }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn on_main_thread() -> bool {
+    true
+}
+
 type Notify = Box<dyn Fn(&str, String) + Send + Sync>;
 
 struct Shared {
@@ -73,8 +94,14 @@ struct Shared {
     ///   · 网页 `applyVideoQuality()` —— GPU 下画质档走 mpv 原生着色器参数，
     ///     SW 下才用 lavfi 滤镜（见 bridge 的 op=render）。
     pub gpu: AtomicBool,
-    host_h: Mutex<f64>,
-    rect: Mutex<(f64, f64, f64, f64)>,
+    /// 画面矩形：**相对宿主（窗口 contentView）的四边内缩量**，单位 CSS px。
+    /// `None` = 网页还没报过，别去摆视图（见 `apply_rect` 的早退）。
+    ///
+    /// 2026-12-14 晚从「绝对 x/y/w/h」改过来，动因与换算见 `view.rs::apply_insets`。
+    /// 一句话：内缩量在窗口缩放时是不变量，所以窗口单纯变大变小不需要任何同步。
+    insets: Mutex<Option<(f64, f64, f64, f64)>>,
+    /// 网页报内缩量那一刻的视口尺寸 `(宽, 高)`，只做「宿主还没进视图树」时的兜底。
+    host_wh: Mutex<(f64, f64)>,
     /// 上一次成功下发的 `setopt`（键 → 值）。用来跳过「值没变」的重复下发。
     ///
     /// 动因（2026-12-13 用户报「切台比 Swift 版慢太多」）：网页 `mpvPlay()` 每次换台
@@ -252,8 +279,8 @@ impl Player {
             last_h: AtomicI64::new(0),
             buf: Mutex::new(Vec::new()),
             gpu: AtomicBool::new(false),
-            host_h: Mutex::new(0.0),
-            rect: Mutex::new((0.0, 0.0, 0.0, 0.0)),
+            insets: Mutex::new(None),
+            host_wh: Mutex::new((0.0, 0.0)),
             applied_options: Mutex::new(std::collections::HashMap::new()),
             frames: FrameSlot::new(),
             pending_first: AtomicBool::new(false),
@@ -542,27 +569,51 @@ impl Player {
         });
     }
 
-    /// 位置同步。网页报的是 CSS 像素（左上原点），这里翻成 AppKit 坐标。
+    /// 位置同步。网页报的是**四边内缩量**（相对网页视口，左上原点，CSS px）。
     ///
-    /// `host_h` 是**兜底值**：真正用的高度由 `view.set_frame` 从宿主的 `bounds`
-    /// 现量（网页侧从来没传过 `hostH`，这就是「有声音没画面」的根因，
-    /// 详见 `view.rs:set_frame` 的注释）。
-    pub fn set_rect(&self, x: f64, y: f64, w: f64, h: f64, host_h: f64) {
-        *self.shared.rect.lock().unwrap() = (x, y, w, h);
-        *self.shared.host_h.lock().unwrap() = host_h;
+    /// 换算与「为什么不发绝对矩形」见 `view.rs::apply_insets` 的长注释。
+    /// `host_w/host_h` 是兜底用的视口尺寸：真正落地的尺寸永远由原生从宿主的
+    /// `bounds` 现量（网页量不准 HiDPI，窗口缩放时还会差一帧）。
+    pub fn set_rect(&self, l: f64, t: f64, right: f64, b: f64, host_w: f64, host_h: f64) {
+        *self.shared.insets.lock().unwrap() = Some((l, t, right, b));
+        *self.shared.host_wh.lock().unwrap() = (host_w, host_h);
+        self.apply_rect("网页报点位");
+    }
+
+    /// 把内存里的内缩量重新落到视图上（窗口 resize / 布局形状变了时调）。
+    ///
+    /// `why` 只进日志：这条日志平时**不会出现**（几何没变就早退），一旦出现就说明
+    /// 「autoresizing 没兜住」，是很值钱的信号 —— 比如某个宽度断点上 nowbar 换了行、
+    /// 底边内缩量跟着变了。
+    pub fn apply_rect(&self, why: &str) {
+        let insets = match *self.shared.insets.lock().unwrap() {
+            Some(v) => v,
+            // 网页还没报过点位（起播之前）。此时视图要么不存在、要么是隐藏的，
+            // 硬算一个 frame 没有任何收益，反而可能把它摆到可视区外。
+            None => return,
+        };
+        let (l, t, right, b) = insets;
+        let (fw, fh) = *self.shared.host_wh.lock().unwrap();
         let view = Arc::clone(&self.shared.view);
         let app = self.shared.app.clone();
-        let host = self.shared.app.clone();
-        let _ = host.run_on_main_thread(move || {
-            if view.set_frame(x, y, w, h, host_h) {
-                // 只在几何真的变了时落一行：视图被摆到可视区外，是「有声音没画面」
-                // 最隐蔽的一种形态 —— 解码、渲染、上屏全都正常，只是没人看得见。
+        let log_app = self.shared.app.clone();
+        let why = why.to_string();
+        let run = move || {
+            if view.apply_insets(l, t, right, b, fw, fh) {
                 crate::bridge::append_line(
-                    &app,
-                    &format!("[rect] 画面视图 {x:.0},{y:.0} {w:.0}x{h:.0}（宿主高度原生现量）"),
+                    &log_app,
+                    &format!("[rect] 内缩 l{l:.0} t{t:.0} r{right:.0} b{b:.0} → 已落地（{why}）"),
                 );
             }
-        });
+        };
+        // 已经在主线程上就直接调 —— `run_on_main_thread` 是「投递」语义，投出去要等
+        // 一个 runloop 轮次。窗口 resize 就在主线程上，白等一轮就等于画面比窗口慢一帧，
+        // 正好是要修的那个毛病。只有从网页命令（异步运行时线程）进来时才需要排队。
+        if on_main_thread() {
+            run();
+        } else {
+            let _ = app.run_on_main_thread(run);
+        }
     }
 
     /// 面板打开时主动要一次快照（**不去重**）。
