@@ -1,0 +1,154 @@
+name: tauri-check
+
+# Tauri 2 迁移的滚动闸门。只做两件事：类型检查 + 纯函数单测。
+# 刻意**不**装 libmpv：mpv 走 dlopen 动态加载，没有它也应当编译通过 ——
+# 这条 CI 本身就是「不依赖 libmpv 也能构建」这个设计决定的守门人。
+# 哪天它挂了，说明有人把 libmpv 加回了链接期依赖。
+
+on:
+  push:
+    paths:
+      - 'src-tauri/**'
+      - 'web/js/00-tauri-bridge.js'
+      - '.github/workflows/tauri.yml'
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'web/js/00-tauri-bridge.js'
+
+concurrency:
+  group: tauri-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: cargo check + test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: cargo check
+        working-directory: src-tauri
+        run: cargo check --all-targets
+
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --lib --bins
+
+      - name: clippy（只报错不警告，避免一次迁移就被几百条提示淹没）
+        working-directory: src-tauri
+        run: cargo clippy -- -D warnings
+        continue-on-error: true
+
+  # 真实打包回归（2026-12-14 补）。
+  #
+  # 为什么要这一步：上面的 check/test 只证明「代码能编、纯函数对」。打包链路上的东西
+  # 一个都没碰到 —— 而打包恰好是本项目最容易静默坏掉的一段：
+  #   · `bundle.icon` 指的 5 个文件，少一个就直接 bundle 失败；
+  #   · `src-tauri/Info.plist` 是要与 tauri 自动生成的那份**合并**的，摄像头/麦克风
+  #     用途描述写丢了不会报错，要到用户点「一起看」时被系统 kill 才发现；
+  #   · `frontendDist: ../web` 是全部前端的唯一来源，少打包一个 js 也不会报错，
+  #     表现是界面上少一个功能；
+  #   · `version` 要和 App 内「检查更新」比对（release.yml 出的 zip 与 windows 包
+  #     同属一个 Release），错一位就变成"永远有新版"。
+  # 这些都不该等到发版那一次才发现。
+  #
+  # 只出 `--bundles app`，不出 dmg：dmg 依赖 hdiutil + AppleScript 排布窗口，
+  # 在无头 runner 上时好时坏（常见卡在 osascript 等窗口）。zip 与 dmg 的分发不在
+  # 这条流水线里 —— 对外发版仍走 release.yml 的 Swift 壳。
+  bundle:
+    name: bundle（真实打包 + 产物断言）
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # 用 npm 装 CLI 而不是 cargo install：后者要现场编 4 分钟，前者 10 秒。
+      - name: 安装 tauri CLI
+        run: npm i -g @tauri-apps/cli@^2
+
+      - name: 打包
+        run: tauri build --bundles app
+
+      - name: 断言产物
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP=$(ls -d src-tauri/target/release/bundle/macos/*.app | head -1)
+          echo "产物：$APP"
+          PL="$APP/Contents/Info.plist"
+          EXE=$(plutil -extract CFBundleExecutable raw "$PL")
+          BIN="$APP/Contents/MacOS/$EXE"
+          [ -x "$BIN" ] || { echo "::error::可执行文件缺失或不可执行：$BIN"; exit 1; }
+          echo "可执行：${BIN}（$(du -h "$BIN" | cut -f1)）"
+
+          # Info.plist 必须与 tauri.conf.json 一致；顺便确认两份 Info.plist 的合并没丢字段。
+          python3 - <<'PY'
+          import glob, json, plistlib, sys
+          conf = json.load(open('src-tauri/tauri.conf.json', encoding='utf-8'))
+          app = glob.glob('src-tauri/target/release/bundle/macos/*.app')[0]
+          pl = plistlib.load(open(f'{app}/Contents/Info.plist', 'rb'))
+          want = [
+              ('CFBundleShortVersionString', conf['version']),
+              ('CFBundleIdentifier', conf['identifier']),
+              ('LSMinimumSystemVersion', conf['bundle']['macOS']['minimumSystemVersion']),
+              ('CFBundleIconFile', 'icon.icns'),
+          ]
+          bad = []
+          for k, v in want:
+              got = pl.get(k)
+              print(f'{k} = {got}   期望 {v}')
+              if got != v:
+                  bad.append(k)
+          # 这两条来自 src-tauri/Info.plist 的合并，丢了不会报错，只会在运行时被系统杀
+          for k in ('NSCameraUsageDescription', 'NSMicrophoneUsageDescription'):
+              print(f'{k} = {"有" if pl.get(k) else "缺"}')
+              if not pl.get(k):
+                  bad.append(k)
+          if bad:
+              print('::error::Info.plist 断言失败：' + ', '.join(bad))
+              sys.exit(1)
+          PY
+
+          # 前端资源真打进去了吗：二进制里嵌着资源路径表，逐个对（内容被压缩，所以只对文件名）。
+          # strings 只跑一遍写成文件再 grep：直接 `strings | grep -q` 会在 grep 提前退出时
+          # 让 strings 收到 SIGPIPE（failed to flush output），配合 pipefail 就是一个假失败。
+          STR=$(mktemp)
+          strings -a "$BIN" > "$STR"
+          JSFILES=$(ls web/js/*.js | wc -l | tr -d ' ')
+          EMB=$(grep -o '/js/[A-Za-z0-9._-]*\.js' "$STR" | sort -u | wc -l | tr -d ' ')
+          echo "前端脚本：web/js/ 有 ${JSFILES} 个，二进制里嵌入 ${EMB} 个"
+          [ "$JSFILES" = "$EMB" ] || { echo "::error::前端脚本没有全部打进包（${EMB}/${JSFILES}）"; exit 1; }
+          for f in /index.html /vendor/b-theme.css; do
+            grep -q -- "$f" "$STR" || { echo "::error::缺少前端资源 $f"; exit 1; }
+          done
+          rm -f "$STR"
+          echo "前端资源核对通过"
+
+      # 出包留着，方便下载下来手动点一遍（打包能成 ≠ 能跑）
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaitai-tauri-app
+          path: src-tauri/target/release/bundle/macos/*.app
+          if-no-files-found: error
+          retention-days: 7
