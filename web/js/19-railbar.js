@@ -21,8 +21,9 @@
  */
 
 /* 图标源：全部是**现有节点**的选择器（取它里面的 <svg>）。
-   顺序照原型 .skin-cinema .railbar：品牌标 → 列表/节目单/收藏/最近/搜索 →
-   分隔 → 提醒/一起看 → 弹性空隙 → 设置。 */
+   顺序照原型 .skin-cinema .railbar：列表/节目单/收藏/最近/搜索 →
+   分隔 → 提醒/一起看 → 弹性空隙 → 设置。
+   （原型最前面的品牌标已于 2026-12-14 删除，见 buildRailbar 里的说明。） */
 const RB_ITEMS = [
   {
     key: 'list', title: '频道列表', label: '频道列表',
@@ -109,13 +110,12 @@ function buildRailbar() {
   bar.className = 'rb-railbar';
   bar.setAttribute('aria-label', '主功能');
 
-  /* 品牌标：原型是 30×30 圆角方块 + 一个「开」字。纯装饰，但它是这条轨的锚点，
-     没有它整列图标在空中飘。给它 drag —— 它正好压在顶栏拖拽区上。 */
-  const mk = document.createElement('div');
-  mk.className = 'rb-mk';
-  mk.setAttribute('aria-hidden', 'true');
-  mk.textContent = '开';
-  bar.appendChild(mk);
+  /* 品牌标（30×30 圆角方块 + 「开」字）已于 2026-12-14 晚按用户要求删除：
+   *   「影院模式下，去掉顶部开图标。」
+   * 它本来只是这条轨的视觉锚点，没有交互、没有状态。删掉之后 RB_ITEMS 直接从
+   * 「频道列表」开始 —— 那是第一个**有功能**的图标，也是这条轨真正的起点。
+   * ⚠️ 别顺手把 body.mac 那条 `padding-top: 58px` 一起撤了：那 58px 是给
+   * 窗口红绿灯（原生 DragStripView 覆盖顶部 52px）让位的，品牌标只是恰好住进去。 */
 
   let built = 0;
   RB_ITEMS.forEach(function (it) {
