@@ -461,6 +461,99 @@ const ok = (cond, label, extra) => {
     '流信息按钮在画面区右上十分之一处（右 10% / 上 10%）',
     `右 ${siGeo.rightPct}% / 上 ${siGeo.topPct}%`);
 
+  // ---------- 6b. 影院布局：播放条让开左侧两件家具（2026-12-13 用户反馈）----------
+  // 用户原话：「全屏的时候，设置按钮和播放条还是会叠加在一块，你把播放条往右边挪一点，
+  // 不会叠一块。」这一节是**两次测量**才写对的，先记下第一次错在哪：
+  //   第一版只看见浮卡 `.rail`，让位写成「展开时让到 372、全屏撤回 0」，
+  //   结果全屏照旧撞 —— 因为影院左下角有两件东西，图标轨是全屏也在的那一件。
+  //
+  //   ① 图标轨 `.rb-railbar`（0…64，z=12，挂在 .layout 上，全屏不消失）；
+  //      最底下那颗 `#rb-settings` 就是"设置按钮"。全屏下 --ub-h 归零，它的
+  //      `padding-bottom: calc((var(--ub-h) - 44px)/2)` 算成 −22px、负数内边距被判无效
+  //      掉回 0，于是设置键贴到窗口最低一行：1280×840 全屏实测
+  //      `设置 10…54 y796…840`／`播放条 0…1280 y760…840`／`pause 14…50 y792…828` 正面对撞。
+  //   ② 浮卡 `.rail`（left:72 + clamp(260, --rail-w, 392)，底边还比播放条上沿低 66px），
+  //      面板展开时卡片页脚（一起看 / 设置）落在播放条矩形里，反过来 pause/retry/vol 躲在卡片下。
+  //
+  // 判据一律用「矩形不相交」而不是某个具体间距 —— 侧栏能被 rail-resizer 拖宽，写死距离必翻车。
+  // 三件事都要钉：展开让到卡片右缘、全屏/收起只让 64（图标轨宽）、右缘仍贴画面右缘。
+  const pbGeo = await page.evaluate(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const had = { layout: html.getAttribute('data-layout') };
+    html.setAttribute('data-layout', 'cinema');
+    const bar = document.getElementById('playbar');
+    const rail = document.getElementById('rail');
+    const railbar = document.querySelector('.rb-railbar');
+    const pause = document.getElementById('pause');
+    const screen = document.getElementById('screen');
+    const hit = (a, z) => !(a.right <= z.left || a.left >= z.right
+                         || a.bottom <= z.top || a.top >= z.bottom);
+    const r = (el) => el.getBoundingClientRect();
+
+    const barR = r(bar), railR = r(rail), scrR = r(screen);
+    const opened = {
+      barLeft: Math.round(barR.left), railRight: Math.round(railR.right),
+      barTop: Math.round(barR.top), railBottom: Math.round(railR.bottom),
+      overlap: hit(barR, railR),
+      // 第一颗控件（暂停）也要落在卡片右侧，否则等于"盒子让了、按钮没让"
+      pauseLeft: Math.round(r(pause).left),
+      // 条子右缘仍要贴画面右缘：left 挪动时最容易被顺手改成"两边都缩"
+      rightFlush: Math.round(scrR.right - barR.right),
+    };
+
+    // 图标轨宽度：全屏/收起时让位的基准，从 DOM 量而不是写死 64
+    const railbarW = railbar ? Math.round(r(railbar).width) : 0;
+    const rbSet = document.getElementById('rb-settings');
+
+    // 全屏：卡片 display:none，只剩图标轨要让
+    body.classList.add('fs-mode');
+    const barFs = r(bar);
+    const rbSetR = rbSet ? r(rbSet) : null;
+    const fs = {
+      barLeft: Math.round(barFs.left - scrR.left),
+      width: Math.round(barFs.width),
+      // 用户报的那一叠，直接钉它：设置按钮与播放条矩形不相交
+      settingsOverlap: rbSetR ? hit(rbSetR, barFs) : null,
+      settingsBox: rbSetR ? `${Math.round(rbSetR.left)}…${Math.round(rbSetR.right)} y${Math.round(rbSetR.top)}…${Math.round(rbSetR.bottom)}` : '没有设置键',
+    };
+    body.classList.remove('fs-mode');
+
+    // 收起侧栏：卡片淡出（opacity 0 + visibility hidden），同样只让图标轨
+    body.classList.add('rail-collapsed');
+    const barCol = r(bar);
+    const collapsed = { barLeft: Math.round(barCol.left - scrR.left) };
+    body.classList.remove('rail-collapsed');
+
+    if (had.layout === null) html.removeAttribute('data-layout');
+    else html.setAttribute('data-layout', had.layout);
+    return { opened, fs, collapsed, railbarW, vw: innerWidth };
+  });
+  // ① 面板展开：让到卡片右缘
+  ok(pbGeo.opened.overlap === false,
+    '影院布局：播放条不压浮动侧栏（矩形不相交）',
+    `条 left=${pbGeo.opened.barLeft} / 卡片 right=${pbGeo.opened.railRight} / 条 top=${pbGeo.opened.barTop} 卡片 bottom=${pbGeo.opened.railBottom}`);
+  ok(pbGeo.opened.pauseLeft > pbGeo.opened.railRight,
+    '影院布局：播放条第一颗控件（暂停）落在侧栏右侧',
+    `暂停 left=${pbGeo.opened.pauseLeft} > 卡片 right=${pbGeo.opened.railRight}`);
+  ok(pbGeo.opened.rightFlush === 0,
+    '影院布局：播放条右缘仍贴画面右缘（只挪左边界，没有两边一起缩）',
+    `right 差=${pbGeo.opened.rightFlush}px`);
+  // ② 全屏：卡片没了，但仍要躲开图标轨底部那颗「设置」（用户报的那一叠）
+  ok(pbGeo.fs.barLeft === pbGeo.railbarW,
+    '全屏：播放条左边界让到图标轨右侧（卡片已隐藏，只让图标轨）',
+    `left=${pbGeo.fs.barLeft} / 图标轨宽=${pbGeo.railbarW}`);
+  ok(pbGeo.fs.settingsOverlap === false,
+    '全屏：图标轨的「设置」按钮不在播放条矩形里（用户报的叠加）',
+    `设置 ${pbGeo.fs.settingsBox}`);
+  ok(pbGeo.fs.width === pbGeo.vw - pbGeo.railbarW,
+    '全屏：播放条仍铺满图标轨右侧的整段（没有把右侧也缩掉）',
+    `width=${pbGeo.fs.width} / 视口 ${pbGeo.vw} − 轨 ${pbGeo.railbarW}`);
+  // ③ 收起侧栏：卡片淡出，同样只让图标轨
+  ok(pbGeo.collapsed.barLeft === pbGeo.railbarW,
+    '收起侧栏：让位收到图标轨右侧（卡片已淡出，不再空让 372）',
+    `left=${pbGeo.collapsed.barLeft} / 图标轨宽=${pbGeo.railbarW}`);
+
   // ---------- 7. 信息条：收藏星 + 走马灯 + 外部播放器图标键（2026-12-12）----------
   // 这一节守的是「用户看得见的那四条要求」，每条都对应一个具体可量的东西。
   const meta = await page.evaluate(() => {

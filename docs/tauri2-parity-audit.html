@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>开台直播 · Tauri 2 迁移对等性审计</title>
+<style>
+  :root{
+    --ink:#15181d; --ink2:#4a5260; --line:#e2e5ea; --bg:#fbfbfc; --card:#fff;
+    --p0:#c0392b; --p1:#d68910; --p2:#7f8c8d; --ok:#1e8449; --accent:#1f4e79;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:40px 28px 72px;background:var(--bg);color:var(--ink);
+    font:15px/1.65 -apple-system,"PingFang SC","Helvetica Neue",Arial,sans-serif}
+  .wrap{max-width:1040px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:-.3px}
+  .sub{color:var(--ink2);font-size:13.5px;margin-bottom:28px}
+  h2{font-size:18px;margin:38px 0 12px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+  h3{font-size:15.5px;margin:22px 0 8px}
+  p{margin:9px 0}
+  code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#f1f3f6;
+    padding:1px 5px;border-radius:4px;color:#243}
+  .verdict{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--p0);
+    border-radius:8px;padding:16px 18px;margin:0 0 8px}
+  .verdict b{font-size:16px}
+  table{width:100%;border-collapse:collapse;margin:12px 0 6px;background:var(--card);
+    border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13.5px}
+  th,td{padding:9px 11px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+  th{background:#f4f6f9;font-weight:600;font-size:12.5px;color:var(--ink2);
+    text-transform:none;letter-spacing:.02em}
+  tr:last-child td{border-bottom:none}
+  td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tag{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:20px;
+    color:#fff;vertical-align:1px}
+  .t0{background:var(--p0)} .t1{background:var(--p1)} .t2{background:var(--p2)} .tok{background:var(--ok)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:12px 0}
+  .card.p0{border-left:4px solid var(--p0)} .card.p1{border-left:4px solid var(--p1)}
+  .card.p2{border-left:4px solid var(--p2)}
+  .card h4{margin:0 0 6px;font-size:14.5px}
+  .ev{font:12.5px/1.6 ui-monospace,Menlo,monospace;color:#334;background:#f6f8fa;
+    border:1px dashed #d9dee6;border-radius:6px;padding:8px 10px;margin:8px 0;white-space:pre-wrap}
+  .kv{color:var(--ink2);font-size:13px;margin:4px 0}
+  .kv b{color:var(--ink)}
+  ul{margin:8px 0 8px 20px;padding:0} li{margin:5px 0}
+  .note{font-size:12.8px;color:var(--ink2);background:#fff8e8;border:1px solid #f0e0b8;
+    border-radius:6px;padding:9px 11px;margin:10px 0}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:760px){.grid{grid-template-columns:1fr}}
+  .small{font-size:12.5px;color:var(--ink2)}
+  footer{margin-top:44px;padding-top:14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Tauri 2 迁移对等性审计</h1>
+<div class="sub">基准：<code>mac-app/</code>（Swift 原版，5,533 行）· 受检：<code>src-tauri/</code>（11,076 行）· 2026-12-13 · 逐条给证据，不做"已迁移"的口头结论</div>
+
+<div class="verdict">
+  <b>结论：栈迁移完成度约 85%，交互对等度不到 70%。</b>
+  <p style="margin:8px 0 0">协议层（bridge 契约、mpv 子操作、菜单结构）基本对齐；
+  真正的问题集中在<b>三个"有入口、没实现"的功能</b>和<b>一整层原生交互兜底</b>上。
+  最坏的一条不是功能缺失，而是<b>画中画点了会提示"已进入画中画"</b>——界面在撒谎。</p>
+</div>
+
+<h2>1. 结论先行：11 条问题</h2>
+
+<table>
+  <tr><th style="width:64px">级别</th><th>问题</th><th style="width:190px">用户感知</th><th style="width:110px">证据</th></tr>
+  <tr><td><span class="tag t0">P0</span></td><td>画中画未实现，但点了<b>提示成功、按钮点亮</b></td><td>按 ⇧⌘P 提示"已进入画中画"，画面一动不动</td><td class="n">bridge.rs:451<br>10-mpv-pip.js:23</td></tr>
+  <tr><td><span class="tag t0">P0</span></td><td>「一起看」会议窗未迁（网页抽屉在，原生窗口没有）</td><td>能开面板，连麦/共享不可用</td><td class="n">bridge.rs:156</td></tr>
+  <tr><td><span class="tag t0">P0</span></td><td>键盘兜底整层缺失（原版 <code>installKeyFallback</code> 未迁）</td><td>中文输入法激活时快捷键基本失效；⇧⌘ 组合时灵时不灵</td><td class="n">main.swift:1667<br>bridge.rs:95</td></tr>
+  <tr><td><span class="tag t1">P1</span></td><td>台标叠加未迁</td><td>画面右上角没有频道台标</td><td class="n">bridge.rs:452</td></tr>
+  <tr><td><span class="tag t1">P1</span></td><td>连续换台越换越慢（换台命令被自己的收尾与过期帧堵住） <span class="tag tok">已修</span></td><td>连着切换两三台，第二、三台明显比第一台慢</td><td class="n">§10<br>tick.log</td></tr>
+  <tr><td><span class="tag t1">P1</span></td><td>画质增强三档在软件渲染路径上不生效 <span class="tag tok">已修</span></td><td>菜单里三档带勾，点哪档画面都没变化</td><td class="n">10-mpv-pip.js:208<br>文档 §6</td></tr>
+  <tr><td><span class="tag t1">P1</span></td><td>窗口位置/大小不记忆</td><td>每次启动都回到 1280×840 居中</td><td class="n">main.swift:859</td></tr>
+  <tr><td><span class="tag t1">P1</span></td><td>红绿灯位置未对齐（Overlay 默认位）</td><td>窗口左上角三个按钮比原版高/偏</td><td class="n">文档 §5 自述</td></tr>
+  <tr><td><span class="tag t2">P2</span></td><td>我加的「窗口」菜单<b>原版并不存在</b></td><td>菜单栏多一级「窗口」，与"对齐原版"相矛盾</td><td class="n">menu.rs:271</td></tr>
+  <tr><td><span class="tag t2">P2</span></td><td>录制选 mp4 实际落成 .ts（转封装从未实现） <span class="tag tok">已修</span></td><td>选 mp4 录完还是 .ts 后缀</td><td class="n">recording.rs:16<br>recording.rs:207</td></tr>
+  <tr><td><span class="tag t2">P2</span></td><td>Info.plist 缺麦克风/摄像头用途声明</td><td>一起看一旦迁过来，<b>首次调用会直接崩</b>（系统强杀）</td><td class="n">产物 plist</td></tr>
+  <tr><td><span class="tag t2">P2</span></td><td>⌘V 粘贴能力待确认（原版靠 <code>performKeyEquivalent</code> 兜底）</td><td>可能重演"对话框粘不进去"</td><td class="n">main.swift:13</td></tr>
+</table>
+
+<h2>2. 怎么查的（可复现）</h2>
+<p>不采信迁移文档的自述，改用三路独立取证：</p>
+<table>
+  <tr><th style="width:150px">路径</th><th>做法</th><th style="width:150px">产出</th></tr>
+  <tr><td>集合对账</td><td>解析 Swift <code>switch action</code> / <code>handleMpv</code> / <code>buildMenu</code>，与 Rust <code>match action</code> / <code>handle_mpv</code> / <code>menu.rs</code> 做差集</td><td class="n">缺项 1 / 多 1 / 多 2</td></tr>
+  <tr><td>分支体审查</td><td>逐个 action 打印实现首行，标出只返回 <code>Err</code> 的"空壳"</td><td class="n">4 个空壳</td></tr>
+  <tr><td>真机探针</td><td>新增 <code>KAITAI_SMOKE_FETCH</code> + <code>/__probe</code> 回传口，在真实 WKWebView 里跑 JS 并把结果写进 tick.log</td><td class="n">ATS / CORS 实测</td></tr>
+</table>
+
+<div class="note">
+<b>为什么非要新增探针：</b>这次差点把一个错误结论写进报告。静态看 <code>Info.plist</code> 缺
+<code>NSAllowsArbitraryLoads</code>、且源码注释里明确写着"http 请求会被 ATS 拦（-1022）"，
+看上去就是 P0。真机一测：<code>no-cors</code> 请求<b>正常发出</b>，之前的 <code>Load failed</code>
+是 CORS 不是 ATS。<b>如果只读代码，这条会写成假缺陷。</b>
+</div>
+
+<h2>3. P0 详证</h2>
+
+<div class="card p0">
+  <h4>P0-1 画中画：功能不存在，界面报成功</h4>
+  <p>原生侧只有一行拒绝：</p>
+  <div class="ev">bridge.rs:451  "pip" =&gt; Err("画中画未迁移（Swift 版是独立 NSPanel）")</div>
+  <p>网页侧把它吞掉，然后继续走"成功"分支：</p>
+  <div class="ev">10-mpv-pip.js:23   await mpvCall('pip', { on: pipOn });
+10-mpv-pip.js:38   .catch(() =&gt; null)          ← 错误在这里消失
+10-mpv-pip.js:30   toast('已进入画中画 · ⇧⌘P 或双击顶条返回')
+10-mpv-pip.js:26   pb.classList.toggle('on', true)   ← 按钮还被点亮</div>
+  <div class="kv"><b>为什么这条最严重：</b>用户不会认为"功能没做"，只会认为"我操作错了"或"软件坏了"，
+  并且会反复试。缺功能可以接受，<b>假成功不可以</b>。</div>
+  <div class="kv"><b>两条路：</b>① 真做（把 mpv 视图搬进 <code>NSPanel</code>，Swift 版约 120 行可照搬）；
+  ② 立刻改成显式失败（失败时回滚 <code>pipOn</code>/按钮态 + toast「此版本不支持画中画」）。<b>②是 10 分钟的事，建议先做。</b></div>
+</div>
+
+<div class="card p0">
+  <h4>P0-2 一起看：控制面板在、会议窗不在</h4>
+  <div class="ev">bridge.rs:156  "watch-win" =&gt; Err("一起看会议窗未迁移")</div>
+  <p>网页抽屉（<code>84-watch-boot.js</code>）能打开，WebRTC 逻辑也在网页里，但原版那扇约 400 行的独立
+  <code>NSWindow</code>（连麦/共享的画面承载）没有对应物。<code>watch-win</code> 只在"关闭"时被调用，
+  所以<b>失败是静默的</b>——面板看起来正常，实际连不上。</p>
+  <div class="kv"><b>需要真机确认：</b>单机自测能不能看到自己画面、局域网第二台设备能不能进来。在此之前按"不可用"对待。</div>
+</div>
+
+<div class="card p0">
+  <h4>P0-3 键盘兜底：原版有一整层，Tauri 侧是空的</h4>
+  <p>原版为这件事专门写了 60 行（注释都是踩坑记录）：</p>
+  <div class="ev">main.swift:1667  NSEvent.addLocalMonitorForEvents(matching: .keyDown)
+  ① ⌘ 系列精确匹配 keyCode → 不再依赖菜单 keyEquivalent
+  ② 裸键（空格/方向键/数字/f m r e）→ 转 window.__kaitaiKey
+  ③ 输入法激活时 WebKit 会整段吞键 → 这一层兜住
+  ④ webIsEditing 时全部放行（否则拼音字母被当快捷键）</div>
+  <p>Tauri 侧：</p>
+  <div class="ev">bridge.rs:95   "editing" =&gt; Ok(json!({ "ok": true }))   ← 只回 ok，不记录
+网页 50-bindings.js:593  window.__kaitaiKey = ...              ← 定义了，没人调用</div>
+  <div class="kv"><b>后果排序：</b>菜单快捷键（⌘P/⌘F）走 NSMenuItem，大概率还能用；但
+  <b>输入法激活时的裸键</b>和 <b>⇧⌘ 组合</b>正是原版当年实测失效才加这层的，迁移等于把修好的洞重新打开。</div>
+  <div class="kv"><b>修法：</b>用 objc2 在 Rust 侧装同一个 local monitor（复用 <code>mpv/view.rs</code> 已有的 objc 调用姿势），
+  把命中的键转发到 <code>w.eval("window.__kaitaiKey(...)")</code>。这是"对齐原版"，不是新增功能。</div>
+</div>
+
+<h2>4. P1 详证</h2>
+
+<div class="card p1">
+  <h4>P1-1 台标</h4>
+  <div class="ev">MpvPlayer.swift:566  private let logoView: NSImageView   ← 原版贴层
+bridge.rs:452       "logo" =&gt; Err("台标叠加未迁移")</div>
+  <p>画面本身没问题，缺的是右上角台标。<code>setopt</code> 通道是通的，可以先用 mpv 的
+  <code>lavfi</code>/<code>overlay</code> 近似，或按原版贴 <code>NSImageView</code>。</p>
+</div>
+
+<div class="card p1">
+  <h4>P1-2 画质增强三档在软件渲染上不生效</h4>
+  <p>网页下发的是 GPU vo 的参数：</p>
+  <div class="ev">10-mpv-pip.js:208  scale: 'ewa_lanczossharp'
+10-mpv-pip.js:209  cscale: 'ewa_lanczossoft'
+10-mpv-pip.js:213  deband: 'yes'      ← deband 是 vo_gpu 的 shader
+10-mpv-pip.js:240  map.sharpen = '2.0'</div>
+  <p>而 Tauri 侧固定走 <code>MPV_RENDER_API_TYPE_SW</code>（软件渲染）。这些选项<b>要么被忽略、要么不产生视觉差异</b>。</p>
+  <div class="kv"><b>判定级别：推断，未实测。</b>依据是参数属于 vo_gpu 路径；但"没效果"这件事必须人眼确认
+  （第 7 节第 3 条）。在确认之前不要当结论用。</div>
+  <div class="kv"><b>更尴尬的是我们上一轮刚给这三档加了勾</b>——带勾意味着"当前生效的就是这档"，
+  在参数无效的前提下，这个勾是误导。<b>要么实现 GPU 路径，要么把三档从菜单撤掉。</b></div>
+</div>
+
+<div class="card p1">
+  <h4>P1-3 窗口位置/大小不记忆</h4>
+  <div class="ev">main.swift:849  win.setFrameUsingName("KaiTaiMainWindow")   ← 必须先 setFrame 再 autosave
+main.swift:859  win.setFrameAutosaveName("KaiTaiMainWindow")</div>
+  <p>Tauri 侧固定 <code>inner_size(1280, 840)</code> + <code>ensure_window_visible</code>（只处理"窗口落在已拔掉的显示器"），
+  没有记住尺寸。<b>修法：加 <code>tauri-plugin-window-state</code>，一行注册。</b></p>
+</div>
+
+<div class="card p1">
+  <h4>P1-4 红绿灯位置</h4>
+  <p>原版把三个按钮下移，与网页顶栏对齐；Tauri 用 <code>TitleBarStyle::Overlay</code> 后是系统默认位置。
+  文档 §5 表格里已自述"未做"。这是<b>一进窗口就看得见</b>的差异。</p>
+</div>
+
+<h2>5. P2 与"我自己引入的偏差"</h2>
+
+<div class="card p2">
+  <h4>P2-1 「窗口」菜单：原版没有，是我上一轮凭印象加的</h4>
+  <p>原版 <code>buildMenu()</code> 的顶层是 6 个：〔应用菜单〕/ 播放 / 频道 / 显示 / 高级 / 关于。
+  我上一轮判断"少了窗口菜单 → ⌘M 失效"，于是补了一级「窗口」，还写进了测试判据：</p>
+  <div class="ev">menu.rs:271   // 2026-12-13 补：整棵重排时把原版的「窗口」漏掉了（原版是 7 个）  ← 这句是错的
+menu.rs:18    // 顶层顺序（原版）：… / 关于 —— 完全一致                                 ← 与 271 行自相矛盾
+tauri-shell.sh  断言写死 "开台直播/播放/频道/显示/窗口/高级/关于"</div>
+  <div class="kv"><b>处理建议：</b>删掉这一级，恢复 6 项与原版一致。我加它的理由（"少了窗口菜单 → ⌘M 失效"）
+  本身也没验证过：原版没有这一级，⌘M 到底响不响应<b>未实测</b>，不该拿未验证的推断去改已经对齐的结构。
+  要保留就明确写成"新增"，别写成"补回"。</div>
+</div>
+
+<div class="card p2">
+  <h4>P2-2 录制 mp4 依赖外部 ffmpeg</h4>
+  <div class="ev">recording.rs:16  ts→mp4：Swift 走 AVFoundation passthrough。
+                   这里先录 .ts，完成后尝试 ffmpeg -c copy，
+                   ffmpeg 不在就保留 .ts 并标 remuxSkipped。</div>
+  <p>GUI 进程的 <code>PATH</code> 很干净，<code>ffmpeg</code> 基本不会被找到 → 选 mp4 实际得 .ts。
+  这属于"实现方式不同"，但用户看到的是后缀不对，应当至少给一次明确提示。</p>
+</div>
+
+<div class="card p2">
+  <h4>P2-3 Info.plist 声明缺失</h4>
+  <p>产物 plist 只有 10 个键，原版还有：</p>
+  <div class="ev">NSMicrophoneUsageDescription / NSCameraUsageDescription  ← 一起看迁过来会直接崩
+NSAppTransportSecurity / NSAllowsArbitraryLoads              ← 实测当前未拦 http，但声明仍应对齐
+GitHubRepo / NSApplicationDescription                        ← 更新与关于面板在用</div>
+  <div class="kv"><b>实测纪律：</b>ATS 这条我做了真机对照（<code>no-cors</code> 通过），
+  所以只标"声明缺失"，<b>不标"http 被拦"</b>——后者没有被证实。</div>
+</div>
+
+<h2>6. 对等性矩阵</h2>
+<table>
+  <tr><th>模块</th><th style="width:88px">状态</th><th>说明</th></tr>
+  <tr><td>bridge 契约 / IPC 垫片</td><td><span class="tag tok">对等</span></td><td>Swift 29 个 action、Rust 30 个（多 <code>window-fs</code>/<code>openurl</code>；<code>check</code> 并入 <code>appupdate</code>）</td></tr>
+  <tr><td>mpv 子操作</td><td><span class="tag tok">对等</span></td><td>10/10 齐全；<code>fullscreen/pip/logo</code> 三个是空壳</td></tr>
+  <tr><td>播放内核</td><td><span class="tag t1">不同</span></td><td>GPU 渲染 → 软件渲染（换来的稳定性，代价是画质档位/台标）</td></tr>
+  <tr><td>菜单结构</td><td><span class="tag t2">多 1 级</span></td><td>条目/顺序/文案逐条对齐，唯独多出「窗口」是我加的</td></tr>
+  <tr><td>快捷键</td><td><span class="tag t0">缺一层</span></td><td>菜单 accelerator 在，进程内 key monitor 不在</td></tr>
+  <tr><td>全屏</td><td><span class="tag tok">已修</span></td><td>本轮改成"窗口状态唯一事实来源"，真机往返已验</td></tr>
+  <tr><td>录制</td><td><span class="tag t1">基本对等</span></td><td>headless mpv + stream-record；mp4 转封装 = AVFoundation 无损 / ffmpeg 兜底 / HEVC 重编码，见 §9</td></tr>
+  <tr><td>自更新</td><td><span class="tag t1">未真机验证</span></td><td>查版本/下载逻辑照搬，换包脚本没跑过</td></tr>
+  <tr><td>央视频中继 / EPG 代理</td><td><span class="tag tok">对等</span></td><td>真机验过清单 200 + 分片 200 + 路径穿越拦截</td></tr>
+  <tr><td>通知</td><td><span class="tag tok">对等</span></td><td>UNUserNotificationCenter → tauri-plugin-notification</td></tr>
+  <tr><td>外部播放器</td><td><span class="tag tok">对等</span></td><td>IINA/VLC/Infuse 探测与深链，真机验过</td></tr>
+  <tr><td>画中画</td><td><span class="tag t0">缺失</span></td><td>且 UI 报假成功</td></tr>
+  <tr><td>一起看</td><td><span class="tag t0">缺失</span></td><td>原生会议窗无对应物</td></tr>
+  <tr><td>台标</td><td><span class="tag t1">缺失</span></td><td>纯视觉</td></tr>
+  <tr><td>窗口记忆 / 红绿灯</td><td><span class="tag t1">缺失</span></td><td>启动观感差异</td></tr>
+</table>
+
+<h2>7. 还需要人工点一遍的 4 件事</h2>
+<p>这四项自动化测不了（没有辅助功能授权，<code>System Events</code> 直接 -10004），只能手点：</p>
+<table>
+  <tr><th style="width:190px">项</th><th>怎么点</th><th style="width:230px">看什么</th></tr>
+  <tr><td>菜单快捷键</td><td>⌘P / ⇧⌘R / ⇧⌘D / ⌃⌘F</td><td>有没有反应；<b>切到中文输入法再试一遍</b></td></tr>
+  <tr><td>⌘V 粘贴</td><td>打开"添加源"，往地址框里 ⌘V</td><td>能不能粘进去（原版靠 performKeyEquivalent 兜底）</td></tr>
+  <tr><td>画质三档</td><td>播放时切 关/标准/锐化</td><td>画面细节有没有变化（<b>2026-12-14 已修</b>，预期：标准/锐化能看到差别，切回关要能复原）</td></tr>
+  <tr><td>录制产物</td><td>录 1 分钟，选 mp4</td><td>得到的是 .mp4 还是 .ts（<b>2026-12-14 已修</b>：应为 .mp4，且源 .ts 已被清掉）</td></tr>
+</table>
+
+<h2>8. 建议的下一步（按性价比排序）</h2>
+<ol>
+  <li><b>先止损（半天内）</b>：画中画改成显式失败并回滚 UI 状态；一起看入口标注"暂不可用"。<b>不许再有假成功。</b></li>
+  <li><b>对齐交互（1 天）</b>：补键盘兜底（objc2 local monitor）；删掉「窗口」菜单并修正那两处自相矛盾的注释与断言。</li>
+  <li><b>补齐声明与记忆</b>：Info.plist 四个键（麦克风/摄像头/ATS/GitHubRepo）+ window-state 插件。</li>
+  <li><b>再决定深度项</b>：画中画真做、台标、GPU 路径——这三项是"要不要继续投"的商业决定，不是技术决定。</li>
+</ol>
+
+<div class="note">
+<b>方法论上的教训（下次迁移直接照做）：</b>
+① 迁移验收必须<b>以原版行为为基准</b>逐条列清单，不能用"迁移文档写 ✅"当证据；
+② 每个"未实现"必须<b>在 UI 上有对应动作</b>，否则就是假成功；
+③ 任何"某能力会失效"的判断，<b>先在真壳里测一次再写进文档</b>——这次 ATS 那条就是反例。
+</div>
+
+<h2>9. 修复记录（2026-12-14）</h2>
+
+<p>这一节只写<b>能复现的读数</b>。想复核，按每条下面的命令重跑一次即可。</p>
+
+<div class="card p1">
+  <h4>P1-2 画质三档 · 已修（换 libavfilter，不是调参数）</h4>
+  <div class="kv"><b>根因：</b><code>scale</code> / <code>cscale</code> / <code>deband</code> / <code>sharpen</code>
+  全是 mpv <b>GPU 渲染器</b>的选项，而本壳的渲染上下文是 <code>MPV_RENDER_API_TYPE_SW</code>（软件）。
+  软件渲染器根本不读这些键 —— 于是"设进去 rc=0、不报错、画面不动"。</div>
+  <div class="kv"><b>改法：</b>改用软件路径真正吃的 libavfilter 链：
+  <code>vf=lavfi=[deband=…,unsharp=5:5:1.2:5:5:0]</code>；顺带确认 <code>sws-scaler</code>
+  原值已是 <code>lanczos</code>（SW 下对应 <code>--scale</code> 的键，已是最优，不该动）。</div>
+  <div class="ev">$ KAITAI_TEST_VIDEO=/tmp/kt-test.ts cargo test -- --ignored --nocapture probe_video_quality
+[quality] off→std   改动像素 17879/921600 (1.94%) 平均通道差 0.163
+[quality] off→sharp 改动像素 83785/921600 (9.09%) 平均通道差 2.743
+[quality] off→off   改动像素     0/921600 (0.00%) 平均通道差 0.000   ← 能干净撤销，读数可信</div>
+  <div class="kv"><b>端到端：</b>像素探针只证明"给 mpv 设 vf 有效"，还要证明"网页设的那一下真到了内核"。
+  所以新增只读回读口（bridge <code>getopt</code>），网页切档后回读 <code>vf</code> 落日志：</div>
+  <div class="ev">$ bash tools/smoke/tauri-shell.sh --play-probe
+✓ 出画面：[mpv] 首帧 1920x1080 stride=7680，loadfile 后 620ms
+✓ 画质档位落到内核：[hq] 档位=std 下发=lavfi=[deband=1thr=0.02…] 回读=lavfi=graph=%55%deband=1thr=0.02…</div>
+  <div class="kv"><b>为什么非要回读：</b>这条缺陷本身就是"写进去不报错 ≠ 被采纳"。
+  判据必须能<b>读回来</b>，否则下次换个渲染路径又会被同一块石头绊倒。</div>
+</div>
+
+<div class="card p2">
+  <h4>P2-2 录制落 .ts · 已修（转封装从 0 补到可用，且修了状态机）</h4>
+  <div class="kv"><b>根因（比报告里写的更彻底）：</b>报告当时写的是"依赖外部 ffmpeg"。
+  重读代码发现更难看的事实 —— 那一行是
+  <code>if format == "mp4" { "ts" } else { "ts" }</code>，<b>两条分支同一个值</b>，
+  注释承诺的 remux <b>从来没实现过</b>。不是"依赖没装"，是"功能没写"。</div>
+  <div class="kv"><b>三条路线都试过，只有一条能走：</b></div>
+  <table>
+    <tr><th style="width:190px">路线</th><th>结论</th></tr>
+    <tr><td>借 libmpv 编码模式<br><code>--o</code> + <code>--ovc=copy</code></td>
+        <td><b>不通。</b>本机 libmpv 的 lavc 编码器不认 <code>copy</code>：
+        <code>codec 'copy' not found</code>。它能做的只有真重编码。</td></tr>
+    <tr><td>外部 <code>ffmpeg -c copy</code></td>
+        <td>可靠，但 GUI 进程 PATH 里没有 <code>/opt/homebrew/bin</code>。<b>改成按绝对路径找之后可用</b>，
+        作为第二档。</td></tr>
+    <tr><td>AVFoundation Passthrough</td>
+        <td>零依赖、无损、0.2s。但实测对真实 CCTV 流<b>会随机失败</b>（见下），不能单独当主路径。</td></tr>
+  </table>
+  <div class="kv"><b>最终策略（按代价从低到高，逐档退让）：</b>
+  ① AVFoundation 无损（试 2 次）→ ② ffmpeg <code>-c copy</code> → ③ AVFoundation HEVC 重编码
+  → ④ 全崩就保留 .ts 并写明原因。<b>只要 mp4 落盘成功才删源 .ts</b>（顺序反了就是一个文件都没有）。</div>
+  <div class="kv"><b>为什么第一档要试两次：</b>同一份文件（h264 High@4.1 + AAC-LC，完全合规）
+  连跑 5 次，<code>AVAssetExportPresetPassthrough</code> 5 次全失败，报
+  <code>-12840</code>（<code>The operation could not be completed</code>，没有原因）；
+  换个副本又偶尔能过 —— 也就是"能不能成看运气"。这种依赖不能当唯一主路径。</div>
+  <div class="ev">$ bash tools/smoke/tauri-shell.sh --rec-probe
+✓ 录制样本已就绪（23M，取自 20261213-231530_CCTV7国防军事_伟大的长征_58_.ts）
+✓ 录起来了：[rec-probe] 状态=recording 体积=0 文件=…/20261214-010643_冒烟_录制自检.ts
+✓ 转封装跑过：[rec] rec-… 转封装完成（passthrough）0.2s → 22597997 字节
+✓ 录制产出是 mp4：status=done 后缀=mp4 ftyp=yes 源已删=yes 体积=22597997
+（连跑 3 次，3/3 通过；ffprobe 复核：mp4 / h264 1920x1080 + aac，时长 57.35s 与源 57.40s 一致）</div>
+  <div class="kv"><b>顺手修掉的判断错误：</b>原来一遇 <code>END_FILE reason=ERROR</code> 就判失败。
+  可"上游掉线在第 55 分钟"和"一开始就没数据"在事件层长得一模一样 —— 前者是一个能看的文件，
+  后者什么都不是。判据改成<b>看文件大小</b>（64 KB 分界，与原版同名常量对齐）。</div>
+  <div class="note"><b>一个诚实的坏消息：「压缩」开关会让文件变大。</b>
+  实测一条 3.3 Mbps 的 CCTV 流，勾上压缩后是 7.7 Mbps（22.6 MB → 55.4 MB，2.3 倍）。
+  原版 Swift 用的是同一个 <code>AVAssetExportPresetHEVC1920x1080</code>，所以这是<b>对齐不是回归</b>，
+  但用户看到"压缩了反而更大"一定会当 bug。现在的处理：任务里显式写一句
+  "压缩后体积反而变大（源码率本来就低），建议关掉压缩"。真要变小，得上 AVAssetWriter 限码率 —— 那是另一件事。</div>
+</div>
+
+<div class="card p0">
+  <h4>P0-新 源播放「慢 + 经常性失效」 · 已修（选路顺序被写死 + 一个连坐 bug）</h4>
+  <div class="kv"><b>用户原话：</b>「感觉你的源播放，一个是比原版慢，一个是经常性失效。」</div>
+  <div class="kv"><b>查法：</b>不猜，先读原版 <code>YspRelay.swift</code> 的选路顺序，再拿真机
+  <code>tick.log</code>（604 次本地刷新 + 346 次远程尝试）按小时摊开。</div>
+
+  <div class="kv"><b>病根一：顺序被写死成「远程在前」，而它成立的前提当晚就过期了。</b>
+  2026-12-13 把顺序改成「先问远程中继」，理由是「本地路径恒 403」。日志按小时摊开是这样的：</div>
+  <table>
+    <tr><th>时段</th><th>远程成功</th><th>远程拒绝</th><th>本地成功</th><th>当时该走哪条</th></tr>
+    <tr><td>12-13 21 时</td><td><b>70</b></td><td>22</td><td>0</td><td>远程（改顺序是对的）</td></tr>
+    <tr><td>12-13 22 时</td><td>0</td><td>19</td><td>24</td><td rowspan="4">本地（顺序该翻回来了）</td></tr>
+    <tr><td>12-13 23 时</td><td>0</td><td>56</td><td>75</td></tr>
+    <tr><td>12-14 01 时</td><td>14</td><td>65</td><td>176</td></tr>
+    <tr><td>12-14 02 时</td><td><b>0</b></td><td><b>97</b></td><td><b>286</b></td></tr>
+  </table>
+  <div class="kv">22 点之后一路反转成「远程死 / 本地活」，而顺序写死了 —— 于是<b>每次冷清单都先白付一趟远程</b>，
+  等它把「HTTP 200 + 一句中文错误」写完才轮到本地。这一趟是同步阻塞的，实测
+  <code>cctv1 3.86s</code>，日志里出现过 <code>4817ms</code> / <code>5368ms</code>。
+  这就是「慢」。</div>
+
+  <div class="kv"><b>病根二（更严重）：一个台被拒，全部台连坐。</b>
+  为了让「远程在前」不至于每次白撞本地，加过一个<b>全局</b> 60 秒抑制窗口。
+  在本地优先的顺序下它是有害的 —— 日志现场：</div>
+  <div class="ev">[ysp] cctv2 远程中继返回的不是清单（已拒绝透传）
+[ysp] 清单 cctv2 本地处于风控抑制窗口 → 不吃兜底
+[mpv/error] Failed to open http://127.0.0.1:39107/ysp/cctv2.m3u8.   ← 什么都不给
+[mpv] loadfile 后 15 秒没有首帧（load_seq=21），报失败但不掐流</div>
+  <div class="kv">意思是：<b>别的台</b>刚被上游拒了一次，这个本来能播的台就被锁在本地路径外面一分钟。
+  表现就是「这个台刚才还能看，现在又不行了」—— 正是「经常性失效」。</div>
+
+  <div class="kv"><b>病根三：远程清单只验了 <code>#EXTM3U</code> 头，挡不住「合法但不可用」的毒丸。</b>
+  实测远程中继回的是这种：</div>
+  <div class="ev">$ curl -s https://iptv.wusi321.top/akira/relay/ysp-cctv8k.m3u8
+#EXTM3U
+#EXT-X-STREAM-INF:…
+/@WSX3edc4rfv/ysp-cast/cast/ysp-cctv8k.m3u8     ← 绝对路径、不带主机</div>
+  <div class="kv">播放器会按清单地址把它补成 <code>https://iptv.wusi321.top/@WSX3edc4rfv/…</code>，
+  那是需要鉴权的内部路径 → <code>HTTP error 401</code> → 开一下又停。
+  真机日志里 80 次 401 全出自这条链。</div>
+
+  <div class="kv"><b>改法（三处，全部回到原版语义）：</b></div>
+  <table>
+    <tr><th style="width:200px">项</th><th>改成</th></tr>
+    <tr><td>选路顺序</td><td>本地在前 → 本地拿不出 30 秒内的清单才问远程（与 <code>YspRelay.swift</code> 同序）</td></tr>
+    <tr><td>30 秒保鲜</td><td>本地刷新失败但旧清单还在 30 秒内时，<b>连远程都不问</b>，直接顶上。
+    原版就有这个细节，移植时丢了 ——「有画面」比「拿到最新窗口」重要</td></tr>
+    <tr><td>连坐窗口</td><td>退役全局 60 秒抑制；风控冷却<b>按频道</b>各记各的（300 秒，与原版一致）</td></tr>
+    <tr><td>远程清单校验</td><td>从「必须是 <code>#EXTM3U</code>」升级为「必须是<b>媒体清单</b>」：
+    有分片行、且不含 <code>#EXT-X-STREAM-INF</code>」</td></tr>
+  </table>
+
+  <div class="ev">$ bash tools/smoke/tauri-shell.sh --play-probe   # 改后真机日志
+[mpv] loadfile http://127.0.0.1:39107/ysp/cctv1.m3u8
+[ysp] 清单 cctv1 本地刷新失败 · 本地路径 300ms · 票#1 错误=清单 HTTP 403   ← 本地先试，不再先绕远程
+[ysp] cctv1 远程中继回的不是媒体清单（不是 HLS（上游错误文本或空响应））→ 已拒绝透传
+（"本地处于风控抑制窗口 → 不吃兜底" 这条路径已不再出现）</div>
+
+  <div class="note"><b>必须说清的一件事：改完这一轮，上游正处于 403 窗口，本频道首帧没能复测出来。</b>
+  我一度以为找到了「原版 200 / 我们 403」的客户端差异（同一秒、同一条签名地址，
+  URLSession 200 / curl 200 / ureq 403），正准备把中继的出网换成系统 <code>curl</code>。
+  <b>但两分钟后原版自己也变成 403</b>（代码零改动），同一地址 curl 也 403 ——
+  说明那是上游限流的窗口期，不是客户端差异。所以<b>没有</b>换 HTTP 客户端。
+  本地时延基线（604 次采样，含远程等待的复合值）：<code>p50 387ms / p90 933ms / 最长 5995ms</code>。
+  等上游窗口过去后应复测一次，判据是 <code>--play-probe</code> 的「首帧 … loadfile 后 Nms」。</div>
+</div>
+
+<h2>10. 连续切台速度（2026-12-14 · 用户第二次提同一件事）</h2>
+
+<p>用户的原话是「<b>主要是切台的速度，比如观看 cctv1，连续切换 cctv2、cctv3 之类的</b>」——
+不是单次切台的绝对耗时（那已经在一秒内），而是<b>连着换几台时越换越慢</b>的手感。
+所以这一节先排除「中继慢」，再去量「越换越慢」是怎么累出来的。</p>
+
+<div class="card p1">
+  <h4>第一步：中继侧 A/B —— 两版等价，不是差异源</h4>
+  <div class="kv"><b>怎么比：</b>同一个序列（三个<b>全新</b>频道，每次间隔 0.6 秒）直接打两个进程
+  各自的本地中继。原版 <code>/Applications/开台直播.app</code> 起来后监听 49911，本版 39107。
+  票池那道 1.5 秒全局间隔、200ms 轮询、6 秒上限，两版源码逐字相同，所以这一条不测就下结论是赌。</div>
+  <table>
+    <tr><th style="width:120px">序列</th><th>本版（Rust）</th><th>原版（Swift）</th><th style="width:150px">判断</th></tr>
+    <tr><td>第 1 台（冷）</td><td>503ms</td><td>697ms</td><td>同量级</td></tr>
+    <tr><td>第 2 台（+0.6s）</td><td>990ms</td><td>466ms</td><td>同量级</td></tr>
+    <tr><td>第 3 台（+1.2s）</td><td>727ms</td><td>1036ms</td><td>同量级</td></tr>
+    <tr><td><b>均值</b></td><td><b>740ms</b></td><td><b>733ms</b></td><td><b>差 1%，互有快慢</b></td></tr>
+  </table>
+  <div class="note"><b>顺带排除的还有三件：</b>
+  ① 连接复用（进程级 <code>Agent</code>，body 读干可回池）；
+  ② 原版有预取（<code>grep -riE "prefetch|preload|warm|预取"</code> 只命中它中继里那句「预取最新一片」，我们也有）；
+  ③ 网页侧有差异 —— 原版安装包 <code>Contents/Resources/web/js/</code> 与仓库是同一份，
+  <code>playChannel</code> / <code>resetPlayer</code> / <code>mpvPlay</code> 三个函数逐字相同。
+  <b>三条都排除之后，差异只可能在原生播放器。</b></div>
+</div>
+
+<div class="card p1">
+  <h4>P1-4 换台命令被自己的收尾堵住 · 已修（两处浪费 + 一处排队）</h4>
+
+  <div class="kv"><b>浪费一：换台先「停」再「加载」，等于让 mpv 拆两遍。</b>
+  原版 <code>MpvPlayer.swift</code> 的 <code>play()</code> 只发 <code>loadfile replace</code>，
+  我们移植时在网页侧保留了 <code>resetPlayer() → mpvStop()</code>。真机日志里能直接看到它在做无用功 ——
+  <code>stop</code> 比 <code>loadfile</code> 早 1ms 发出，但<b>拆流完成比换台命令晚 89ms</b>：</div>
+  <div class="ev">[mpv] stop（渲染随之停摆）
+[mpv] loadfile http://127.0.0.1:39107/ysp/cctv7.m3u8
+[mpv] end-file reason=STOP(自己停/换台)      ← 已经换成下一个文件了，这里才拆完
+[mpv] start-file +89ms                        ← 白等的 89ms</div>
+
+  <div class="kv"><b>浪费二：每渲染一帧就往主线程丢一个持 8.3MB 的闭包。</b>
+  WKWebView 的 JS 也跑在主线程上，所以主线程一忙，排队的是「渲染帧」，被饿死的是「换台命令」。
+  这不是推测，tick.log 里抓到了两处现场：</div>
+  <div class="ev">点击 → [mpv] stop            1230ms   ← 换台命令排在一堆过期帧后面
+[mpv] 首帧 → [mpv] 首帧已上屏      1015ms   ← 常态是 6~9ms</div>
+
+  <div class="kv"><b>改法：</b>
+  ① 切台路径不再 <code>stop</code>（<code>resetPlayer(false)</code> 保留给菜单「重试当前频道」，
+  那条路上「彻底重来」是语义的一部分）；
+  ② 渲染线程 → 主线程改成「<b>只画最新那一帧</b>」的交接槽（<code>FrameSlot</code>）：
+  在途回调最多一个，新帧直接覆盖旧帧，8MB 缓冲回收复用。</div>
+
+  <div class="kv"><b>改后真机读数</b>（同一台机器、同一份探针、连点三台）：</div>
+  <table>
+    <tr><th style="width:210px">读数</th><th style="width:150px">改前</th><th style="width:150px">改后</th><th>说明</th></tr>
+    <tr><td>切台链路里的 <code>[mpv] stop</code></td><td>有，且拆流晚 89~101ms</td><td><b>没有</b></td><td>与成熟版一致</td></tr>
+    <tr><td>「点下去 → 播放器收到换台」</td><td>245 / 1238ms（忙时）</td><td><b>2~23ms</b></td><td>不再排在过期帧后面</td></tr>
+    <tr><td><code>首帧</code> → <code>首帧已上屏</code></td><td>6~9ms，出现过 1015ms</td><td><b>6 / 6 / 6ms</b></td><td>主线程不再被堆满</td></tr>
+    <tr><td>每帧大块拷贝</td><td>3 次 8.3MB（含每帧新分配）</td><td>2 次 8.3MB，缓冲复用</td><td><code>to_vec</code> 那一次去掉了</td></tr>
+  </table>
+
+  <div class="note"><b>说清这一轮没做到的事：剩下的差距在渲染路径，不在调度。</b>
+  本版是软件渲染（<code>MPV_RENDER_API_TYPE_SW</code>）：每帧把 1920×1080 stride=7680 的像素
+  从 mpv 拷进 <code>CGImage</code>，再交给 <code>CALayer.contents</code> 整块重传纹理；
+  原版是 OpenGL 离屏 FBO，帧数据不上 CPU。同一台机器上，我们的「中继就绪 → 首帧」是
+  <b>490~580ms</b>，其中相当一部分花在这条软件回路上（含 <code>hwdec</code> 必须用
+  <code>videotoolbox-copy</code> 的回读）。
+  要再往原版靠，只有一条路：<b>把渲染上下文换成 GPU（OpenGL FBO）</b>，工作量在 200~300 行
+  FFI，且当年就是因为「videotoolbox 纯 GPU 帧在软件上下文里取不到」才退到软件渲染的 ——
+  等于要连带把 <code>hwdec</code> 一起换回 <code>videotoolbox</code>。这一步风险明显大于本轮，
+  所以本轮只做「调度层面」的两处，改动可回退、有单测、有真机读数。</div>
+
+  <h4>第二轮（同日）：用户点名的两个 4K 台，首帧到底花在哪</h4>
+
+  <div class="kv"><b>测试对象换了，而且换得有讲究。</b>
+  用户指定「后面只在这两个台之间测」，排查后确认是<b>湖南卫视4K</b>与<b>浙江卫视4K</b>。
+  它们都来自播放清单里的第三方直链，<b>不经过央视频中继</b>（详见下表），
+  所以既不需要买票、也不吃票池的 20 张/分钟限频 —— 在这两台之间反复切是<b>零风控成本</b>的测试，
+  而上午把上游打成 403 的那批探针打的全是 <code>/ysp/*</code>。</div>
+  <table>
+    <tr><th style="width:130px">频道</th><th>起播地址</th><th style="width:96px">走中继</th><th style="width:96px">买票</th></tr>
+    <tr><td>湖南卫视4K</td><td><code>hlsal-ldvt.qing.mgtv.com</code>（芒果 TV CDN）</td><td>否</td><td>否</td></tr>
+    <tr><td>浙江卫视4K</td><td><code>ali-xwl.cztv.com/live/channel4k2160p.m3u8</code>（浙江广电）</td><td>否</td><td>否</td></tr>
+  </table>
+
+  <div class="kv"><b>先证伪的几项</b>（本地限速 8 MB/s + 30ms RTT，样本是这条 4K 流本身，3.5 MB/片）。
+  挑这一路是因为它一片就是 3.4~3.5 MB，带宽才能真正成为约束 —— 之前用 1080p 样本测，
+  本地磁盘没有带宽成本，多拉两片几乎不花时间，结论天然失真。</div>
+  <table>
+    <tr><th style="width:230px">开关</th><th style="width:120px">首帧中位</th><th style="width:100px">相对默认</th><th>结论</th></tr>
+    <tr><td>默认（真机现状）</td><td>211ms</td><td>—</td><td>基准</td></tr>
+    <tr><td><code>live_start_index=-1</code></td><td>198ms</td><td>−13ms</td><td><b>证伪</b>：字节从 5.0MB 降到 3.7MB（−26%），首帧只快 6%</td></tr>
+    <tr><td><code>live_start_index=-2</code></td><td>225ms</td><td>+14ms</td><td>更差</td></tr>
+    <tr><td><code>fflags=+nobuffer</code></td><td>590ms</td><td>+391ms</td><td><b>反向</b>，别碰</td></tr>
+    <tr><td><code>http_multiple=0</code></td><td>172ms</td><td>−26ms</td><td>唯一有意义的，但代价是放弃并发预取，未采用</td></tr>
+    <tr><td><code>cache=no</code> / <code>cache-pause=no</code> / <code>analyzeduration=0.5</code> / <code>probesize=200k</code> / <code>demuxer-thread=no</code> / <code>audio-wait-open=0</code></td><td>195~198ms</td><td>−1~−4ms</td><td>噪声</td></tr>
+  </table>
+  <div class="note"><b>为什么 <code>live_start_index</code> 只值 13ms —— 我一开始判断错了。</b>
+  只从 http 访问日志看「默认拉 3 片、<code>-1</code> 只拉 1 片」，很容易推成「省两片 = 省 100~400ms」。
+  服务端记<b>实际发送字节</b>之后才看清：多出来的那一片是 <code>http_multiple=1</code>
+  <b>并发预取</b>的，它跟首帧不在一条关键路径上。而且 <code>-1</code> 会让前向缓冲归零、
+  第三方直链的末片还可能是半成品 —— 用 13ms 换这两个风险不值，<b>已撤回默认值</b>
+  （代码里留了这段记录，避免以后再试一遍）。</div>
+
+  <div class="kv"><b>最大的一条：画质增强「标准」档在 4K 源上贵得离谱。</b>
+  同一条流、其余参数一字不差，只差一个 <code>vf</code>：</div>
+  <table>
+    <tr><th style="width:200px">内核实际 vf</th><th style="width:130px">首帧中位（5 次）</th><th>说明</th></tr>
+    <tr><td>空（= 关）</td><td><b>240ms</b></td><td>解码 + 缩放到 1080p 渲染</td></tr>
+    <tr><td><code>lavfi=[deband=…]</code>（= 标准）</td><td><b>687ms</b></td><td>+447ms</td></tr>
+  </table>
+  <div class="kv">每帧成本也量了（单线程滤镜、40 帧）：无滤镜 <b>1234ms</b> → 带 deband <b>3164ms</b>，
+  折合 <b>约 48ms/帧</b>。25fps 的 4K 流一帧只有 40ms 预算，也就是说这一档在 4K 台上<b>本身就在持续丢帧</b>。
+  根因不是「开了滤镜」这么笼统，而是<b>顺序</b>：<code>vf</code> 跑在缩放之前，
+  deband 处理的是 2160p 的四个平面（4 倍像素），滤完立刻又被缩到 1080p 扔掉。</div>
+  <div class="note">这一条我<b>没有动</b>：<code>user-prefs.json</code> 里 <code>hq = "std"</code> 是用户自己选的档，
+  不是默认值。可选的两条修法（都需要点头）：<b>①</b> 把 deband 挪到缩放之后（<code>scale=1920:1080</code> 前置），
+  画质基本不变、成本降到约 1/4；<b>②</b> 2160p 源自动跳过 deband。</div>
+
+  <div class="kv"><b>真机读数（浙江卫视4K，三次热切换，标准档在位）：</b></div>
+  <table>
+    <tr><th style="width:150px">分段</th><th style="width:210px">三次读数</th><th>说明</th></tr>
+    <tr><td><code>start-file</code></td><td>0 / 18 / 67ms</td><td>mpv 内部建 demuxer</td></tr>
+    <tr><td>→ <code>file-loaded</code></td><td>222 / 408 / 422ms</td><td>拉清单 + 读首个分片到能认出流</td></tr>
+    <tr><td>→ <code>首帧</code></td><td>434 / 885 / 1120ms</td><td>等数据到齐 + 解码 + deband + 缩放到 1080p</td></tr>
+    <tr><td><code>首帧</code> → <code>首帧已上屏</code></td><td><b>7 / 7 / 7ms</b></td><td>上一轮 <code>FrameSlot</code> 的改动仍然成立</td></tr>
+  </table>
+
+  <div class="kv"><b>还抓到一次 18 秒的堵死（只出现一次，未复现）。</b>
+  4 秒节奏连切 4 次，后三次的 <code>loadfile</code> 在<b>「结束」之后 6.4 秒同时涌进来</b>：</div>
+  <div class="ev">[604219] 第1次 → 湖南卫视4K   → [mpv] loadfile mgtv
+[608234] 第2次 → 浙江卫视4K   → （无 loadfile）
+[612240] 第3次 → 湖南卫视4K   → （无）
+[616244] 第4次 → 浙江卫视4K   → （无）
+[620249] 结束
+[627062] [mpv] loadfile cztv    ← 三条在同一毫秒前后一起落地
+[627064] [mpv] loadfile mgtv
+[627065] [mpv] loadfile cztv
+[627078] [hq] 档位=std ×3 行</div>
+  <div class="note"><b>这不是「命令丢了」，是「命令排队」</b>——<code>play()</code> 是无条件先写日志再调
+  <code>mpv_command</code>，日志同时到，说明它们在原生入口之前就一起堵着。
+  两次同台（cztv→cztv）复测都秒到，所以触发条件与「从一条慢流/坏流切走」有关
+  （那一次 mgtv 首帧花了 4.3 秒，还伴随 <code>Packet corrupt</code> 告警）。
+  这一条<b>只观察到一次，未定位到根因</b>，如实记在这里；下次再遇到，从
+  <code>state.player</code> 互斥锁与主线程在途回调两处入手。</div>
+
+  <div class="kv"><b>顺带更正一条旧结论。</b>§9 里写过「菜单显示 ✓关、内核跑 deband，两者不一致」。
+  <code>menu.rs</code> 的 <code>log_top_titles()</code> 只在 <code>install()</code> 时调用，
+  那条 ✓关 是<b>开机时</b>的日志；<code>uistate</code> 一到就会重建菜单。
+  现在每次重建都记一行：
+  <code>[menu] 勾位 theme=light density=normal hq=off …</code>（开机）→
+  <code>hq=std …</code>（网页推完）。<b>菜单是对的</b>，旧结论撤回，窗口期内的差异没有被夸大的那么大。</div>
+</div>
+
+<h2>11. 渲染器迁到 GPU（2026-12-14 · 用户第三次提同一件事）</h2>
+
+<div class="note"><b>用户原话：</b>「<b>肯定要显卡渲染啊</b>」。
+前两轮都在网络与开关上找原因，这一轮是改架构：把 mpv 的渲染上下文从
+<code>MPV_RENDER_API_TYPE_SW</code>（软件）换成 <code>opengl</code>（GPU 离屏 FBO）。</div>
+
+<h3>11.1 改了什么</h3>
+<table>
+<tr><th>文件</th><th>改动</th><th>为什么必须这样</th></tr>
+<tr><td><code>src-tauri/src/mpv/gl.rs</code>（新增）</td>
+<td>CGL 3.2 core 离屏上下文 + <code>get_proc_address</code>（<code>dlsym(RTLD_DEFAULT)</code>）+ RGBA8 FBO + <code>glReadPixels</code></td>
+<td>mpv 只认函数指针表，不能手写；3.2 core 强制要 VAO；<code>glReadPixels</code> <b>不翻转</b>（再翻一次会倒）</td></tr>
+<tr><td><code>mpv/mod.rs</code></td>
+<td>渲染上下文从主线程搬进<b>渲染线程</b>；<code>Shared.gpu</code>；<code>is_gpu()</code></td>
+<td>mpv 硬约束：<b>创建上下文的线程必须 == 渲染线程</b>，否则 <code>INVALID_FRAMEBUFFER_OPERATION</code></td></tr>
+<tr><td><code>mpv/mod.rs</code></td>
+<td>hwdec 条件映射：GPU 保持 <code>videotoolbox</code>（零拷贝），SW 落 <code>videotoolbox-copy</code></td>
+<td>GPU 下帧留在显存里，着色器才吃得到；SW 下不 copy-back 就是「有声音没画面」</td></tr>
+<tr><td><code>bridge.rs</code></td>
+<td>新增 <code>render</code> → <code>{ gpu: bool }</code></td>
+<td>网页据此决定画质档怎么下发，而不是自己猜「有内核就有 GPU」</td></tr>
+<tr><td><code>web/js/10-mpv-pip.js</code></td>
+<td>画质档按渲染器分流：GPU 逐条 <code>setopt</code>（原生着色器）+ <code>vf=''</code>；SW 仍走 <code>vf=lavfi</code></td>
+<td>两条路参数语义不同；GPU 下残留 lavfi 会盖住着色器，还更慢</td></tr>
+</table>
+
+<h3>11.2 真机读数（浙江卫视4K ↔ 湖南卫视4K，单实例）</h3>
+<table>
+<tr><th>项</th><th>GPU（本轮）</th><th>软件（上一轮基线）</th></tr>
+<tr><td>首帧（切换后）</td><td><b>539 / 703ms</b>（复切）</td><td>434 / 885 / 1120ms</td></tr>
+<tr><td><code>file-loaded</code> → 首帧</td><td><b>236 / 240ms</b></td><td>477 / 698ms</td></tr>
+<tr><td>首帧 → 上屏</td><td>7~10ms</td><td>7ms</td></tr>
+<tr><td>画面是否正确</td><td colspan="2">台标/字幕/颜色/方向均正常，无花屏（截图核对两次）</td></tr>
+</table>
+
+<div class="kv"><b>这一栏才是这轮真正的收益。</b>
+切台总耗时（539~703ms）和软件渲染差不多 —— 因为瓶颈在<b>网络拉分片 + 解复用</b>，
+渲染器根本不在关键路径上。GPU 换掉的是
+<b>「解复用器就绪 → 首帧」这 240ms 一段</b>（软件渲染是 477~698ms），
+也就是用户说的「切过去图像半天不出来」那一下。</div>
+
+<h3>11.3 每帧耗时分解（新增 <code>/tmp/kt-render-stats.flag</code> 开关）</h3>
+<table>
+<tr><th>档位</th><th>render 提交</th><th>glReadPixels</th><th>实测帧率</th><th>源</th></tr>
+<tr><td>关</td><td>0.7~0.8ms</td><td><b>9ms</b></td><td>50fps</td><td>3840×2160 / 50fps HEVC</td></tr>
+<tr><td>标准（deband + ewa_lanczossharp）</td><td>1.0~1.6ms</td><td>15~29ms</td><td>30~50fps</td><td>同上</td></tr>
+<tr><td>锐化（+ sharpen 2.0）</td><td>1.6~2.5ms</td><td>27~29ms</td><td>30~35fps</td><td>同上</td></tr>
+<tr><td>软件 · 标准</td><td colspan="2">滤镜跑在 CPU（2160p 上）</td><td>50fps</td><td>同上</td></tr>
+<tr><td>软件 · 锐化</td><td colspan="2">同上</td><td><b>6.5fps</b></td><td>同上</td></tr>
+</table>
+
+<div class="kv"><b>结论要说得准确：</b>
+<code>mpv_render_context_render</code> 只是<b>提交</b>，1 毫秒就返回；
+真正的 GPU 时间全在 <code>glReadPixels</code> 的同步等待里（它必须等这一帧渲染完）。
+所以「GPU 渲染很快」这句话只对一半：<b>提交快，读回慢</b>，
+慢的量等于这一帧的着色器成本。4K/50fps 下标准档 15~29ms 正好卡在 20ms 预算边缘，
+所以帧率会在 30~50fps 之间浮动；关掉档位立刻回到 9ms / 50fps。
+<b>软件渲染的 50fps 不等于「软件更划算」</b>：它的 <code>scale</code> 参数被 libswscale 忽略，
+锐化档一开就掉到 6.5fps —— 那一档在软渲染下实际不可用。</div>
+
+<h3>11.4 本轮踩的两个坑（都是我自己的）</h3>
+<div class="kv">
+<b>① 统计变量写在循环里 = 永远不触发。</b>
+耗时统计的累加器一开始声明在 <code>loop {}</code> 内部，每帧重新清零，
+<code>now - stat_at ≥ 2000</code> 永远不成立，日志一条都没有。
+搬出循环立刻出数。教训：<b>「加了探针还是没输出」先看作用域，别怀疑环境变量。</b><br>
+<b>② 两个实例会互相抢 GPU，读数直接假一倍。</b>
+有一轮读回是 36~65ms、帧率 20fps，另一轮同样配置是 15ms、50fps。
+差别是上一次 <code>TaskStop</code> 没杀干净，两个进程同时解 4K + 各自 <code>glReadPixels</code>。
+后面每次测都先 <code>pkill -f target/debug/kaitai</code> 并确认只有一个实例。
+<b>凡是「同一份代码两次读数差一倍」，先数进程数。</b>
+</div>
+
+<div class="kv"><b>回退开关：</b><code>KAITAI_RENDER=sw ./src-tauri/target/debug/kaitai</code>
+—— 一行回到改动前的软件渲染，其余逻辑不变（hwdec 会自动落 copy-back）。</div>
+
+<h3>11.5 第四轮：用户说"还是没原版流畅"（同一天，两处真改动）</h3>
+
+<table>
+<tr><th>症状</th><th>根因</th><th>改动</th><th>验证</th></tr>
+<tr><td>切换瞬间闪黑</td><td><code>play()</code> 里立刻 <code>view.set_hidden(true)</code>，等新台首帧再亮出来</td>
+<td>换台不再抠画面，保留上一台最后一帧，新首帧直接替换（硬切）；真失败仍会隐藏</td>
+<td>切台瞬间连拍 8 张，平均亮度 136 → 89.7，<b>没有一帧接近 0</b>；日志里 <code>hidden=true</code> 出现 <b>0 次</b></td></tr>
+<tr><td>画面出现更晚</td><td>每次换台在 <code>loadfile</code> 之后紧跟 1 次 hwdec + 10 次画质参数，每次改缩放/滤镜都让 mpv 重建视频链</td>
+<td>档位与 hwdec 都改成"值变了才下发"（<code>hqApplied</code> / <code>applyHwdec</code>），换台只回读不重设</td>
+<td>切台日志里 <code>[hq]</code> 不再出现"下发=10 项"，改为 <code>换台沿用 … 回读=deband:yes scale:ewa_lanczossharp</code></td></tr>
+<tr><td>同上前半段</td><td>网页先 <code>syncMpvRect()</code>（getBoundingClientRect，强制布局）再发换台命令</td>
+<td>换台命令先发，矩形同步移到后面（不 await）</td><td>命令前不再有布局开销，逻辑等价</td></tr>
+</table>
+
+<div class="kv"><b>必须记下来的两件事（都是测试方法问题）：</b><br>
+<b>① 之前反复出现的「芒果 4K 首切 5.5 秒」有一半是我自己造成的。</b>
+临时探针的三个 <code>setTimeout</code> 在窗口被节流后被合并触发，8 毫秒内连发
+「湖南 → 浙江 → 湖南」三条换台，mpv 要连拆两次、连两个 CDN。干净单次切台实测
+<code>loadfile → file-loaded 374ms</code>，<code>→ 首帧</code> 再约 200ms。
+<b>凡是"同一条流两次读数差十倍"，先看是不是自己的探针在连发。</b><br>
+<b>② 芒果直链现在返回 <code>HTTP 418</code>。</b>
+连续几十分钟反复拉这条 4K 直链之后被它的边缘风控挡住（418 是明确的拒绝，不是超时）。
+这正是用户最早提醒的"测试太频繁会触发风控"。后续验证改用浙江卫视 4K（<code>cztv</code>）与
+中继频道，湖南卫视 4K 这条直链短期不要再压测。</div>
+
+<div class="kv"><b>一个被证伪的假设：</b>同一条流用命令行 mpv + 应用同款选项打开只要
+<b>45~60ms</b>，说明流本身不慢、我们的参数集也不慢；差距在 mpv 内部的换台交接
+（<code>loadfile</code> 到 <code>Opening</code> 有 130~160ms 是旧流 teardown）与首帧解码。
+这一段与 Swift 版同构（同样 <code>loadfile replace</code>），没有可挖的"我们多做了什么"。</div>
+
+<h3>11.6 播放期每帧成本（现状口径）</h3>
+<table>
+<tr><th>场景</th><th>render 提交</th><th>glReadPixels</th><th>帧率（源 25fps）</th></tr>
+<tr><td>4K · 标准档，机器空闲</td><td>0.7~1.6ms</td><td><b>22~36ms</b></td><td>25fps（跟得上）</td></tr>
+<tr><td>4K · 标准档，机器有负载</td><td>1~10ms</td><td><b>90~126ms</b></td><td>8~11fps（明显丢帧）</td></tr>
+<tr><td>4K · 关（无 deband）</td><td>0.8ms</td><td><b>9ms</b></td><td>50fps</td></tr>
+</table>
+<div class="kv">同一份代码在不同时间能差 8 倍（15ms ↔ 126ms），差别不在代码而在机器当时的余量。
+用户选择<b>保留标准档</b>，所以没有做「4K 自动降档」；如果后续仍觉得卡，
+最小改动是把这一档在 4K 源上自动按「关」处理（数据在手，改一行判断即可）。</div>
+
+<footer>
+证据均可在仓库内复核：<code>src-tauri/src/bridge.rs</code>、<code>src-tauri/src/menu.rs</code>、
+<code>mac-app/main.swift</code>、<code>web/js/10-mpv-pip.js</code>、<code>web/js/84-watch-boot.js</code>；
+真机读数见 <code>~/Library/Application Support/top.wusi321.kaitai/tick.log</code> 的 <code>[probe]</code> 行。
+</footer>
+
+</div>
+</body>
+</html>

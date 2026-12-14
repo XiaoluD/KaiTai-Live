@@ -21,3 +21,8 @@ web/config.js
 # Cloudflare Worker 的本地密钥与缓存
 server/livekit-token/.dev.vars
 server/livekit-token/.wrangler/
+
+# Tauri 2 迁移（src-tauri）：构建产物不入库
+src-tauri/target/
+src-tauri/gen/
+src-tauri/mpv/

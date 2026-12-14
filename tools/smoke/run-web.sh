@@ -38,6 +38,7 @@ SCRIPTS=(
   "sidebar"
   "sidebar-race"
   "stage"
+  "fullscreen-native"
   "drawers-shape"
   "drawer-hidden"
   "drawer-probe"

@@ -31,7 +31,9 @@ const ok = (name, cond, got) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(URL, { waitUntil: 'networkidle' });
+  // 同 update-dialog：不用 networkidle。频道台标是 jsdelivr 远程图，网络受限时长期
+  // pending，networkidle 永远不到（2026-12-13 实测 9 秒后仍有 60+ image 请求挂着）。
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1200);
 
   // ---- 1) 启动态：五个抽屉 + 更新对话框都必须 display:none ----
