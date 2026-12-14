@@ -719,6 +719,28 @@ fn watch_win_open(app: &AppHandle, raw: &str) -> Result<Value, String> {
             let note = crate::mpv::view::ensure_window_visible(ns);
             append_line(app, &format!("[watch] {note}"));
         }
+
+        // 窗口材质（P0，2026-12-14）。主窗早就有了，会议窗一直是块不透明面板 ——
+        // 同一个 App 里两种材质语言，切过去一眼就看出"这不是一个东西"。
+        //
+        // 参数与主窗逐字相同（LiquidGlass + VisualEffect 回退、radius 0、无 tint）：
+        // 两个窗并排时材质必须是同一款，否则"取了同一个材质"这件事本身就假了。
+        // 失败不致命，退化成「网页自绘背景」；但必须留痕，否则"没生效"和"没开"无法区分。
+        {
+            use tauri::utils::config::WindowEffectsConfig;
+            use tauri::utils::{WindowEffect, WindowEffectState};
+            let fx = WindowEffectsConfig {
+                effects: vec![WindowEffect::LiquidGlassRegular, WindowEffect::Sidebar],
+                state: Some(WindowEffectState::FollowsWindowActiveState),
+                radius: None,
+                color: None,
+                interactive: false,
+            };
+            match win.set_effects(fx) {
+                Ok(()) => append_line(app, "[watch] 窗口材质已应用（与主窗同一款）"),
+                Err(e) => append_line(app, &format!("[watch] 窗口材质未生效：{e}")),
+            }
+        }
     }
 
     append_line(
