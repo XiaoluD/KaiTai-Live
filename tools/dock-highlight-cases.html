@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Dock 暗色图标 · 左上角 3D 高光 10 案</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 24px 32px;
+    background: #f2f2f4;
+    font: 13px/1.5 -apple-system, "PingFang SC", sans-serif;
+    color: #1d1d1f;
+  }
+  h1 { font-size: 19px; margin: 0 0 4px; letter-spacing: -.01em; }
+  .sub { font-size: 12px; color: #6b6b70; margin: 0 0 22px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 14px;
+  }
+  .cell {
+    background: #2A2A2E;          /* Dock 实色，高光只有在这个底上才谈得上"高光" */
+    border-radius: 12px;
+    padding: 14px 12px 12px;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  .art { width: 150px; height: 150px; }
+  .art svg { width: 100%; height: 100%; display: block; }
+  .realsize {
+    display: flex; align-items: flex-end; gap: 10px;
+    margin-top: 10px; height: 64px;
+  }
+  .realsize .r64 svg { width: 64px; height: 64px; display: block; }
+  .realsize .r32 svg { width: 32px; height: 32px; display: block; }
+  .num {
+    margin-top: 10px; font-size: 11px; font-weight: 700;
+    color: #fff; letter-spacing: .04em; opacity: .92;
+  }
+  .name { font-size: 11px; color: rgba(255,255,255,.62); margin-top: 2px; text-align: center; line-height: 1.35; }
+  .foot { margin-top: 20px; font-size: 11px; color: #6b6b70; }
+</style></head>
+<body>
+<h1>Dock 暗色图标 · 左上角 3D 高光 · 10 案</h1>
+<p class="sub">底板色 #1A1D22 · 卡片底 #2A2A2E（Dock 实色）· 每个方案给 150px 大图 + 64px / 32px 实尺。几何与配色一律沿用现稿，只换高光技法。</p>
+<div class="grid" id="grid"></div>
+<p class="foot" id="foot"></p>
+
+<script>
+const BASE = `
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#1A1D22"/>`;
+const BARS = `
+  <rect x="288" y="300" width="120" height="424" rx="60" fill="#8E2E05"/>
+  <rect x="452" y="300" width="120" height="424" rx="60" fill="#B8400A"/>
+  <rect x="616" y="300" width="120" height="424" rx="60" fill="#C94E14"/>
+  <rect x="288" y="770" width="448" height="26" rx="13" fill="#B8400A" opacity="0.45"/>`;
+const CLIP = `<clipPath id="__P__c"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>`;
+
+/* 十个方案：每个返回 {defs, layer, name, note}
+   defs 里出现的 id 一律带 __P__ 前缀，由 build() 换成各自的编号，避免同页 id 冲突。 */
+const CASES = [
+  {
+    name: '线性 135° 斜光',
+    note: '最基础的一层：左上到右下 10%→0 白。稳、无意外，但"3D"只到"有点亮"这一步。',
+    defs: `<linearGradient id="__P__g" x1="0" y1="0" x2="1" y2="1">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".10"/>
+             <stop offset=".55" stop-color="#FFF" stop-opacity="0"/></linearGradient>`,
+    layer: `<rect x="100" y="100" width="824" height="824" fill="url(#__P__g)"/>`
+  },
+  {
+    name: '径向角光',
+    note: '光源钉在 (25%,18%)，白 14% 向外衰减。比线性更"有光源",角落最亮。',
+    defs: `<radialGradient id="__P__g" cx=".25" cy=".18" r=".78">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".14"/>
+             <stop offset=".55" stop-color="#FFF" stop-opacity=".03"/>
+             <stop offset="1" stop-color="#FFF" stop-opacity="0"/></radialGradient>`,
+    layer: `<rect x="100" y="100" width="824" height="824" fill="url(#__P__g)"/>`
+  },
+  {
+    name: '椭圆柔光',
+    note: '径向拉成椭圆（60% × 45%），光斑更宽、更像斜上方一盏灯，不是点光。',
+    defs: `<radialGradient id="__P__g" cx=".32" cy=".22" r=".62" gradientTransform="translate(.32 .22) scale(1.35 .85) translate(-.32 -.22)">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".13"/>
+             <stop offset=".6" stop-color="#FFF" stop-opacity=".025"/>
+             <stop offset="1" stop-color="#FFF" stop-opacity="0"/></radialGradient>`,
+    layer: `<rect x="100" y="100" width="824" height="824" fill="url(#__P__g)"/>`
+  },
+  {
+    name: '双层角光',
+    note: '大范围 6% 打底 + 角落 16% 收口。有层次，代价是要四条 stop，肉眼几乎看不出差别。',
+    defs: `<radialGradient id="__P__a" cx=".28" cy=".2" r=".9">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".06"/>
+             <stop offset="1" stop-color="#FFF" stop-opacity="0"/></radialGradient>
+           <radialGradient id="__P__b" cx=".16" cy=".12" r=".42">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".16"/>
+             <stop offset="1" stop-color="#FFF" stop-opacity="0"/></radialGradient>`,
+    layer: `<rect x="100" y="100" width="824" height="824" fill="url(#__P__a)"/>
+            <rect x="100" y="100" width="824" height="824" fill="url(#__P__b)"/>`
+  },
+  {
+    name: '内描边 + 斜光',
+    note: '加一圈 1.5px 内侧白边（上亮下无），像被打磨过的边框。最"产品化"的一版。',
+    defs: `<linearGradient id="__P__g" x1="0" y1="0" x2="1" y2="1">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".09"/>
+             <stop offset=".6" stop-color="#FFF" stop-opacity="0"/></linearGradient>
+           <linearGradient id="__P__s" x1="0" y1="0" x2=".4" y2="1">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".30"/>
+             <stop offset=".45" stop-color="#FFF" stop-opacity=".07"/>
+             <stop offset="1" stop-color="#FFF" stop-opacity="0"/></linearGradient>`,
+    layer: `<rect x="100" y="100" width="824" height="824" fill="url(#__P__g)"/>
+            <rect x="101.6" y="101.6" width="820.8" height="820.8" rx="183.4" fill="none" stroke="url(#__P__s)" stroke-width="3.2"/>`
+  },
+  {
+    name: '三面倒角',
+    note: '顶边一条白、左边一条白、右下角压一层黑。三块拼出"厚度"，最像实体按钮。',
+    defs: `<linearGradient id="__P__t" x1="0" y1="0" x2="0" y2="1">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".12"/>
+             <stop offset=".16" stop-color="#FFF" stop-opacity="0"/></linearGradient>
+           <linearGradient id="__P__l" x1="0" y1="0" x2="1" y2="0">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".07"/>
+             <stop offset=".12" stop-color="#FFF" stop-opacity="0"/></linearGradient>
+           <radialGradient id="__P__sh" cx=".86" cy=".9" r=".62">
+             <stop offset="0" stop-color="#000" stop-opacity=".16"/>
+             <stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>`,
+    layer: `<rect x="100" y="100" width="824" height="824" fill="url(#__P__t)"/>
+            <rect x="100" y="100" width="824" height="824" fill="url(#__P__l)"/>
+            <rect x="100" y="100" width="824" height="824" fill="url(#__P__sh)"/>`
+  },
+  {
+    name: '圆角光斑',
+    note: '左上角一颗模糊白斑（22%），像玻璃上一处反光。最有"材质"感，但最挑底板色。',
+    defs: `<filter id="__P__f" x="-30%" y="-30%" width="160%" height="160%">
+             <feGaussianBlur stdDeviation="46"/></filter>
+           <radialGradient id="__P__g" cx=".5" cy=".5" r=".5">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".26"/>
+             <stop offset="1" stop-color="#FFF" stop-opacity="0"/></radialGradient>`,
+    layer: `<ellipse cx="330" cy="316" rx="196" ry="150" fill="url(#__P__g)" filter="url(#__P__f)"/>`
+  },
+  {
+    name: '金属扫光',
+    note: '五段 stop 做出拉丝反射：暗—亮—暗—微亮。切主题时会显脏，最不推荐但最有金属味。',
+    defs: `<linearGradient id="__P__g" x1="0" y1="0" x2=".85" y2="1">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".02"/>
+             <stop offset=".26" stop-color="#FFF" stop-opacity=".15"/>
+             <stop offset=".44" stop-color="#FFF" stop-opacity=".03"/>
+             <stop offset=".68" stop-color="#FFF" stop-opacity=".10"/>
+             <stop offset="1" stop-color="#FFF" stop-opacity="0"/></linearGradient>`,
+    layer: `<rect x="100" y="100" width="824" height="824" fill="url(#__P__g)"/>`
+  },
+  {
+    name: '玻璃质（上下双光）',
+    note: '顶部 10% 高光 + 底部 4% 反光 + 内侧一圈暗边。整块像厚玻璃，视觉最"重"。',
+    defs: `<linearGradient id="__P__t" x1="0" y1="0" x2="0" y2="1">
+             <stop offset="0" stop-color="#FFF" stop-opacity=".11"/>
+             <stop offset=".45" stop-color="#FFF" stop-opacity="0"/>
+             <stop offset=".82" stop-color="#FFF" stop-opacity="0"/>
+             <stop offset="1" stop-color="#FFF" stop-opacity=".045"/></linearGradient>
+           <radialGradient id="__P__d" cx=".5" cy=".5" r=".72">
+             <stop offset=".72" stop-color="#000" stop-opacity="0"/>
+             <stop offset="1" stop-color="#000" stop-opacity=".18"/></radialGradient>`,
+    layer: `<rect x="100" y="100" width="824" height="824" fill="url(#__P__t)"/>
+            <rect x="100" y="100" width="824" height="824" fill="url(#__P__d)"/>`
+  },
+  {
+    name: '45° 抛光切角',
+    note: '沿 45° 一刀，左上三角整体提亮 6% + 切线一道细亮边。最"硬"，最有工业感。',
+    defs: `<linearGradient id="__P__g" x1="0" y1="0" x2="1" y2="1">
+             <stop offset=".48" stop-color="#FFF" stop-opacity=".075"/>
+             <stop offset=".5" stop-color="#FFF" stop-opacity="0"/></linearGradient>
+           <linearGradient id="__P__e" x1="0" y1="0" x2="1" y2="1">
+             <stop offset=".46" stop-color="#FFF" stop-opacity="0"/>
+             <stop offset=".49" stop-color="#FFF" stop-opacity=".20"/>
+             <stop offset=".52" stop-color="#FFF" stop-opacity="0"/></linearGradient>`,
+    layer: `<rect x="100" y="100" width="824" height="824" fill="url(#__P__g)"/>
+            <rect x="100" y="100" width="824" height="824" fill="url(#__P__e)"/>`
+  }
+];
+
+function svgOf(c, i) {
+  const p = 'c' + i + '_';
+  const defs = c.defs.split('__P__').join(p);
+  const layer = c.layer.split('__P__').join(p);
+  const clip = CLIP.split('__P__').join(p);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+    <defs>${clip}${defs}</defs>
+    ${BASE}
+    <g clip-path="url(#${p}c)">${layer}</g>
+    ${BARS}
+  </svg>`;
+}
+
+const grid = document.getElementById('grid');
+CASES.forEach((c, i) => {
+  const cell = document.createElement('div');
+  cell.className = 'cell';
+  cell.innerHTML =
+    `<div class="art">${svgOf(c, i)}</div>
+     <div class="realsize"><span class="r64">${svgOf(c, i)}</span><span class="r32">${svgOf(c, i)}</span></div>
+     <div class="num">${String(i + 1).padStart(2, '0')}</div>
+     <div class="name">${c.name}</div>`;
+  grid.appendChild(cell);
+});
+document.getElementById('foot').textContent =
+  '注：64 / 32 是 Dock 上的真实尺寸（Dock 图标通常 48–64pt）。高光在小尺寸下更容易糊成一片灰，所以每一案都要看实尺。';
+</script>
+</body></html>

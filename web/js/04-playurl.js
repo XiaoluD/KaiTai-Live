@@ -10,9 +10,27 @@
  *   00-store → 05-bus → 00-core → 01-settings → 02-channels → 03-bridge → 04-playurl → 06-sources
  * 台标 + 默认线路 + 播放地址解析 这一层只依赖它前面的那些。
  */
-/* 高清台标映射：CCTV-1..17 / CCTV5+ / CGTN 系列（fanmingming/live 仓库，
- * 经 fastly.jsdelivr 镜像出图；live.fanmingming.com 主站当前网络不可达） */
-const PREMIUM_LOGO_BASE = 'https://fastly.jsdelivr.net/gh/fanmingming/live@master/tv/';
+/* 高清台标映射：CCTV-1..17 / CCTV5+ / CGTN 系列（fanmingming/live 仓库）。
+ *
+ * 基地址 2026-12-15 从 `https://fastly.jsdelivr.net/gh/fanmingming/live@master/tv/`
+ * 换成 raw.githubusercontent 直连。原因是实测出来的：
+ *
+ *   $ curl -sI https://fastly.jsdelivr.net/gh/fanmingming/live@master/tv/CCTV1.png
+ *   HTTP/2 301
+ *   location: https://raw.githubusercontent.com/fanmingming/live/master/tv/CCTV1.png
+ *
+ * 也就是说那个「镜像」并不出图，它只是发一个 301 把请求转回 GitHub —— 每张台标
+ * 都要多一跳，而 `raw.githubusercontent.com` 在部分网络下正是被拦得最狠的一个域。
+ * 直连反而少一跳、少一次可能失败的重定向（本机实测 200 / 1.29s / 10923 字节）。
+ * 另两个候选测过但不取：`cdn.jsdelivr.net` 直接超时（code=000 / 4.9s）；
+ * `gcore.jsdelivr.net` 能出图但要 7.0s，台标这种一眼要看到的东西等不起。
+ *
+ * ⚠️ 暗色主题下侧栏**直接用这个地址**（见 web-next/src/lib/ink.js 的 logoSrc：
+ * 暗色底上白字台标才是对的，所以不走随包的 ink 版）。这条线一断，暗色主题下
+ * 整列台标会同时变空白 —— 2026-12-15 用户报的「其他频道图标都没了」就是这个
+ * 现象（浅色主题走 ./logo/ink/ 不受影响，那批实测 30/30 全部 loaded）。
+ * 所以这个地址是**暗色主题的命门**，不要再随便换成"看着更短"的镜像域名。 */
+const PREMIUM_LOGO_BASE = 'https://raw.githubusercontent.com/fanmingming/live/master/tv/';
 function premiumLogo(name) {
   const n = String(name || '').toUpperCase().replace(/[\s-]/g, '');
   const m = /^CCTV(\d{1,2})(\+?)(?![A-Za-z0-9])/.exec(n);   // 负向断言：CCTV4K超高清 不误配 CCTV4 台标
