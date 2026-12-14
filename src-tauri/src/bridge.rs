@@ -1,0 +1,1061 @@
+//! 网页 ↔ 原生 的唯一入口。
+//!
+//! **契约只有一条**：网页 `postMessage({action, ...})` → 这里返回一个 JSON 对象，
+//! 或者抛错（网页侧 `promise.catch` 拿到字符串）。这条契约在 Swift 版是靠
+//! `WKScriptMessageHandlerWithReply` 实现的，在 Tauri 里对应
+//! `invoke('bridge', { msg })` —— 所以网页层 38 个 js 文件**一行都不用改**，
+//! 只需要在加载前装一个把 `window.webkit.messageHandlers.iptv` 映射到 `invoke`
+//! 的垫片（见 `web/js/00-tauri-bridge.js`）。
+//!
+//! 反向通道（原生 → 网页）也不再 `evaluateJavaScript` 拼字符串，
+//! 改成 `emit("mpv", [kind, text])`，垫片负责调 `window.__mpv(kind, text)`。
+//!
+//! 每个 action 后面都标了迁移状态：
+//!   [✓] 已迁移并逐字对齐 Swift 版语义
+//!   [~] 已迁移但实现方式不同（注释说明差异与理由）
+//!   [ ] 未迁移（明确报错，不假装成功）
+
+use serde_json::{json, Map, Value};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+
+use crate::mpv::{self, Player};
+use crate::{ai, paths, prefs, recording, updater};
+
+pub struct AppState {
+    pub player: Mutex<Option<Arc<Player>>>,
+    /// 网页顶栏控件的矩形（AppKit 坐标）。
+    /// Swift 版用它做 `DragStripView.hitTest` 的穿透判断；Tauri 侧走
+    /// `data-tauri-drag-region`，这里只保留记录用于诊断。
+    pub header_rects: Mutex<Vec<(f64, f64, f64, f64)>>,
+    /// 网页推上来的设置快照（菜单勾选要用）
+    pub ui_state: Mutex<Value>,
+    /// 内嵌内核是否可用（决定 probe 回什么、录制/AI 能力开关）
+    pub embedded: bool,
+    /// 网页索取焦点是否落在输入框（搜索框、添加源地址框……）。
+    /// Swift 用它决定键盘监视器要不要放行裸键；Tauri 侧由 hotkeys.rs 读，
+    /// 不放行的话拼音字母会被当成快捷键（空格暂停、r 重试）吃掉。
+    pub editing: std::sync::atomic::AtomicBool,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        AppState {
+            player: Mutex::new(None),
+            header_rects: Mutex::new(Vec::new()),
+            ui_state: Mutex::new(Value::Null),
+            embedded: mpv::available(),
+            editing: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+}
+
+fn s(v: &Value, key: &str) -> String {
+    v.get(key).and_then(|x| x.as_str()).unwrap_or("").to_string()
+}
+
+fn f(v: &Value, key: &str) -> f64 {
+    v.get(key).and_then(|x| x.as_f64()).unwrap_or(0.0)
+}
+
+fn b(v: &Value, key: &str) -> bool {
+    v.get(key).and_then(|x| x.as_bool()).unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn bridge(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    msg: Value,
+) -> Result<Value, String> {
+    let action = s(&msg, "action");
+    if action.is_empty() {
+        return Err("bad request".into());
+    }
+    // 与 Swift 版一致：每个 action 记一行。这行日志是「网页 ↔ 原生 到底通没通」
+    // 的第一现场证据，比事后猜便宜得多。
+    eprintln!("[bridge] {action}");
+
+    match action.as_str() {
+        // ---------------- 起步自检 ----------------
+        // [✓] 外部播放器列表 + 是否自带内核 + 版本号。
+        // 网页据此决定「画中画/录制/AI」按钮显不显示。
+        "probe" => {
+            // 网页只认名字（button 文案是「用 IINA 打开」），bundle id 与路径留在原生侧
+            let players: Vec<&str> = external_players().iter().map(|p| p.name).collect();
+            let mut payload = json!({ "players": players, "version": app_version(&app) });
+            if state.embedded {
+                payload["embedded"] = json!(true);
+            }
+            Ok(payload)
+        }
+
+        // ---------------- 播放内核 ----------------
+        "mpv" => handle_mpv(&app, &state, &msg),
+
+        // ---------------- 杂项 ----------------
+        // [✓] 搜索框聚焦状态。Swift 用它决定键盘监视器是否放行；
+        // Tauri 侧 WKWebView 默认就让网页拿键盘，这里只做记录。
+        "editing" => {
+            // 真存下来（2026-12-13）：Swift 的键盘监视器靠这个标志决定"裸键放行还是拦"。
+            // 之前这里只回 ok、不记录，等于把那层兜底的前置条件也一起丢了。
+            state
+                .editing
+                .store(b(&msg, "on"), std::sync::atomic::Ordering::Relaxed);
+            Ok(json!({ "ok": true }))
+        }
+
+        // ---------------- 窗口全屏 ----------------
+        // 网页的「全屏」（控制条那颗 / F 键）在 Swift 壳里走的是 `mpv fullscreen`，
+        // 而 Tauri 壳**从来没实现过那个 op** —— 它一直返回 Err（见 handle_mpv 末尾的
+        // `"fullscreen" => Err(...)`）。后果不是报个错就完了：`enterFsMode()` 先给
+        // body 挂上 fs-mode、再调这个必然失败的 op，于是「侧栏顶栏都收起了、窗口却还是
+        // 原来那个窗口」—— 用户看到的就是这个半套全屏（2026-12-13 定位）。
+        //
+        // 现在改成显式请求**窗口**全屏：`on` 由网页给，不用 toggle。
+        // 三个来源都能改这个状态（菜单 ⌃⌘F、系统绿灯、网页按钮），toggle 一定会打架
+        // ——「网页以为是开、窗口其实是关」这种错位靠 toggle 无法收敛。
+        // 真正的类名同步在 main.rs 的 on_window_event（窗口状态变了就 emit `winfs`），
+        // 网页只跟随，不自己猜。
+        "window-fs" => {
+            let on = b(&msg, "on");
+            // 落一行：全屏这条路上「谁改的」曾经完全不可见（2026-12-13 排查时只能靠
+            // 事后量窗口尺寸反推）。有这一行就能分清「网页又发了一次请求」和
+            // 「原生/系统自己弹回来」—— 这两种在界面上长得一模一样。
+            append_line(
+                window.app_handle(),
+                &format!(
+                    "[winfs] 网页请求 on={on}（当前 {}）",
+                    window.is_fullscreen().unwrap_or(false)
+                ),
+            );
+            if window.is_fullscreen().unwrap_or(false) != on {
+                window
+                    .set_fullscreen(on)
+                    .map_err(|e| format!("切换全屏失败：{e}"))?;
+            }
+            Ok(json!({ "ok": true, "fs": on }))
+        }
+
+        // [~] 设置快照。Swift 存一份给菜单勾选；这里同样落内存 + 刷新菜单。
+        "uistate" => {
+            *state.ui_state.lock().unwrap() = msg.clone();
+            crate::menu::apply_state(&app, &msg);
+            Ok(json!({ "ok": true }))
+        }
+
+        "headerrects" => {
+            let mut rects = Vec::new();
+            if let Some(list) = msg.get("rects").and_then(|v| v.as_array()) {
+                for it in list {
+                    rects.push((f(it, "x"), f(it, "y"), f(it, "w"), f(it, "h")));
+                }
+            }
+            *state.header_rects.lock().unwrap() = rects;
+            Ok(json!({ "ok": true }))
+        }
+
+        // [✓] 网页 JS 异常回传：既能看 stderr，也落一份 tick.log 供 CLI 读。
+        "jslog" => {
+            let text = s(&msg, "msg");
+            eprintln!("[JS] {text}");
+            append_tick_log(&app, &text);
+            Ok(json!({ "ok": true }))
+        }
+
+        // [ ] 一起看会议窗：Swift 里是 400 行的独立 NSWindow + WebRTC。
+        "watch-win" => Err("一起看会议窗未迁移（见 docs/tauri2-migration.md）".into()),
+
+        // ---------------- 录制 ----------------
+        "rec-list" => Ok(recording::list_json()),
+
+        "rec-create" => {
+            if !state.embedded {
+                return Err("录制仅内嵌版可用".into());
+            }
+            let url = s(&msg, "url");
+            let channel = s(&msg, "channel");
+            if url.is_empty() || channel.is_empty() {
+                return Err("missing url/channel".into());
+            }
+            let title = {
+                let t = s(&msg, "title");
+                if t.is_empty() {
+                    channel.clone()
+                } else {
+                    t
+                }
+            };
+            let format = {
+                let f0 = s(&msg, "format");
+                if f0.is_empty() {
+                    "mp4".to_string()
+                } else {
+                    f0
+                }
+            };
+            let start_at = {
+                let v = f(&msg, "startAt");
+                if v > 0.0 {
+                    v
+                } else {
+                    now_ms()
+                }
+            };
+            recording::create(&app, &url, &channel, &title, &format, start_at, f(&msg, "stopAfter"), b(&msg, "compress"))
+                .map(|id| json!({ "id": id }))
+        }
+
+        "rec-stop" => recording::stop(&app, &s(&msg, "id")).map(|_| json!({ "ok": true })),
+        "rec-remove" => {
+            recording::remove(&app, &s(&msg, "id"), b(&msg, "deleteFile")).map(|_| json!({ "ok": true }))
+        }
+        "rec-reveal" => recording::reveal(&app, &s(&msg, "id")).map(|_| json!({ "ok": true })),
+        "rec-open" => recording::open(&s(&msg, "id")).map(|_| json!({ "ok": true })),
+        "rec-folder" => recording::open_root(&app).map(|_| json!({ "ok": true })),
+        "rec-notif-status" => Ok(json!({ "status": recording::notification_status(&app) })),
+        "rec-notif-test" => {
+            recording::request_permission(&app);
+            recording::send_test_notification(&app);
+            Ok(json!({ "ok": true }))
+        }
+
+        // [✓] 录制目录读写。空串 = 恢复默认，与原语义一致。
+        "rec-dir" => {
+            if let Some(p) = msg.get("path").and_then(|v| v.as_str()) {
+                prefs::set_or_clear(&app, "recRootDir", p);
+            }
+            let dir = paths::recording_root(&app);
+            let is_default = dir == paths::default_recording_root();
+            Ok(json!({ "dir": dir.to_string_lossy(), "default": is_default }))
+        }
+
+        // [~] 目录选择：Swift 用 NSOpenPanel 挂 sheet；这里走 dialog 插件（同样非阻塞）
+        "rec-pickdir" => {
+            use tauri_plugin_dialog::DialogExt;
+            let picked = app.dialog().file().blocking_pick_folder();
+            match picked {
+                Some(p) => {
+                    let path = p.to_string();
+                    prefs::set(&app, "recRootDir", Value::String(path.clone()));
+                    let _ = std::fs::create_dir_all(&path);
+                    Ok(json!({ "dir": path, "default": false }))
+                }
+                // 用户取消不算错误
+                None => Ok(json!({ "dir": Value::Null })),
+            }
+        }
+
+        // ---------------- AI 节目管家 ----------------
+        "ai" => {
+            let url = s(&msg, "url");
+            let key = s(&msg, "apiKey");
+            let payload = msg.get("payload").cloned().ok_or("missing url/apiKey/payload")?;
+            if url.is_empty() {
+                return Err("missing url/apiKey/payload".into());
+            }
+            ai::chat(&url, &key, &payload)
+        }
+
+        "ai-models" => {
+            let url = s(&msg, "url");
+            if url.is_empty() {
+                return Err("missing url".into());
+            }
+            ai::models(&url, &s(&msg, "apiKey"))
+        }
+
+        // ---------------- 外部播放器 / 文件 ----------------
+        "open" => {
+            let url = s(&msg, "url");
+            if url.is_empty() {
+                return Err("missing url".into());
+            }
+            match open_external(&url) {
+                Ok(player) => Ok(json!({ "player": player })),
+                Err(why) => {
+                    // 失败原因要落盘：界面只会显示「没有可用的外部播放器」，
+                    // 而真正的原因（相对地址 / 应用名对不上 / open 退出码）只能在这里看到
+                    append_tick_log(&app, &format!("open 失败 {url}: {why}"));
+                    Ok(json!({ "player": null, "error": why }))
+                }
+            }
+        }
+
+        // 菜单「在浏览器打开当前直链」（⇧⌘O）。
+        //
+        // 为什么要绕一圈回来：当前频道的地址只有网页知道（`__kaitaiCurrentURL()`），
+        // 而 Tauri 的 `eval` 拿不到返回值。所以菜单点下去 → 原生 eval 一段 JS 取地址
+        // → 网页用老桥 `postMessage({action:'openurl'})` 送回来 → 这里交给系统浏览器。
+        // 和 Swift 版同一条路（Swift 是 evaluateJavaScript 的 completionHandler 里
+        // 直接 NSWorkspace.open）。
+        "openurl" => {
+            let url = s(&msg, "url");
+            if url.is_empty() {
+                return Err("当前没有可打开的直链".into());
+            }
+            if !is_absolute_http(&url) {
+                return Err(format!("只接受 http/https 绝对地址，收到：{url}"));
+            }
+            match open_in_browser(&url) {
+                Ok(()) => Ok(json!({ "ok": true })),
+                Err(why) => {
+                    append_tick_log(&app, &format!("openurl 失败 {url}: {why}"));
+                    Err(why)
+                }
+            }
+        }
+
+        "download" => {
+            let urls: Vec<String> = msg
+                .get("urls")
+                .and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            let mut texts = Map::new();
+            let mut errors = Map::new();
+            for u in urls {
+                // 16 MB：上万条频道的清单是常见规模，4 MB 会把「源太大」误报成「源坏了」
+                match updater::download_text(&u, 16 * 1024 * 1024) {
+                    Ok(t) => {
+                        texts.insert(u, Value::String(t));
+                    }
+                    Err(e) => {
+                        errors.insert(u, Value::String(e));
+                    }
+                }
+            }
+            Ok(json!({ "texts": texts, "errors": errors }))
+        }
+
+        "save" => {
+            let file = s(&msg, "file");
+            let content = s(&msg, "content");
+            if file.is_empty() {
+                return Err("missing file/content".into());
+            }
+            let dir = paths::playlists_dir(&app);
+            updater::save(&file, &content, &dir).map(|p| json!({ "path": p }))
+        }
+
+        // ---------------- 配置文件 ----------------
+        "config-export" => {
+            use tauri_plugin_dialog::DialogExt;
+            let content = msg.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if content.is_empty() {
+                return Err("missing content".into());
+            }
+            match app.dialog().file().set_file_name("开台直播-配置.json").blocking_save_file() {
+                Some(p) => {
+                    let path = p.to_string();
+                    std::fs::write(&path, content).map_err(|e| e.to_string())?;
+                    Ok(json!({ "path": path }))
+                }
+                None => Ok(json!({ "cancelled": true })),
+            }
+        }
+
+        "config-import" => {
+            use tauri_plugin_dialog::DialogExt;
+            match app.dialog().file().blocking_pick_file() {
+                Some(p) => {
+                    let path = p.to_string();
+                    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                    Ok(json!({ "content": text, "path": path }))
+                }
+                None => Ok(json!({ "cancelled": true })),
+            }
+        }
+
+        "config-reveal" => {
+            let dir = paths::playlists_dir(&app);
+            let file = dir.join("user-prefs.json");
+            if file.is_file() {
+                let _ = std::process::Command::new("open").args(["-R"]).arg(&file).spawn();
+            } else {
+                let _ = std::process::Command::new("open").arg(&dir).spawn();
+            }
+            Ok(json!({ "path": file.to_string_lossy() }))
+        }
+
+        // ---------------- 应用自更新 ----------------
+        "appupdate" => match s(&msg, "op").as_str() {
+            "install" => {
+                let info = msg.get("info").cloned().ok_or("missing info")?;
+                let win = window.clone();
+                std::thread::spawn(move || {
+                    let r = updater::install(&info, |stage, done, total| {
+                        let _ = win.emit("upd", json!({ "stage": stage, "done": done, "total": total }));
+                    });
+                    match r {
+                        Ok(()) => {
+                            // 换包脚本已拉起，本进程退出交给它
+                            std::thread::sleep(std::time::Duration::from_millis(300));
+                            std::process::exit(0);
+                        }
+                        Err(e) => {
+                            let _ = win.emit("updErr", json!({ "msg": e }));
+                        }
+                    }
+                });
+                Ok(json!({ "ok": true }))
+            }
+            // `check` 退役，改走独立命令 `app_update_check`。退役而不是留个兼容分支，
+            // 理由和 `mpv logo` 那条一样：**让还在走老路的调用立刻报错**，而不是
+            // 静默返回一个前端读不懂的结构。
+            //
+            // 两条理由都是实测出来的：
+            //   ① 这里是同步命令 → 在主线程跑 → 里面要做两次 GitHub 往返
+            //      （先 HEAD releases/latest 跟随重定向，失败再打 api.github.com）。
+            //      网络一慢整窗冻结，`hotkeys.rs` 的自检因此不得不把 ⌘U 单独垫到
+            //      最后一条才敢投 —— 那是对症，不是治本。
+            //   ② 原返回是 `{update:...}`，而网页 `18-app-update.js:254` 读的是
+            //      `r.hasUpdate` / `r.tag` / `r.zipURL`（Swift 版契约）。两边对不上，
+            //      于是 Tauri 版**永远显示「已是最新」**，有新版本也不提示。
+            //      这条功能在迁移后是静默失效的，不是"少搬了一处"。
+            "check" => Err(
+                "检查更新已改走 app_update_check 命令（线程池执行 + 返回结构对齐 Swift 版）".into(),
+            ),
+            other => Err(format!("unknown appupdate op: {other}")),
+        },
+
+        other => Err(format!("unknown action: {other}")),
+    }
+}
+
+// ---------------- mpv 子操作 ----------------
+
+fn handle_mpv(app: &AppHandle, state: &State<'_, AppState>, msg: &Value) -> Result<Value, String> {
+    let guard = state.player.lock().unwrap();
+    let Some(player) = guard.as_ref() else {
+        return Ok(json!({ "ok": false, "reason": "内嵌播放器未就绪" }));
+    };
+    let op = s(msg, "op");
+
+    match op.as_str() {
+        "play" => {
+            let url = s(msg, "url");
+            if url.is_empty() {
+                return Err("missing url".into());
+            }
+            player.play(&url);
+            Ok(json!({ "ok": true }))
+        }
+        "stop" => {
+            player.stop();
+            Ok(json!({ "ok": true }))
+        }
+        // [✓] 画面参数快照（打开流信息面板时来要一次，不去重）
+        "media" => {
+            player.send_media_snapshot();
+            Ok(json!({ "ok": true }))
+        }
+        // [✓] 渲染器类型（2026-12-14 加）：网页据此决定画质档下发方式。
+        //   gpu=true  → mpv 原生着色器参数（deband/scale/sharpen），几乎免费；
+        //   gpu=false → 仍然用 lavfi 滤镜，CPU 上按源分辨率处理（4K 源约 48ms/帧）。
+        // 为什么不由网页自己推断：GPU 上下文可能建不起来而静默回退软件渲染，
+        // 「有内嵌内核 = 有 GPU」这条推断会错，错的方向还是「画质档看着生效其实没生效」。
+        "render" => Ok(json!({ "ok": true, "gpu": player.is_gpu() })),
+        "rect" => {
+            let (x, y, w, h) = (f(msg, "x"), f(msg, "y"), f(msg, "w"), f(msg, "h"));
+            // 宿主高度由窗口内高给出（网页量到的是 CSS 像素，两者在高 DPI 下同值）
+            let host_h = f(msg, "hostH");
+            player.set_rect(x, y, w, h, host_h);
+            Ok(json!({ "ok": true }))
+        }
+        "pause" => {
+            player.set_paused(msg.get("paused").and_then(|v| v.as_bool()).unwrap_or(true));
+            Ok(json!({ "ok": true }))
+        }
+        "volume" => {
+            player.set_volume(f(msg, "value"));
+            Ok(json!({ "ok": true }))
+        }
+        "setopt" => player.set_option(&s(msg, "key"), &s(msg, "value")).map(|_| json!({ "ok": true })),
+        // 只读回读。存在的理由就是画质三档那次翻车：`scale` / `cscale` / `deband` / `sharpen`
+        // 写进去 rc=0、不报错，但软件渲染器压根不读 —— 界面上和「生效了」长得一模一样。
+        // 有了这条，网页切档后能回读一次 vf 落进 tick.log，"设了"和"生效了"才分得开。
+        "getopt" => {
+            let k = s(msg, "key");
+            match player.get_option(&k) {
+                Some(v) => Ok(json!({ "ok": true, "value": v })),
+                None => Err(format!("读不到 {k}")),
+            }
+        }
+        // [ ] 这几条依赖 Swift 独有的窗口/悬浮面板，见迁移文档
+        // 全屏改走本文件上面的 `window-fs`（2026-12-13）：网页在 Tauri 壳里不再调这个 op。
+        // 留着这一条是为了让「谁还在调 mpv fullscreen」立刻暴露出来，而不是静默 200。
+        "fullscreen" => Err("全屏请用 bridge 的 window-fs（mpv fullscreen 在本壳未实现）".into()),
+        // [✓] 画中画（2026-12-14 落地）
+        // 与 Swift 版同一个模型：把播放视图搬进一个悬浮窗，退出时挂回主窗口。
+        // 差别只在悬浮窗从 NSPanel 换成第二个 WebviewWindow —— 后者顺带带来了
+        // 「窗口自己那层网页」，拖拽条、关闭按钮都能用 HTML 写，不用碰 AppKit。
+        "pip" => {
+            let on = msg.get("on").and_then(|v| v.as_bool()).unwrap_or(false);
+            pip_set(app, player, on)?;
+            Ok(json!({ "ok": true }))
+        }
+        // 台标已改由网页 DOM 叠加层实现（web/js/11-overlay.js），原生这条 op 退役。
+        // 保留它不是为了兼容，是让「谁还在调 mpv logo」立刻暴露，而不是静默 200。
+        "logo" => Err("台标已改为网页层叠加（web/js/11-overlay.js），不需要原生 op".into()),
+        "" => Err("unknown mpv op".into()),
+        other => Err(format!("unknown mpv op: {other}")),
+    }
+}
+
+// ---------------- 画中画 ----------------
+
+/// 正常退出画中画时置位，`on_window_event` 的 Destroyed 分支取走。
+///
+/// 为什么需要这个标记：`close()` 之后窗口**一定**会发一次 `Destroyed`，
+/// 那条分支是为「⌘W / 系统回收」准备的。不区分的话，每次正常退出都会多搬
+/// 一次视图，日志里还会写一行「窗口被外部关闭」—— 一条误导排查方向的假记录。
+static PIP_EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn pip_take_exiting() -> bool {
+    PIP_EXITING.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// 画中画开关：把 mpv 的 NSView 搬到第二个窗口（或挂回来）。
+///
+/// ## 为什么用第二个 WebviewWindow 而不是 NSPanel
+///
+/// 原版是 NSPanel + 视图搬家（`main.swift:738` 的 `contentHost` 注释就是这个模型）。
+/// Tauri 侧没有 NSPanel 的等价物，但 `WebviewWindowBuilder` 给的窗口**自带一层网页**：
+/// 无边框、透明、置顶、尺寸都由它管，拖拽条和关闭按钮可以用 HTML 写。
+/// 代价是多一个 WKWebView 实例（几十 MB），换来的是不用手搓面板的窗口行为。
+///
+/// ## 顺序为什么是「先搬视图、再关窗口」
+///
+/// `set_frame` 是从 `superview.bounds` **现量**坐标系的。窗口一旦先销毁，
+/// 视图的 superview 变 nil，之后每次 rect 都会退化成「用网页给的 hostH 估」——
+/// 那正是 2026-12-13「有声音没画面」的成因。所以退出时必须先把视图挂回主窗口。
+#[cfg(target_os = "macos")]
+fn pip_set(app: &AppHandle, player: &Arc<Player>, on: bool) -> Result<(), String> {
+    use tauri::{Emitter, Manager};
+    const PIP: &str = "pip";
+
+    if !on {
+        if let Some(main) = app.get_webview_window("main") {
+            if let Ok(ns) = main.ns_window() {
+                let (host, webview) = crate::mpv::view::MpvView::split_host_and_webview(
+                    ns as *mut std::ffi::c_void,
+                );
+                if !host.is_null() {
+                    player.reattach_view(host as usize, webview as usize);
+                }
+            }
+        }
+        if let Some(w) = app.get_webview_window(PIP) {
+            // 先置位再关：close() 触发的 Destroyed 可能是同步的，
+            // 晚一步置位就会被当成「外部关闭」再处理一遍。
+            PIP_EXITING.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = w.close();
+            append_line(app, "[pip] 已退出，播放视图挂回主窗口");
+        }
+        // 网页侧 `pipOn` 必须跟着复位，否则下次要按两次才回来
+        let _ = app.emit("pip", false);
+        return Ok(());
+    }
+
+    // 幂等：网页可能因为连点或菜单重复触发
+    if app.get_webview_window(PIP).is_some() {
+        return Ok(());
+    }
+
+    // pip 窗口加载同一个本地服务上的 pip.html。
+    // **不能换 origin**：localStorage 与主窗口要共享（static_server 模块注释里的第 1 条）。
+    let main = app.get_webview_window("main").ok_or("主窗口不存在")?;
+    let base = main.url().map_err(|e| e.to_string())?.to_string();
+    let pip_url = if base.contains("index.html") {
+        base.replace("index.html", "pip.html")
+    } else {
+        format!("{}/pip.html", base.trim_end_matches('/'))
+    };
+    let url = pip_url
+        .parse()
+        .map_err(|e| format!("画中画地址解析失败: {e}"))?;
+
+    let win = tauri::WebviewWindowBuilder::new(app, PIP, tauri::WebviewUrl::External(url))
+        .title("画中画")
+        .inner_size(480.0, 270.0)
+        .min_inner_size(240.0, 135.0)
+        // 无边框 + 透明：mpv 视图垫在下面，网页那层只放拖拽条和关闭按钮。
+        // 少一样都会露馅：有边框 = 不是画中画；不透明 = 网页白底盖住画面。
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        // 不抢焦点：画中画开着的时候主窗口仍要能接键（⇧⌘P / 空格暂停）
+        .focused(false)
+        .build()
+        .map_err(|e| format!("建画中画窗口失败: {e}"))?;
+
+    // 初始位置贴主窗口右下角。**不用屏幕右下**：多显示器时用户要的是
+    // 「跟着这个窗口」，跑到另一块屏上等于没出现。
+    if let (Ok(pos), Ok(size)) = (main.outer_position(), main.outer_size()) {
+        let x = pos.x + size.width as i32 - 500;
+        let y = pos.y + size.height as i32 - 300;
+        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+
+    let ns = win.ns_window().map_err(|e| format!("取画中画窗口句柄失败: {e}"))?;
+    let (host, webview) = crate::mpv::view::MpvView::split_host_and_webview(
+        ns as *mut std::ffi::c_void,
+    );
+    if host.is_null() {
+        return Err("画中画窗口没有 contentView".into());
+    }
+    player.reattach_view(host as usize, webview as usize);
+    // webview 是否为 null 决定「视图压到最底层」还是「插到 webview 下面」，
+    // 两种都正确；记下来是因为它随时间不同（窗口刚建好时 wry 可能还没加子视图）。
+    append_line(
+        app,
+        &format!(
+            "[pip] 已进入，播放视图搬到第二个窗口（webview {})",
+            if webview.is_null() { "尚未就绪，已压到最底层" } else { "就位，插在其下方" }
+        ),
+    );
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pip_set(_app: &AppHandle, _player: &Arc<Player>, _on: bool) -> Result<(), String> {
+    Err("画中画仅 macOS 内嵌版支持".into())
+}
+
+// ---------------- 外部播放器 ----------------
+
+/// 一个可用的外部播放器：显示名 + bundle id + 实际路径 +（可选）深链 scheme。
+struct ExtPlayer {
+    name: &'static str,
+    bundle_id: &'static str,
+    path: String,
+    /// 播放器自己的 URL scheme。IINA 支持 `iina://weblink?url=<encoded>`，
+    /// 这是本机唯一能稳定把网络地址送进 IINA 的路子（原因见 `open_external`）。
+    url_scheme: Option<&'static str>,
+}
+
+/// 扫三个位置找外部播放器。
+///
+/// 与 Swift 版（只认 `/Applications`）的差别：加上 `~/Applications`。用 Homebrew 装
+/// cask 默认落 `/Applications`，但用户手工拖进用户目录的 IINA/VLC 不少见 —— 只认一个
+/// 目录就会得出「没有可用的外部播放器」这种明显不对的结论（2026-12-13 实测：
+/// IINA 就在 /Applications 里，界面却报没有，另一条原因是传了相对地址，见下）。
+fn external_players() -> Vec<ExtPlayer> {
+    #[cfg(target_os = "macos")]
+    {
+        // (显示名, bundle id, 相对目录下的 app 名, 深链 scheme)
+        let apps = [
+            ("IINA", "com.colliderli.iina", "IINA.app", Some("iina")),
+            ("VLC", "org.videolan.vlc", "VLC.app", None),
+            ("Infuse", "com.firecore.infuse", "Infuse.app", None),
+            (
+                "QuickTime Player",
+                "com.apple.QuickTimePlayerX",
+                "QuickTime Player.app",
+                None,
+            ),
+        ];
+        let roots = player_roots();
+        let mut out = Vec::new();
+        for (name, id, file, scheme) in apps {
+            for root in &roots {
+                let p = root.join(file);
+                if p.is_dir() {
+                    out.push(ExtPlayer {
+                        name,
+                        bundle_id: id,
+                        path: p.to_string_lossy().into_owned(),
+                        url_scheme: scheme,
+                    });
+                    break;
+                }
+            }
+        }
+        out
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Vec::new()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn player_roots() -> Vec<std::path::PathBuf> {
+    let mut roots = vec![std::path::PathBuf::from("/Applications")];
+    if let Some(home) = std::env::var_os("HOME") {
+        roots.push(std::path::PathBuf::from(home).join("Applications"));
+    }
+    roots
+}
+
+/// 只认 http/https 绝对地址。抽成独立函数是为了能被单测钉住：
+/// 相对地址（央视频的 `/ysp/cctv1.m3u8`）交给 `open` 会被当成「不存在的文件路径」，
+/// 退出码 1，上层就显示成「没有可用的外部播放器」——这条判断是那个 bug 的唯一防线。
+fn is_absolute_http(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
+/// 交给**系统默认浏览器**打开（不是外部播放器，注意别和 `open_external` 混了）。
+///
+/// 为什么不走网页的 `window.open`：WKWebView 里那个调用落到 `createWebViewWith`
+/// 就没了（wry 默认不建新窗口），点了没反应也不报错。Swift 版同样绕开它用 NSWorkspace，
+/// 这里等价地交给 `/usr/bin/open` —— 它不会因为地址里带 `&` 被 shell 吃掉（不经 shell）。
+fn open_in_browser(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("/usr/bin/open")
+            .arg(url)
+            .status()
+            .map_err(|e| format!("起 open 失败：{e}"))?;
+        if !out.success() {
+            return Err(format!("open 退出码 {}", out.code().unwrap_or(-1)));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = url;
+        Err("打开浏览器仅 macOS 版实现".into())
+    }
+}
+
+/// 百分号编码（只放行 RFC 3986 unreserved）。深链的 `url=` 是查询参数值，
+/// `:` `/` `?` `&` 全都要编掉，否则播放器侧解析出来的地址会被截断。
+fn encode_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        let keep = matches!(b,
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~');
+        if keep {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push_str(&format!("{b:02X}"));
+        }
+    }
+    out
+}
+
+/// 把一条地址交给外部播放器。成功返回播放器名，失败返回**可读的原因**。
+///
+/// 四条硬约束（都是踩出来的）：
+///   1. **只接受 http/https 绝对地址**。央视频线路在网页里是相对路径 `/ysp/cctv1.m3u8`，
+///      直接丢给 `open` 会被当成「不存在的文件路径」→ 退出码 1 → 上层误报
+///      「没有可用的外部播放器」（2026-12-13 实锤）。调用方必须先解析成绝对地址。
+///   2. **先试深链 scheme**（IINA 的 `iina://weblink?url=<encoded>`）。这台机器上
+///      `open -b com.colliderli.iina <http 地址>` 会回 `-10820`
+///      （`_LSOpenURLsWithCompletionHandler() failed … error -10820`），
+///      同一个 `open` 打开 Safari 的 http 地址、或给 IINA 传 `file://` 都正常，
+///      只有「IINA + 网络地址」这一组合失败 —— LaunchServices 层面的事，改不了，
+///      绕开即可。Swift 版早就走了这条路（`PlayerBridge.swift` 里写着
+///      「比传命令行参数可靠」），移植时漏了，于是界面上就成了「没有可用的外部播放器」。
+///   3. 再试 `-b <bundle id>`：比 `-a <名字>` 可靠，`-a` 靠 LaunchServices 的名字索引，
+///      用户改过应用名或索引陈旧就会「Unable to find application」。
+///   4. 逐个试，失败要留下**每一次的退出码**，否则排查时只能看到一句笼统的失败。
+fn open_external(url: &str) -> Result<String, String> {
+    if !is_absolute_http(url) {
+        return Err(format!("只接受 http/https 绝对地址，收到：{url}"));
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let players = external_players();
+        if players.is_empty() {
+            return Err("本机没装 IINA / VLC / Infuse（找了 /Applications 与 ~/Applications）".into());
+        }
+
+        let mut failures: Vec<String> = Vec::new();
+        for p in &players {
+            // ① 深链：{scheme}://weblink?url=<整段百分号编码>
+            if let Some(scheme) = p.url_scheme {
+                let deep = format!("{scheme}://weblink?url={}", encode_component(url));
+                match std::process::Command::new("/usr/bin/open").arg(&deep).status() {
+                    Ok(st) if st.success() => return Ok(p.name.to_string()),
+                    Ok(st) => failures.push(format!("{} 深链退出码 {:?}", p.name, st.code())),
+                    Err(e) => failures.push(format!("{} 深链无法执行 open：{e}", p.name)),
+                }
+            }
+            // ②③ bundle id / 绝对路径
+            for args in [
+                vec!["-b", p.bundle_id, url],
+                vec!["-a", p.path.as_str(), url],
+            ] {
+                match std::process::Command::new("/usr/bin/open").args(&args).status() {
+                    Ok(st) if st.success() => return Ok(p.name.to_string()),
+                    Ok(st) => failures.push(format!("{} 退出码 {:?}", p.name, st.code())),
+                    Err(e) => failures.push(format!("{} 无法执行 open：{e}", p.name)),
+                }
+            }
+        }
+        return Err(format!("open 全部失败：{}", failures.join("；")));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = url;
+        Err("当前平台未实现外部播放器打开".into())
+    }
+}
+
+// ---------------- 杂项 ----------------
+
+/// 检查更新 —— 独立命令，**且必须标 `async`**。
+///
+/// 为什么不能留在 `bridge` 里（两条都是实测出来的缺陷，不是理论洁癖）：
+///
+/// ① **不阻塞主线程**。`bridge` 是同步命令，Tauri 在主线程执行它；而 `updater::check`
+///    要做两次 GitHub 往返（先 HEAD `releases/latest` 跟随重定向，失败再打
+///    `api.github.com`）。网络一慢整窗冻结 —— `hotkeys.rs` 的自检因此不得不把
+///    ⌘U 单独垫到最后一条才投，注释里写的就是「它会把主线程占住」。治本的写法是
+///    挪出主线程：`#[tauri::command(async)]` 让它落在线程池，主线程立刻回来，
+///    网页拿到的仍然是同一个 Promise。
+///
+/// ② **返回结构要对齐 Swift 版**。原版回 `{hasUpdate,tag,zipURL,current}`，
+///    迁移到 Tauri 时写成了 `{update:...}`，而网页 `18-app-update.js:254` 读的是
+///    `r.hasUpdate` —— 两边对不上，于是 Tauri 版**永远显示「已是最新」**。
+///    所以这里按 Swift 版原样组装，前端一行都不用改。
+///
+/// 失败时的语义与 Swift 版一致：原版 `reply(nil, err)` 让 Promise reject，
+/// 网页 `catch` 里落到「检查失败」；这里返回 `Err(String)` 同样是 reject。
+/// 把 `updater::check` 的结果组装成**网页认识的那个形状**。
+///
+/// 单独抽出来只为一件事：让它能被测试钉住。这套字段名错一次就是静默失效
+/// （前端读不到 `hasUpdate` → 走「已是最新」分支），而界面上与"真的没新版本"
+/// 完全无法区分。抽成纯函数之后，`update_payload_matches_swift_contract`
+/// 用三个断言把契约锁死，改坏会红。
+fn update_payload(current: &str, found: Option<Value>) -> Value {
+    match found {
+        Some(info) => json!({
+            "hasUpdate": true,
+            "tag": info.get("tag").cloned().unwrap_or(Value::Null),
+            "zipURL": info.get("zipURL").cloned().unwrap_or(Value::Null),
+            "current": current,
+        }),
+        None => json!({ "hasUpdate": false, "current": current }),
+    }
+}
+
+#[tauri::command(async)]
+pub fn app_update_check(app: AppHandle) -> Result<Value, String> {
+    let current = app_version(&app);
+    let r = updater::check(&current);
+    // 一行结果落盘。为什么这条值得写（别的地方一分钟几十行都不写）：
+    // 「检查更新」失败时网页只把按钮文案改成「检查失败」，没有任何别的痕迹；
+    // 而它坏掉时的表现（永远「已是最新」）**长得和真的没有新版本一模一样**。
+    // 没有这行，下次再怀疑它就只能靠读代码。
+    match &r {
+        Ok(Some(info)) => append_line(
+            &app,
+            &format!(
+                "[upd] 检查完成 有新版本 tag={} current={current}",
+                info.get("tag").and_then(|v| v.as_str()).unwrap_or("?")
+            ),
+        ),
+        Ok(None) => append_line(&app, &format!("[upd] 检查完成 已是最新 current={current}")),
+        Err(e) => append_line(&app, &format!("[upd] 检查失败 {e}")),
+    }
+    Ok(update_payload(&current, r?))
+}
+
+fn app_version(app: &AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+fn append_tick_log(app: &AppHandle, msg: &str) {
+    append_line(app, msg)
+}
+
+/// tick.log 的单文件上限。超过就滚动一次。
+///
+/// 为什么必须有（2026-12-14）：这个文件是纯 append，没有上限。换台、rect 同步、
+/// 画质档每次都会写行，直播工具又经常一开好几天 —— 累积到几十上百 MB 时，
+/// ①设置页把整个文件读出来展示会卡；②用户报障时还要先想办法把它变回可读大小。
+const LOG_MAX_BYTES: u64 = 4 * 1024 * 1024;
+/// 保留几份历史。2 份 = 最多占用 12 MB，够回溯一次「昨天还好好的」。
+const LOG_KEEP: usize = 2;
+/// 每 N 次写入才 stat 一次。rect 同步在拖动窗口时可能每秒十几次，
+/// 每次都 metadata() 是白花的系统调用。
+const LOG_CHECK_EVERY: u32 = 200;
+
+static LOG_WRITES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// 超限就把 tick.log 滚成 tick.log.1（旧的依次后移，最老的丢弃）。
+fn rotate_log_if_needed(p: &std::path::Path) {
+    let Ok(meta) = std::fs::metadata(p) else { return };
+    if meta.len() < LOG_MAX_BYTES {
+        return;
+    }
+    // 从最老的一档开始往后挪，避免覆盖
+    for i in (1..LOG_KEEP).rev() {
+        let from = p.with_extension(format!("log.{i}"));
+        let to = p.with_extension(format!("log.{}", i + 1));
+        let _ = std::fs::rename(&from, &to);
+    }
+    let _ = std::fs::rename(p, p.with_extension("log.1"));
+}
+
+/// 同一条落盘通道，给别的模块用（菜单启动自述）。分两个名字只是为了让
+/// 「bridge 的 tick 日志」与「其他模块的启动自述」在调用点一看就分得清。
+pub(crate) fn append_line(app: &AppHandle, msg: &str) {
+    let p = paths::data_root(app).join("tick.log");
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    // 轮转检查按次节流：第 1 次写必查（进程刚起来时可能已经是超限的旧文件），
+    // 之后每 LOG_CHECK_EVERY 次查一次。
+    let n = LOG_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if n == 0 || n % LOG_CHECK_EVERY == 0 {
+        rotate_log_if_needed(&p);
+    }
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        let _ = writeln!(f, "[{}] {}", now_ms(), msg);
+    }
+}
+
+pub(crate) fn now_ms() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as f64)
+        .unwrap_or(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 「检查更新」的返回形状必须是 Swift 版那一套。
+    ///
+    /// 存在的唯一理由：这个契约写错过一次，而**静态检查、编译、测试全都不报**——
+    /// 网页 `18-app-update.js:254` 读 `r.hasUpdate`，读到 undefined 就落到
+    /// 「已是最新」分支。用户看到的是「已经是最新版」，与真的没有新版本一模一样。
+    /// 那次靠人工读代码才发现，所以这里用断言把它锁住：
+    /// 字段名、以及「不许再套一层 `update`」（套了就是当初那个 bug 的形状）。
+    #[test]
+    fn update_payload_matches_swift_contract() {
+        let hit = update_payload(
+            "1.9.11",
+            Some(json!({
+                "tag": "v1.9.12",
+                "zipURL": "https://example.com/kaitai-embedded-arm64.zip",
+                "version": "1.9.12",
+            })),
+        );
+        assert_eq!(hit["hasUpdate"], json!(true));
+        assert_eq!(hit["tag"], json!("v1.9.12"));
+        assert_eq!(
+            hit["zipURL"],
+            json!("https://example.com/kaitai-embedded-arm64.zip")
+        );
+        assert_eq!(hit["current"], json!("1.9.11"));
+        assert!(
+            hit.get("update").is_none(),
+            "不许再包一层 update —— 前端读的是顶层字段，包了就是静默失效"
+        );
+
+        let miss = update_payload("1.9.11", None);
+        assert_eq!(miss["hasUpdate"], json!(false));
+        assert_eq!(miss["current"], json!("1.9.11"));
+        assert!(miss.get("tag").is_none(), "没有版本时不该给出 tag");
+    }
+
+    /// 央视频、以及所有相对清单地址，都必须在进 `open` 之前被拦下。
+    /// 拦不住的症状不是「报错」，而是「报错报成没装播放器」—— 误导性极强。
+    #[test]
+    fn relative_urls_never_reach_open() {
+        for bad in [
+            "/ysp/cctv1.m3u8",
+            "ysp/cctv1.m3u8",
+            "file:///tmp/a.m3u8",
+            "ftp://example.com/a.m3u8",
+            "",
+        ] {
+            assert!(!is_absolute_http(bad), "不应放行：{bad:?}");
+        }
+    }
+
+    #[test]
+    fn absolute_http_urls_pass_the_guard() {
+        assert!(is_absolute_http("http://127.0.0.1:39107/ysp/cctv1.m3u8"));
+        assert!(is_absolute_http("https://example.com/a.m3u8?x=1"));
+    }
+
+    /// 深链的查询参数值：`:` `/` `?` `&` `=` 必须全部编掉，
+    /// 否则 `iina://weblink?url=http://a/b?c=d` 会被拆成多个参数，播放器拿到半个地址。
+    #[test]
+    fn deep_link_component_is_fully_encoded() {
+        assert_eq!(
+            encode_component("http://127.0.0.1:39107/ysp/cctv1.m3u8"),
+            "http%3A%2F%2F127.0.0.1%3A39107%2Fysp%2Fcctv1.m3u8"
+        );
+        assert_eq!(encode_component("a-b._~"), "a-b._~");
+        assert_eq!(encode_component("a?b=c&d#e"), "a%3Fb%3Dc%26d%23e");
+    }
+
+    /// 走一次真实调用，确认「拒绝」发生在 spawn 之前（返回 Err 而不是真去开播放器）。
+    #[test]
+    fn open_external_rejects_before_spawning() {
+        let e = open_external("/ysp/cctv1.m3u8").expect_err("相对地址必须失败");
+        assert!(e.contains("http/https"), "错误原因要可读，实际：{e}");
+    }
+
+    /// 机器依赖用例：本机装了 IINA 就必须被扫到；没装则跳过。
+    /// 这条盯的是「IINA 就在 /Applications 里，界面却说没有」那个 bug 的另一半
+    /// —— 光修地址不管扫描目录，一样复现。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finds_iina_when_installed() {
+        let installed = player_roots()
+            .iter()
+            .any(|r| r.join("IINA.app").is_dir());
+        if !installed {
+            eprintln!("跳过：本机没有 /Applications/IINA.app");
+            return;
+        }
+        let players = external_players();
+        assert!(
+            players.iter().any(|p| p.name == "IINA"),
+            "IINA 已安装却没被扫到，玩家列表：{:?}",
+            players.iter().map(|p| p.name).collect::<Vec<_>>()
+        );
+        let iina = players.iter().find(|p| p.name == "IINA").unwrap();
+        assert_eq!(iina.bundle_id, "com.colliderli.iina");
+        assert!(iina.path.ends_with("IINA.app"));
+    }
+
+    /// 扫描目录必须同时覆盖 /Applications 与 ~/Applications，否则手工拖进
+    /// 用户目录的播放器会被判成「没装」。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn player_roots_cover_both_application_dirs() {
+        let roots = player_roots();
+        assert!(roots.contains(&std::path::PathBuf::from("/Applications")));
+        assert!(roots.len() >= 2, "缺 ~/Applications：{roots:?}");
+    }
+
+    /// 真机会**弹出播放器窗口**，所以默认不跑（`#[ignore]`）。
+    ///
+    /// 这条覆盖的是「界面报了没有播放器」那个 bug 的整条链路：扫盘 → 拼 `open` 参数 →
+    /// 交给 LaunchServices → 播放器真的起来。前三段都能单测，最后一段只能真开一次。
+    /// 用法（应用已在跑）：
+    ///   KAITAI_OPEN_TEST_URL=http://127.0.0.1:39107/ysp/cctv1.m3u8 \
+    ///     cargo test -- --ignored --nocapture open_external_launches
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "会真的启动 IINA/VLC，默认不跑"]
+    fn open_external_launches_installed_player() {
+        // 没给地址就跳过，而不是 panic：`cargo test -- --ignored` 会一口气跑全部
+        // ignored 用例，缺一个环境变量不该让整批变红。
+        let Ok(url) = std::env::var("KAITAI_OPEN_TEST_URL") else {
+            eprintln!("跳过：未设置 KAITAI_OPEN_TEST_URL");
+            return;
+        };
+        let name = open_external(&url).expect("应当成功交给外部播放器");
+        eprintln!("已交给 {name}：{url}");
+        assert!(!name.is_empty());
+    }
+}
+

@@ -1,0 +1,42 @@
+[package]
+name = "kaitai"
+version = "1.9.11"
+description = "开台直播 — Tauri 2 外壳"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# macos-private-api 是透明窗口的前提：WebView 必须能露出下层（mpv 画面）。
+tauri = { version = "2", features = ["macos-private-api"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+once_cell = "1"
+libloading = "0.8"
+# 只为了两件事：AI 代理（绕 CORS）与应用更新下载。rustls 走内置根证书，不依赖系统 openssl。
+# （2026-12-13 曾临时加 `native-tls` 想验证「换 TLS 栈能否解掉本地清单 403」——
+#   实测不能，且连 Swift 的 URLSession 同时刻也同样 403，说明是上游风控而非客户端指纹。
+#   已回退，理由写在 relay/ysp.rs 的 `agent()` 上方，别再重试。）
+ureq = { version = "2", features = ["json", "tls"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# mpv 视图要挂进 NSWindow 的视图树，只能走 Objective-C 运行时。
+objc2 = "0.5"
+# 键盘兜底要往 NSEvent.addLocalMonitorForEventsMatchingMask:handler: 传 block，
+# 手搓 _NSConcreteStackBlock 会随编译器版本漂，用官方 block2 更稳。
+block2 = "0.5"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

@@ -1,0 +1,480 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! 开台直播 · Tauri 2 外壳。
+//!
+//! 启动顺序是有讲究的，别随手调换：
+//!
+//!   1. 起本地静态服务（固定端口 39107）—— 窗口的 URL 依赖它拿到的端口；
+//!   2. 建窗口，URL 指向 `http://127.0.0.1:<port>/index.html`；
+//!   3. 把 mpv 视图插到 webview **下面**（网页层透明，画面从底下透出来）；
+//!   4. 安装菜单、恢复录制任务。
+//!
+//! 第 1 步不能懒加载：origin 一变 localStorage 就整片失效（Swift 版 2026-11-30 踩过）。
+
+mod ai;
+mod bridge;
+#[cfg(target_os = "macos")]
+mod hotkeys;
+mod menu;
+mod mpv;
+mod paths;
+mod prefs;
+mod recording;
+#[cfg(target_os = "macos")]
+mod remux;
+mod relay;
+mod static_server;
+mod updater;
+
+use bridge::AppState;
+use std::sync::Arc;
+use tauri::Manager;
+
+/// 上一次广播出去的「窗口是否全屏」。`on_window_event` 里只在翻转时 emit，
+/// 所以需要一份进程内的记忆（见那段注释：拖窗口边框会连续触发 Resized）。
+static FS_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn main() {
+    let mut builder = tauri::Builder::default();
+
+    // 单实例：第二次启动只把已有窗口拉到前面，不新开一份（否则两个进程抢 39107）
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }));
+    }
+
+    builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            bridge::bridge,
+            // 检查更新单独一条：它要发网络请求，不能跟 `bridge` 一起在主线程同步跑。
+            // 见 `bridge::app_update_check` 头部两条理由。
+            bridge::app_update_check
+        ])
+        .on_menu_event(|app, ev| {
+            use tauri::Emitter;
+            // 先给原生自己处理的四项（重新载入 / 全屏 / 打开录制文件夹 / 浏览器打开直链）。
+            // 它们没有对应的网页 `cmds.on`，直接转发会让网页弹出「未登记的命令」。
+            if crate::menu::handle_native(app, ev.id().0.as_str()) {
+                return;
+            }
+            // 菜单只发 id，业务判断全在网页（与 Swift 版同一分工）
+            let _ = app.emit("menu", serde_json::json!({ "id": ev.id().0 }));
+        })
+        .on_window_event(|window, event| {
+            use tauri::{Emitter, Manager};
+            // ---- 全屏状态的唯一广播口（2026-12-13）----
+            // 三个入口都能改「窗口是否全屏」：菜单 ⌃⌘F、系统绿灯、网页控制条那颗按钮
+            // （后者现在走 `window-fs` → set_fullscreen）。网页的 `body.fs-mode` 必须跟着
+            // 窗口走，否则就是"UI 收起了、窗口没全屏"或反过来的半套状态。
+            //
+            // 为什么用 `Resized` 而不是等某个 fullscreen 事件：Tauri 2 没有专门的
+            // fullscreen 窗口事件，而进出全屏必然改窗口尺寸。所以在 Resized 里读
+            // `is_fullscreen()`，**只在状态翻转时**发一次 —— 否则拖窗口边框会把网页
+            // 刷成一片 fs-mode 开关。
+            if let tauri::WindowEvent::Resized(_) = event {
+                let fs = window.is_fullscreen().unwrap_or(false);
+                // 只认主窗口：PiP / 会议窗也走这条路，它们全屏跟播放页的 UI 无关
+                if window.label() == "main" && FS_LAST.swap(fs, std::sync::atomic::Ordering::SeqCst) != fs {
+                    let _ = window.app_handle().emit("winfs", fs);
+                }
+            }
+
+            // ---- 画中画窗口被外部销毁时的兜底（2026-12-14）----
+            // 「无边框窗口没有红叉」不等于关不掉：⌘W、系统回收、Mission Control 的
+            // 「关闭」都能让它消失。而 mpv 的播放视图此刻还挂在那个窗口的 contentView 上，
+            // 窗口一没，视图就永远不见了 —— 界面上是画面整块消失，日志里一行不报。
+            // 所以这里必须把视图挂回主窗口，并通知网页复位 pipOn。
+            if let tauri::WindowEvent::Destroyed = event {
+                if window.label() == "pip" {
+                    // 主动退出（网页点关闭 / ⇧⌘P / 菜单）已经做完收尾，这里不再重复。
+                    // 只有「窗口被外部销毁」才需要兜底 —— 那种情况视图会永久丢失。
+                    if !crate::bridge::pip_take_exiting() {
+                        let app = window.app_handle().clone();
+                        let st = app.state::<crate::bridge::AppState>();
+                        let g = st.player.lock().unwrap();
+                        if let Some(p) = g.as_ref() {
+                            if let Some(main) = app.get_webview_window("main") {
+                                if let Ok(ns) = main.ns_window() {
+                                    let (host, webview) =
+                                        crate::mpv::view::MpvView::split_host_and_webview(
+                                            ns as *mut std::ffi::c_void,
+                                        );
+                                    if !host.is_null() {
+                                        p.reattach_view(host as usize, webview as usize);
+                                    }
+                                }
+                            }
+                        }
+                        drop(g);
+                        let _ = app.emit("pip", false);
+                        crate::bridge::append_line(&app, "[pip] 窗口被外部关闭，视图已挂回主窗口");
+                    }
+                }
+            }
+        })
+        .setup(|app| {
+            let handle = app.handle().clone();
+
+            // ---- 1. 本地静态服务 ----
+            let root = paths::web_root(&handle);
+            let overlay = paths::playlists_dir(&handle);
+            // Swift 版 → Tauri 版的目录换了，先把旧目录里的用户数据接管过来。
+            // 必须在静态服务起来**之前**：overlay 目录的内容决定网页启动时读到什么，
+            // 起来之后再拷，这一轮界面已经按「空数据」渲染完了。
+            if let Some(note) = paths::adopt_legacy_playlists(&handle) {
+                bridge::append_line(&handle, &note);
+            }
+            eprintln!("[boot] 站点根目录 {}", root.display());
+            // 中继的日志要进同一份 tick.log：GUI 进程的 stderr 是黑洞，
+            // 而「切台耗时花在中继的哪一段」只能靠真机操作时的读数（见 relay::note）。
+            relay::attach_log(handle.clone());
+            let server = static_server::start(root, overlay, handle.clone())?;
+            let url = format!("http://127.0.0.1:{}/index.html", server.port);
+
+            // ---- 2. 窗口 ----
+            let embedded = mpv::available();
+            // 注入给网页的启动常量。等价于 Swift 的 WKUserScript：
+            //   __appVersion 设置-关于立刻有版本号，不用等「检查更新」
+            //   __recSupport / __aiSupport 决定录制、AI 按钮显不显示（capOn 判据）
+            //   __yspRelay 告诉前端「本进程内置央视频中继」，清单里的地址才敢改走本地
+            let version = handle.package_info().version.to_string();
+            let init_script = format!(
+                "window.__appVersion = '{version}';window.__yspRelay = true;\
+                 window.__recSupport = {embedded};window.__aiSupport = true;\
+                 window.__kaitaiShell = 'tauri2';"
+            );
+
+            let mut wb = tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::External(url.parse()?),
+            )
+            .title("开台直播")
+            .inner_size(1280.0, 840.0)
+            .min_inner_size(900.0, 600.0)
+            // 网页层必须透明：mpv 视图垫在它下面，画面从透明区透出来
+            .transparent(true)
+            .initialization_script(&init_script);
+
+            #[cfg(target_os = "macos")]
+            {
+                // 对应 Swift 的 fullSizeContentView + titlebarAppearsTransparent
+                // + titleVisibility = .hidden：内容延伸进标题栏，红绿灯悬浮在网页顶栏上
+                wb = wb.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+            }
+
+            let win = wb.build()?;
+
+            // 窗口可能落在已拔掉的显示器坐标上（Tauri 不校验，Swift 版自己校验）。
+            // 结果会记一行，正常情况这行是「在可见区内」，异常时会写"已居中"。
+            #[cfg(target_os = "macos")]
+            {
+                if let Ok(ns_window) = win.ns_window() {
+                    let note = crate::mpv::view::ensure_window_visible(ns_window);
+                    bridge::append_line(&handle, &format!("[win] {note}"));
+                }
+            }
+
+            // ---- 3. mpv 视图 ----
+            #[cfg(target_os = "macos")]
+            {
+                if embedded {
+                    if let Ok(ns_window) = win.ns_window() {
+                        let app_for_notify = handle.clone();
+                        let notify: Box<dyn Fn(&str, String) + Send + Sync> = Box::new(move |kind, text| {
+                            use tauri::Emitter;
+                            let _ = app_for_notify.emit("mpv", serde_json::json!([kind, text]));
+                        });
+                        match mpv::Player::new(handle.clone(), ns_window, notify) {
+                            Some(p) => {
+                                *app.state::<AppState>().player.lock().unwrap() = Some(Arc::new(p));
+                                eprintln!("[boot] 内嵌播放内核已就绪");
+                            }
+                            None => eprintln!("[boot] 内嵌播放内核不可用，降级为外部播放器形态"),
+                        }
+                    }
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (embedded, &win);
+
+            // ---- 4. 菜单 / 录制任务 ----
+            menu::install(&handle);
+            recording::restore(&handle);
+
+            #[cfg(target_os = "macos")]
+            spawn_switch_probe(handle.clone());
+            #[cfg(target_os = "macos")]
+            spawn_fs_probe(handle.clone());
+            #[cfg(target_os = "macos")]
+            spawn_probe_js(handle.clone());
+            #[cfg(target_os = "macos")]
+            spawn_rec_probe(handle.clone());
+            // 键盘兜底：菜单 keyEquivalent 在真机不派发（原版同样如此），唯一有效的是进程内拦截。
+            // 必须在内嵌视图就位之后装，否则拿不到 NSWindow。
+            #[cfg(target_os = "macos")]
+            hotkeys::install(handle.clone(), win.clone());
+            // 窗口位置/大小记忆：原版 main.swift:859 就一行 setFrameAutosaveName。
+            #[cfg(target_os = "macos")]
+            hotkeys::autosave_frame(&win, "KaiTaiMainWindow");
+            // 自检：造 keyDown 事件喂给监视器，逐条核对 ⌘ 表（见 hotkeys.rs 末尾）。
+            // 只能在 reviewed 的冒烟里跑：它会真的触发动作（暂停、开抽屉、加音量）。
+            #[cfg(target_os = "macos")]
+            if smoke_param("KAITAI_SMOKE_HOTKEY").is_some() {
+                hotkeys::self_test(handle.clone(), win.clone());
+            }
+
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("启动失败：检查 127.0.0.1:39107 是否被占用、libmpv 是否可加载");
+}
+
+/// 冒烟探针的参数信道：环境变量 → `/tmp/kt-smoke.env`。
+///
+/// 为什么要有文件这一条：macOS 的 LaunchServices 不给 GUI 进程传环境变量
+/// （`open --env` 实测完全不生效），而点台/点按钮都没法脚本化（System Events 要
+/// 辅助功能授权，本机实测直接 -10004 权限违例）。文件是唯一能在真机进程里递参数的通道：
+///   echo "KAITAI_SMOKE_SWITCH=http://…/b.m3u8" > /tmp/kt-smoke.env
+fn smoke_param(key: &str) -> Option<String> {
+    if let Ok(v) = std::env::var(key) {
+        if !v.trim().is_empty() {
+            return Some(v);
+        }
+    }
+    let text = std::fs::read_to_string("/tmp/kt-smoke.env").ok()?;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            if k.trim() == key {
+                return Some(v.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+/// 换台回归探针（只给冒烟脚本用，正常启动不生效）。
+///
+/// 2026-12-13 的事故里，「换台后画面黑掉 + 盖一层『播放已结束』」只能在真机上
+/// 点台才复现，而点台这件事没法脚本化（System Events 要辅助功能授权）。所以留一个
+/// 环境变量口子，让冒烟脚本能在**真实进程、真实窗口**里做一次 loadfile 换台：
+///
+///   KAITAI_SMOKE_SWITCH=http://…/b.m3u8 KAITAI_SMOKE_SWITCH_DELAY=10 \
+///     open -a /tmp/KaiTaiDev.app
+///
+/// 判据写在 tools/smoke/tauri-shell.sh：换台后 tick.log 里必须有
+/// `end-file reason=STOP(自己停/换台)` 和新的 `[mpv] 首帧`，且不得出现
+/// `end-file reason=EOF`（那会让网页盖上「播放已结束」）。
+#[cfg(target_os = "macos")]
+fn spawn_switch_probe(app: tauri::AppHandle) {
+    let Some(url) = smoke_param("KAITAI_SMOKE_SWITCH") else { return };
+    let delay: u64 = smoke_param("KAITAI_SMOKE_SWITCH_DELAY")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(delay));
+        let player = app.state::<AppState>().player.lock().unwrap().clone();
+        match player {
+            Some(p) => {
+                bridge::append_line(&app, &format!("[smoke] 换台到 {url}"));
+                p.play(&url);
+            }
+            None => bridge::append_line(&app, "[smoke] 内核不可用，换台探针跳过"),
+        }
+    });
+}
+
+/// 全屏**往返**探针（只给冒烟脚本用，正常启动不生效）。
+///
+/// 要验的不是某个函数，而是一条四段链路 —— 每一段单独看都没毛病，接起来才出错：
+///
+///   网页那颗按钮 → nativeBridge{action:'window-fs'} → 原生 set_fullscreen
+///     → Resized 事件里 emit `winfs` → 网页 applyFsMode 加/删 body.fs-mode
+///
+/// 为什么必须从**点按钮**进，而不是直接 `set_fullscreen(true)`：那样只覆盖了后三段，
+/// 恰好把最容易错的前两段（网页以为发了、原生没收到，或者反过来）漏掉 —— 2026-12-13
+/// 的「全屏只收起了侧栏、窗口没动」正是前两段断在原地。同理也不能只验进不验出：
+/// 退出链路（Esc / 再点一次）走的是另一条返回值。
+///
+/// 用法（沿用换台探针的文件信道，原因见 smoke_param 的注释）：
+///   echo "KAITAI_SMOKE_FS=8" > /tmp/kt-smoke.env
+/// 判据：tick.log 里依次出现 `[web] fs-mode=1` 和 `[web] fs-mode=0`
+/// —— 这两行只可能由 applyFsMode 写出，也就是 winfs 这条反向通道真的通了。
+#[cfg(target_os = "macos")]
+fn spawn_fs_probe(app: tauri::AppHandle) {
+    let Some(delay) = smoke_param("KAITAI_SMOKE_FS").and_then(|v| v.parse::<u64>().ok()) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(delay));
+        let Some(w) = app.get_webview_window("main") else { return };
+        // 点按钮而不是直接改窗口：见函数注释。`.click()` 走的是同一条 addEventListener。
+        bridge::append_line(&app, "[smoke] 点全屏按钮（进）");
+        let _ = w.eval("document.getElementById('fullscreen').click()");
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        bridge::append_line(
+            &app,
+            &format!("[smoke] 3s 后窗口 fs={}", w.is_fullscreen().unwrap_or(false)),
+        );
+        bridge::append_line(&app, "[smoke] 点全屏按钮（出）");
+        let _ = w.eval("document.getElementById('fullscreen').click()");
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        bridge::append_line(
+            &app,
+            &format!("[smoke] 退出后窗口 fs={}", w.is_fullscreen().unwrap_or(false)),
+        );
+    });
+}
+
+/// 录制全链路探针（只给冒烟脚本用，正常启动不生效）。
+///
+/// 要验的是一条**四段**链路，任何一段单独看都"没问题"：
+///   建任务 → mpv `stream-record` 落 .ts → END_FILE 收口 → AVFoundation 转封装 → 指到 .mp4
+///
+/// 为什么必须在真机进程里跑：录制依赖内嵌内核与真实磁盘，纯单元测试能覆盖的只有
+/// 最后一段（`remux::to_mp4` 的探针）。而用户报的是"录完了还是 ts 后缀"——
+/// 那句话的落点在**状态机**上，不在转封装函数里。
+///
+/// 用法（沿用换台探针的文件信道，原因见 smoke_param 的注释）：
+///   KAITAI_SMOKE_REC=http://127.0.0.1:8099/kt-test.ts KAITAI_SMOKE_REC_SECS=6
+/// 判据：tick.log 里出现 `[rec-probe] 通过 status=done 后缀=mp4 ftyp=yes 源已删=yes`
+#[cfg(target_os = "macos")]
+fn spawn_rec_probe(app: tauri::AppHandle) {
+    let Some(url) = smoke_param("KAITAI_SMOKE_REC") else { return };
+    let secs: f64 = smoke_param("KAITAI_SMOKE_REC_SECS")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(6.0);
+    let keep = smoke_param("KAITAI_SMOKE_REC_KEEP").is_some();
+    std::thread::spawn(move || {
+        // 等内嵌内核就位（Player::new 在 setup 里跑，几秒内完成）
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        if !mpv::available() {
+            bridge::append_line(&app, "[rec-probe] 失败：内嵌内核不可用，录制起不来");
+            return;
+        }
+        let id = match recording::create(&app, &url, "冒烟", "录制自检", "mp4", 0.0, secs, false) {
+            Ok(id) => id,
+            Err(e) => {
+                bridge::append_line(&app, &format!("[rec-probe] 失败：建任务被拒（{e}）"));
+                return;
+            }
+        };
+        bridge::append_line(&app, &format!("[rec-probe] 已建任务 {id}，录 {secs}s → {url}"));
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
+        let mut last = String::from("queued");
+        while std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let Some(t) = recording::list().into_iter().find(|t| t.id == id) else { break };
+            if t.status != last {
+                last = t.status.clone();
+                bridge::append_line(
+                    &app,
+                    &format!("[rec-probe] 状态={} 体积={} 文件={}", t.status, t.size, t.file),
+                );
+            }
+            if t.status == "queued" || t.status == "recording" || t.status == "remuxing" {
+                continue;
+            }
+            // 收口了，按三条判据验收
+            let is_mp4 = t.file.ends_with(".mp4");
+            let ts_left = std::path::Path::new(&t.file).with_extension("ts").exists();
+            let ftyp = {
+                use std::io::Read;
+                let mut b = [0u8; 12];
+                std::fs::File::open(&t.file)
+                    .and_then(|mut f| f.read_exact(&mut b))
+                    .map(|_| &b[4..8] == b"ftyp")
+                    .unwrap_or(false)
+            };
+            let verdict = if t.status == "done" && is_mp4 && ftyp && !ts_left {
+                format!("[rec-probe] 通过 status=done 后缀=mp4 ftyp=yes 源已删=yes 体积={}", t.size)
+            } else {
+                format!(
+                    "[rec-probe] 失败：status={} 后缀={} ftyp={} 源还在={} 错误={:?}",
+                    t.status,
+                    if is_mp4 { "mp4" } else { "非mp4" },
+                    ftyp,
+                    ts_left,
+                    t.error
+                )
+            };
+            bridge::append_line(&app, &verdict);
+            // 默认清理，免得每次冒烟都在录制目录里堆一个文件
+            if !keep {
+                let _ = recording::remove(&app, &id, true);
+            }
+            return;
+        }
+        bridge::append_line(&app, &format!("[rec-probe] 失败：180s 内没收口（最后状态 {last}）"));
+    });
+}
+
+/// 通用真机探针：让网页发一次请求，把结果落盘（只给冒烟脚本用）。
+///
+/// 为什么需要它：迁移里最难查的不是"报错"，是**静默失败** —— fetch 被 ATS 拒、
+/// 跨域被拦、某个 API 在 WKWebView 里不存在。界面上只表现为"一直转圈"或"加载失败"，
+/// 原生日志里一个字都看不到。有了这个口子，任何网页侧假设都能在**真实 WKWebView、
+/// 真实 ATS、真实 origin** 下验一次。
+///
+///   echo "KAITAI_SMOKE_FETCH=http://example.com/x" > /tmp/kt-smoke.env
+///   echo "KAITAI_SMOKE_JS=6" >> /tmp/kt-smoke.env     # 可选：延迟秒数
+/// 结果写成 `[probe] fetch → 200 len=…` 或 `… → FAIL <原文>`。
+#[cfg(target_os = "macos")]
+fn spawn_probe_js(app: tauri::AppHandle) {
+    let Some(target) = smoke_param("KAITAI_SMOKE_FETCH") else { return };
+    let delay: u64 = smoke_param("KAITAI_SMOKE_JS")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(6);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(delay));
+        let Some(w) = app.get_webview_window("main") else { return };
+        bridge::append_line(&app, &format!("[probe] fetch {target}"));
+        // 结果必须走网页 → 原生的桥回来（eval 没有返回值通道）。用垫片提供的
+        // messageHandlers.iptv，和业务代码同一条路 —— 顺便证明那条桥在真壳里是通的。
+        let js = r#"(function () {
+  // 回传走本地服务的 /__probe，不用 window.webkit：eval 的执行上下文里拿不到
+  // 页面垫片挂的那个对象（2026-12-13 实测 post 不出去，改用 HTTP 才定得了案）。
+  var post = function (m) {
+    fetch('/__probe?m=' + encodeURIComponent(m)).catch(function () {});
+  };
+  var u = __URL__;
+  var t0 = Date.now();
+  post('start ' + u);
+  fetch(u, { cache: 'no-store' }).then(function (r) {
+    return r.text().then(function (b) {
+      post('fetch → ' + r.status + ' len=' + b.length + ' in ' + (Date.now() - t0) + 'ms');
+    });
+  }).catch(function (e) {
+    post('fetch → FAIL ' + ((e && e.message) ? e.message : String(e)));
+  });
+  // **no-cors 才是 ATS 的判据**：它不受 CORS 约束，resolve 就说明请求真的发出去了。
+  // 默认模式的 fetch 在跨域时报的是 "Load failed"（WebKit 的 TypeError），
+  // 那是 CORS，不是 ATS —— 两者混在一起会把结论判反（2026-12-13 差点犯这个错）。
+  fetch(u, { mode: 'no-cors', cache: 'no-store' }).then(function () {
+    post('no-cors → ok（请求发出去了，未被 ATS 拦）');
+  }).catch(function (e) {
+    post('no-cors → FAIL ' + ((e && e.message) ? e.message : String(e)));
+  });
+  var im = new Image();
+  im.onload = function () { post('img → ok ' + im.naturalWidth + 'x' + im.naturalHeight); };
+  im.onerror = function () { post('img → FAIL (onerror)'); };
+  im.src = u;
+})();"#
+        .replace("__URL__", &format!("{target:?}"));
+        let _ = w.eval(&js);
+    });
+}
