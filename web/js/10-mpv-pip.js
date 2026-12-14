@@ -10,7 +10,8 @@
 let mpvOn = false;
 let mpvRectTimer = null;
 let mpvObserver = null;
-let mpvLastRect = '';   // 上次同步的 rect 缓存（变化才跨桥，见 syncMpvRect）
+let mpvRectRaf = 0;     // 合帧用（见 syncMpvRectSoon）
+let mpvLastRect = '';   // 上次同步的**内缩量**缓存（变化才跨桥，见 syncMpvRect）
 let pipOn = false;      // 画中画中：画面在原生悬浮面板，主窗口不跟进 rect
 
 /* ---------- 画中画（⇧⌘P / 菜单「播放 → 画中画」，仅内嵌版） ----------
@@ -83,27 +84,62 @@ function mpvCallStrict(op, extra) {
     .catch((e) => ({ ok: false, error: String((e && e.message) || e || '未知原因') }));
 }
 
+/* ---------- 把 #screen 的位置告诉原生（2026-12-14 晚改成「内缩量」） ----------
+ *
+ * 报的**不是**绝对 x/y/w/h，而是画面相对网页视口的四条内缩（左/上/右/下）。
+ *
+ * 为什么（用户原话「软件界面放大缩小的时候，播放画面的放大缩小和整体软件界面
+ * 衔接不流畅，不丝滑」）：拖窗口边框时 window 的 resize 每帧都来一次，原来的实现
+ * 每帧都跨一次桥送绝对矩形 —— postMessage（跨进程 + JSON）→ bridge → 再排队到
+ * 主线程 setFrame:。三跳下来，画面永远在追**上一帧**的界面位置，看起来就是
+ * 「画面被界面拖着走」。
+ *
+ * 内缩量的好处是它在窗口缩放时**不变**：拉着边框放大缩小，左/上/右/下四个数
+ * 一模一样，`mpvLastRect` 一命中就直接返回，一次跨桥都没有。原生那边则靠
+ * `autoresizingMask`（四边距固定、宽高吸收）在 AppKit 自己的 layout 里跟，零延迟。
+ *
+ * 换算方向与原生侧 `view.rs::apply_insets` 一一对应，改一边必须改另一边。
+ * 这几个数只在**布局形状**变了时才动：切沉浸/影院布局、收展侧栏、nowbar 出现、
+ * 进出全屏、画中画归位。那几种情况本来就该重算。
+ */
 function syncMpvRect() {
   if (!mpvOn) return;
   if (pipOn) return;   // 画中画时画面在悬浮面板里，主窗口 rect 不再驱动位置
   const el = $('screen');
   if (!el) return;
   const r = el.getBoundingClientRect();
-  if (r.width < 8 || r.height < 8) return;
-  // rect 没变就不跨桥：500ms 轮询兜底场景 99% 是静止的，原实现每 500ms 白发一次
-  // postMessage + JSON 序列化（实测优化点，2026-12-02）
-  const key = Math.round(r.x) + ',' + Math.round(r.y) + ',' + Math.round(r.width) + ',' + Math.round(r.height);
+  // 视口尺寸取根元素：它是 getBoundingClientRect 的原点，两者必须在同一坐标系里
+  const vw = document.documentElement.clientWidth;
+  const vh = document.documentElement.clientHeight;
+  if (r.width < 8 || r.height < 8 || vw <= 0 || vh <= 0) return;
+  // 取整再比对：亚像素抖动不该触发跨桥，也不该让原生 setFrame 反复落 0.3pt 的位移
+  const l = Math.round(r.left);
+  const t = Math.round(r.top);
+  const right = Math.round(vw - r.right);
+  const bottom = Math.round(vh - r.bottom);
+  const key = l + ',' + t + ',' + right + ',' + bottom;
   if (key === mpvLastRect) return;
   mpvLastRect = key;
-  mpvCall('rect', { x: r.x, y: r.y, w: r.width, h: r.height });
+  mpvCall('rect', { l, t, r: right, b: bottom, vw, vh });
+}
+
+/* resize 一次拖动会来几十次，ResizeObserver 也可能一帧来好几条；
+ * 合到一帧里只量一次 —— getBoundingClientRect 是强制布局，频道列表六百多项时
+ * 这一步是实打实的毫秒，放在 resize 回调里逐次跑会把布局抖动放大。 */
+function syncMpvRectSoon() {
+  if (mpvRectRaf) return;
+  mpvRectRaf = requestAnimationFrame(() => {
+    mpvRectRaf = 0;
+    syncMpvRect();
+  });
 }
 
 function startMpvRectWatch() {
   stopMpvRectWatch();
-  mpvObserver = new ResizeObserver(syncMpvRect);
+  mpvObserver = new ResizeObserver(syncMpvRectSoon);
   mpvObserver.observe($('screen'));
-  window.addEventListener('resize', syncMpvRect);
-  window.addEventListener('scroll', syncMpvRect, true);
+  window.addEventListener('resize', syncMpvRectSoon);
+  window.addEventListener('scroll', syncMpvRectSoon, true);
   // 滚动 / 布局变化基本都会触发上面几个事件，这里再兜一层，代价可以忽略
   mpvRectTimer = setInterval(syncMpvRect, 500);
 }
@@ -113,8 +149,12 @@ function stopMpvRectWatch() {
     try { mpvObserver.disconnect(); } catch (e) {}
     mpvObserver = null;
   }
-  window.removeEventListener('resize', syncMpvRect);
-  window.removeEventListener('scroll', syncMpvRect, true);
+  window.removeEventListener('resize', syncMpvRectSoon);
+  window.removeEventListener('scroll', syncMpvRectSoon, true);
+  if (mpvRectRaf) {
+    cancelAnimationFrame(mpvRectRaf);
+    mpvRectRaf = 0;
+  }
   if (mpvRectTimer) {
     clearInterval(mpvRectTimer);
     mpvRectTimer = null;
@@ -147,8 +187,6 @@ async function mpvStop() {
   mpvOn = false;
   mpvPaused = false;
   stopMpvRectWatch();
-  // 台标是贴在画面上的叠加层：画面没了它必须一起走，否则会浮在空状态上
-  ovHideLogo();
   await mpvCall('stop');
 }
 

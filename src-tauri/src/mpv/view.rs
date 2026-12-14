@@ -162,6 +162,13 @@ mod sys {
         f(obj, sel(s), v)
     }
 
+    /// 带一个 NSUInteger、返回 void 的消息（`-setAutoresizingMask:`）
+    pub unsafe fn msg_void_usize(obj: *mut c_void, s: &str, v: usize) {
+        let f: extern "C" fn(*mut c_void, *mut c_void, usize) =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel(s), v)
+    }
+
     pub fn sel(name: &str) -> *mut c_void {
         let c = CString::new(name).unwrap();
         unsafe { sel_registerName(c.as_ptr()) }
@@ -479,6 +486,21 @@ impl MpvView {
                 msg_obj(layer, "setMagnificationFilter:", nsstring("linear"));
             }
             msg_bool(view, "setHidden:", true);
+            // ---- 这一行是「窗口缩放不跟手」的主修（2026-12-14 晚）----
+            //
+            // NSViewWidthSizable = 2 << 0、NSViewHeightSizable = 16 << 0，四边距都不带
+            // flexible 位 → 「左右上下边距固定，中间宽高吸收」，恰好就是
+            // `set_frame` / `apply_insets` 用的内缩量模型的语义。
+            //
+            // 有了它，contentView 一变尺寸，AppKit 就在**它自己的那一次 layout 里**
+            // 把这块视图排好 —— 不经过网页、不经过 ipc、不经过主线程队列，也不受
+            // 「网页这一帧量到的还是上一帧尺寸」的影响。窗口拖边框时画面和标题栏
+            // 是同一帧落地的，这才是「丝滑」的来源。
+            //
+            // 仍然保留 JS → bridge → apply_insets 那条路：窗口尺寸不变而内缩量变了
+            // （切沉浸、收侧栏、nowbar 出现、画中画归位）只有网页知道，autoresizing
+            // 帮不上忙。两条路写的是同一个 frame，幂等。
+            msg_void_usize(view, "setAutoresizingMask:", 2 | 16);
             // 诊断窗口：/tmp/kt-view-on-top 存在时把画面视图插到网页**上面**。
             // 用来一条命令分清「网页层不透明，压住了画面」和「画面本身没上去」：
             //   插到上面后看得见 → 是网页层不透明（WKWebView 的 drawsBackground 没关掉）
@@ -501,57 +523,131 @@ impl MpvView {
         None
     }
 
-    /// 位置同步：网页报上来的是 CSS 像素（左上原点），这里翻成 AppKit 坐标。
+    /// 位置同步：网页报的是**四边内缩量**（相对网页视口，左上原点，CSS px），
+    /// 这里换算成绝对 frame 再翻成 AppKit 坐标。
+    ///
+    /// ## 为什么是内缩量而不是绝对 x/y/w/h（2026-12-14 晚）
+    ///
+    /// 用户报：「软件界面放大缩小的时候，播放画面的放大缩小和整体软件界面衔接
+    /// 不流畅，不丝滑」。查下来不是某一跳慢，而是**整条链路都是异步的**：
+    ///
+    /// ```text
+    /// getBoundingClientRect   网页，每帧都算
+    ///   → postMessage         跨进程 + JSON 序列化
+    ///   → bridge "rect" 分支   落在异步运行时线程
+    ///   → run_on_main_thread  再排一次队到主线程
+    ///   → set_frame           真正 setFrame:
+    /// ```
+    ///
+    /// 拖窗口边框时网页每帧都在报新矩形，原生每帧都在追**上一帧**的位置 ——
+    /// 画面永远慢半拍。再叠上原来 `>1.0` 的阈值把亚像素变化一并丢掉，
+    /// 原生视图就等于一格一格跳，肉眼就是「画面拖着界面跑」。
+    ///
+    /// 换成内缩量之后三件事同时成立：
+    ///
+    /// 1. **窗口单纯变大变小时内缩量不变** —— 网页一条消息都不用发（原来一次
+    ///    拖动是几十上百条 postMessage）。
+    /// 2. **落地时现量宿主尺寸**，所以哪怕收到的是一条上一帧的消息，算出来的也是
+    ///    当前尺寸下的正确答案 —— 「追帧」从根上没有了。
+    /// 3. 内缩量恰好等于 `autoresizingMask` 的语义（四边距固定、宽高吸收），
+    ///    于是可以在 `attach()` 里直接交给 AppKit：窗口 resize 时它自己在同一次
+    ///    layout 里排好，零跨进程、零排队。这条路是「跟手」的主要来源，
+    ///    本函数是**布局形状变了**（切沉浸 / 收侧栏 / nowbar 出现 / 画中画归位）
+    ///    时的精确校正。两条路写的是同一个 frame，幂等。
+    ///
+    /// ## 一条必须留着的历史坑
+    ///
+    /// ⚠️ **「有声音没画面」的根因**（2026-12-13 第二次报障后才挖出来）：
+    /// 移植时把 Swift 版「从 `host.bounds.height` 现量宿主高度」改成了「让网页把
+    /// 宿主高度一起传上来」。但网页从头到尾**没有传过**这个字段，`bridge.rs` 的
+    /// `f()` 取不到就默认 **0.0**，于是 `flipped_y = 0 - 60 - 600 = -660`，
+    /// 视图被摆到内容视图下方（整块在可视区外）—— mpv 解码、出帧、塞 layer
+    /// 全都正常，音频也在走，但屏幕上什么都没有，日志一行不报。
+    ///
+    /// 所以：**宿主几何永远由原生现量**，网页给的只做兜底。
+    /// 网页也量不准 —— CSS px 不等于 AppKit 点（HiDPI），窗口缩放时两边还有时差。
     ///
     /// 返回「几何确实变了」——调用方据此决定要不要落一行日志。
-    ///
-    /// ⚠️ **「有声音没画面」的根因就在这里**（2026-12-13 第二次报障后才挖出来）：
-    /// 移植时把 Swift 版「从 `host.bounds.height` 现量宿主高度」改成了「让网页把
-    /// 宿主高度一起传上来」（多了一个 `hostH` 字段）。但网页从头到尾**没有传过**
-    /// 这个字段（`web/js/10-mpv-pip.js` 的 syncMpvRect 只发 x/y/w/h），
-    /// `bridge.rs` 的 `f()` 取不到就默认 **0.0**，于是：
-    ///
-    ///     flipped_y = host_h - y - h = 0 - 60 - 600 = -660
-    ///
-    /// 视图被放到内容视图**下方**（y 为负、整块在可视区外）——
-    /// mpv 在正常解码、正常出帧、正常往 layer.contents 塞图，音频也在走，
-    /// 但视图本身根本不在窗口里，界面上就是「有声音没画面」，且日志一行不报。
-    ///
-    /// 修法照抄 Swift（`mac-app/main.swift:605`）：**宿主几何由原生自己量**。
-    /// 网页传来的一律不参与计算 —— 它也量不准：CSS 像素不等于 AppKit 点（HiDPI），
-    /// 窗口缩放时两边还会有一帧的时差。
     #[cfg(target_os = "macos")]
-    pub fn set_frame(&self, x: f64, y: f64, w: f64, h: f64, fallback_host_h: f64) -> bool {
+    pub fn apply_insets(
+        &self,
+        l: f64,
+        t: f64,
+        right: f64,
+        b: f64,
+        fallback_host_w: f64,
+        fallback_host_h: f64,
+    ) -> bool {
         use sys::*;
         unsafe {
             let host = msg_0(self.raw, "superview");
-            // 宿主高度与坐标系方向：Swift 版同样两项都现量（isFlipped 为真是自上而下）
-            let (host_h, flipped) = if !host.is_null() {
-                (msg_rect_get(host, "bounds").size.height, msg_bool_get(host, "isFlipped"))
+            // 宿主尺寸与坐标系方向：两项都现量（isFlipped 为真是自上而下）
+            let (host_w, host_h, flipped) = if !host.is_null() {
+                let bd = msg_rect_get(host, "bounds");
+                (bd.size.width, bd.size.height, msg_bool_get(host, "isFlipped"))
             } else {
                 // 还没插进视图树。退回到调用方给的估计值；给不出就先别动，
                 // 免得把视图摆到一个更离谱的位置上（等下一次 rect 再来）。
-                (fallback_host_h, false)
+                (fallback_host_w, fallback_host_h, false)
             };
-            if host_h <= 0.0 || w <= 0.0 || h <= 0.0 {
+            if host_w <= 0.0 || host_h <= 0.0 {
                 return false;
             }
-            let fy = flip_y(host_h, y, h, flipped);
+            let w = host_w - l - right;
+            let h = host_h - t - b;
+            if w <= 0.0 || h <= 0.0 {
+                return false;
+            }
+            self.set_frame_pts(l, flip_y(host_h, t, h, flipped), w, h)
+        }
+    }
+
+    /// 已经是 AppKit 坐标的绝对 frame：比对 + 落地。
+    ///
+    /// 阈值从 1.0 降到 0.5（2026-12-14 晚）：原来丢掉亚像素变化，是为了压日志噪声
+    /// （`>1.0` 判 moved，一动就落一行）。现在去重判据在 **JS 侧**（`mpvLastRect`，
+    /// 按整数内缩量比对），这里的日志量早就不是问题了，再丢亚像素只会让描边在
+    /// 连续缩放里抖一下。
+    #[cfg(target_os = "macos")]
+    fn set_frame_pts(&self, x: f64, fy: f64, w: f64, h: f64) -> bool {
+        use sys::*;
+        unsafe {
             let old = msg_rect_get(self.raw, "frame");
-            let moved = (old.origin.x - x).abs() > 1.0
-                || (old.origin.y - fy).abs() > 1.0
-                || (old.size.width - w).abs() > 1.0
-                || (old.size.height - h).abs() > 1.0;
+            let moved = (old.origin.x - x).abs() > 0.5
+                || (old.origin.y - fy).abs() > 0.5
+                || (old.size.width - w).abs() > 0.5
+                || (old.size.height - h).abs() > 0.5;
             if !moved {
                 return false;
             }
+            // 关掉隐式动画（CATransaction 是 QuartzCore 的类方法）。
+            // 视图是 layer-backed 的，`setFrame:` 走的是 layer 的 bounds/position ——
+            // 从「事件回调之外」的上下文改它，CA 可能按默认 0.25s 隐式动画过渡。
+            // 那正好是「画面慢半拍、又滑又飘」的观感，和窗口本身硬切完全不搭。
+            // 取不到 CATransaction（QuartzCore 没加载）就跳过，不影响正确性。
+            let ct = class("CATransaction");
+            if !ct.is_null() {
+                msg_void(ct, "begin");
+                msg_void_bool(ct, "setDisableActions:", true);
+            }
             msg_rect(self.raw, "setFrame:", CGRect::new(x, fy, w, h));
+            if !ct.is_null() {
+                msg_void(ct, "commit");
+            }
             true
         }
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn set_frame(&self, _x: f64, _y: f64, _w: f64, _h: f64, _host_h: f64) -> bool {
+    pub fn apply_insets(
+        &self,
+        _l: f64,
+        _t: f64,
+        _right: f64,
+        _b: f64,
+        _fallback_host_w: f64,
+        _fallback_host_h: f64,
+    ) -> bool {
         false
     }
 
@@ -591,7 +687,9 @@ impl MpvView {
             }
             let b = msg_rect_get(host, "bounds");
             if b.size.width > 0.0 && b.size.height > 0.0 {
-                msg_rect(self.raw, "setFrame:", b);
+                // 走 set_frame_pts 而不是裸 setFrame:：搬家后立刻铺满新宿主，
+                // 同样要关掉隐式动画，否则画中画小窗第一帧会「长」出来。
+                self.set_frame_pts(b.origin.x, b.origin.y, b.size.width, b.size.height);
             }
             msg_bool(self.raw, "setHidden:", false);
         }
@@ -631,8 +729,12 @@ impl MpvView {
             let inter_w = (f.origin.x + f.size.width).min(hb.size.width) - f.origin.x.max(0.0);
             let inter_h = (f.origin.y + f.size.height).min(hb.size.height) - f.origin.y.max(0.0);
             let onscreen = inter_w > 1.0 && inter_h > 1.0;
+            // autoresizingMask 一起报：它是「窗口缩放跟手」的唯一依据（AppKit 按掩码
+            // 在 resize 里自动重排）。这里读不到 18 就说明 `attach()` 那行没生效 ——
+            // 那种情况下画面并不会错，只会慢半拍，光看截图发现不了。
+            let mask = msg_usize(self.raw, "autoresizingMask");
             format!(
-                "hidden={hidden} layer={} window={} superview={} frame=({:.0},{:.0} {:.0}x{:.0}) host={:.0}x{:.0} onscreen={}",
+                "hidden={hidden} layer={} window={} superview={} frame=({:.0},{:.0} {:.0}x{:.0}) host={:.0}x{:.0} mask={mask} onscreen={}",
                 if layer.is_null() { "null" } else { "ok" },
                 if win.is_null() { "null" } else { "ok" },
                 if sup.is_null() { "null" } else { "ok" },

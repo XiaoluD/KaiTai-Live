@@ -4041,28 +4041,19 @@ html[data-layout=cinema] body:not(.fs-mode):not(.rail-collapsed) .playbar {
  *   网页区域：画中画把视图搬走后它们仍在主窗口，必须由 JS 收起（`.pip-on`）。
  */
 
-/* ---------- 频道台标 ---------- */
-/* 位置与尺寸对齐 Swift 版 layoutLogo()：右上角、宽度取画面 14%、边距 2%/3%、0.85 不透明。
- * max-height 是必需的：竖长条台标（少数地方台是方图）按 14% 宽会高得离谱往下垂。 */
-.chan-logo {
-  position: absolute;
-  top: 3%;
-  right: 2%;
-  max-width: 14%;
-  max-height: 14%;
-  opacity: 0.85;
-  pointer-events: none;   /* 台标不接点击：点它应该落到「显示控制条」上 */
-  user-select: none;
-  -webkit-user-drag: none;
-  z-index: 4;             /* 低于 .screen-chip(5) 与控制条，高于画面 */
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));  /* 浅色画面上白台标才看得见 */
-}
-.chan-logo[hidden] { display: none; }
-
-/* 台标在位时把频道名角标下移一行，否则两者在右上角叠字。
- * 17% 是「3% 顶边 + 台标高度上限 14%」的估算值：chip 是浮层，差几像素无感，
- * 但必须用百分比 —— 硬编码 px 在全屏 / 小窗口两种尺寸下必有一头是错的。 */
-#screen.has-logo .screen-chip { top: 17%; }
+/* ---------- 频道台标：已于 2026-12-14 晚整块删除 ----------
+ *
+ * 这里原有 `.chan-logo`（右上角、宽 14%、边距 2%/3%、0.85 不透明、
+ * drop-shadow 让浅色画面上的白台标看得见）、`.chan-logo[hidden]`
+ * 与 `#screen.has-logo .screen-chip { top: 17% }`（台标在位时把频道名角标
+ * 下移一行，否则两者在右上角叠字）。
+ *
+ * 删除原因见 `web/js/11-overlay.js` 的头注释：直播画面自带烧录台标，
+ * 再贴一张只是重复，而且永远和 16:9 的角落格格不入。
+ * 连带 `has-logo` 这个状态类一起没了 —— 它唯一的用途就是那条下移。
+ *
+ * ⚠️ 同段里的 `.mute-badge` 与 `#screen.pip-on .mute-badge` 是另一件事，保留。
+ */
 
 /* ---------- 静音角标 ---------- */
 /* 放在右下角控制条上方一点：静音是「我不知道为什么没声音」时最需要立刻看到的信息，
@@ -4088,13 +4079,10 @@ html[data-layout=cinema] body:not(.fs-mode):not(.rail-collapsed) .playbar {
 }
 .mute-badge[hidden] { display: none; }
 .mute-badge svg { width: 15px; height: 15px; display: block; flex: none; }
-
-/* ---------- 画中画 ---------- */
-/* 台标贴在原生视图上，人眼上等同于贴在画面上；但原生侧搬视图时它不会跟走
- * （它是 webview 里的 DOM，不是视图树的子节点）。画面已经走了，这里必须一起消失。 */
-#screen.pip-on .chan-logo,
+/* 画面搬进小窗后这块 DOM 仍留在主窗口，会浮在空白上，必须一起收起。 */
 #screen.pip-on .mute-badge { display: none; }
 
+/* ---------- 画中画 ---------- */
 /* 画面被搬进小窗之后，主窗口这块区域是**空的**（不是黑屏，是没有任何内容）。
  * 不解释的话用户第一反应是"播放挂了"。这条提示是画中画期间这块区域的唯一内容。 */
 .pip-notice {

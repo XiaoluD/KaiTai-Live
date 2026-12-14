@@ -488,10 +488,13 @@ fn handle_mpv(app: &AppHandle, state: &State<'_, AppState>, msg: &Value) -> Resu
         // 「有内嵌内核 = 有 GPU」这条推断会错，错的方向还是「画质档看着生效其实没生效」。
         "render" => Ok(json!({ "ok": true, "gpu": player.is_gpu() })),
         "rect" => {
-            let (x, y, w, h) = (f(msg, "x"), f(msg, "y"), f(msg, "w"), f(msg, "h"));
-            // 宿主高度由窗口内高给出（网页量到的是 CSS 像素，两者在高 DPI 下同值）
-            let host_h = f(msg, "hostH");
-            player.set_rect(x, y, w, h, host_h);
+            // 2026-12-14 晚改：原来是绝对 x/y/w/h，现在是**四边内缩量**。
+            // 动因与换算见 `mpv/view.rs::apply_insets` 的长注释：内缩量在窗口
+            // 缩放时是不变量，拖窗口边框期间网页一条消息都不用发。
+            let (l, t, r, b) = (f(msg, "l"), f(msg, "t"), f(msg, "r"), f(msg, "b"));
+            // 网页视口尺寸，仅作兜底（真正落地的尺寸永远由原生现量宿主 bounds）
+            let (vw, vh) = (f(msg, "vw"), f(msg, "vh"));
+            player.set_rect(l, t, r, b, vw, vh);
             Ok(json!({ "ok": true }))
         }
         "pause" => {
@@ -558,8 +561,8 @@ pub fn pip_take_exiting() -> bool {
 ///
 /// ## 顺序为什么是「先搬视图、再关窗口」
 ///
-/// `set_frame` 是从 `superview.bounds` **现量**坐标系的。窗口一旦先销毁，
-/// 视图的 superview 变 nil，之后每次 rect 都会退化成「用网页给的 hostH 估」——
+/// `apply_insets` 是从 `superview.bounds` **现量**坐标系的。窗口一旦先销毁，
+/// 视图的 superview 变 nil，之后每次 rect 都会退化成「用网页给的视口尺寸估」——
 /// 那正是 2026-12-13「有声音没画面」的成因。所以退出时必须先把视图挂回主窗口。
 #[cfg(target_os = "macos")]
 fn pip_set(app: &AppHandle, player: &Arc<Player>, on: bool) -> Result<(), String> {

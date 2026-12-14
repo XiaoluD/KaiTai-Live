@@ -88,10 +88,9 @@ function playChannel(ch, src, auto) {
   // 画面内角标与 #now 同源：全屏时 nowbar 被隐藏，频道名靠它显示
   const chip = $('screenChip');
   if (chip) { chip.textContent = nowText; chip.hidden = false; }
-  // 画面右上角的频道台标（纯 DOM，见 11-overlay.js）。
-  // 高清台标优先（premiumLogo 只覆盖 CCTV/CGTN 系列），回退源清单里的 tvg-logo。
-  // 两者都没有时自动隐藏 —— 不显示占位方块，IPTV 里那个位置空着是常态。
-  setChanLogo(premiumLogo(ch.name), ch.logo);
+  // （画面右上角的频道台标已于 2026-12-14 晚按用户要求整块删除：
+  //   「播放界面右上角，你自作聪明加什么频道台标，直接删除好了」。
+  //   侧栏列表的高清台标与 iOS 锁屏封面不经过这里，仍在用 premiumLogo。）
   // 线路切换按钮的重画挂到下面的 channel:switched 订阅上（原先在这里直调
   // renderSrcSwitch，而它的按钮回调又调 playChannel，函数级成了环）
   // 界面收尾交给界面层：节目单跟随刷新 / 锁屏信息 / 窄屏收抽屉。
