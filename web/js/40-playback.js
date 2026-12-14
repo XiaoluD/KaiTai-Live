@@ -9,6 +9,18 @@
 let playerHls = null;
 let playerTimer = null;
 let playerFailedUrls = null;
+/* 切台「正在连接…」浮层的延迟句柄（2026-12-14）。
+ *
+ * 两件事一起改的，起因是用户截图指出切台时屏幕上挂着两行：
+ *   正在连接…
+ *   https://101.132.78.110:10010/@REDACTED/relay/ysp-cctv6.m3u8
+ *
+ * ① 地址一律不显示。那串是**改写前**的原始线路地址（玩家根本连的不是它），
+ *    对用户没有信息量，长得还像一条报错。要诊断地址看日志里的 [mpv] loadfile。
+ * ② 浮层延迟 350ms 才亮。本地中继热路径实测 0.1~0.4 秒就出首帧，浮层一闪而过
+ *    比不显示更像「卡了一下」；350ms 是「闪一下」和「真的在等」之间比较稳妥的分界。
+ *    超时这台机器上的观察值见 docs/tauri2-parity-audit.html §9。 */
+let connectTimer = null;
 
 /* 播放信息条上的源切换：当前频道有多个源时显示，点一下换源接着播 */
 function renderSrcSwitch() {
@@ -76,6 +88,10 @@ function playChannel(ch, src, auto) {
   // 画面内角标与 #now 同源：全屏时 nowbar 被隐藏，频道名靠它显示
   const chip = $('screenChip');
   if (chip) { chip.textContent = nowText; chip.hidden = false; }
+  // 画面右上角的频道台标（纯 DOM，见 11-overlay.js）。
+  // 高清台标优先（premiumLogo 只覆盖 CCTV/CGTN 系列），回退源清单里的 tvg-logo。
+  // 两者都没有时自动隐藏 —— 不显示占位方块，IPTV 里那个位置空着是常态。
+  setChanLogo(premiumLogo(ch.name), ch.logo);
   // 线路切换按钮的重画挂到下面的 channel:switched 订阅上（原先在这里直调
   // renderSrcSwitch，而它的按钮回调又调 playChannel，函数级成了环）
   // 界面收尾交给界面层：节目单跟随刷新 / 锁屏信息 / 窄屏收抽屉。
@@ -88,9 +104,18 @@ function playChannel(ch, src, auto) {
   }
   const pb = $('player');
   if (pb && !pb.hidden) pb.disabled = false;
-  setOverlay('正在连接…', ch.url, false);
+  // 切台浮层：先清掉上一档的残留（不能留着旧错误文案），地址不显示，
+  // 350ms 内出画面就什么都不亮 —— 见文件头 connectTimer 的说明。
+  setOverlay(null);
+  clearTimeout(connectTimer);
+  connectTimer = setTimeout(() => {
+    // 已经又换台了，或者已经弹出别的浮层（失败原因），都不要覆盖
+    if (!state.current || state.current.url !== ch.url) return;
+    if (!$('overlay').classList.contains('hide')) return;
+    setOverlay('正在连接…', '', false);
+  }, 350);
 
-  resetPlayer();
+  resetPlayer(false);   // 切台：不清内核，交给 loadfile replace（见 resetPlayer 的注释）
 
   // 换台时解除暂停态，暂停/音量控件立即可用
   mpvPaused = false;
@@ -318,14 +343,28 @@ function failPlayback(detail) {
   setOverlay('这个源播不了', body + ' ' + tail, true);
 }
 
-function resetPlayer() {
+/* hard = 真停（默认）。切台传 false —— 见下面的说明。
+ *
+ * 为什么切台不再先 stop（2026-12-14）：
+ *   `mpv loadfile replace` 本身就包含"停掉当前文件、换成新的"，先单独发一条 `stop`
+ *   等于让 mpv 拆两遍。真机 tick.log 抓到的顺序是：
+ *       [mpv] stop（渲染随之停摆）
+ *       [mpv] loadfile …ysp/cctv7.m3u8
+ *       [mpv] end-file reason=STOP   ← 换台的 loadfile 已经下去了，拆流才刚完成
+ *       [mpv] start-file +89ms
+ *   那 89ms 就是白等的：mpv 被告知"停"的这个文件，它已经准备换成下一个了。
+ *   原版 MpvPlayer.swift 的 play() 只发 `loadfile replace`，没有 stop —— 这里对齐。
+ *
+ *   保留 hard 分支的理由：菜单「重试当前频道」要的是**彻底重来**（同一个地址，
+ *   拆干净再开），那条路上 stop 是语义的一部分，不是浪费。 */
+function resetPlayer(hard) {
   clearTimeout(playerTimer);
   destroyHls();
   const video = $('video');
   video.pause();
   video.removeAttribute('src');
   video.load();
-  if (mpvOn) mpvStop();
+  if (mpvOn && hard !== false) mpvStop();
   mpvPaused = false;
   $('pause').disabled = true;
 }
@@ -351,3 +390,7 @@ bus.on(EV.playbackFailed, (p) => { failPlayback(p && p.detail); });
    原先在 playChannel 里直调 renderSrcSwitch，而它的按钮回调又调 playChannel，
    函数级形成 playChannel ↔ renderSrcSwitch 的环；改成订阅事实事件后方向单向。 */
 bus.on(EV.channelSwitched, () => { renderSrcSwitch(); });
+
+/* 首帧到了就把还没亮的那条「正在连接…」取消掉（2026-12-14）。
+   没有这一行，350ms 的延迟浮层会在画面已经出来之后再闪一下 —— 比不延迟更烦。 */
+bus.on(EV.firstFrame, () => { clearTimeout(connectTimer); });
