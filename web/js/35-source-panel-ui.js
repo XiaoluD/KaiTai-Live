@@ -140,9 +140,15 @@ function bindSourceManager(syncers) {
 
   submit.addEventListener('click', async () => {
     const name = nameEl.value.trim();
+    /* 允许省略协议：手输时漏掉 http:// 是最常见的一类。
+       默认补 http 而不是 https —— 只开 http 的源站用 https 连会 TLS 握手失败，
+       而只开 https 的站点拿到 http 会自动 301，反倒能成。原生侧另有双向回退兜底。 */
+    const raw = urlEl.value.trim();
+    if (raw && !/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+      urlEl.value = 'http://' + raw.replace(/^\/+/, '');
+    }
     const url = urlEl.value.trim();
     if (!name) { msg.textContent = '先给这个源起个名字'; nameEl.focus(); return; }
-    if (!/^https?:\/\//i.test(url)) { msg.textContent = '链接要以 http:// 或 https:// 开头'; urlEl.focus(); return; }
     // 查重时排除自己：编辑不改链接是合法操作
     if (state.sources.some((s) => s !== editing && s.url === url)) {
       msg.textContent = '这个链接已经加过了';
@@ -252,7 +258,10 @@ async function setupExternalButton() {
       const ch = state.current;
       if (!ch) return;
       btn.disabled = true;
-      const used = await openInExternal(ch.url);
+      /* 必须传**解析后**的绝对地址：ch.url 对央视频是相对路径 /ysp/cctv1.m3u8，
+         直接交给 open 会被当成「不存在的文件路径」，退出码 1，界面上就变成
+         「没有可用的外部播放器」—— 2026-12-13 实锤。 */
+      const used = await openInExternal(chanPlayUrl(ch));
       btn.disabled = false;
       if (used) {
         setOverlay('已交给 ' + used, '播放器已在新窗口起播，本窗口可以留着或关掉。', false);

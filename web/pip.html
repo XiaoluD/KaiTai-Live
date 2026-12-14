@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>画中画</title>
+<!-- 画中画窗口自己的那层页面（2026-12-14）
+     mpv 的播放视图垫在这层**下面**（bridge.rs 的 pip_set → reattach_view），
+     所以这里唯一要保证的是「不要挡住画面」：html/body 必须透明。
+     真正的窗口行为（无边框/置顶/透明）由 WebviewWindowBuilder 设定，不在 CSS 里。
+
+     为什么这页不引 b-theme.css 和任何业务 js：
+       · 它是独立 origin 路径下的独立页面，引设计系统只是为了两个控件；
+       · 更重要的是「不要在这个窗口里跑业务代码」—— 播放状态只有主窗口一份，
+         这里多跑一份就会出现两个 pipOn 互相打架。
+-->
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: transparent;   /* 画面透出来的前提 */
+    overflow: hidden;
+    cursor: default;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* 顶部拖拽条：无边框窗口没有标题栏，拖动只能靠这条。
+     高度小、透明，悬停时才显形 —— 常显会在画面上横一道灰条。 */
+  .dragbar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 26px;
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.22), transparent);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    cursor: grab;
+  }
+  .dragbar:active { cursor: grabbing; }
+  body:hover .dragbar { opacity: 1; }
+
+  /* 关闭按钮：跟拖拽条一起淡入。点击区 26×26，图形 12×12 —— 小窗里不喧宾夺主。 */
+  .close {
+    position: fixed;
+    top: 5px;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    cursor: pointer;
+    -webkit-appearance: none;
+  }
+  body:hover .close { opacity: 1; }
+  .close:hover { background: rgba(0, 0, 0, 0.75); }
+  .close svg { width: 12px; height: 12px; display: block; }
+
+  /* 首次进入的提示：三秒后自己消失。不写进 tick.log —— 这是纯观感提示。 */
+  .hint {
+    position: fixed;
+    left: 50%;
+    bottom: 10px;
+    transform: translateX(-50%);
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    font: 500 11px/1.4 -apple-system, "PingFang SC", sans-serif;
+    white-space: nowrap;
+    pointer-events: none;
+    transition: opacity 0.5s ease;
+  }
+  .hint.gone { opacity: 0; }
+</style>
+</head>
+<body>
+  <div class="dragbar" data-tauri-drag-region></div>
+  <button class="close" id="close" title="返回主窗口（Esc）" aria-label="返回主窗口">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <div class="hint" id="hint">拖动顶部可移动 · 双击画面返回 · Esc 退出</div>
+
+<script>
+(function () {
+  const inv = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
+
+  function backToMain() {
+    if (!inv) return;
+    // 走与主窗口同一条 bridge：pip_set(false) 会先搬视图、再关窗。
+    // 这里**不要**自己调 window.close()，那样窗口先没、视图的 superview 变 nil。
+    inv('bridge', { msg: { action: 'mpv', op: 'pip', on: false } }).catch(function () {});
+  }
+
+  document.getElementById('close').addEventListener('click', backToMain);
+
+  // 双击画面返回：与拖拽条不冲突（拖拽只在顶部 26px 内响应）
+  document.body.addEventListener('dblclick', function (e) {
+    if (e.target.closest && e.target.closest('.dragbar, .close')) return;
+    backToMain();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') backToMain();
+  });
+
+  setTimeout(function () {
+    const h = document.getElementById('hint');
+    if (h) h.classList.add('gone');
+  }, 3000);
+})();
+</script>
+</body>
+</html>

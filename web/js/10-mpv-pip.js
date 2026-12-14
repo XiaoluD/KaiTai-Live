@@ -19,10 +19,26 @@ let pipOn = false;      // 画中画中：画面在原生悬浮面板，主窗�
 async function togglePip() {
   if (!hasEmbeddedPlayer) { toast('画中画仅内嵌版（App）支持'); return; }
   if (!mpvOn && !pipOn) { toast('还没有在播的频道'); return; }
-  pipOn = !pipOn;
+  const want = !pipOn;
+  /* 先请求、成功才改状态（2026-12-13 修）。
+   * 原来的顺序是「pipOn 翻转 → 点亮按钮 → await 一个必然失败的调用」，
+   * 而 mpvCall 里的 .catch(() => null) 把失败吞了，于是界面显示"已进入画中画"、
+   * 按钮亮着、toast 也弹了，画面上什么都没发生。
+   * 这种假成功比直接报错更伤：用户会怀疑是自己不会用，而不是功能没做。 */
+  const r = await mpvCallStrict('pip', { on: want });
+  if (!r.ok) {
+    toast('画中画暂不可用（本版未实现）');
+    // 技术原因写日志而不是弹给用户："Swift 版是独立 NSPanel" 对人没用，对排查有用。
+    if (nativeBridge) {
+      nativeBridge.postMessage({ action: 'jslog', msg: '[pip] 请求失败：' + r.error }).catch(() => {});
+    }
+    return;
+  }
+  pipOn = want;
   const pb = $('pipBtn');
   if (pb) pb.classList.toggle('on', pipOn);
-  await mpvCall('pip', { on: pipOn });
+  // 叠加层跟着画面走：视图被搬进悬浮窗后，DOM 仍留在主窗口，必须收起
+  if (typeof setOverlayPip === 'function') setOverlayPip(pipOn);
   if (!pipOn) {
     mpvLastRect = '';      // 强制重发主窗口 rect，播放视图回到 #screen
     syncMpvRect();
@@ -32,11 +48,39 @@ async function togglePip() {
   }
 }
 
+/* 原生广播的画中画状态（窗口被直接关掉 / 被系统收走时走这里）。
+ * 只同步状态，不弹 toast：用户是自己关的，不需要再被告知一次。
+ * `mpvLastRect` 必须清空 —— 否则回到主窗口后视图停在旧位置（半截画面）。 */
+window.__pip = function (on) {
+  const want = !!on;
+  if (want === pipOn) return;
+  pipOn = want;
+  const pb = $('pipBtn');
+  if (pb) pb.classList.toggle('on', pipOn);
+  if (typeof setOverlayPip === 'function') setOverlayPip(pipOn);
+  if (!pipOn) {
+    mpvLastRect = '';
+    syncMpvRect();
+  }
+};
+
 function mpvCall(op, extra) {
   if (!nativeBridge) return Promise.resolve(null);
   return nativeBridge
     .postMessage(Object.assign({ action: 'mpv', op }, extra || {}))
     .catch(() => null);
+}
+
+/* 严格版：失败要能被上层看见。
+ * 为什么留两个版本而不是把 mpvCall 改严格：rect 同步、位置跟随这类"尽力而为"的调用
+ * 失败无所谓（下一帧还会再发），静默吞掉是对的；而用户主动拨了一个开关
+ * （画中画、台标），失败必须报出来。一个函数同时承担两种语义，最后一定两头都不对。 */
+function mpvCallStrict(op, extra) {
+  if (!nativeBridge) return Promise.resolve({ ok: false, error: '当前不是内嵌版（App）' });
+  return nativeBridge
+    .postMessage(Object.assign({ action: 'mpv', op }, extra || {}))
+    .then((r) => ({ ok: true, data: r }))
+    .catch((e) => ({ ok: false, error: String((e && e.message) || e || '未知原因') }));
 }
 
 function syncMpvRect() {
@@ -83,11 +127,17 @@ async function mpvPlay(url) {
   // 上一台的画面参数立刻作废：原生侧要等新流解析出 SPS/PMT 才会再报，
   // 这段空窗期（几百毫秒到几秒）里如果留着旧值，流信息面板会显示上一台的分辨率。
   window.__mpvMedia = null;
+  // 【顺序有意义，2026-12-14】换台命令先发出去，再去算视图矩形。
+  // syncMpvRect 会 getBoundingClientRect（强制一次布局），列表有六百多个频道时
+  // 这一步是实打实的毫秒；放在 play 前面等于把它加到「点了台名 → 内核开始拉流」上。
+  const firing = mpvCall('play', { url });
   syncMpvRect();
   startMpvRectWatch();
-  await mpvCall('play', { url });
-  await mpvCall('setopt', { key: 'hwdec', value: settings.hwdec ? 'videotoolbox' : 'no' });
-  applyVideoQuality();   // 每个新频道都重设一次（mpv 换流后部分属性会回落）
+  await firing;
+  // hwdec 与画质档都不再「每次换台无条件重发」：两者都会让 mpv 重建视频链，
+  // 而这两个调用原来正压在解复用器起播的窗口里（2026-12-14 实测切台后帧率掉一半）。
+  applyHwdec();
+  applyVideoQuality();
   // （原 mpvCall('overlay') 已退役：层级翻转后网页盖在 mpv 之上，画面层常显即可）
   // mpv 内核的音量跟随全局设置（新内核默认 100，得推一次）
   applyVolume(curVol(), false);
@@ -97,6 +147,8 @@ async function mpvStop() {
   mpvOn = false;
   mpvPaused = false;
   stopMpvRectWatch();
+  // 台标是贴在画面上的叠加层：画面没了它必须一起走，否则会浮在空状态上
+  ovHideLogo();
   await mpvCall('stop');
 }
 
@@ -160,6 +212,21 @@ window.__mpv = function (kind, text) {
       yspRelayHeal(relayUrl, '内嵌播放器解码失败：' + (text || '未知原因'));
       return;
     }
+    /* https 线路握手失败时换 http 再试一次（2026-12-13）。
+     * 真实现场：用户自建中继 `https://<ip>:10010/...` 的 TLS 只支持老协议，
+     * 同一条路径 `http://` 是好的 —— 清单里写成 https 就整台播不了。
+     * 只在**原生明确报 TLS/证书类失败**时才降级（原生从 mpv log message 里认出
+     * SSL/TLS，写进 fail 文案），不能拿任意错误当借口降级：
+     *   · 换过一次就记在 state.tlsDowngrade，同一地址不再来回跳；
+     *   · 只换协议，主机与路径一字不动（与 updater 的 flip_scheme 同规矩）。 */
+    if (/SSL|TLS|证书|握手/.test(text || '') && /^https:\/\//i.test(relayUrl)
+        && state.tlsDowngrade !== relayUrl) {
+      const httpUrl = relayUrl.replace(/^https:/i, 'http:');
+      state.tlsDowngrade = relayUrl;
+      toast('这条线路的 https 握手失败，已改用 http 重试');
+      mpvPlay(httpUrl);
+      return;
+    }
     // 只报事实：补救（换线路/给提示）由播放层订阅 playbackFailed 处理
     bus.emit(EV.playbackFailed, { detail: '内嵌播放器解码失败：' + (text || '未知原因') + '。' });
     return;
@@ -181,26 +248,21 @@ window.__mpv = function (kind, text) {
   }
 };
 
-/* ---------- 画质增强（mpv 渲染参数，三档） ----------
- * off   ：全部还原 mpv 默认值
- * std   ：高质量缩放 + 去色带，不加锐化。画面干净，副作用最小
- * sharp ：在 std 基础上加明显边缘锐化（sharpen=2.0，mpv 官方建议的可见范围）。
- *         低码率源观感更利落，但块效应和暗部噪点会被一起放大——这是"锐化档"的代价
- * 三档都不开 interpolation：会增加 1 帧以上延迟，直播不能接受。
- * 全部走 setopt 桥（Swift 侧是 mpv_set_property_string），播放中即时生效。
+/* ---------- 画质增强（三档）：按渲染器分两条路 ----------
+ *
+ * 2026-12-14 第二次重写。第一次（同日上午）把三档从 GPU 选项改成了 lavfi 滤镜，
+ * 因为当时渲染上下文是 `MPV_RENDER_API_TYPE_SW`（软件），GPU 那些键软件渲染器压根不读。
+ * 那个判断没错，但**方向反了**：问题不在「参数选错」，在于渲染器是软件。
+ *
+ * 现在渲染器改成 GPU 优先（`mpv/gl.rs`，OpenGL 离屏 FBO），于是：
+ *   · GPU → 走 mpv **原生参数**，与 `mac-app/MpvPlayer.swift` 的 std/sharp 档逐项对齐。
+ *     这些是 GPU 管线里的着色器与采样器，跑在**缩放之后**、在显卡上 —— 几乎不花时间。
+ *   · 软件（GPU 上下文没建起来）→ 仍然走 lavfi。那条路在 CPU 上按**源分辨率**处理，
+ *     4K 源的 deband 实测约 48ms/帧、首帧多 447ms（docs/tauri2-parity-audit.html §10）。
+ *
+ * 判据来自原生 `op=render`，不是猜。早期注释里那句「有内嵌内核就是 GPU」是错的：
+ * GPU 上下文可能建不起来而静默回退，「猜」的代价正是画质档看着生效、其实没生效。
  */
-const HQ_BASE = {
-  scale: 'ewa_lanczossharp',      // 上采样最锐，1080p → Retina 全屏收益最大
-  cscale: 'ewa_lanczossoft',      // 色度单独用软一点的，减少彩边
-  dscale: 'mitchell',
-  'sigmoid-upscaling': 'yes',     // 抑制振铃
-  'correct-downscaling': 'yes',   // 缩小画面时不丢细节
-  deband: 'yes',                  // 去色带：低码率直播最直观的一项
-  'deband-iterations': '4',
-  'deband-threshold': '64',
-  'deband-grain': '24'            // 保留少量颗粒，避免「涂抹感」
-};
-// 还原 mpv 默认：scale=lanczos、cscale=bilinear、deband=no、sharpen=0
 const HQ_OFF = {
   scale: 'lanczos',
   cscale: 'bilinear',
@@ -208,23 +270,160 @@ const HQ_OFF = {
   'sigmoid-upscaling': 'no',
   'correct-downscaling': 'no',
   deband: 'no',
-  sharpen: '0'
+  sharpen: '0',
+};
+const HQ_STD = {
+  scale: 'ewa_lanczossharp',
+  cscale: 'ewa_lanczossoft',
+  dscale: 'mitchell',
+  'sigmoid-upscaling': 'yes',
+  'correct-downscaling': 'yes',
+  deband: 'yes',
+  'deband-iterations': '4',
+  'deband-threshold': '64',
+  'deband-grain': '24',
+  sharpen: '0',
+};
+const HQ_GPU = {
+  off: HQ_OFF,
+  std: HQ_STD,
+  // 锐化档 = 标准档 + sharpen。2.0 取原版 `IPTV_SHARPEN` 的默认值（MpvPlayer.swift）。
+  sharp: Object.assign({}, HQ_STD, { sharpen: '2.0' }),
 };
 
-function applyVideoQuality() {
-  if (!mpvOn) return;   // 网页版没有内嵌内核，跳过
+/* 软件渲染路径专用（GPU 不可用时的兜底）。保留原样，因为老机器只能走这条。 */
+const HQ_VF = {
+  off: '',
+  std: 'lavfi=[deband=1thr=0.02:2thr=0.02:3thr=0.02:4thr=0.02:range=16]',
+  // unsharp 用 5x5 而不是 3x3：直播源普遍软编码 + 低码率，3x3 锐出来的主要是块效应。
+  sharp:
+    'lavfi=[deband=1thr=0.02:2thr=0.02:3thr=0.02:4thr=0.02:range=16,unsharp=5:5:1.2:5:5:0]',
+};
+
+let hqFailedFor = '';    // 上次报错的档位，避免同一档反复弹提示
+let hqGpu = null;        // 渲染器是否 GPU（首次查询后缓存；进程内不会变）
+/* 已经真正下发到内核的档位（"gpu|std" 这种键）。
+ * 为什么记这个（2026-12-14 加，用户第三次说「切台没原版流畅」时查出来的）：
+ * 原来每次换台都在 `loadfile` 之后紧接着发 1 次 hwdec + 10 次画质参数，
+ * 正好压在解复用器起播那个窗口里 —— 每改一次缩放/滤镜参数，mpv 都要重建视频链。
+ * 实测同一条 4K 流里，切台后帧率会从 50 掉到 16~24 再慢慢爬回来，就是这个原因。
+ * 选项在同一进程内不会因为换文件而"回落"，所以只在**档位或渲染器变了**时才下发。 */
+let hqApplied = '';
+
+/* hwdec 的下发点只有这一处（2026-12-14）。
+ * 为什么要收口：改 hwdec 会让 mpv 重建整条视频链，而原来换台时无条件在
+ * `loadfile` 之后紧跟一次 hwdec —— 键位没变也照发。现在只在下发值真的变了才发，
+ * 设置页改开关时也走这里，缓存不会和内核脱节（17-settings-ui.js 调 applyHwdec）。 */
+let hwdecApplied = '';
+function applyHwdec() {
+  const want = settings.hwdec ? 'videotoolbox' : 'no';
+  if (want === hwdecApplied) return Promise.resolve(true);
+  return mpvCallStrict('setopt', { key: 'hwdec', value: want }).then((r) => {
+    if (r.ok) hwdecApplied = want;
+    return r.ok;
+  });
+}
+
+async function rendererIsGPU() {
+  if (hqGpu !== null) return hqGpu;
+  const r = await mpvCallStrict('render');
+  hqGpu = !!(r.ok && r.data && r.data.gpu);
+  return hqGpu;
+}
+
+async function applyVideoQuality() {
+  if (!mpvOn) return;   // 网页版没有内嵌内核
   const lv = hqLevel();
-  let map;
-  if (lv === 'off') {
-    map = HQ_OFF;
-  } else {
-    map = Object.assign({}, HQ_BASE);
-    // 锐化：mpv 官方建议可见范围是 2–4。之前 0.35 低了近 10 倍，
-    // 实测同帧 PSNR 48.5dB（几乎无差异）；提到 2.0 后 30.1dB，肉眼可见。
-    // std 档不锐化（保持"干净"），sharp 档才上 2.0。
-    map.sharpen = lv === 'sharp' ? '2.0' : '0';
+  const gpu = await rendererIsGPU();
+  const key = (gpu ? 'gpu|' : 'sw|') + lv;
+
+  /* 换台沿用已下发的档位：只回读、不重设。
+     回读不是摆设 —— 它同时是「跳过」这件事的凭据：如果哪天内核真的在换流后
+     把参数回落了，这两行日志会立刻显示值不对，而不是等用户看出画质变差。 */
+  if (hqApplied === key) {
+    const b1 = await mpvCallStrict('getopt', { key: gpu ? 'deband' : 'vf' });
+    const b2 = await mpvCallStrict('getopt', { key: gpu ? 'scale' : 'deband' });
+    const v1 = b1.ok && b1.data ? String(b1.data.value) : '（读不到）';
+    const v2 = b2.ok && b2.data ? String(b2.data.value) : '（读不到）';
+    if (nativeBridge) {
+      nativeBridge.postMessage({
+        action: 'jslog',
+        msg: '[hq] 换台沿用 渲染器=' + (gpu ? 'GPU' : 'SW') + ' 档位=' + lv +
+             ' 回读=' + (gpu ? 'deband:' + v1 + ' scale:' + v2 : 'vf:' + v1),
+      }).catch(() => {});
+    }
+    return;
   }
-  Object.keys(map).forEach((k) => mpvCall('setopt', { key: k, value: map[k] }));
+
+  if (gpu) {
+    // ---- GPU：原生着色器参数 ----
+    // 查表取不到（未知档位）就落到 off，宁可不变也不要拿猜的档去套。
+    const map = HQ_GPU[lv] || HQ_OFF;
+    for (const k of Object.keys(map)) {
+      const r = await mpvCallStrict('setopt', { key: k, value: map[k] });
+      if (!r.ok) {
+        if (hqFailedFor !== lv) {
+          hqFailedFor = lv;
+          toast('画质增强未生效（' + k + ' 被内核拒绝）');
+        }
+        if (nativeBridge) {
+          nativeBridge.postMessage({
+            action: 'jslog',
+            msg: '[hq] GPU 档位=' + lv + ' 设置 ' + k + '=' + map[k] + ' 失败：' + r.error,
+          }).catch(() => {});
+        }
+        return;
+      }
+    }
+    // 内核若还留着上一台/上一次的 lavfi 滤镜，会盖住 GPU 着色器（两者叠加还更慢）
+    await mpvCallStrict('setopt', { key: 'vf', value: '' });
+    hqFailedFor = '';
+    hqApplied = key;   // 下发成功才记：失败时下一次换台必须重试
+    // 回读两个最能说明问题的键：deband（着色器开关）、scale（采样器）
+    const b1 = await mpvCallStrict('getopt', { key: 'deband' });
+    const b2 = await mpvCallStrict('getopt', { key: 'scale' });
+    const v1 = b1.ok && b1.data ? String(b1.data.value) : '（读不到）';
+    const v2 = b2.ok && b2.data ? String(b2.data.value) : '（读不到）';
+    if (nativeBridge) {
+      nativeBridge.postMessage({
+        action: 'jslog',
+        msg: '[hq] 渲染器=GPU 档位=' + lv + ' 下发=' + Object.keys(map).length +
+             ' 项 回读=deband:' + v1 + ' scale:' + v2,
+      }).catch(() => {});
+    }
+    return;
+  }
+
+  // ---- 软件渲染：lavfi 滤镜（CPU，按源分辨率处理） ----
+  const vf = HQ_VF[lv] || '';
+  const r = await mpvCallStrict('setopt', { key: 'vf', value: vf });
+  if (!r.ok) {
+    /* 失败必须说出来。这一档正是「看起来有效、其实没生效」的重灾区：
+       用户没法从画面上区分「档位没起作用」和「这一档本来就这样」。 */
+    if (hqFailedFor !== lv) {
+      hqFailedFor = lv;
+      toast('画质增强未生效（内核不支持该滤镜）');
+    }
+    if (nativeBridge) {
+      nativeBridge.postMessage({ action: 'jslog', msg: '[hq] 设置 vf 失败：' + r.error }).catch(() => {});
+    }
+    return;
+  }
+  hqFailedFor = '';
+  hqApplied = key;
+  /* 回读一次再落日志（2026-12-14）。
+     为什么非要回读：`setopt` 返回 ok 只说明"调用没报错"，不等于内核采纳了 ——
+     当初 `scale` / `cscale` / `deband` / `sharpen` 写进软件渲染器时 rc=0、不报错、画面不动，
+     全靠肉眼才发现。回读到的值才是事实，这也是随机抽查时唯一能从 tick.log
+     看出「这一档真的下去了」的凭据。 */
+  const back = await mpvCallStrict('getopt', { key: 'vf' });
+  const got = back.ok && back.data && typeof back.data.value === 'string' ? back.data.value : '（读不到）';
+  if (nativeBridge) {
+    nativeBridge.postMessage({
+      action: 'jslog',
+      msg: '[hq] 渲染器=SW 档位=' + lv + ' 下发=' + (vf || '(空)') + ' 回读=' + (got || '(空)'),
+    }).catch(() => {});
+  }
 }
 
 
@@ -307,6 +506,9 @@ function applyVolume(v, persist) {
   $('volico').title = muted ? '取消静音（M）' : '静音（M）';
   $('volico').setAttribute('aria-label', muted ? '取消静音' : '静音');
   $('volwrap').classList.toggle('muted', muted);
+  // 画面内静音角标（11-overlay.js）：控制条会自动隐藏，而"没声音"的疑问
+  // 往往正好发生在它藏着的时候
+  if (typeof setMuteBadge === 'function') setMuteBadge(muted);
   if (mpvOn) mpvCall('volume', { value: v });
   const video = $('video');
   video.muted = muted;

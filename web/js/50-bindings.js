@@ -174,12 +174,63 @@ function pbWake() {
   pbIdleTimer = setTimeout(() => { if (pbCanHide()) document.body.classList.add('pb-idle'); }, 2600);
 }
 
+/* ---------- 播放器全屏：**窗口状态是唯一事实来源**（2026-12-13 重做） ----------
+ * 三个入口都会改「窗口是否全屏」：菜单 ⌃⌘F、系统绿灯、控制条那颗按钮（或 F 键）。
+ *
+ * 以前这颗按钮在 Tauri 壳里只做了半套：先给 body 挂 fs-mode，再调
+ * `mpvCall('fullscreen')` —— 而那个 op 在 Tauri 侧**一直返回 Err**
+ * （bridge 的 handle_mpv 末尾写着「全屏由网页 requestFullscreen 或窗口 API 负责」）。
+ * 于是用户看到的是「侧栏顶栏都收起了，窗口还是原来那个窗口」：UI 全屏了、画面没全屏。
+ * 这也正是 2026-12-13「设置按钮和播放条叠在一起」那次排查的现场 —— 全屏真的生效了
+ * 才会把图标轨底部的设置键顶进播放条那一行。
+ *
+ * 现在统一成两个动作：
+ *   · 原生壳（Tauri）→ 只发请求 `{action:'window-fs', on:true/false}`，**不自己加类名**。
+ *     窗口真进出全屏后，原生 emit `winfs`（main.rs 的 on_window_event），
+ *     由 applyFsMode() 统一改类名。网页自己加就又回到"半套全屏"的老路上；
+ *   · Swift 壳 / 网页壳 → 维持原样（Swift 的 mpv 有全屏实现；网页走 Fullscreen API）。
+ */
+function isTauriShell() {
+  // 优先用垫片打的标（js/00-tauri-bridge.js 末尾 `window.__kaitaiShell = 'tauri2'`），
+  // 它比直接探测 `__TAURI_INTERNALS__` 稳：垫片装失败时不会误判成 Tauri 壳。
+  return window.__kaitaiShell === 'tauri2' || !!window.__TAURI_INTERNALS__;
+}
+
+/* 原生侧窗口全屏状态变了的唯一落点（来源不限：菜单 / 绿灯 / 网页按钮）。
+   ⚠️ Tauri 壳内**只有这里**能加删 fs-mode —— 单一写入口是这次重做的一半价值。 */
+function applyFsMode(on) {
+  if (on) {
+    document.body.classList.add('fs-mode');
+    fsWake();
+    pbWake();
+  } else {
+    document.body.classList.remove('fs-mode', 'fs-idle');
+    clearTimeout(fsIdleTimer);
+  }
+  // 一行可断言的读数（2026-12-13）。为什么值得专门落盘：这次故障的形态是
+  // 「UI 收起了、窗口没全屏」，两个半套状态从外面看一模一样 —— 界面上没有任何东西
+  // 能区分「窗口真全屏了、网页也收到了」和「窗口没动、网页自己贴了个 fs-mode」。
+  // 现在 tick.log 里 `[web] fs-mode=1` 出现一次，就证明 winfs 这条反向通道真的通了
+  // （vite 的 fullscreen-native.js 只能证明契约，证明不了真壳）。
+  try {
+    nativeBridge.postMessage({ action: 'jslog', msg: '[web] fs-mode=' + (on ? 1 : 0) });
+  } catch (_) {}
+}
+window.__kaitaiWinFs = applyFsMode;
+
 function enterFsMode() {
+  if (isTauriShell()) {
+    // 计时器先复活：窗口要做 0.4s 左右的动画，这期间鼠标不动也不该判空闲
+    fsWake();
+    pbWake();
+    nativeBridge.postMessage({ action: 'window-fs', on: true });
+    return;
+  }
   document.body.classList.add('fs-mode');
   fsWake();
   pbWake();
   if (mpvOn) {
-    mpvCall('fullscreen');   // 系统全屏 + UI 隐藏后 #screen 铺满窗口 → 画面真全屏
+    mpvCall('fullscreen');   // Swift 壳：系统全屏 + UI 隐藏后 #screen 铺满窗口 → 画面真全屏
   } else if (IS_IOS && $('video').webkitEnterFullscreen) {
     // iOS Safari/PWA 只支持 video 元素的原生全屏（自带旋转与系统控制条）
     $('video').webkitEnterFullscreen();
@@ -190,6 +241,10 @@ function enterFsMode() {
 }
 
 function exitFsMode() {
+  if (isTauriShell()) {
+    nativeBridge.postMessage({ action: 'window-fs', on: false });
+    return;
+  }
   document.body.classList.remove('fs-mode', 'fs-idle');
   clearTimeout(fsIdleTimer);
   if (mpvOn) {
@@ -529,10 +584,29 @@ function bindAll() {
 
   (function bindEditingState() {
     if (!nativeBridge) return;
-    const send = (on) => nativeBridge.postMessage({ action: 'editing', on: on }).catch(() => {});
+    /* 这个标志决定原生键盘兜底「裸键放行还是拦」：true 时空格/Esc/数字全部放行，
+     * 所以它一旦卡在 true，用户看到的就是「快捷键全不灵、面板也关不掉」。
+     * 2026-12-13 补三道保险，起因是原版踩过同一个坑（那边用 takeWebFocus 强夺焦点硬解）：
+     *   ① 去重：状态没变就不发，省 IPC 也省得日志被刷。
+     *   ② focusout 不信任 e.target，改用 activeElement 复判 —— 输入框被重绘替换掉时
+     *      focusout 压根不触发，而即便触发了 e.target 也已脱离文档。
+     *   ③ keydown 自愈：原生认为「在输入」才会把裸键放行给网页，所以 keydown 能跑到这里
+     *      就说明事件已进网页；此时 activeElement 若不在输入框里，立刻把状态改回来，
+     *      下一次按键就恢复正常（否则要等用户手动点一下别处）。 */
+    let lastSent = null;
+    const send = (on) => {
+      if (lastSent === on) return;
+      lastSent = on;
+      nativeBridge.postMessage({ action: 'editing', on: on }).catch(() => {});
+    };
     const isEditable = (el) => !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
     document.addEventListener('focusin', (e) => { if (isEditable(e.target)) send(true); });
-    document.addEventListener('focusout', (e) => { if (isEditable(e.target)) send(false); });
+    document.addEventListener('focusout', () => {
+      Promise.resolve().then(() => { if (!isEditable(document.activeElement)) send(false); });
+    });
+    document.addEventListener('keydown', () => {
+      if (lastSent === true && !isEditable(document.activeElement)) send(false);
+    }, true);
   })();
 
   window.__kaitaiKey = function (key) {
