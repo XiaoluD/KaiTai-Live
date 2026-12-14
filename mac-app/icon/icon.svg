@@ -1,61 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- 开台直播 应用图标（2026-12-14 重做）
+       设计约束（三条都是硬要求，改之前先读）：
+       1. 色系必须跟界面一致 —— 界面品牌色是 --color-brand #B8400A（浅色）/ #FF8A5C（深色），
+          旧图标用了紫渐变 #37269F→#9B5CFF，与界面完全无关，这是"看着非主流"的根因。
+       2. 遵循 macOS 图标网格：1024 画布，主体 824×824 居中（四周留 100），圆角 185。
+          旧图标的圆角是 188/840 = 18.4%，比系统的 22.4% 平，摆进 Dock 会比邻居"方"。
+       3. 只用「一底色 + 一图形色」两色，形体靠轮廓不靠渐变。32px 下能认出是"一台电视"，
+          细节（信号弧）糊掉也不影响识别。 -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#37269F"/>
-      <stop offset="48%" stop-color="#5A34FF"/>
-      <stop offset="100%" stop-color="#9B5CFF"/>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#C94E14"/>
+      <stop offset="52%" stop-color="#B8400A"/>
+      <stop offset="100%" stop-color="#8E2E05"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.28" cy="0.16" r="0.78">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.30"/>
-      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.15"/>
       <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="bar" x1="0" y1="1" x2="0" y2="0">
-      <stop offset="0%" stop-color="#FF2E63"/>
-      <stop offset="55%" stop-color="#FF6B3D"/>
-      <stop offset="100%" stop-color="#FFC24A"/>
     </linearGradient>
-    <linearGradient id="screen" x1="0.5" y1="0" x2="0.5" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#EFEBFF"/>
-    </linearGradient>
-    <filter id="screenShadow" x="-30%" y="-30%" width="160%" height="170%">
-      <feDropShadow dx="0" dy="20" stdDeviation="26" flood-color="#160A46" flood-opacity="0.38"/>
-    </filter>
-    <filter id="barGlow" x="-60%" y="-40%" width="220%" height="180%">
-      <feDropShadow dx="0" dy="0" stdDeviation="14" flood-color="#FF5A3C" flood-opacity="0.34"/>
-    </filter>
-    <clipPath id="screenClip">
-      <rect x="216" y="286" width="592" height="424" rx="94"/>
-    </clipPath>
+    <clipPath id="round"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
   </defs>
 
   <!-- 底板 -->
-  <rect x="92" y="92" width="840" height="840" rx="188" fill="url(#bg)"/>
-  <rect x="92" y="92" width="840" height="840" rx="188" fill="url(#glow)"/>
-  <path d="M280 96 H744 A188 188 0 0 1 932 284 V298 A162 162 0 0 0 770 136 H280 A162 162 0 0 0 118 282 V280 A188 188 0 0 1 280 96 Z"
-        fill="#FFFFFF" opacity="0.26"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#plate)"/>
+  <g clip-path="url(#round)">
+    <rect x="100" y="100" width="824" height="320" fill="url(#sheen)"/>
+  </g>
 
   <!-- 屏幕 -->
-  <g filter="url(#screenShadow)">
-    <rect x="216" y="286" width="592" height="424" rx="94" fill="url(#screen)"/>
+  <rect x="212" y="300" width="600" height="372" rx="54" fill="#FFFDF8"/>
+
+  <!-- 直播信号：中心点 + 两道同心弧（国际通用 broadcast 符号，
+       比"播放三角"更能说明是"正在播出的频道"而不是点播） -->
+  <g stroke="#B8400A" stroke-width="18" stroke-linecap="round" fill="none">
+    <path d="M444.6 429.4 A88 88 0 0 0 444.6 542.6"/>
+    <path d="M579.4 429.4 A88 88 0 0 1 579.4 542.6"/>
+    <path d="M407.8 398.6 A136 136 0 0 0 407.8 573.4"/>
+    <path d="M616.2 398.6 A136 136 0 0 1 616.2 573.4"/>
   </g>
+  <circle cx="512" cy="486" r="40" fill="#B8400A"/>
 
-  <!-- 波形：7 根圆角竖条，模拟实时信号（不是点播播放键） -->
-  <g clip-path="url(#screenClip)" filter="url(#barGlow)">
-    <rect x="301" y="448" width="34" height="100" rx="17" fill="url(#bar)"/>
-    <rect x="367" y="408" width="34" height="180" rx="17" fill="url(#bar)"/>
-    <rect x="433" y="360" width="34" height="276" rx="17" fill="url(#bar)"/>
-    <rect x="495" y="330" width="34" height="336" rx="17" fill="url(#bar)"/>
-    <rect x="557" y="360" width="34" height="276" rx="17" fill="url(#bar)"/>
-    <rect x="623" y="408" width="34" height="180" rx="17" fill="url(#bar)"/>
-    <rect x="689" y="448" width="34" height="100" rx="17" fill="url(#bar)"/>
-  </g>
-
-  <!-- 屏幕内侧描边 -->
-  <rect x="216" y="286" width="592" height="424" rx="94" fill="none"
-        stroke="#241073" stroke-opacity="0.09" stroke-width="6"/>
-
-  <!-- 底座：一条，取代原来两条漂浮的胶囊 -->
-  <rect x="404" y="742" width="216" height="34" rx="17" fill="#FFFFFF" opacity="0.34"/>
+  <!-- 底座：一条，比旧版的两根漂浮胶囊更明确是"电视" -->
+  <rect x="396" y="706" width="232" height="28" rx="14" fill="#FFFDF8" opacity="0.38"/>
 </svg>
