@@ -86,6 +86,18 @@ fn main() {
                 if window.label() == "main" && FS_LAST.swap(fs, std::sync::atomic::Ordering::SeqCst) != fs {
                     let _ = window.app_handle().emit("winfs", fs);
                 }
+                // 红绿灯跟随尺寸重摆（P2 的第二半，2026-12-14）。
+                //
+                // 为什么每一下 Resized 都要调：进出全屏、改窗口尺寸后系统会把标题栏
+                // 归位成 y=0，红绿灯又跳回顶部 —— 表现为「一全屏再退出，按钮就错位」。
+                // 函数内部是绝对值写入 + 早退判断，拖边框来几十下也只会在真正需要时改一次，
+                // 不会抖动、不会累积。
+                #[cfg(target_os = "macos")]
+                if window.label() == "main" {
+                    if let Ok(ns) = window.ns_window() {
+                        let _ = crate::mpv::view::lower_traffic_lights(ns, 12.0);
+                    }
+                }
             }
 
             // ---- 画中画窗口被外部销毁时的兜底（2026-12-14）----
@@ -281,6 +293,38 @@ fn main() {
                                         bridge::append_line(
                                             &h3,
                                             &format!("[win] 视图树(2.5s) {t}"),
+                                        );
+                                    }
+                                }
+                            });
+                        });
+                    }
+
+                    // 红绿灯下移（P2，2026-12-14）。三枚按钮由 AppKit 画在网页之上，
+                    // 默认灯心距窗口顶 14pt，而 .topbar 的搜索胶囊中心在 26pt —— 差 12。
+                    // 与 Swift 版同一个做法：挪整条 NSTitlebarView，绝对值、幂等。
+                    //
+                    // 为什么要试两次（现在 0ms + 300ms + 1200ms）：orderFront 那一刻
+                    // 标题栏还没 layout，容器高读到 0，函数会直接返回"等下一次"。
+                    // Swift 版用的是「同步试一次 + 下一个 runloop 再来一次」；
+                    // 这里没有 delegate 可挂，就用两个短延迟补上，多调无副作用。
+                    if let Ok(ns) = win.ns_window() {
+                        let note = crate::mpv::view::lower_traffic_lights(ns, 12.0);
+                        bridge::append_line(&handle, &format!("[win] {note}"));
+                    }
+                    for (tag, delay) in [("300ms", 300u64), ("1.2s", 1200u64)] {
+                        let h2 = handle.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(delay));
+                            let h3 = h2.clone();
+                            let _ = h2.run_on_main_thread(move || {
+                                if let Some(w) = h3.get_webview_window("main") {
+                                    if let Ok(ns) = w.ns_window() {
+                                        let note =
+                                            crate::mpv::view::lower_traffic_lights(ns, 12.0);
+                                        bridge::append_line(
+                                            &h3,
+                                            &format!("[win] 红绿灯重试({tag})：{note}"),
                                         );
                                     }
                                 }

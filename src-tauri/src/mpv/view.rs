@@ -403,6 +403,72 @@ pub fn describe_view_tree(_ns_window: *mut c_void) -> String {
     "非 macOS 平台".into()
 }
 
+/// 把整条标题栏连同三枚红绿灯往下挪 `dy` 点，与网页顶栏对齐（P2，2026-12-14 从 Swift 版移植）。
+///
+/// 为什么必须挪**整条 NSTitlebarView**而不是三枚按钮自己：
+/// 按钮高 16pt，下移 12 后 `origin.y` 变 -5，底部 5pt 落在父视图 bounds 之外，
+/// 而 AppKit 的 hitTest 对 bounds 外一律不命中 —— 那 5pt 会变成点不动的死区
+/// （Swift 版当时用探针 B 方案实测过就是这个结果）。titlebar view 自己不裁子视图
+/// （`masksToBounds = false`），挪它按钮就完整留在 bounds 内、热区完整。
+///
+/// 写**绝对值**而不是 `-= dy`：进出全屏、改窗口尺寸时系统会把标题栏归位成 0，
+/// 所以每次事件都重摆一次。调十次和调一次结果相同（幂等）—— 这一点很重要，
+/// 因为 Resized 事件一次拖动会来几十下。
+///
+/// 偏移量的由来（Swift 版实测，1280×840）：`.fullSizeContentView` 下标题栏高 28，
+/// 三枚按钮 frame = (x, 6, 14, 16)，灯心距窗口顶 14px；而 `.topbar` 高 52、
+/// 搜索胶囊垂直居中 → 胶囊中心距顶 26px。差 12px。
+///
+/// 返回一行读数给调用方落盘：挪没挪、挪到哪。这类"看起来没生效"的改动，
+/// 没有读数就只能靠肉眼猜。
+#[cfg(target_os = "macos")]
+pub fn lower_traffic_lights(ns_window: *mut c_void, dy: f64) -> String {
+    use sys::*;
+    if ns_window.is_null() {
+        return "窗口为空".into();
+    }
+    /// NSWindowStyleMaskFullScreen = 1 << 14
+    const MASK_FULL_SCREEN: usize = 1 << 14;
+    unsafe {
+        if msg_usize(ns_window, "styleMask") & MASK_FULL_SCREEN != 0 {
+            return "全屏中，交给系统排".into();
+        }
+        // 0 = NSWindowCloseButton。三枚按钮同属一个 NSTitlebarView，拿哪枚都能到。
+        let btn = msg_usize_obj(ns_window, "standardWindowButton:", 0);
+        if btn.is_null() {
+            return "没有关闭按钮（不是 titled 窗口？）".into();
+        }
+        let bar = msg_0(btn, "superview");
+        if bar.is_null() {
+            return "按钮没有父视图".into();
+        }
+        let container = msg_0(bar, "superview");
+        if container.is_null() {
+            return "标题栏没有父视图".into();
+        }
+        let box_h = msg_rect_get(container, "bounds").size.height;
+        // orderFront 那一刻标题栏还没 layout，容器高是 0 —— 此时算出来是负值，
+        // 强行 setFrame 会把按钮塞到窗口外。直接返回，等下一次事件再来。
+        if box_h <= 0.0 {
+            return format!("标题栏还没布局（容器高 {box_h:.0}），等下一次");
+        }
+        let mut f = msg_rect_get(bar, "frame");
+        let y = box_h - f.size.height - dy;
+        if (f.origin.y - y).abs() < 0.5 {
+            return format!("红绿灯已在位（y={:.0}）", f.origin.y);
+        }
+        let before = f.origin.y;
+        f.origin.y = y;
+        msg_rect(bar, "setFrame:", f);
+        format!("红绿灯下移 {dy:.0}pt：标题栏 y {before:.0} → {y:.0}（容器高 {box_h:.0}）")
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn lower_traffic_lights(_ns_window: *mut c_void, _dy: f64) -> String {
+    "非 macOS 平台".into()
+}
+
 
 pub struct MpvView {
     #[cfg(target_os = "macos")]
