@@ -29,6 +29,9 @@ echo
 echo "== 菜单接线（main.swift ↔ web/js 命令登记）"
 node tools/test/menu-wiring.js || FAIL=1
 echo
+echo "== 原生编辑菜单（macOS ⌘C/⌘V/⌘X/⌘A 走菜单栏动作，缺了输入框粘不进去）"
+node tools/test/menu-native.js || FAIL=1
+echo
 echo "== 词汇表静态闸门（DESIGN.md 档位 ratchet）"
 node tools/test/tokens.lint.js || FAIL=1
 

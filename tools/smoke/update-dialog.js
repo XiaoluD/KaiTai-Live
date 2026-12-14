@@ -25,7 +25,11 @@ const ok = (name, cond, got) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 160)));
-  await page.goto(BASE, { waitUntil: 'networkidle' });
+  // 不能用 networkidle：频道台标是 jsdelivr 上的远程图，一次 60 多张，
+  // 网络受限时它们会长时间挂着不给响应 → networkidle 永远不到 → 30s 超时，
+  // 而失败信息只说 page.goto 超时，看起来像被测页面坏了（2026-12-13 实测：
+  // 9 秒后仍有 60+ 个 image 请求 pending）。这套件其余脚本都用 domcontentloaded。
+  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await sleep(1500);
 
   const snap = () => page.evaluate(() => {
