@@ -9,6 +9,9 @@ import {
   ListVideo, CircleAlert, Radio, Star,
 } from 'lucide-vue-next'
 import { loadChannels } from '@/lib/m3u'
+/* 台标明暗分版：网格视图也必须过这一层 —— 卡片底是白的，远程那套央视台标
+   79% 是白色主体，直接用就会在浅色主题下只剩一个小红点（见 lib/ink.js）。 */
+import { logoSrc } from '@/lib/ink.js'
 
 /* ---------- 数据：开发期从 /legacy/playlists/cctv.m3u 读（与旧前端同一份文件） ---------- */
 const channels = ref([])
@@ -116,7 +119,7 @@ const isCur = (ch) => current.value?.url === ch.url
                     :class="isCur(ch) ? 'border-brand bg-brand-soft' : 'border-transparent'"
                     @click="pick(ch)">
               <span class="h-[34px] w-full flex items-center justify-center overflow-hidden">
-                <img v-if="ch.logo" :src="ch.logo" :alt="ch.name" loading="lazy"
+                <img v-if="ch.logo" :src="logoSrc(ch.logo)" :alt="ch.name" loading="lazy"
                      class="max-h-[30px] max-w-[86%] object-contain" @error="ch.logo = ''" />
                 <!-- 无台标回落：白字压 solid brand。原来的品牌渐变最亮处只有 2.6:1，
                      11px 小字读不清；solid 是 5.56:1 -->
