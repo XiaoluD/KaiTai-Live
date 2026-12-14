@@ -28,25 +28,9 @@
   /* 侧栏宽度（2026-12-12 四改）：**唯一**的宽度源，侧栏 / 顶栏左让位 / 舞台左让位都读它。
      拖拽时 Sidebar.vue 往 documentElement 写内联值（内联压过这里的默认与媒体查询）。 */
   --rail-w: 300px;
-  /* 窗口材质（macOS 原生毛玻璃）上面那层罩子的不透明度，只有原生壳读它。
-     唯一消费点在本文件末尾的 `html.native .rail / .topbar`，改这一个数就能整体调浓淡。
-
-     两轮调参记（别凭感觉再来一遍）：
-       78% → 用户「看不到毛玻璃」。22% 的材质权重再叠上 100% 不透明的频道卡，
-              实测侧栏只有 1 种颜色、标准差 0 —— 那不是淡，是被涂死。
-       55% → 用户「还是太淡」。材质权重翻倍到 45%，但用户的桌面本身接近纯白
-              (250,252,254)，浅色面罩在亮底上不管多少 alpha 都还是白，看不出"有一层"。
-       38% → 现在的值。真正的差别在这里：罩子薄到一定程度，材质的**边缘透镜和
-              饱和度补偿**才显现出来 —— 玻璃之所以像玻璃，靠的是边缘那圈折射，
-              不是中间的透明度。罩子厚的时候那圈被一起压平了。
-
-     ⚠️ 代价要记清：38% 时正文（--color-ink #1d1d1f）压在「深色壁纸」上约 4.3:1，
-        略低于 WCAG AA 的 4.5。浅色壁纸（本机实测 250,252,254）远高于此。
-        换成深色壁纸觉得字糊，把这一个数调回 55% 即可，别去动别的。
-     深色主题另给 50%，见下方深色块（刻意不把选择器原文写在这里：
-     tools/test/theme-wiring.test.js 用「首个出现位置 + 其后第一个花括号」定位深色块，
-     注释里出现原文会把它的块切到别处去 —— 这是踩过的坑）。 */
-  --glass-coat: 38%;
+  /* 原来这里有个 --glass-coat（毛玻璃罩子的不透明度，78% → 55% → 38% 调过三轮）。
+     2026-12-14 晚整套材质被移除，这个令牌没有消费点了，一并删掉 —— 留着一个
+     "只有注释里提到它"的变量，下一个人会以为材质还在，只是没生效。 */
   --color-ink: #1d1d1f;
   /* P6：层级色重新分层。改前 ink-2 #6e6e73 与 ink-3 #737378 只差 3 个灰阶（肉眼无分层），
      且两个都在侧栏底 #eeeff2 上不过 AA：ink-3 4.10:1、ink-2 4.41:1（需 4.5）。
@@ -811,14 +795,16 @@ html[data-theme='dark'] .cat-sel { color-scheme: dark; }
   border-radius: var(--radius-btn);          /* 26px 下对应 iOS 圆角比例 */
   flex: 0 0 auto;
   display: block;
-  /* 白底图标在深浅两种主题里都压得住：细描边 + 轻投影 */
-  box-shadow: 0 0 0 1px rgba(0,0,0,.08), var(--shadow-card);
+  /* 2026-12-14 四改：原来这里有一圈 `0 0 0 1px rgba(0,0,0,.08)` + --shadow-card。
+     用户的说法是「界面底部最左侧的图标，图标框去掉」—— 他看到的「框」就是这圈描边。
+     为什么之前看着像个框：图标底板是米白 #FFFDF8，而侧栏底（--color-surface）是纯白，
+     底板跟底同色等于看不见，留在眼里就只剩那圈 1px 描边 + 投影，读起来像一张缩略图的边框。
+     去掉以后图形（三根条）直接落在白底上，26px 的尺寸反而更干净。
+     ⚠️ 别再按「图标要有边界」的印象加回来：这个位置在**侧栏页脚**，不是独立卡片，
+     周围没有任何需要跟它区分的面。 */
   transition: transform var(--dur-base) var(--ease-out);
   cursor: default;
   user-select: none;
-}
-html[data-theme='dark'] .brand-logo {
-  box-shadow: 0 0 0 1px rgba(255,255,255,.14), var(--shadow-card);
 }
 .brand-logo:hover { transform: scale(1.08); }
 .chans {
@@ -4152,113 +4138,21 @@ html[data-layout=cinema] body:not(.fs-mode):not(.rail-collapsed) .playbar {
 }
 
 
-/* ---------- 窗口材质透出（Tauri 原生壳专用） ----------
+/* ---------- 窗口材质：已移除（2026-12-14 晚） ----------
  *
- * 背景：原生侧给主窗口开了 NSVisualEffectView / NSGlassEffectView 材质，它被
- * window-vibrancy 插在 contentView 的**最底层** —— 所以 mpv 画面照旧盖在它上面，
- * 只有「网页不再画东西」的区域能看见材质。而侧栏/顶栏画的是不透明
- * --color-surface，材质就被整个挡住，等于开了一层毛玻璃却没人看得见。
- * 这两条规则只做一件事：把那两块降成半透明。
+ * 用户原话「毛玻璃调的很难看，实在是看不下去了，还原」。
  *
- * 三条刻意的取舍：
- *   1. **只覆盖 .rail 与 .topbar**，不动 --color-surface 本身。那个变量还被卡片、
- *      抽屉、列表用着，全局降透明度会让正文叠在毛玻璃上、对比度不可控。
- *   2. 两块必须一起改。设计上它们「同色系连成一整块」（见本文件 .rail/.topbar 那一节），
- *      只改一块会在左上角留一条深浅不一的 L 形接缝。
- *   3. 留一层罩子而不是全透明。材质是**系统级**的（跟随窗口外观），而主题是用户手选的
- *      light / dark —— 两者可能不一致。留一层，色相以主题为准，材质只做质感。
+ * 这套东西一共三层：原生 NSGlassEffectView 垫在 contentView 最底层 → .rail/.topbar
+ * 降成半透明（--glass-coat 38%）→ 侧栏频道卡再降一档（52%）。三层叠起来的效果是
+ * **把桌面壁纸糊进侧栏**：浅色壁纸上读出来是一片发灰的雾，深色壁纸上正文对比度掉到
+ * 4.3:1。它一直不像玻璃，因为这块区域的底色不是"有东西在下面"，而是"什么都没有"。
  *
- * ⚠️ 罩子原来写的 78%，是**错的**，2026-12-14 用户报「看不到毛玻璃」后改掉：
- *    78% 意味着材质只占 22% 的权重，再叠上侧栏里那排 **100% 不透明**的频道卡片
- *    （.chan 的 background 是 var(--color-surface)，见上方 .chan 一节），
- *    实际能透出材质的像素不到一成 —— 那不是「玻璃很淡」，那是「玻璃被涂死了」。
- *    现在改成 55%（浅色）/ 68%（深色）：交替权重翻倍，同时暗色主题多留一点罩子，
- *    因为浅色文字压在深色壁纸上比反过来难读。
+ * 现在是：原生不再申请任何材质（main.rs 里那段 set_effects 已删），.rail 与 .topbar
+ * 回到不透明的 --color-surface，与主题无关、也没有深浅两套值。
  *
- *    判据别再用「set_effects 返回 Ok」—— 那只能证明没报错。真正的读数有两处：
- *      · 原生侧 `[win] 视图树` 里有没有 NSGlassEffectView（mpv/view.rs）
- *      · 网页侧 `[glass] rail=...` 里 .rail 的 alpha 是多少（00-tauri-bridge.js）
- *
- * 为什么用 color-mix 而不是 rgba：--color-surface 在两个主题里是不同值，
- * 写死 rgba 就得抄两遍色值，将来调色必然漏一处。color-mix 直接吃变量。
- * （color-mix 需 Safari 16.2 / macOS 13.1+；更旧的系统会忽略这一行 ——
- *   退化成现在的不透明侧栏，不是坏样式。） */
-
-html.native .rail,
-html.native .topbar {
-  /* 底色 = 罩子（越薄材质越明显），另加一层**自上而下的受光渐变**。
-   *
-   * 为什么光靠降 alpha 不够（这是第二轮的教训）：用户的桌面本身接近纯白
-   * (250,252,254)，浅色面罩在亮底上不管多薄，中间区域看着都还是白 —— 因为
-   * "白 + 更白"没有差别。人对"这里有一层东西"的判断，来自**边缘**和**受光**：
-   * 上沿亮一点、往下慢慢消失，就是玻璃把上方光源吃进来的样子。这条渐变只加 14%，
-   * 不遮挡底下任何东西，但它给出了"面"的起始位置。
-   * 深色主题下减半（见下方 dark 规则）：深色玻璃的受光本来就淡。 */
-  background-color: color-mix(in srgb, var(--color-surface) var(--glass-coat), transparent);
-  background-image: linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0.14),
-    rgba(255, 255, 255, 0) 46%
-  );
-}
-
-/* 玻璃的「边界感」（2026-12-14 第二轮加）。
- *
- * 这是用户在 55% 之后仍说「太淡」时补的最后一味，也是我一开始漏掉的一处：
- * 玻璃之所以像玻璃，靠的不是中间多透，而是**边缘那圈折射** —— 外侧一道暗线收边、
- * 内侧一道亮线反光。少了这两条，哪怕中间全透明，看着也只是「一块能透的塑料膜」。
- *
- * 罩子降到 38% 之后材质自己的边缘透镜回来了，这两条是把那条边缘「描实」：
- * 原规则本来就有 1px var(--color-line) 的暗边（.rail 右边 / .topbar 下边），
- * 这里只在它**内侧**补一道半透明白 —— 一亮一暗才读得出"这是一块玻璃的边缘"。
- * 只加内阴影，不碰边框本身：边框是布局的一部分（宽度参与盒模型），换成阴影会挪 1px。
- *
- * 深色主题下白线要更弱：深色玻璃的边缘高光本来就淡，给满了会像发光的塑料边。 */
-html.native .rail {
-  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.30);
-}
-
-html.native .topbar {
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.26);
-}
-
-/* 深色主题下罩子加厚到 50%：深色面板配浅色字，底下的壁纸越亮、字越糊；浅色主题反过来
- * （深字压亮底）容错更高，所以两边给的不是同一个数。
- *
- * ⚠️ 这条**不能**写进上方那个深色 token 块：tools/test/theme-wiring.test.js 守着一条纪律
- * 「深色块只换颜色」—— 圆角/字号/间距/层级/时长与主题无关，写进去等于有两份值。
- * --glass-coat 是设计常量不是颜色，所以它的深色值只能落在原生壳这一层。
- * 选择器写成 .native 限定，是因为只有原生壳消费它，网页版没有材质可透。 */
-html.native[data-theme='dark'] {
-  --glass-coat: 50%;
-}
-
-/* 深色玻璃的受光只有浅色的一半：深色面上那道白线给满会像发光的塑料边。
-   写在独立规则里而不是上面那条的 dark 变体，是为了让「受光」只有一个可调点。 */
-html.native[data-theme='dark'] .rail,
-html.native[data-theme='dark'] .topbar {
-  background-image: linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0.07),
-    rgba(255, 255, 255, 0) 46%
-  );
-}
-
-/* 侧栏那排频道卡片也得让开。
- *
- * 它们原来是 100% 不透明的 --color-surface 加一层投影 —— 单看没问题，但在玻璃侧栏里
- * 就是一块块「贴纸」：卡片自己的颜色和底下的玻璃各说各话，侧栏看上去仍然是不透明面板，
- * 只是缝隙里漏一丝玻璃。
- *
- * 降到 52% 而不是透明：卡片和侧栏底之间还留着 --shadow-card 的投影，全透明会让投影
- * 悬在半空、卡片边界消失。这个数只保证「卡片仍是可辨认的一块」，不承诺更多。
- * 只在原生壳生效 —— 网页版没有材质，降透明度等于白降对比度。
- *
- * 为什么比罩子（38%）还厚一档：卡片上要压台名和一整行元信息，比侧栏空白区更需要底。
- * 卡片若是也 38%，密集文字会直接糊在壁纸的花纹上。 */
-html.native .chan {
-  background: color-mix(in srgb, var(--color-surface) 52%, transparent);
-}
+ * ⚠️ 下面两条**不要删**：窗口仍然是 transparent(true) 的（mpv 画面垫在网页下面，
+ * 视频必须从透明区透出来），所以 .screen 与 #video 依旧要保持透明。去掉它们会黑屏。
+ */
 
 
 /* ============================================================
@@ -4275,13 +4169,14 @@ html.native .chan {
 
    1. **只动 transform 与 opacity。** 这两个属性走合成器，不触发 layout / paint；
       动 width、top、box-shadow、filter 都会让主线程每帧重排或重绘。整个动画期间
-      合成图层只有两层（遮罩 + 那条滑动的光），没有 blur、没有阴影动画。
+      合成图层只有两层（遮罩 + 那排跳动的条），没有 blur、没有阴影动画。
    2. **不用 JS 驱动。** 没有 requestAnimationFrame 循环、没有 setInterval；连「光条
       往前走」都是 CSS 循环，JS 只在两个时刻各做一件事：拿到首帧 → 摘掉；超时 → 摘掉。
    3. **结束就真删掉。** 淡出后 `remove()`，不是 opacity:0 留在 DOM 里 —— 留着就是一个
       常驻的全屏合成层，白占显存，而且会挡住下面所有元素的命中测试。
    4. **时长全部落在三档 token 里**（120/150/180ms）。开场是「已经到位、正在停稳」，
-      所以只用 ease-out；唯一的长节拍是那条循环光条，900ms 是循环周期不是过渡。
+      所以只用 ease-out；唯一的循环节拍是那排频谱条（640ms 周期，逐根 520/760 错开），
+      那是循环而不是过渡。
 
    为什么遮罩底色用 --color-bg 而不是纯黑：黑屏会让「启动」和「加载失败」长得一样；
    用页面本身的底色，淡出时与首帧之间没有色阶跳变，看起来是"内容浮上来"而不是"遮罩撕掉"。 */
@@ -4324,34 +4219,45 @@ html.native .chan {
   to   { opacity: 1; transform: none; }
 }
 
-/* 等待条：2px 轨道 + 一段 60% 宽的亮条循环滑过。
-   为什么是「滑过」而不是「涨到 100%」：真实进度拿不到（解封装耗时不可预测），
-   假进度条走到 87% 停住是最经典的"看着像卡死"。滑过 = 只说"还在动"，不撒谎。
-
-   ⚠️ 位移终点必须是 167% 而不是 250%（实测改的）：亮条宽 60% 时，「完全滑出右缘」
-   发生在位移 = 100%/60% ≈ 167%；写 250% 就多出约三成周期**整条不可见**，
-   在 64px 这么短的轨道上看起来是"闪一下没了"，比静止更像坏了。167% 时亮条
-   左进右出首尾相接，空档长度为零。 */
-.boot-bar {
-  width: 64px;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--color-line);
-  overflow: hidden;
+/* 频谱（2026-12-14 用户从 20 个方案里选定 05）：13 根竖条按 scaleY 跳动。
+ *
+ * 换掉的是原来那条「2px 轨道 + 一段 60% 亮条循环滑过」。差别不在好看，在**话不一样**：
+ * 滑条说的是"还在动"（真实进度拿不到，只能这样不撒谎），频谱说的是"里面有声音" ——
+ * 对一个视频应用，后者是在说自己的事，而不是解释自己的状态。
+ *
+ * 尺寸按标记宽度配的：13 根 × 3px + 12 道 4px 缝 = 87px，比 64px 的标记略宽一圈，
+ * 读起来是"标记下面一层被放出来的声音"，不是两根不相干的装饰。
+ *
+ * 只动 transform（scaleY）：走合成器，不重排不重绘。高低交错靠 3n/4n 改时长、
+ * 2n/5n 给负 delay —— 负 delay 让开场第一帧就有高有低，否则所有条从同一相位起跳，
+ * 跳成一个整块（这是第一版的样子）。
+ *
+ * ⚠️ transform-origin 别写丢：默认是 center，条会往上下两头伸，看起来像"抽气"；
+ * 定在 bottom 才是"声音从底下顶上来"。 */
+.boot-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 26px;
 }
 
-.boot-bar i {
-  display: block;
-  width: 60%;
+.boot-bars i {
+  width: 3px;
   height: 100%;
   border-radius: 999px;
   background: var(--color-brand);
-  animation: bootSweep 900ms linear infinite;
+  transform-origin: bottom;
+  animation: bootBounce 640ms var(--ease-out) infinite alternate;
 }
 
-@keyframes bootSweep {
-  from { transform: translateX(-100%); }
-  to   { transform: translateX(167%); }
+.boot-bars i:nth-child(3n) { animation-duration: 520ms; }
+.boot-bars i:nth-child(4n) { animation-duration: 760ms; }
+.boot-bars i:nth-child(2n) { animation-delay: -160ms; }
+.boot-bars i:nth-child(5n) { animation-delay: -320ms; }
+
+@keyframes bootBounce {
+  from { transform: scaleY(.18); }
+  to   { transform: scaleY(1); }
 }
 
 /* 台词一行，压到最小存在感：说明"在起"，不解释细节（细节在设置里的"关于"）。
@@ -4364,6 +4270,6 @@ html.native .chan {
 
 @media (prefers-reduced-motion: reduce) {
   .boot-mark,
-  .boot-bar i { animation: none; }
+  .boot-bars i { animation: none; }
   .boot.gone { transition: none; }
 }
