@@ -14,6 +14,8 @@
 mod ai;
 mod bridge;
 #[cfg(target_os = "macos")]
+mod dock;
+#[cfg(target_os = "macos")]
 mod hotkeys;
 mod menu;
 mod mpv;
@@ -224,113 +226,42 @@ fn main() {
                     bridge::append_line(&handle, &format!("[win] {note}"));
                 }
 
-                // ---- 窗口材质（2026-12-14）----
-                //
-                // 为什么值得开：窗口本身就是透明的（mpv 画面垫在网页下面），于是除播放区
-                // 之外的每一块地方都在**直接透出桌面** —— 观感上像「窗口破了个洞」，这也正是
-                // 画中画期间那块区域必须加占位层的原因。加一层原生材质之后，这些区域变成
-                // 毛玻璃，与 mpv 画面的分界也就自然了（网页侧的配合见 css/vibrancy.css）。
-                //
-                // 三条写进代码的事实，每条都来自 crate 源码而不是猜：
-                //   ① 材质视图由 window-vibrancy 插到 contentView 的**最底层**
-                //      （`addSubview positioned:Below relativeTo:nil`），而 mpv 视图是
-                //      `below relativeTo:webview` —— 材质永远在视频之下，不会盖住画面。
-                //   ② 必须**同时**给一个液态玻璃 + 一个 VisualEffect 材质。tauri 先试
-                //      `apply_liquid_glass`，遇 `UnsupportedPlatformVersion` 才回退到后者；
-                //      只写液态玻璃的话，macOS 15 及以下什么都不显示（bundle 的
-                //      minimumSystemVersion 是 11.0，不能只照顾新系统）。
-                //   ③ `state` 对液态玻璃无效（官方字段注释写明「Ignored for Liquid Glass」），
-                //      留着完全是给 ② 的回退路径用的。
-                {
-                    // 两个枚举要从 `tauri::utils` 取，不是 `tauri::utils::config` ——
-                    // 后者只是把它们 `use` 进来自用，并没有 `pub use`，从那儿导入是 E0603。
-                    use tauri::utils::config::WindowEffectsConfig;
-                    use tauri::utils::{WindowEffect, WindowEffectState};
-                    let fx = WindowEffectsConfig {
-                        effects: vec![WindowEffect::LiquidGlassRegular, WindowEffect::Sidebar],
-                        state: Some(WindowEffectState::FollowsWindowActiveState),
-                        radius: None,
-                        color: None,
-                        // 交互高光是 macOS 27 才有的；当前系统 26.x，开了也只是被忽略
-                        interactive: false,
-                    };
-                    match win.set_effects(fx) {
-                        Ok(()) => bridge::append_line(
-                            &handle,
-                            "[win] 窗口材质已应用（LiquidGlassRegular，旧系统回退 Sidebar）",
-                        ),
-                        // 失败不算致命：界面退化成「纯透明 + 网页自绘背景」，功能一切正常。
-                        // 但必须留痕 —— 否则「材质没出现」在界面上和「本来就没开」无法区分。
-                        Err(e) => {
-                            bridge::append_line(&handle, &format!("[win] 窗口材质未生效：{e}"))
-                        }
-                    }
-                    // 上面那行 Ok 只说明 `set_effects` 没报错，**不等于材质进了窗口**：
-                    // Tauri 对回退路径 `apply_vibrancy` 的返回值直接丢弃。所以再打一行
-                    // 视图树 —— 有没有 NSGlassEffectView / NSVisualEffectView，一眼可判。
-                    // 用户报「看不到毛玻璃」时，这一行能直接分成三种情况：
-                    //   有 → 材质在，是被网页不透明背景挡住（改 CSS）
-                    //   没有 → 真没上（改调用）
-                    //   有但 frame 为 0 → 尺寸没跟上（改时机）
-                    if let Ok(ns) = win.ns_window() {
-                        let tree = crate::mpv::view::describe_view_tree(ns);
-                        bridge::append_line(&handle, &format!("[win] 视图树(刚建) {tree}"));
-                    }
-                    // 再量一次「布好局之后」。刚建那一刻 NSGlassEffectView 自己的
-                    // frame 是对的，但 AppKit 还没跑 layout —— 内部那两个
-                    // ContentHolderView / _NSCoreHostingView 此时是 0x0，玻璃画不出来。
-                    // 只量第一次就会误判成「材质坏了」，实际只是量早了。
-                    {
-                        let h2 = handle.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(std::time::Duration::from_millis(2500));
-                            // 内层闭包要拿走一份自己的句柄，否则外层 `h2` 被借出后再 move 会 E0505
-                            let h3 = h2.clone();
-                            let _ = h2.run_on_main_thread(move || {
-                                if let Some(w) = h3.get_webview_window("main") {
-                                    if let Ok(ns) = w.ns_window() {
-                                        let t = crate::mpv::view::describe_view_tree(ns);
-                                        bridge::append_line(
-                                            &h3,
-                                            &format!("[win] 视图树(2.5s) {t}"),
-                                        );
-                                    }
-                                }
-                            });
-                        });
-                    }
+                // 原生窗口材质（NSGlassEffectView / NSVisualEffectView）已移除。
+                // 用户 2026-12-14 晚反馈「毛玻璃难看，还原」：那层材质会把桌面壁纸
+                // 糊进侧栏与顶栏，浅色壁纸下读起来是一片发灰的雾。现在这两块回到
+                // 不透明的 surface 色（见 theme.css 的 html.native 一节）。
+                // 三枚红绿灯的下移与材质无关，仍是独立的一段。
 
-                    // 红绿灯下移（P2，2026-12-14）。三枚按钮由 AppKit 画在网页之上，
-                    // 默认灯心距窗口顶 14pt，而 .topbar 的搜索胶囊中心在 26pt —— 差 12。
-                    // 与 Swift 版同一个做法：挪整条 NSTitlebarView，绝对值、幂等。
-                    //
-                    // 为什么要试两次（现在 0ms + 300ms + 1200ms）：orderFront 那一刻
-                    // 标题栏还没 layout，容器高读到 0，函数会直接返回"等下一次"。
-                    // Swift 版用的是「同步试一次 + 下一个 runloop 再来一次」；
-                    // 这里没有 delegate 可挂，就用两个短延迟补上，多调无副作用。
-                    if let Ok(ns) = win.ns_window() {
-                        let note = crate::mpv::view::lower_traffic_lights(ns, 12.0);
-                        bridge::append_line(&handle, &format!("[win] {note}"));
-                    }
-                    for (tag, delay) in [("300ms", 300u64), ("1.2s", 1200u64)] {
-                        let h2 = handle.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(std::time::Duration::from_millis(delay));
-                            let h3 = h2.clone();
-                            let _ = h2.run_on_main_thread(move || {
-                                if let Some(w) = h3.get_webview_window("main") {
-                                    if let Ok(ns) = w.ns_window() {
-                                        let note =
-                                            crate::mpv::view::lower_traffic_lights(ns, 12.0);
-                                        bridge::append_line(
-                                            &h3,
-                                            &format!("[win] 红绿灯重试({tag})：{note}"),
-                                        );
-                                    }
+                // 红绿灯下移（P2，2026-12-14）。三枚按钮由 AppKit 画在网页之上，
+                // 默认灯心距窗口顶 14pt，而 .topbar 的搜索胶囊中心在 26pt —— 差 12。
+                // 与 Swift 版同一个做法：挪整条 NSTitlebarView，绝对值、幂等。
+                //
+                // 为什么要试两次（现在 0ms + 300ms + 1200ms）：orderFront 那一刻
+                // 标题栏还没 layout，容器高读到 0，函数会直接返回"等下一次"。
+                // Swift 版用的是「同步试一次 + 下一个 runloop 再来一次」；
+                // 这里没有 delegate 可挂，就用两个短延迟补上，多调无副作用。
+                if let Ok(ns) = win.ns_window() {
+                    let note = crate::mpv::view::lower_traffic_lights(ns, 12.0);
+                    bridge::append_line(&handle, &format!("[win] {note}"));
+                }
+                for (tag, delay) in [("300ms", 300u64), ("1.2s", 1200u64)] {
+                    let h2 = handle.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(delay));
+                        let h3 = h2.clone();
+                        let _ = h2.run_on_main_thread(move || {
+                            if let Some(w) = h3.get_webview_window("main") {
+                                if let Ok(ns) = w.ns_window() {
+                                    let note =
+                                        crate::mpv::view::lower_traffic_lights(ns, 12.0);
+                                    bridge::append_line(
+                                        &h3,
+                                        &format!("[win] 红绿灯重试({tag})：{note}"),
+                                    );
                                 }
-                            });
+                            }
                         });
-                    }
+                    });
                 }
             }
 
