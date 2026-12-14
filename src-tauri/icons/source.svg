@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- 开台直播 应用图标（2026-12-14 重做）
+       设计约束（三条都是硬要求，改之前先读）：
+       1. 色系必须跟界面一致 —— 界面品牌色是 --color-brand #B8400A（浅色）/ #FF8A5C（深色），
+          旧图标用了紫渐变 #37269F→#9B5CFF，与界面完全无关，这是"看着非主流"的根因。
+       2. 遵循 macOS 图标网格：1024 画布，主体 824×824 居中（四周留 100），圆角 185。
+          旧图标的圆角是 188/840 = 18.4%，比系统的 22.4% 平，摆进 Dock 会比邻居"方"。
+       3. 只用「一底色 + 一图形色」两色，形体靠轮廓不靠渐变。32px 下能认出是"一台电视"，
+          细节（信号弧）糊掉也不影响识别。 -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#C94E14"/>
+      <stop offset="52%" stop-color="#B8400A"/>
+      <stop offset="100%" stop-color="#8E2E05"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="round"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+
+  <!-- 底板 -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#plate)"/>
+  <g clip-path="url(#round)">
+    <rect x="100" y="100" width="824" height="320" fill="url(#sheen)"/>
+  </g>
+
+  <!-- 屏幕 -->
+  <rect x="212" y="300" width="600" height="372" rx="54" fill="#FFFDF8"/>
+
+  <!-- 直播信号：中心点 + 两道同心弧（国际通用 broadcast 符号，
+       比"播放三角"更能说明是"正在播出的频道"而不是点播） -->
+  <g stroke="#B8400A" stroke-width="18" stroke-linecap="round" fill="none">
+    <path d="M444.6 429.4 A88 88 0 0 0 444.6 542.6"/>
+    <path d="M579.4 429.4 A88 88 0 0 1 579.4 542.6"/>
+    <path d="M407.8 398.6 A136 136 0 0 0 407.8 573.4"/>
+    <path d="M616.2 398.6 A136 136 0 0 1 616.2 573.4"/>
+  </g>
+  <circle cx="512" cy="486" r="40" fill="#B8400A"/>
+
+  <!-- 底座：一条，比旧版的两根漂浮胶囊更明确是"电视" -->
+  <rect x="396" y="706" width="232" height="28" rx="14" fill="#FFFDF8" opacity="0.38"/>
+</svg>

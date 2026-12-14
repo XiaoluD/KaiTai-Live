@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>开台 · 一起看</title>
 <script src="./vendor/livekit-client.umd.js"></script>
+<!-- 原生桥垫片（2026-12-14）。会议窗在 Tauri 壳里是个独立 webview，而本页第 230 行
+     直接读 `window.webkit.messageHandlers.iptv` —— 那是 Swift 壳的地址，Tauri 里没有。
+     不装垫片，「离开」按钮只能走到 `window.close()`，而它在 WKWebView 里是空操作：
+     会话断了、窗还在，红叉是唯一的出路。
+     垫片自带 `hasInvoke` 判断，Swift 壳与浏览器里会立刻返回，等于空文件。 -->
+<script src="./js/00-tauri-bridge.js"></script>
 <style>
   :root{
     /* 词汇表归一（UI 审计步3b）：会议窗并入主站 KaiTai Day Glass 词汇，

@@ -144,6 +144,11 @@
     // 为什么要落盘：native 类没打上时，界面上唯一的症状是「视频被网页盖住」，
     // 而它跟解码、渲染、几何全都无关 —— 光看原生日志永远对不上号。
     // 这一行把判据固定下来：native=1 且 bodyBg 透明，才是「画面能透出来」。
+    //
+    // 为什么要等 DOM 就绪再报（2026-12-14）：本垫片现在也被 meeting.html 用，
+    // 而它挂在 <head> 里 —— 那一刻 `document.body` 还不存在，读出来是
+    // `bodyBg=no-el`。那行读数看着像"测得透明"，实际什么都没测到，比没有更糟。
+    // index.html 的脚本在 </body> 前，这条判断对它没有影响（直接就绪）。
     try {
       var bg = function (el) {
         if (!el) return 'no-el';
@@ -153,14 +158,21 @@
           return 'err';
         }
       };
-      bridgeHandler.postMessage({
-        action: 'jslog',
-        msg:
-          '[web] shell=tauri2 native=' +
-          (document.documentElement.classList.contains('native') ? 1 : 0) +
-          ' bodyBg=' + bg(document.body) +
-          ' screenBg=' + bg(document.getElementById('screen')),
-      });
+      var reportShell = function () {
+        bridgeHandler.postMessage({
+          action: 'jslog',
+          msg:
+            '[web] shell=tauri2 native=' +
+            (document.documentElement.classList.contains('native') ? 1 : 0) +
+            ' bodyBg=' + bg(document.body) +
+            ' screenBg=' + bg(document.getElementById('screen')),
+        });
+      };
+      if (document.body) {
+        reportShell();
+      } else {
+        document.addEventListener('DOMContentLoaded', reportShell, { once: true });
+      }
     } catch (_) {}
 
     // ---- 反向通道：Rust emit → 网页的全局函数 ----

@@ -3957,6 +3957,35 @@ html[data-layout=cinema] #epgBtn { display: none; }
 /* 抽屉不压控制带：底边从带子上沿起算 */
 html[data-layout=cinema] .rail { bottom: calc(var(--ub-h) + 14px); }
 
+/* ---------- 播放条避让左侧两件家具（2026-12-13 用户反馈，两次测量才对） ----------
+   用户原话：「全屏的时候，设置按钮和播放条还是会叠加在一块，你把播放条往右边挪一点，
+   不会叠一块。」影院布局的左下角实际有**两件**东西，要分开算：
+
+   ① 图标轨 `.rb-railbar`（0…64，z=12，挂在 .layout 上，**全屏也不消失**）：
+      最底下那颗 `#rb-settings` 就是"设置按钮"。全屏下 `--ub-h` 归零，
+      它的 `padding-bottom: calc((var(--ub-h) - 44px) / 2)` 算成 −22px、负数内边距被判无效
+      掉回 0，于是设置键贴到窗口最低一行。1280×840 全屏实测：
+        设置 10…54 y796…840 ／ 播放条 0…1280 y760…840 ／ pause 14…50 y792…828 —— 正面对撞。
+      **这是用户报的那一叠。** 所以影院下播放条**一律**从 64 起（pause 落到 78）。
+      第一版只写了下面 ② 那条、还在 fs-mode 里把让位撤回成 0，全屏照旧撞 —— 教训是
+      "让位对象"得先数清楚有几件，别只看见最显眼的那件大卡片。
+
+   ② 浮动侧栏卡片 `.rail`（left:72 + width:clamp(260, --rail-w, 392)，底边 bottom:calc(--ub-h + 14px)）：
+      面板展开时卡片右缘 372、底边还比播放条上沿低 66px，卡片页脚那排（一起看 / 设置）
+      会落在播放条矩形里，反过来播放条的 pause/retry/vol 也躲在卡片下面。
+      加 z-index 救不了（rail=8 > playbar=6，往上抬只是换谁压谁）。所以展开时再让到卡片右缘。
+
+   让位只挪**盒子左边界**，不挪内容：
+     · 只加 padding-left 不够（实测 `#settingsBtn` 仍落在 `#playbar` 矩形里）——
+       按钮让开了，scrim 照样铺到卡片下面，"压在播放条上"只是换了个主体；
+     · 对齐右缘、不留 14px 缝：留缝会露出 14×80px 没被压暗的亮画面竖条，比叠着更显眼。
+   让位量跟着 `--rail-w` 走（拖动 rail-resizer 拉宽侧栏时播放条同步让）。
+   fs-mode 下卡片是 display:none，只保留 ① 的 64px。 */
+html[data-layout=cinema] .playbar { left: 64px; }
+html[data-layout=cinema] body:not(.fs-mode):not(.rail-collapsed) .playbar {
+  left: calc(72px + clamp(260px, var(--rail-w), 392px));
+}
+
 } /* @media (min-width:961px) */
 
 /* ---------- 设置面板里「主题」三档的可用态 ----------
@@ -3981,3 +4010,146 @@ html[data-layout=cinema] .rail { bottom: calc(var(--ub-h) + 14px); }
    直接给 .row 设 hidden 是不生效的（设置面板里「明暗」整行在毛玻璃/影院下要隐藏）。
    一条独立规则，不依赖任何布局属性。 */
 .row[hidden] { display: none; }
+
+
+/* ============================================================
+ * 画面内叠加层 + 窗口材质透出（2026-12-14 并入）
+ *
+ * 这两组规则原先是 `web/css/overlay.css` 与 `web/css/vibrancy.css` 两个独立
+ * <link>，理由是「b-theme.css 是构建产物，手改会被覆盖」。理由成立，但做法违反
+ * 了本仓库的一条硬约束（`tools/test/theme-wiring.test.js` 在守它）：
+ * **全站只许一份 CSS**。第二份 <link> 一旦存在，就又回到「两份无层样式靠先后
+ * 顺序压」那套 —— 那是最难查的一类回归（某个面只在某种情况下不听话）。
+ *
+ * 正确解法就是这里：写进**主题源**（本文件），由 `npm run build:theme` 产出
+ * b-theme.css。既不手改产物，也不多一份样式。
+ *
+ * 叠加层为什么可以用纯 DOM（抄自原 overlay.css）：
+ *   mpv 的画面视图垫在 webview **下层**、网页透明，所以浮在画面上的东西一个
+ *   绝对定位元素就够 —— 原版要 NSImageView + 每帧 layout。代价是这些层只覆盖
+ *   网页区域：画中画把视图搬走后它们仍在主窗口，必须由 JS 收起（`.pip-on`）。
+ */
+
+/* ---------- 频道台标 ---------- */
+/* 位置与尺寸对齐 Swift 版 layoutLogo()：右上角、宽度取画面 14%、边距 2%/3%、0.85 不透明。
+ * max-height 是必需的：竖长条台标（少数地方台是方图）按 14% 宽会高得离谱往下垂。 */
+.chan-logo {
+  position: absolute;
+  top: 3%;
+  right: 2%;
+  max-width: 14%;
+  max-height: 14%;
+  opacity: 0.85;
+  pointer-events: none;   /* 台标不接点击：点它应该落到「显示控制条」上 */
+  user-select: none;
+  -webkit-user-drag: none;
+  z-index: 4;             /* 低于 .screen-chip(5) 与控制条，高于画面 */
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));  /* 浅色画面上白台标才看得见 */
+}
+.chan-logo[hidden] { display: none; }
+
+/* 台标在位时把频道名角标下移一行，否则两者在右上角叠字。
+ * 17% 是「3% 顶边 + 台标高度上限 14%」的估算值：chip 是浮层，差几像素无感，
+ * 但必须用百分比 —— 硬编码 px 在全屏 / 小窗口两种尺寸下必有一头是错的。 */
+#screen.has-logo .screen-chip { top: 17%; }
+
+/* ---------- 静音角标 ---------- */
+/* 放在右下角控制条上方一点：静音是「我不知道为什么没声音」时最需要立刻看到的信息，
+ * 而控制条会自动隐藏，藏进去等于没有。 */
+.mute-badge {
+  position: absolute;
+  right: 3%;
+  bottom: 14%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 8px;
+  border-radius: var(--radius-btn, 8px);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  pointer-events: none;
+  z-index: 4;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.mute-badge[hidden] { display: none; }
+.mute-badge svg { width: 15px; height: 15px; display: block; flex: none; }
+
+/* ---------- 画中画 ---------- */
+/* 台标贴在原生视图上，人眼上等同于贴在画面上；但原生侧搬视图时它不会跟走
+ * （它是 webview 里的 DOM，不是视图树的子节点）。画面已经走了，这里必须一起消失。 */
+#screen.pip-on .chan-logo,
+#screen.pip-on .mute-badge { display: none; }
+
+/* 画面被搬进小窗之后，主窗口这块区域是**空的**（不是黑屏，是没有任何内容）。
+ * 不解释的话用户第一反应是"播放挂了"。这条提示是画中画期间这块区域的唯一内容。 */
+.pip-notice {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 3;
+  color: #fff;
+  /* 固定深色、不跟主题走，两个理由：
+   * 1. 这块区域在画中画期间是**空的** —— mpv 视图被搬走了，窗口又是透明的，
+   *    不遮住就会直接透出桌面（看起来像窗口破了个洞）。提示层必须不透明。
+   * 2. 视频区域的底色本来就是恒定深色（原版 layer 兜底也是纯黑），
+   *    跟随 light 主题变白反而跳。 */
+  background: #0c0e12;
+}
+.pip-notice[hidden] { display: none; }
+
+.pip-notice .pn-ico {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+}
+.pip-notice .pn-ico svg { width: 24px; height: 24px; display: block; }
+.pip-notice .pn-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+.pip-notice .pn-sub {
+  font-size: 12px;
+  opacity: 0.62;
+  line-height: 1.5;
+}
+
+
+/* ---------- 窗口材质透出（Tauri 原生壳专用） ----------
+ *
+ * 背景：原生侧给主窗口开了 NSVisualEffectView / NSGlassEffectView 材质，它被
+ * window-vibrancy 插在 contentView 的**最底层** —— 所以 mpv 画面照旧盖在它上面，
+ * 只有「网页不再画东西」的区域能看见材质。而侧栏/顶栏画的是不透明
+ * --color-surface，材质就被整个挡住，等于开了一层毛玻璃却没人看得见。
+ * 这两条规则只做一件事：把那两块降成半透明。
+ *
+ * 三条刻意的取舍：
+ *   1. **只覆盖 .rail 与 .topbar**，不动 --color-surface 本身。那个变量还被卡片、
+ *      抽屉、列表用着，全局降透明度会让正文叠在毛玻璃上、对比度不可控。
+ *   2. 两块必须一起改。设计上它们「同色系连成一整块」（见本文件 .rail/.topbar 那一节），
+ *      只改一块会在左上角留一条深浅不一的 L 形接缝。
+ *   3. 保留 78% 而不是全透明。材质是**系统级**的（跟随窗口外观），而主题是用户手选的
+ *      light / dark —— 两者可能不一致。留七成不透明，色相始终以主题为准，
+ *      材质只做质感，不接管颜色。
+ *
+ * 为什么用 color-mix 而不是 rgba：--color-surface 在两个主题里是不同值，
+ * 写死 rgba 就得抄两遍色值，将来调色必然漏一处。color-mix 直接吃变量。
+ * （color-mix 需 Safari 16.2 / macOS 13.1+；更旧的系统会忽略这一行 ——
+ *   退化成现在的不透明侧栏，不是坏样式。） */
+
+html.native .rail,
+html.native .topbar {
+  background: color-mix(in srgb, var(--color-surface) 78%, transparent);
+}

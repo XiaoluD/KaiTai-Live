@@ -164,8 +164,12 @@ pub fn bridge(
             Ok(json!({ "ok": true }))
         }
 
-        // [ ] 一起看会议窗：Swift 里是 400 行的独立 NSWindow + WebRTC。
-        "watch-win" => Err("一起看会议窗未迁移（见 docs/tauri2-migration.md）".into()),
+        // [✓] 一起看会议窗（2026-12-14）。
+        // 与画中画**不是**同一套：会议窗不搬 mpv 视图（画面由 meeting.html 里的
+        // LiveKit 自己画），所以没有 `reattach_view`、也不需要 `PIP_EXITING` 那种标记。
+        // 它只是一扇加载 `meeting.html` 的普通窗口 —— 差别全在「怎么摆、怎么关、
+        // 位置记不记」，见 `watch_win` 那一节的三条注释。
+        "watch-win" => watch_win(&app, &msg),
 
         // ---------------- 录制 ----------------
         "rec-list" => Ok(recording::list_json()),
@@ -623,6 +627,159 @@ fn pip_set(app: &AppHandle, player: &Arc<Player>, on: bool) -> Result<(), String
 #[cfg(not(target_os = "macos"))]
 fn pip_set(_app: &AppHandle, _player: &Arc<Player>, _on: bool) -> Result<(), String> {
     Err("画中画仅 macOS 内嵌版支持".into())
+}
+
+// ---------------- 一起看 · 会议窗 ----------------
+
+/// 会议窗 label。与 `pip` 并列，互不干扰。
+const WATCH_LABEL: &str = "watch";
+
+/// 会议窗几何在 `prefs` 里的键。整块存一个对象而不是拆四个键：
+/// 少写三行，而且读的时候要么四样齐全、要么当没存过 —— 半份几何没法用。
+const WATCH_RECT_KEY: &str = "watchWinRect";
+
+/// 一起看会议窗：`{action:"watch-win", op:"open", url}` / `{op:"close"}`。
+///
+/// 为什么值得单独成函数而不是塞进 match 里：open 要做五件事（判重、建窗、
+/// 恢复几何、校验可见、落日志），塞在 900 行的 match 臂里没人看得出它做了什么。
+fn watch_win(app: &AppHandle, msg: &Value) -> Result<Value, String> {
+    let op = {
+        let v = s(msg, "op");
+        if v.is_empty() {
+            // Swift 版 `body["op"] as? String ?? "open"` —— 缺省即 open
+            "open".to_string()
+        } else {
+            v
+        }
+    };
+    match op.as_str() {
+        "close" => watch_win_close(app),
+        "open" => {
+            let raw = s(msg, "url");
+            if raw.is_empty() {
+                return Err("watch-win open 缺 url".into());
+            }
+            watch_win_open(app, &raw)
+        }
+        other => Err(format!("unknown watch-win op: {other}")),
+    }
+}
+
+fn watch_win_open(app: &AppHandle, raw: &str) -> Result<Value, String> {
+    let url: tauri::Url = raw
+        .parse()
+        .map_err(|e| format!("会议窗地址解析失败: {e}"))?;
+
+    // 已经有窗：换地址 + 拉到台前，**不新建第二个**。
+    //
+    // 「复用」不是省事，是必须：每个会议窗都是一个独立的 LiveKit 客户端，而
+    // participant identity 是服务端按 token 认的 —— 两个窗 = 两个同名参与者，
+    // 房间里会看到「自己」并且互相踢轨道；`/api/meeting` 的心跳也变成两份，
+    // 主程序轮询到的存活时间就永远不归零，关掉其中一个也回接不了。
+    if let Some(w) = app.get_webview_window(WATCH_LABEL) {
+        w.navigate(url)
+            .map_err(|e| format!("会议窗换地址失败: {e}"))?;
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        append_line(app, "[watch] 会议窗已存在，只换地址并拉到台前");
+        return Ok(json!({ "ok": true, "reused": true }));
+    }
+
+    // 尺寸照 Swift 版：1280×800 起，最小 960×600。会议窗要放下「共享画面 + 成员条
+    // + 聊天列」，比主窗口矮一档就挤成一团（`meeting.html` 的 main 是 flex 三栏）。
+    let mut b = tauri::WebviewWindowBuilder::new(
+        app,
+        WATCH_LABEL,
+        tauri::WebviewUrl::External(url),
+    )
+    .title("开台 · 一起看")
+    .inner_size(1280.0, 800.0)
+    .min_inner_size(960.0, 600.0);
+
+    // 没存过几何就让系统居中；存过则先按原样摆（下面再校验是否落在可见屏内）。
+    // 注意 `center()` 只能在 build 之前给 —— build 之后要居中也行，但那时窗口已
+    // 闪一下在默认位置，观感是「开窗时跳了一下」。
+    let saved = saved_watch_rect(app);
+    if saved.is_none() {
+        b = b.center();
+    }
+    let win = b.build().map_err(|e| format!("建会议窗失败: {e}"))?;
+
+    if let Some((x, y, w, h)) = saved {
+        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+        let _ = win.set_size(tauri::PhysicalSize::new(w, h));
+    }
+
+    // 存过的坐标可能落在一块已经拔掉的显示器上（Tauri 不校验，Swift 版自己校验）。
+    // 这里复用主窗口那条同一个检查：不在任何屏内就 `-center` 回来，并留一行读数。
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(ns) = win.ns_window() {
+            let note = crate::mpv::view::ensure_window_visible(ns);
+            append_line(app, &format!("[watch] {note}"));
+        }
+    }
+
+    append_line(
+        app,
+        &format!(
+            "[watch] 会议窗已打开（{}）",
+            if saved.is_some() { "沿用上次位置" } else { "居中" }
+        ),
+    );
+    Ok(json!({ "ok": true, "reused": false }))
+}
+
+fn watch_win_close(app: &AppHandle) -> Result<Value, String> {
+    match app.get_webview_window(WATCH_LABEL) {
+        Some(w) => {
+            // 关之前先存几何：`close()` 之后窗口就销毁了，`outer_position` 必然 Err。
+            watch_save_rect(app);
+            w.close().map_err(|e| format!("关会议窗失败: {e}"))?;
+            append_line(app, "[watch] 会议窗已关闭（几何已记下）");
+        }
+        // 幂等：网页「离开房间」与主窗口退出会各发一次，第二次没窗不是错误。
+        // 这里报错的话，退出流程会被一条假错误打断。
+        None => append_line(app, "[watch] 收到关闭请求，但会议窗本来就不在"),
+    }
+    Ok(json!({ "ok": true }))
+}
+
+/// 会议窗当前几何 `(x, y, w, h)`，全部**物理像素**。
+///
+/// 为什么强调物理：`outer_position` 给的是物理坐标，而 `.inner_size(1280.0, 800.0)`
+/// 那个 API 收的是逻辑点。混着存，在 Retina 上恢复出来就只有一半大小。
+fn watch_rect_of(win: &tauri::WebviewWindow) -> Option<(i32, i32, u32, u32)> {
+    let p = win.outer_position().ok()?;
+    let sz = win.inner_size().ok()?;
+    if sz.width == 0 || sz.height == 0 {
+        return None;
+    }
+    Some((p.x, p.y, sz.width, sz.height))
+}
+
+fn saved_watch_rect(app: &AppHandle) -> Option<(i32, i32, u32, u32)> {
+    let v = prefs::get(app, WATCH_RECT_KEY)?;
+    Some((
+        v.get("x")?.as_i64()? as i32,
+        v.get("y")?.as_i64()? as i32,
+        v.get("w")?.as_u64()? as u32,
+        v.get("h")?.as_u64()? as u32,
+    ))
+}
+
+/// 把会议窗几何写进 `prefs`。`main.rs` 的 CloseRequested 分支也调它（用户点红灯
+/// 那条路不经过 `watch_win_close`）。
+///
+/// 为什么必须在 Destroyed **之前**做：那一刻窗口已经没了，`outer_position()` 必然
+/// Err，存进去的只会是一份默认值 —— 表现是「位置永远记不住」，而且一行不报。
+pub fn watch_save_rect(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(WATCH_LABEL) {
+        if let Some((x, y, w, h)) = watch_rect_of(&win) {
+            prefs::set(app, WATCH_RECT_KEY, json!({ "x": x, "y": y, "w": w, "h": h }));
+        }
+    }
 }
 
 // ---------------- 外部播放器 ----------------

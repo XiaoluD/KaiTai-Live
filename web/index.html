@@ -15,12 +15,27 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="开台直播">
-<!-- 原生 App 壳探测：给 <html> 打 native 标记，样式层据此翻转 mpv/网页层级（网页透明盖在视频上） -->
+<!-- 原生 App 壳探测：给 <html> 打 native 标记，样式层据此翻转 mpv/网页层级（网页透明盖在视频上）
+     ⚠️ 这段必须留在 <head>：native 类决定 body/.screen 是不是透明，晚一步打上，
+     首帧出来时页面还是实底 —— 视频被网页盖住，观感就是「有声音没画面」。
+
+     三个探针，缺一不可：
+       1. window.webkit.messageHandlers.iptv —— Swift 版 WKWebView 注入（contentController）
+       2. window.chrome.webview            —— Windows WebView2
+       3. window.__TAURI_INTERNALS__       —— Tauri 2（2026-12-13 补）
+     第 3 条是这次「迁移过来后没画面」的真正原因：Tauri 的桥垫片
+     js/00-tauri-bridge.js 是在 <body> 末尾才加载的，等它把
+     window.webkit.messageHandlers.iptv 挂上去时，<head> 里这段探测早就跑完了，
+     native 类永远打不上 —— 页面保持不透明底色，压在下面的 mpv 视图一个字都看不见。
+     而 mpv 这边解码、渲染、上屏全都正常（日志里首帧、帧率、几何全都对），
+     音频也照常在走。所以现象是「有声音、没画面」。 -->
 <script>
 (function () {
   try {
+    var T = window.__TAURI_INTERNALS__;
     var isNative = !!((window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iptv)
-      || (window.chrome && window.chrome.webview));
+      || (window.chrome && window.chrome.webview)
+      || (T && typeof T.invoke === 'function'));
     if (isNative) document.documentElement.className += ' native';
   } catch (e) { /* 探测失败按网页端处理 */ }
 })();
@@ -162,6 +177,9 @@
 <!-- 加载顺序以此处为准，文件名的数字只是粗排序提示。
      00-core 那一组按依赖分层：core(状态/UI原语) → settings → channels → bridge → playurl → sources，
      组间单向，谁在下面谁先加载。改顺序前先看 tools/test/layers.test.js 的三条顺序断言。 -->
+<!-- Tauri 2 壳的桥垫片：只在 __TAURI_INTERNALS__ 存在时生效（浏览器/旧壳为空文件）。
+     必须排在 03-bridge.js 之前 —— 后者在加载期就把 nativeBridge 定下来了。 -->
+<script src="./js/00-tauri-bridge.js"></script>
 <script src="./js/00-config.js"></script>
 <script src="./js/00-store.js"></script>
 <script src="./js/05-bus.js"></script>
@@ -172,6 +190,7 @@
 <script src="./js/04-playurl.js"></script>
 <script src="./js/06-sources.js"></script>
 <script src="./js/10-mpv-pip.js"></script>
+<script src="./js/11-overlay.js"></script>
 <script src="./js/14-shell-mobile.js"></script>
 <script src="./js/15-menu.js"></script>
 <script src="./js/16-auth.js"></script>
