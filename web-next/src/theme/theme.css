@@ -790,9 +790,14 @@ html[data-theme='dark'] .cat-sel { color-scheme: dark; }
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .brand-logo {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius-btn);          /* 26px 下对应 iOS 圆角比例 */
+  /* 26 → 32（2026-12-14 晚，用户「底栏最左侧的应用图标大一点」）。
+     上一轮刚把外圈描边和投影去掉，图形直接落在白底上 —— 视觉重量本来就比带框时轻，
+     26px 在一条 13px 文案旁边压不住左侧。32 是这一行的上限：再大 `.foot-row`
+     就要挤占 `#count` 的宽度（那一行 "显示 40 / 591 个频道" 本来就在走省略号），
+     而且 `.rail-foot` 每高 6px，`.chans` 就矮 6px，直接少半张频道卡。 */
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-btn);          /* 走档位，不写裸 px（tokens.lint 会拦） */
   flex: 0 0 auto;
   display: block;
   /* 2026-12-14 四改：原来这里有一圈 `0 0 0 1px rgba(0,0,0,.08)` + --shadow-card。
@@ -3587,39 +3592,23 @@ html[data-skin=indigo][data-theme=dark] {
 html[data-layout=cinema] .topbar,
 html[data-layout=cinema] .layout { margin-left: 0; }
 
-/* 顶栏降到 52px：原生 DragStripView 就是覆盖顶部 52px，
-   把它挪成 56px 会让最下面 4px 落在拖拽命中区之外，看着能拖、其实拖不动。
-   渐隐只做到 52px 内，再往下只留很淡一层：顶栏下面就是画面，
-   压得太长等于给视频盖一条黑纱，16:10 的窗口里正好把整条黑边吃掉。
-   ::after 是伪元素，不进 children，topbar.js「只有一个子节点」的断言不受影响。 */
-html[data-layout=cinema] .topbar {
-  position: absolute;
-  left: 64px;
-  right: 0;
-  top: 0;
-  height: 52px;
-  z-index: 9;
-  background: linear-gradient(180deg, var(--kt-shadow-2), transparent);
-  border-bottom: 0;
-}
-html[data-layout=cinema] .topbar::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: 30px;
-  pointer-events: none;
-  background: linear-gradient(180deg, var(--kt-shadow-1), transparent);
-}
-/* 顶栏从 x=0 起时，macOS 的窗口红绿灯正好压住 brand —— 现有规则只在
-   侧栏收起时补了 84px，影院是「侧栏不占位」的另一种形态，同样要补。
-   原生端把 left 退回 0（只在里面补内边距），是为了让顶栏的渐隐从窗口左沿
-   开始 —— 否则图标轨（64）到顶栏（84）之间会露出一条 20px 宽的原始画面。 */
-html[data-layout=cinema] body.mac .topbar { left: 0; padding-left: 84px; }
-html[data-layout=cinema] .topbar .brand { opacity: .55; transition: opacity var(--dur-base) var(--ease-out); }
-html[data-layout=cinema] .topbar:hover .brand { opacity: 1; }
-html[data-layout=cinema] .topbar .iconbtn { color: var(--kt-on-dark); }
+/* ---------- 顶栏：影院布局下整个隐藏（2026-12-14 晚） ----------
+ * 用户：「另外影院模式上边栏要不隐藏掉吧。」
+ *
+ * 能直接隐藏的前提（三条都查过，缺一条就会删出死路）：
+ *   1. 影院顶栏里**只剩一个控件** `#railExpand`（侧栏收起时的回程键）。
+ *      十三改把「一起看」搬进侧栏页脚、节目指南并进 .qbtn[data-guide] 之后，
+ *      中间到右边整片是空的（见 Topbar.vue 的注释）。
+ *   2. 那颗回程键有等价物：图标轨（js/19-railbar.js）第一颗「频道列表」走
+ *      `clickEl('#railToggle')`。收起态 `.rail` 是 opacity/visibility 隐藏，
+ *      元素仍在、`.click()` 照样派发 —— 这套转发本来就是这么设计的。
+ *   3. 拖窗口不靠顶栏：原生 DragStripView 常驻覆盖顶部 52px。
+ *
+ * 于是原来那一整套「顶栏做成压在画面上的渐隐浮层」的规则（absolute + 渐变 +
+ * ::after 延伸 30px + hover 提亮 brand + mac 补 84px 内边距）全部失去意义，
+ * 一起删掉。留着它们只会让人以为顶栏还在、只是看不见。
+ */
+html[data-layout=cinema] .topbar { display: none; }
 
 /* ---------- 左侧 64px 图标轨 ----------
    原型 .skin-cinema .side（64 宽、整高、右侧渐隐到透明）+ .railbar 里的
@@ -3728,16 +3717,22 @@ html[data-layout=cinema] .rail {
   border: 1px solid var(--kt-veil-7);
   padding-top: 8px;
   z-index: 8;
-  background:
-    linear-gradient(178deg, var(--kt-veil-4), var(--kt-veil-1) 58%, var(--kt-veil-2)),
-    linear-gradient(180deg, var(--kt-glass), var(--kt-glass-2));
-  background:
-    linear-gradient(178deg, var(--kt-veil-4), var(--kt-veil-1) 58%, var(--kt-veil-2)),
-    linear-gradient(180deg,
-      color-mix(in srgb, var(--color-bg) 92%, transparent),
-      color-mix(in srgb, var(--color-bg) 96%, transparent));
-  -webkit-backdrop-filter: blur(26px) saturate(1.4);
-  backdrop-filter: blur(26px) saturate(1.4);
+  /* ---------- 去玻璃（2026-12-14 晚，用户「影院布局下侧栏去玻璃」） ----------
+   * 原来是两层：linear-gradient(veil…) + color-mix(--color-bg 92% / 96%, transparent)，
+   * 再叠 `backdrop-filter: blur(26px) saturate(1.4)`。两个问题：
+   *
+   * 1. **观感**：底色只有 92–96% 不透明，剩下那 4–8% 让视频从侧栏里透出来。
+   *    压在 25fps 的直播画面上，读起来就是一块脏玻璃 —— 而且边角上还在动。
+   * 2. **成本**：`backdrop-filter` 会让 WebKit 每帧对侧栏这块区域做一次离屏重绘
+   *    + 采样。影院布局下侧栏是**压在原生视频层上**的，窗口放大时这块面积跟着变大、
+   *    每帧成本线性上升；缩小时反过来。这正是 12-14 那轮「缩放不跟手」里
+   *    **放大比缩小差**的那半个原因（另一半是几何同步，已由 autoresizing + 内缩量解决）。
+   *
+   * 现在是纯 `--color-bg` 不透明面 + 无滤镜。边框和投影都留着 ——
+   * 它仍然是一张浮在画面上的卡，只是不再是玻璃做的。 */
+  background: var(--color-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: 0 34px 90px -32px var(--kt-shadow-deep), inset 0 1px 0 var(--kt-veil-5);
   /* 展开方向不过渡 visibility：离散属性会把它压到 50% 才翻转，抽屉先「隐形 60ms」
      再出现，紧接着那次 focus() 就打在隐藏元素上、静默失败（搜索键点开不聚焦）。
