@@ -138,6 +138,32 @@ pub fn bridge(
             Ok(json!({ "ok": true, "fs": on }))
         }
 
+        // ---------------- Dock 图标跟明暗主题 ----------------
+        // 用户 2026-12-14 夜要求：切到暗色主题时 Dock 图标也变暗色版
+        // （亮 = A12 加粗圆点，暗 = A11）。
+        //
+        // 为什么不用 `Window::set_icon`：Tauri 2 里它只对 Windows / Linux 生效，
+        // macOS 的 Dock 图标是 NSApplication 的属性，只能走 objc（见 dock.rs）。
+        //
+        // ⚠️ 必须 run_on_main_thread。Tauri 命令跑在异步运行时的线程上，
+        // 在那里直接碰 AppKit 是未定义行为 —— 可能静默不生效，也可能崩在
+        // objc_msgSend 里，而且崩的位置离这里很远，极难定位。
+        // 所以这里只做「把闭包扔回主线程」，不等结果：图标晚一帧出现没人看得出来，
+        // 但为它阻塞命令线程会拖慢主题切换。
+        "theme" => {
+            let dark = b(&msg, "dark");
+            #[cfg(target_os = "macos")]
+            {
+                // 闭包只捕获 dark（bool 是 Copy，天然 'static），不需要把 app 带进去。
+                let _ = app.run_on_main_thread(move || crate::dock::apply(dark));
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = dark;
+            }
+            Ok(json!({ "ok": true, "dark": dark }))
+        }
+
         // [~] 设置快照。Swift 存一份给菜单勾选；这里同样落内存 + 刷新菜单。
         "uistate" => {
             *state.ui_state.lock().unwrap() = msg.clone();
