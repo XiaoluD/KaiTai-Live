@@ -95,8 +95,9 @@ final class MpvPlayerView: NSView {
         layer?.magnificationFilter = .linear
         layer?.minificationFilter = .linear
         layer?.isOpaque = true
-        // 和网页里 .screen 的圆角对齐，否则四角会露出直角
-        layer?.cornerRadius = 12
+        // 直角，与网页 .screen 一致（网页侧 12-09 沉浸化时已把圆角归 0，原生这层
+        // 留着 12pt 就成了"画面四角被削掉一块"—— 用户 12-14 的反馈正是这个）。
+        layer?.cornerRadius = 0
         layer?.masksToBounds = true
         addSubview(logoView)
         setupMPV()

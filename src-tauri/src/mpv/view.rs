@@ -510,8 +510,17 @@ impl MpvView {
                 let black = CGColorCreateGenericRGB(0.0, 0.0, 0.0, 1.0);
                 msg_obj(layer, "setBackgroundColor:", black);
                 CGColorRelease(black);
-                // 与网页 .screen 的圆角对齐，否则四角露直角
-                msg_f64(layer, "setCornerRadius:", 12.0);
+                // 直角（2026-12-14 用户反馈「播放器边角还是圆角，有点突兀」）。
+                //
+                // 这行原本是 `setCornerRadius: 12`，注释写的是「与网页 .screen 的圆角对齐」——
+                // 那个前提早就没了：网页侧在 12-09 的沉浸化改造里把 .screen 的
+                // border-radius 改成了 0（去圆角去投影，画面贴边全幅），只剩原生这一层还留着
+                // 12pt。于是屏幕上看到的是「画面四角被削掉一块」，而它周围既不是同一层的
+                // 圆角卡片、也不是窗口圆角 —— 就是一处没人对齐的残留。
+                //
+                // 保留 masksToBounds：它和圆角无关，作用是别让图层内容画到自己框外面
+                // （画面比框大时 resizeAspect 已经留边，这层是最后一道保险）。
+                msg_f64(layer, "setCornerRadius:", 0.0);
                 msg_bool(layer, "setMasksToBounds:", true);
                 // 画面比例：**不能用 resize**。
                 //
