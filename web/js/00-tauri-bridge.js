@@ -158,6 +158,35 @@
           return 'err';
         }
       };
+      // «谁在挡玻璃»（2026-12-14）。
+      //
+      // 起因：用户报「看不到窗口的毛玻璃」。原生侧的视图树已经证明
+      // NSGlassEffectView 确实在 contentView 最底层（见 mpv/view.rs 的
+      // describe_view_tree），位置也对 —— 材质没丢、没被 webview 盖反。
+      // 那剩下的可能全在这一侧：某个元素用不透明背景把 webview 自己填满了，
+      // 玻璃在它下面，自然白做。
+      //
+      // elementsFromPoint 给的是「从这个点往外穿」的元素栈（最上层在前），
+      // 逐层报背景色 —— 哪一层不透明、哪一层是 transparent，一行看完。
+      // 取三个点是因为玻璃**只该出现在侧栏和顶栏**：rail 里那块画面区
+      // 被 mpv 的原生视图完全覆盖，本来就不该有玻璃，用它当对照。
+      var stackAt = function (x, y) {
+        try {
+          var els = document.elementsFromPoint(x, y) || [];
+          return els
+            .slice(0, 4)
+            .map(function (el) {
+              var cls = typeof el.className === 'string' ? el.className.trim() : '';
+              var tag = el.tagName.toLowerCase();
+              if (el.id) tag += '#' + el.id;
+              if (cls) tag += '.' + cls.split(/\s+/).join('.');
+              return tag + '{' + bg(el) + '}';
+            })
+            .join(' < ');
+        } catch (_) {
+          return 'err';
+        }
+      };
       var reportShell = function () {
         bridgeHandler.postMessage({
           action: 'jslog',
@@ -167,6 +196,25 @@
             ' bodyBg=' + bg(document.body) +
             ' screenBg=' + bg(document.getElementById('screen')),
         });
+        // 侧栏中部 (40,300)、顶栏 (600,24)、画面区 (900,400)。
+        // 延迟一帧再读：DOMContentLoaded 时样式表可能还在解析，读到的是 UA 默认值。
+        var probe = function () {
+          bridgeHandler.postMessage({
+            action: 'jslog',
+            msg:
+              '[glass] rail=' + stackAt(40, 300) +
+              '\n[glass] topbar=' + stackAt(600, 24) +
+              '\n[glass] stage=' + stackAt(900, 400) +
+              '\n[glass] htmlBg=' + bg(document.documentElement),
+          });
+        };
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(function () {
+            setTimeout(probe, 400);
+          });
+        } else {
+          setTimeout(probe, 400);
+        }
       };
       if (document.body) {
         reportShell();

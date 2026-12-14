@@ -51,6 +51,21 @@
 </head>
 <body>
 
+<!-- 启动动画（2026-12-14）。样式在 web-next/src/theme/theme.css 末尾的「启动动画」一节，
+     摘除逻辑在 js/99-boot.js 末尾 —— 这里只留结构。
+     为什么放在 <body> 第一个节点：解析到这里立刻就有东西可画，早于下面所有工具栏的构建；
+     放末尾的话遮罩自己要先等页面建完才出现，等于没遮住空窗期。 -->
+<div class="boot" id="boot" aria-hidden="true">
+  <svg class="boot-mark" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+    <rect x="4.5" y="9" width="39" height="25" rx="5" stroke="currentColor" stroke-width="1.8"/>
+    <path d="M18.6 39.6h10.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity=".45"/>
+    <path d="M20.2 17.4a8 8 0 0 0 0 13.2M27.8 17.4a8 8 0 0 1 0 13.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    <circle cx="24" cy="24" r="2.4" fill="currentColor"/>
+  </svg>
+  <div class="boot-bar"><i></i></div>
+  <div class="boot-note">正在开台</div>
+</div>
+
 <!-- 应用自更新的进度条（2026-12-13 十八改）：2px，fixed 贴在顶栏下沿，只在下载/解压期间显示。
      刻意**不放进 <header class="topbar">**：topbar.js 断言顶栏只有一个子节点（.brand），
      而原生 DragStripView 覆盖顶部 52px，多一个子节点就要重新算命中区、多一处「点了没反应」。

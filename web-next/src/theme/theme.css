@@ -28,6 +28,15 @@
   /* 侧栏宽度（2026-12-12 四改）：**唯一**的宽度源，侧栏 / 顶栏左让位 / 舞台左让位都读它。
      拖拽时 Sidebar.vue 往 documentElement 写内联值（内联压过这里的默认与媒体查询）。 */
   --rail-w: 300px;
+  /* 窗口材质（macOS 原生毛玻璃）上面那层罩子的不透明度，只有原生壳读它。
+     唯一消费点在本文件末尾的 `html.native .rail / .topbar`，改这一个数就能整体调浓淡。
+     55% = 材质占 45% 权重。为什么不是更淡：侧栏文字要压在壁纸上，再淡一半以上
+     在浅色主题 + 深色壁纸的组合里会掉到 AA 以下（--color-ink #1d1d1f 在白底 16:1，
+     压一层 55% 的罩子仍有 ~10:1，同深色壁纸混色后还能保住 7:1 上下）。
+     深色主题另给 68%，见下方深色块（刻意不把选择器原文写在这里：
+     tools/test/theme-wiring.test.js 用「首个出现位置 + 其后第一个花括号」定位深色块，
+     注释里出现原文会把它的块切到别处去 —— 这是踩过的坑）。 */
+  --glass-coat: 55%;
   --color-ink: #1d1d1f;
   /* P6：层级色重新分层。改前 ink-2 #6e6e73 与 ink-3 #737378 只差 3 个灰阶（肉眼无分层），
      且两个都在侧栏底 #eeeff2 上不过 AA：ink-3 4.10:1、ink-2 4.41:1（需 4.5）。
@@ -67,6 +76,12 @@
   --color-ink-inv: #ffffff;
   --color-on-danger: #ffffff;
   --color-bg-deep: #000000;
+  /* 压在**画面/视频**上的文字与底色（静音角标、画中画提示、控制条 scrim）。
+     这两个刻意**不跟主题走**，只在 @theme 定一次、任何主题块都不覆盖 ——
+     它们底下的东西是视频，视频永远是深色：主题切成 light 就把角标文字改成深色，
+     等于白字变黑字压在夜景镜头上。色值原样搬自 overlay.css，没有目视调整。 */
+  --color-on-media: #ffffff;
+  --color-media-backdrop: #0c0e12;
   /* 「正在播」格子的浅色渐变两端。A 版把这两个值直接写死在 .eg-block.now 里，
      深色块另给了 rgba 版本，所以这里只补浅色、深色不覆盖。 */
   --color-danger-weak-from: #fff1f1;
@@ -4064,9 +4079,9 @@ html[data-layout=cinema] body:not(.fs-mode):not(.rail-collapsed) .playbar {
   align-items: center;
   gap: 6px;
   padding: 5px 10px 5px 8px;
-  border-radius: var(--radius-btn, 8px);
+  border-radius: var(--radius-btn);
   background: rgba(0, 0, 0, 0.55);
-  color: #fff;
+  color: var(--color-on-media);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.2px;
@@ -4096,13 +4111,13 @@ html[data-layout=cinema] body:not(.fs-mode):not(.rail-collapsed) .playbar {
   text-align: center;
   pointer-events: none;
   z-index: 3;
-  color: #fff;
+  color: var(--color-on-media);
   /* 固定深色、不跟主题走，两个理由：
    * 1. 这块区域在画中画期间是**空的** —— mpv 视图被搬走了，窗口又是透明的，
    *    不遮住就会直接透出桌面（看起来像窗口破了个洞）。提示层必须不透明。
    * 2. 视频区域的底色本来就是恒定深色（原版 layer 兜底也是纯黑），
    *    跟随 light 主题变白反而跳。 */
-  background: #0c0e12;
+  background: var(--color-media-backdrop);
 }
 .pip-notice[hidden] { display: none; }
 
@@ -4140,9 +4155,19 @@ html[data-layout=cinema] body:not(.fs-mode):not(.rail-collapsed) .playbar {
  *      抽屉、列表用着，全局降透明度会让正文叠在毛玻璃上、对比度不可控。
  *   2. 两块必须一起改。设计上它们「同色系连成一整块」（见本文件 .rail/.topbar 那一节），
  *      只改一块会在左上角留一条深浅不一的 L 形接缝。
- *   3. 保留 78% 而不是全透明。材质是**系统级**的（跟随窗口外观），而主题是用户手选的
- *      light / dark —— 两者可能不一致。留七成不透明，色相始终以主题为准，
- *      材质只做质感，不接管颜色。
+ *   3. 留一层罩子而不是全透明。材质是**系统级**的（跟随窗口外观），而主题是用户手选的
+ *      light / dark —— 两者可能不一致。留一层，色相以主题为准，材质只做质感。
+ *
+ * ⚠️ 罩子原来写的 78%，是**错的**，2026-12-14 用户报「看不到毛玻璃」后改掉：
+ *    78% 意味着材质只占 22% 的权重，再叠上侧栏里那排 **100% 不透明**的频道卡片
+ *    （.chan 的 background 是 var(--color-surface)，见上方 .chan 一节），
+ *    实际能透出材质的像素不到一成 —— 那不是「玻璃很淡」，那是「玻璃被涂死了」。
+ *    现在改成 55%（浅色）/ 68%（深色）：交替权重翻倍，同时暗色主题多留一点罩子，
+ *    因为浅色文字压在深色壁纸上比反过来难读。
+ *
+ *    判据别再用「set_effects 返回 Ok」—— 那只能证明没报错。真正的读数有两处：
+ *      · 原生侧 `[win] 视图树` 里有没有 NSGlassEffectView（mpv/view.rs）
+ *      · 网页侧 `[glass] rail=...` 里 .rail 的 alpha 是多少（00-tauri-bridge.js）
  *
  * 为什么用 color-mix 而不是 rgba：--color-surface 在两个主题里是不同值，
  * 写死 rgba 就得抄两遍色值，将来调色必然漏一处。color-mix 直接吃变量。
@@ -4151,5 +4176,137 @@ html[data-layout=cinema] body:not(.fs-mode):not(.rail-collapsed) .playbar {
 
 html.native .rail,
 html.native .topbar {
-  background: color-mix(in srgb, var(--color-surface) 78%, transparent);
+  background: color-mix(in srgb, var(--color-surface) var(--glass-coat), transparent);
+}
+
+/* 深色主题下罩子加厚到 68%：深色面板配浅色字，底下的壁纸越亮、字越糊；浅色主题反过来
+ * （深字压亮底）容错更高，所以两边给的不是同一个数。
+ *
+ * ⚠️ 这条**不能**写进上方那个深色 token 块：tools/test/theme-wiring.test.js 守着一条纪律
+ * 「深色块只换颜色」—— 圆角/字号/间距/层级/时长与主题无关，写进去等于有两份值。
+ * --glass-coat 是设计常量不是颜色，所以它的深色值只能落在原生壳这一层。
+ * 选择器写成 .native 限定，是因为只有原生壳消费它，网页版没有材质可透。 */
+html.native[data-theme='dark'] {
+  --glass-coat: 68%;
+}
+
+/* 侧栏那排频道卡片也得让开。
+ *
+ * 它们原来是 100% 不透明的 --color-surface 加一层投影 —— 单看没问题，但在玻璃侧栏里
+ * 就是一块块「贴纸」：卡片自己的颜色和底下的玻璃各说各话，侧栏看上去仍然是不透明面板，
+ * 只是缝隙里漏一丝玻璃。
+ *
+ * 降到 68% 而不是透明：卡片和侧栏底之间还留着 --shadow-card 的投影，全透明会让投影
+ * 悬在半空、卡片边界消失。0.68 这个数只保证「卡片仍是可辨认的一块」，不承诺更多。
+ * 只在原生壳生效 —— 网页版没有材质，降透明度等于白降对比度。 */
+html.native .chan {
+  background: color-mix(in srgb, var(--color-surface) 68%, transparent);
+}
+
+
+/* ============================================================
+   启动动画（2026-12-14）
+   ============================================================
+
+   要解决的不是「好看」，是**开局那 1–3 秒没人解释的空白**：进程起来 → 静态服务就绪 →
+   网页解析 → 第一个源的地址算出来 → mpv 建视图 → 解封装 → 首帧上屏。这段链路上每一步
+   都是几百毫秒，加起来常见 1.2–2.4 秒，期间窗口里是一块纯色 —— 分不清「在加载」和
+   「卡死了」。Tauri 壳比 Swift 壳多两跳（静态服务 + wry 建视图），这段空窗更长，所以
+   这个动画先在 Tauri 壳上补。
+
+   三条约束（用户的验收口径：简约精致、资源占用低）落实成四条实现纪律：
+
+   1. **只动 transform 与 opacity。** 这两个属性走合成器，不触发 layout / paint；
+      动 width、top、box-shadow、filter 都会让主线程每帧重排或重绘。整个动画期间
+      合成图层只有两层（遮罩 + 那条滑动的光），没有 blur、没有阴影动画。
+   2. **不用 JS 驱动。** 没有 requestAnimationFrame 循环、没有 setInterval；连「光条
+      往前走」都是 CSS 循环，JS 只在两个时刻各做一件事：拿到首帧 → 摘掉；超时 → 摘掉。
+   3. **结束就真删掉。** 淡出后 `remove()`，不是 opacity:0 留在 DOM 里 —— 留着就是一个
+      常驻的全屏合成层，白占显存，而且会挡住下面所有元素的命中测试。
+   4. **时长全部落在三档 token 里**（120/150/180ms）。开场是「已经到位、正在停稳」，
+      所以只用 ease-out；唯一的长节拍是那条循环光条，900ms 是循环周期不是过渡。
+
+   为什么遮罩底色用 --color-bg 而不是纯黑：黑屏会让「启动」和「加载失败」长得一样；
+   用页面本身的底色，淡出时与首帧之间没有色阶跳变，看起来是"内容浮上来"而不是"遮罩撕掉"。 */
+
+.boot {
+  position: fixed;
+  inset: 0;
+  /* 9000：高于遮罩(60) / 抽屉(940/950)，低于 10001（那是原生拖拽层，必须永远在上面） */
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  background: var(--color-bg);
+  /* 全屏固定层，内容永不回流：contain 把这条子树从布局/绘制计算里摘出去，
+     省掉每次整页重排时对它的份额。strict = size + layout + paint + style。 */
+  contain: strict;
+}
+
+/* 收尾：只淡出。180ms 是三档里最慢的一档 —— 再快会像"闪一下"，再慢会挡操作。 */
+.boot.gone {
+  opacity: 0;
+  transition: opacity var(--dur-slow) var(--ease-out);
+  /* 走动画期间才提层，摘掉时不用管它 */
+  will-change: opacity;
+}
+
+/* 标记：与图标同一套几何（屏幕 + 中心点 + 两道右向弧），但这里是线稿 ——
+   图标是"一个 App 的封皮"，启动页是"App 自己在说话"，实心色块在深色主题下会糊成一团。 */
+.boot-mark {
+  width: 64px;
+  height: 64px;
+  color: var(--color-brand);
+  animation: bootMark var(--dur-slow) var(--ease-out) both;
+}
+
+@keyframes bootMark {
+  from { opacity: 0; transform: translateY(6px) scale(.96); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* 等待条：2px 轨道 + 一段 60% 宽的亮条循环滑过。
+   为什么是「滑过」而不是「涨到 100%」：真实进度拿不到（解封装耗时不可预测），
+   假进度条走到 87% 停住是最经典的"看着像卡死"。滑过 = 只说"还在动"，不撒谎。
+
+   ⚠️ 位移终点必须是 167% 而不是 250%（实测改的）：亮条宽 60% 时，「完全滑出右缘」
+   发生在位移 = 100%/60% ≈ 167%；写 250% 就多出约三成周期**整条不可见**，
+   在 64px 这么短的轨道上看起来是"闪一下没了"，比静止更像坏了。167% 时亮条
+   左进右出首尾相接，空档长度为零。 */
+.boot-bar {
+  width: 64px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--color-line);
+  overflow: hidden;
+}
+
+.boot-bar i {
+  display: block;
+  width: 60%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-brand);
+  animation: bootSweep 900ms linear infinite;
+}
+
+@keyframes bootSweep {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(167%); }
+}
+
+/* 台词一行，压到最小存在感：说明"在起"，不解释细节（细节在设置里的"关于"）。
+   13px 是密档里偏小的一档，配 --color-ink-3。 */
+.boot-note {
+  font-size: 13px;
+  color: var(--color-ink-3);
+  letter-spacing: .02em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-mark,
+  .boot-bar i { animation: none; }
+  .boot.gone { transition: none; }
 }
