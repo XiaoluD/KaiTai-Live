@@ -56,13 +56,23 @@
      为什么放在 <body> 第一个节点：解析到这里立刻就有东西可画，早于下面所有工具栏的构建；
      放末尾的话遮罩自己要先等页面建完才出现，等于没遮住空窗期。 -->
 <div class="boot" id="boot" aria-hidden="true">
+  <!-- 标记已换成应用图标那一套（2026-12-14 晚：用户选定 A12，圆点加粗到 r=34）。
+       几何与 src-tauri/icons/source.svg 逐字对应，按 48/1024 缩放：
+       三根竖条 x 13.5 / 21.2 / 28.9，宽 5.6、高 19.9、底边 34；第三根顶端一盏点
+       cx 31.7 cy 11.5 r 1.6；底横线 y 36.1。
+       图标那边是三档橙，这里只有 currentColor 一色，所以用 opacity .55/1/.78 保住明暗节奏
+       —— 全给 1 就成了一块板，看不出"三根不同频道"。 -->
   <svg class="boot-mark" viewBox="0 0 48 48" fill="none" aria-hidden="true">
-    <rect x="4.5" y="9" width="39" height="25" rx="5" stroke="currentColor" stroke-width="1.8"/>
-    <path d="M18.6 39.6h10.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity=".45"/>
-    <path d="M20.2 17.4a8 8 0 0 0 0 13.2M27.8 17.4a8 8 0 0 1 0 13.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-    <circle cx="24" cy="24" r="2.4" fill="currentColor"/>
+    <rect x="13.5" y="14.06" width="5.63" height="19.88" rx="2.81" fill="currentColor" opacity=".55"/>
+    <rect x="21.19" y="14.06" width="5.63" height="19.88" rx="2.81" fill="currentColor"/>
+    <rect x="28.88" y="14.06" width="5.63" height="19.88" rx="2.81" fill="currentColor" opacity=".78"/>
+    <circle cx="31.69" cy="11.53" r="1.59" fill="currentColor"/>
+    <rect x="13.5" y="36.09" width="21" height="1.22" rx=".61" fill="currentColor" opacity=".28"/>
   </svg>
-  <div class="boot-bar"><i></i></div>
+  <!-- 频谱（2026-12-14 选定方案 05）：13 根竖条按 scaleY 跳动。
+       原来是 2px 轨道 + 一段循环滑过的亮条 —— 那个只说"还在动"；频谱说的是
+       "里面有声音"，对一个视频应用更像在说自己的事。 -->
+  <div class="boot-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <div class="boot-note">正在开台</div>
 </div>
 
