@@ -119,6 +119,35 @@ fn main() {
                         crate::bridge::append_line(&app, "[pip] 窗口被外部关闭，视图已挂回主窗口");
                     }
                 }
+
+                // ---- 一起看会议窗（2026-12-14）----
+                // 两件事，都与「会议窗消失得干净」有关，而且**都必须在这里做**：
+                //
+                //   ① 关之前存几何。`watch_win_close` 里也存了一次，但那只覆盖
+                //      「网页点离开 / 发 watch-win close」这一条路；用户点红灯、⌘W、
+                //      菜单「关闭窗口」都不经过它。`CloseRequested` 是这些路的公共汇合点。
+                //   ② 关之后把主窗口拉回台前。Swift 版 `windowWillClose` 做的是同一件事，
+                //      理由那边写得很清楚：不这么做，用户关掉会议窗会以为「App 也没了」。
+                //      macOS 的「最后一个窗口关掉就退出」是按窗口真正消失后判定的，
+                //      主窗口先亮出来，会议窗就不再是「最后一个窗口」。
+                if window.label() == "watch" {
+                    match event {
+                        tauri::WindowEvent::CloseRequested { .. } => {
+                            crate::bridge::watch_save_rect(window.app_handle());
+                        }
+                        tauri::WindowEvent::Destroyed => {
+                            if let Some(main) = window.app_handle().get_webview_window("main") {
+                                let _ = main.unminimize();
+                                let _ = main.set_focus();
+                            }
+                            crate::bridge::append_line(
+                                window.app_handle(),
+                                "[watch] 会议窗已销毁，主窗口已拉回台前",
+                            );
+                        }
+                        _ => {}
+                    }
+                }
             }
         })
         .setup(|app| {
@@ -181,6 +210,49 @@ fn main() {
                 if let Ok(ns_window) = win.ns_window() {
                     let note = crate::mpv::view::ensure_window_visible(ns_window);
                     bridge::append_line(&handle, &format!("[win] {note}"));
+                }
+
+                // ---- 窗口材质（2026-12-14）----
+                //
+                // 为什么值得开：窗口本身就是透明的（mpv 画面垫在网页下面），于是除播放区
+                // 之外的每一块地方都在**直接透出桌面** —— 观感上像「窗口破了个洞」，这也正是
+                // 画中画期间那块区域必须加占位层的原因。加一层原生材质之后，这些区域变成
+                // 毛玻璃，与 mpv 画面的分界也就自然了（网页侧的配合见 css/vibrancy.css）。
+                //
+                // 三条写进代码的事实，每条都来自 crate 源码而不是猜：
+                //   ① 材质视图由 window-vibrancy 插到 contentView 的**最底层**
+                //      （`addSubview positioned:Below relativeTo:nil`），而 mpv 视图是
+                //      `below relativeTo:webview` —— 材质永远在视频之下，不会盖住画面。
+                //   ② 必须**同时**给一个液态玻璃 + 一个 VisualEffect 材质。tauri 先试
+                //      `apply_liquid_glass`，遇 `UnsupportedPlatformVersion` 才回退到后者；
+                //      只写液态玻璃的话，macOS 15 及以下什么都不显示（bundle 的
+                //      minimumSystemVersion 是 11.0，不能只照顾新系统）。
+                //   ③ `state` 对液态玻璃无效（官方字段注释写明「Ignored for Liquid Glass」），
+                //      留着完全是给 ② 的回退路径用的。
+                {
+                    // 两个枚举要从 `tauri::utils` 取，不是 `tauri::utils::config` ——
+                    // 后者只是把它们 `use` 进来自用，并没有 `pub use`，从那儿导入是 E0603。
+                    use tauri::utils::config::WindowEffectsConfig;
+                    use tauri::utils::{WindowEffect, WindowEffectState};
+                    let fx = WindowEffectsConfig {
+                        effects: vec![WindowEffect::LiquidGlassRegular, WindowEffect::Sidebar],
+                        state: Some(WindowEffectState::FollowsWindowActiveState),
+                        radius: None,
+                        color: None,
+                        // 交互高光是 macOS 27 才有的；当前系统 26.x，开了也只是被忽略
+                        interactive: false,
+                    };
+                    match win.set_effects(fx) {
+                        Ok(()) => bridge::append_line(
+                            &handle,
+                            "[win] 窗口材质已应用（LiquidGlassRegular，旧系统回退 Sidebar）",
+                        ),
+                        // 失败不算致命：界面退化成「纯透明 + 网页自绘背景」，功能一切正常。
+                        // 但必须留痕 —— 否则「材质没出现」在界面上和「本来就没开」无法区分。
+                        Err(e) => {
+                            bridge::append_line(&handle, &format!("[win] 窗口材质未生效：{e}"))
+                        }
+                    }
                 }
             }
 
