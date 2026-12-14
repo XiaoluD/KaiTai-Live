@@ -27,6 +27,11 @@ function syncHqButton() {
 const sysDark = window.matchMedia('(prefers-color-scheme: dark)');
 // 「只看收藏」上一次生效值：用于判断这次是否真的变了，只在变化时重渲染列表
 let favOnlyApplied = null;
+/* Dock 图标跟明暗主题（2026-12-14 夜 用户要求）：记上一次**真正下发**的值。
+ * 声明必须在这里、在 applySettings 之前 —— 写成 `let` 放在后面的函数旁边，
+ * 一旦 applySettings 在文件求值完成前被调用，就是 TDZ 报错（Cannot access
+ * 'dockThemeApplied' before initialization），而且只在特定启动顺序下复现。 */
+let dockThemeApplied = null;
 function applySettings() {
   const t = settings.theme === 'system'
     ? (sysDark.matches ? 'dark' : 'light')
@@ -47,6 +52,10 @@ function applySettings() {
   const darkOnly = layout === 'cinema';
   document.documentElement.dataset.layout = layout;
   document.documentElement.dataset.theme = darkOnly ? 'dark' : t;
+  /* Dock 图标跟明暗走（2026-12-14 夜）：亮色 A12 加粗圆点、暗色 A11。
+     放在这里而不是 syncSettingsUI，是因为 dataset.theme 是本文件**唯一**的落点 ——
+     影院布局强制暗色（darkOnly）也走同一条线，图标不会跟界面不一致。 */
+  pushDockTheme();
   /* 配色皮肤（2026-12-13 十五改）：与明暗**分开写**，两条轴各管一摊 ——
      theme 决定走哪一套明暗值，skin 决定在那一套上叠哪个色相。
      非法值兜到 default：配置文件可能是手改的，写一个没被任何 CSS 块匹配的值
@@ -71,15 +80,39 @@ function applySettings() {
   }
   favOnlyApplied = favOnlyNow;
   if (mpvOn) {
-    mpvCall('setopt', { key: 'hwdec', value: settings.hwdec ? 'videotoolbox' : 'no' });
+    applyHwdec();   // 缓存与下发都归它管（见 10-mpv-pip），这里不再直连内核
     applyVideoQuality();
   }
   pushUiState();
 }
 
+/* Dock 图标跟明暗主题（2026-12-14 夜 用户要求）。
+ *
+ * ⚠️ 必须去重：applySettings 不只是切主题时调用 —— 改画质、改密度、改收藏过滤
+ * 都会走一遍。不去重就是每点一下设置都往原生发一次 setApplicationIconImage，
+ * Dock 会跟着重画。记上一次真正下发的值，只有变了才发。
+ *
+ * 状态变量在 applySettings 上方（那里有为什么不能放这儿的说明）。
+ * 初值 null 而不是 false：冷启动就在暗色主题时也必须发一次（否则图标停在
+ * bundle 里那个亮色版）。 */
+function pushDockTheme() {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  if (dockThemeApplied === dark) return;
+  dockThemeApplied = dark;
+  // 纯网页 / Windows 没有 Dock 图标，也没有 nativeBridge，直接跳过
+  if (typeof nativeBridge === 'undefined' || !nativeBridge) return;
+  try {
+    nativeBridge.postMessage({ action: 'theme', dark }).catch(() => {});
+  } catch (e) {}
+}
+
 /* 把「菜单上要打勾/选中的设置项」推给原生菜单（macOS）。
  * 菜单开合时原生没法同步等网页回话，所以由网页在设置变化时主动推过去，
- * 原生存一份，画勾时直接用它。Windows / 纯网页没有原生菜单，直接跳过。 */
+ * 原生存一份，画勾时直接用它。Windows / 纯网页没有原生菜单，直接跳过。
+ *
+ * ⚠️ `hq` 是 2026-12-13 补的（用户要求「画质增强带勾」）：原来这一项没推，
+ * 原生菜单只能靠初值，勾永远停在「关」——Swift 版干脆就不画勾了。
+ * 三档取值见 `cmds.on('hq-*')`：off / std / sharp。 */
 function pushUiState() {
   if (typeof nativeBridge === 'undefined' || !nativeBridge) return;
   try {
@@ -89,7 +122,8 @@ function pushUiState() {
       density: settings.density,
       favOnly: !!settings.favOnly,
       resume: !!settings.resume,
-      hwdec: !!settings.hwdec
+      hwdec: !!settings.hwdec,
+      hq: settings.hq
     }).catch(() => {});
   } catch (e) {}
 }
