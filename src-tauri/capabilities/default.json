@@ -1,0 +1,23 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "主窗口能力清单。网页层是从 127.0.0.1:39107 加载的外部 origin，所以必须用 remote.urls 显式放行，否则 invoke 一律被拒。",
+  "windows": ["main", "pip"],
+  "remote": {
+    "urls": ["http://127.0.0.1:39107/*", "http://127.0.0.1:*"]
+  },
+  "permissions": [
+    "allow-bridge",
+    "allow-app-update-check",
+    "core:default",
+    "core:event:default",
+    "core:window:default",
+    "core:window:allow-start-dragging",
+    "core:webview:default",
+    "core:app:default",
+    "core:path:default",
+    "dialog:default",
+    "opener:default",
+    "notification:default"
+  ]
+}

@@ -1,0 +1,1536 @@
+//! 内嵌播放内核：libmpv + 软件渲染 + layer.contents 上屏。
+//!
+//! 与 Swift 版（`mac-app/MpvPlayer.swift`，911 行）的对应关系，一处一处说清楚：
+//!
+//! | Swift                                  | 这里                                   |
+//! |----------------------------------------|----------------------------------------|
+//! | `setupMPV()` 一串 set_option_string    | `Player::setup()` 同一份选项，逐条保留 |
+//! | `setupGPURenderContext`（离屏 GL+FBO） | **未迁移**，见下                       |
+//! | `setupSWRenderContext` + `renderFrame`  | `render_loop()`                        |
+//! | `makeImage()` / `present()`             | `MpvView::set_pixels()`（CFData→CGImage）|
+//! | `startEventLoop` + `pushMediaInfo`      | `event_loop()` + `push_media_info()`   |
+//! | `onFirstFrame/onFailed/onEnded/onMediaInfo` | 统一走 `notify(kind, text)` → 网页 `window.__mpv` |
+//!
+//! **GPU 渲染为什么先不迁**：它存在的唯一理由是让 `scale`/`deband`/`sharpen`
+//! 这些 GPU renderer 选项生效（软件渲染器不读它们）。要迁得把 NSOpenGLContext、
+//! FBO、VAO、glReadPixels 一整套用 objc + OpenGL C 接口重写，约 300 行而且
+//! **必须在真机上看画面**才能验证。软件渲染路径画面正确、只是「画质档位按钮无效」，
+//! 所以先把能验证的搬完，把这条列进迁移清单而不是半吊子塞进来。
+//!
+//! 软件渲染的格式契约（别改）：`rgb0` = 每像素 4 字节 R,G,B,X，
+//! CGImage 侧按 `noneSkipLast | byteOrder32Big` 解释。
+
+pub mod ffi;
+#[cfg(target_os = "macos")]
+pub mod gl;
+pub mod view;
+
+use ffi::*;
+use serde_json::{Map, Value};
+use std::ffi::{c_void, CStr};
+use std::os::raw::c_int;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::AppHandle;
+
+/// 内嵌内核是否可用（找不到 libmpv 就是 false，应用退化成外部播放器形态）
+pub fn available() -> bool {
+    ffi::load().is_some()
+}
+
+type Notify = Box<dyn Fn(&str, String) + Send + Sync>;
+
+struct Shared {
+    app: AppHandle,
+    notify: Notify,
+    view: Arc<view::MpvView>,
+    playing: AtomicBool,
+    /// 出过第一帧没有。之前视图是隐藏的，让网页的「正在连接…」盖着。
+    got_first: AtomicBool,
+    /// 第几次 loadfile。「12 秒没首帧」的计时器靠它作废自己 ——
+    /// 换台后旧计时器必须失效，否则会在新台播得好好的时候跳出来喊没画面。
+    load_seq: AtomicU64,
+    /// 最近一次 loadfile 的时刻（epoch ms）。只用于把「首帧耗时」写进 tick.log。
+    load_started_ms: AtomicI64,
+    /// 新文件是否已经「开始加载」（等 MPV_EVENT_START_FILE）。
+    /// 换台后渲染线程还会收到上一台的残留帧，`首帧` 判定必须等这条事件。
+    await_start: AtomicBool,
+    /// 本次加载期间 mpv 是否报过 TLS/SSL 类错误。
+    /// 用途：END_FILE 只给一个笼统的 "loading failed"，而「证书/协议版本不被接受」
+    /// 与「源站 404」需要完全不同的处置（前者可以换 http 再试一次）—— 这个标记
+    /// 把 log message 里的真原因带到 fail 文案上。play() 里清零。
+    tls_hint: AtomicBool,
+    /// 推送去重用的已报尺寸。**只在推送路径生效**，换台/重配置时清零。
+    last_w: AtomicI64,
+    last_h: AtomicI64,
+    buf: Mutex<Vec<u8>>,
+    /// 渲染器是不是 GPU（OpenGL 离屏 FBO）。
+    ///
+    /// 由渲染线程在建上下文时写死，之后只读。两处要用：
+    ///   · `set_option("hwdec")` —— GPU 下必须保持 `videotoolbox`（零拷贝进显存），
+    ///     SW 下必须改成 `videotoolbox-copy`，映射反了就是「有声音没画面」；
+    ///   · 网页 `applyVideoQuality()` —— GPU 下画质档走 mpv 原生着色器参数，
+    ///     SW 下才用 lavfi 滤镜（见 bridge 的 op=render）。
+    pub gpu: AtomicBool,
+    host_h: Mutex<f64>,
+    rect: Mutex<(f64, f64, f64, f64)>,
+    /// 上一次成功下发的 `setopt`（键 → 值）。用来跳过「值没变」的重复下发。
+    ///
+    /// 动因（2026-12-13 用户报「切台比 Swift 版慢太多」）：网页 `mpvPlay()` 每次换台
+    /// 都会重发整套画质档位（`applyVideoQuality()`，7~9 条 `setopt`），而 `hwdec` /
+    /// `scale` / `cscale` / `dscale` / `deband` 每设一次都会让 mpv **重建视频链**
+    /// （关解码器 → 关 vo → 重新协商格式）。这批命令正好插在 `loadfile` 之后最贵的
+    /// 一千多毫秒里，是无谓的额外抖动。
+    ///
+    /// 不能整段跳过：换台后 mpv 会让部分属性回落，回落后的值与这里记的不同，
+    /// 自然还会下发。所以去重只对「真实变化」让路。
+    applied_options: Mutex<std::collections::HashMap<String, String>>,
+    /// 上屏帧的交接槽（最新帧优先，理由见 `FrameSlot`）。
+    frames: FrameSlot,
+    /// 「首帧」这条事实是否还等着上报。单独用一个标记而不是跟着帧走 ——
+    /// 首帧那一格可能在主线程接手之前就被更新的帧覆盖掉，标记丢了就等于
+    /// 画面永远不揭盖（视图停在 hidden）。
+    pending_first: AtomicBool,
+}
+
+/// 一次「要上屏」的帧。宽高都是 mpv 报的渲染尺寸，不是视频原始尺寸。
+struct FrameJob {
+    w: usize,
+    h: usize,
+    stride: usize,
+    data: Vec<u8>,
+}
+
+/// 渲染线程 → 主线程的交接槽：**只保留最新一帧**。
+///
+/// 为什么不是「每帧一个闭包往主线程丢」（2026-12-14 改这里的原因）：
+/// 原来是每渲染出一帧就 `run_on_main_thread` 一个持 8.3MB `Vec` 的闭包。主线程一旦
+/// 跟不上 —— 换台那一千多毫秒正是它最忙的时候（拆流、重建视频链、每帧造 CGImage）——
+/// 闭包就在队列里堆起来。而 WKWebView 的 JS 也跑在主线程上，于是排队的是"渲染帧"，
+/// 被饿死的是"换台命令"。真机 tick.log 抓到过两次：
+///   · 点击 → `[mpv] stop` 之间 **1230ms**（`stop` 排在一堆过期帧后面）
+///   · `[mpv] 首帧` → `[mpv] 首帧已上屏` 之间 **1015ms**（常态是 6~9ms）
+/// 视频渲染器本来就不该把过期帧画出来：队列只需要一格，新的直接盖掉旧的。
+///
+/// 顺带把 8MB 的分配/释放去掉了（`recycle` 收回来的缓冲直接复用）——
+/// 25fps 下那是 200MB/s 的抖动，而这块内存的用途完全固定。
+struct FrameSlot {
+    pending: Mutex<Option<FrameJob>>,
+    /// 已经有一个主线程回调在途（保证同一时刻最多一个）。
+    dispatched: AtomicBool,
+    spare: Mutex<Vec<Vec<u8>>>,
+}
+
+impl FrameSlot {
+    fn new() -> Self {
+        FrameSlot {
+            pending: Mutex::new(None),
+            dispatched: AtomicBool::new(false),
+            spare: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// 放一帧进去。返回 true 表示调用方需要派发主线程回调（槽位之前是空的）。
+    fn stage(&self, w: usize, h: usize, stride: usize, src: &[u8]) -> bool {
+        let mut slot = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        match slot.as_mut() {
+            Some(p) => {
+                // 已有一帧没被取走：它是过期的，直接覆盖
+                if p.data.len() < src.len() {
+                    p.data.resize(src.len(), 0);
+                }
+                p.data.truncate(src.len());
+                p.data.copy_from_slice(src);
+                p.w = w;
+                p.h = h;
+                p.stride = stride;
+                false
+            }
+            None => {
+                let mut data = self.spare.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_default();
+                data.clear();
+                data.extend_from_slice(src);
+                *slot = Some(FrameJob { w, h, stride, data });
+                true
+            }
+        }
+    }
+
+    fn take(&self) -> Option<FrameJob> {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    fn recycle(&self, data: Vec<u8>) {
+        self.spare.lock().unwrap_or_else(|e| e.into_inner()).push(data);
+    }
+
+    /// 主线程回调进门第一件事：先放旗再干活。上屏本身要几毫秒到几十毫秒，这期间
+    /// 新帧必须能重新派发，否则「画完一帧才允许下一帧进门」会把渲染节奏锁死在主线程速度上。
+    fn release(&self) {
+        self.dispatched.store(false, Ordering::SeqCst);
+    }
+
+    /// 抢派发权。true = 由本线程派发；false = 已有回调在途，它会顺手画掉新帧。
+    fn claim(&self) -> bool {
+        !self.dispatched.swap(true, Ordering::SeqCst)
+    }
+}
+
+impl Shared {
+    fn emit(&self, kind: &str, text: String) {
+        (self.notify)(kind, text);
+    }
+}
+
+pub struct Player {
+    handle: usize, // *mut c_void，存 usize 是为了 Send
+    shared: Arc<Shared>,
+}
+
+unsafe impl Send for Player {}
+unsafe impl Sync for Player {}
+
+impl Player {
+    /// 建内核并把视图挂到 webview 下面。返回 None 表示内核不可用。
+    pub fn new(app: AppHandle, ns_window: *mut c_void, notify: Notify) -> Option<Player> {
+        let lib = ffi::load()?;
+
+        // ---- 视图 ----
+        #[cfg(target_os = "macos")]
+        let (host, webview) = view::MpvView::split_host_and_webview(ns_window);
+        #[cfg(not(target_os = "macos"))]
+        let (host, webview) = (std::ptr::null_mut(), std::ptr::null_mut());
+        let mpv_view = Arc::new(view::MpvView::attach(host, webview)?);
+
+        // ---- 内核 ----
+        let h = unsafe { (lib.mpv_create)() };
+        if h.is_null() {
+            eprintln!("[mpv] mpv_create 失败");
+            return None;
+        }
+        unsafe { Self::apply_options(lib, h) };
+        let rc = unsafe { (lib.mpv_initialize)(h) };
+        if rc < 0 {
+            eprintln!("[mpv] mpv_initialize 失败: {}", err_str(lib, rc));
+            unsafe { (lib.mpv_terminate_destroy)(h) };
+            return None;
+        }
+        // 只订阅 width：height 必然同时变，一次事件里两个值一起读，省一半回调。
+        unsafe { (lib.mpv_observe_property)(h, 1, ffi::cstr("width").as_ptr(), MPV_FORMAT_NONE) };
+        // 日志：END_FILE 只说「结束了」，说不清「为什么结束」。真正的原因
+        // （HTTP 403 / 不支持的编码 / 清单解析失败 / 连接被拒）只在 log message 里。
+        // 默认级别 warn：info 会把每一片分片都打一遍，噪声太大。
+        // 默认只要 warn。存在 /tmp/kt-mpv-log.flag 时升到 info —— 起播那几秒到底
+        // 卡在 ffmpeg 的哪一步（打开清单 / 读分片 / 探测），只有它自己的日志说得清。
+        let log_lv = if std::path::Path::new("/tmp/kt-mpv-log.flag").exists() {
+            "v"
+        } else {
+            "warn"
+        };
+        unsafe { (lib.mpv_request_log_messages)(h, ffi::cstr(log_lv).as_ptr()) };
+
+        // ---- 渲染上下文（在渲染线程里建，见 render_loop）----
+        //
+        // ⚠️ 不能在这里建。mpv 的 **OpenGL** 渲染上下文要求「创建线程 == 渲染线程」，
+        // 在这里（主线程）建出来、跑到渲染线程去用，会在 mpv 建内部纹理时报
+        // INVALID_FRAMEBUFFER_OPERATION（原版 MpvPlayer.swift 的注释里写着这条，
+        // 它是用 renderQueue.sync 把创建和渲染钉在同一条队列上解决的）。
+        // 软件渲染上下文没有这个约束，但两条路统一在渲染线程里建，省得分叉。
+
+        let shared = Arc::new(Shared {
+            app,
+            notify,
+            view: Arc::clone(&mpv_view),
+            playing: AtomicBool::new(false),
+            got_first: AtomicBool::new(false),
+            load_seq: AtomicU64::new(0),
+            load_started_ms: AtomicI64::new(0),
+            await_start: AtomicBool::new(false),
+            tls_hint: AtomicBool::new(false),
+            last_w: AtomicI64::new(0),
+            last_h: AtomicI64::new(0),
+            buf: Mutex::new(Vec::new()),
+            gpu: AtomicBool::new(false),
+            host_h: Mutex::new(0.0),
+            rect: Mutex::new((0.0, 0.0, 0.0, 0.0)),
+            applied_options: Mutex::new(std::collections::HashMap::new()),
+            frames: FrameSlot::new(),
+            pending_first: AtomicBool::new(false),
+        });
+
+        let player = Player { handle: h as usize, shared: Arc::clone(&shared) };
+
+        // 事件线程
+        {
+            let shared = Arc::clone(&shared);
+            let handle = player.handle;
+            std::thread::Builder::new()
+                .name("kaitai.mpv.events".into())
+                .spawn(move || event_loop(handle, shared))
+                .ok();
+        }
+        // 渲染线程
+        {
+            let shared = Arc::clone(&shared);
+            let handle = player.handle;
+            std::thread::Builder::new()
+                .name("kaitai.mpv.render".into())
+                .spawn(move || render_loop(handle, shared))
+                .ok();
+        }
+
+        Some(player)
+    }
+
+    /// 软件渲染上下文能用的 hwdec。
+    ///
+    /// **这是本轮「有声音没画面」的根因**：网页每次开播都会发 `setopt hwdec=videotoolbox`，
+    /// 而我们的渲染路径是 `vo=libmpv` + **软件** render context（`MPV_RENDER_API_TYPE_SW`）。
+    /// 纯 `videotoolbox` 解出来的帧在 GPU 显存里，软件上下文取不到 —— 运行中把 hwdec
+    /// 改成它，视频链当场废掉，音频继续走，表现就是「有声音没画面」。
+    ///
+    /// 实测（2026-12-13，湖南卫视 4K HEVC 25fps，同一路流，12 秒窗口）：
+    ///   hwdec=videotoolbox       → hwdec-current=no，154 帧（≈13fps，纯软解）
+    ///   hwdec=videotoolbox-copy  → hwdec-current=videotoolbox-copy，268 帧（≈22fps）
+    /// copy-back 模式会把帧下载回系统内存，软件上下文才吃得下。
+    ///
+    /// `no` / 空 原样保留（用户主动关硬解的调试场景）；未知值不动，交回 mpv 判断。
+    /// Swift 版没有这个映射，是因为它的渲染上下文是 GPU（NSOpenGL + FBO），
+    /// videotoolbox 帧本来就放得进去 —— 移植到软件渲染后必须补这一步。
+    fn sw_render_hwdec(v: &str) -> &str {
+        match v.trim() {
+            "videotoolbox" | "auto" | "auto-safe" | "auto-copy" => "videotoolbox-copy",
+            other => other,
+        }
+    }
+
+    /// 选项逐条对齐 Swift 的 `setupMPV()`。注释保留，因为每一条都对应一次实测故障。
+    unsafe fn apply_options(lib: &'static Lib, h: *mut c_void) {
+        let set = |k: &str, v: &str| {
+            let (ck, cv) = (ffi::cstr(k), ffi::cstr(v));
+            let rc = unsafe { (lib.mpv_set_option_string)(h, ck.as_ptr(), cv.as_ptr()) };
+            if rc < 0 {
+                eprintln!("[mpv] set_option {k}={v} 失败: {}", err_str(lib, rc));
+            }
+        };
+        // vo=libmpv 是 render API 的前提；idle=yes 让 END_FILE 之后句柄还活着，
+        // 可以继续 loadfile 下一个台，不用重建内核。
+        set("vo", "libmpv");
+        set("idle", "yes");
+        set("keep-open", "no");
+        set("terminal", "no");
+        // 环境变量 KAITAI_HWDEC=no 可强制软解（调试 interop 问题时用）
+        let hwdec = std::env::var("KAITAI_HWDEC").unwrap_or_else(|_| "videotoolbox".into());
+        // 先按「GPU 渲染」的原样写进去（videotoolbox = 零拷贝进显存，原版就是这么设的）。
+        // 万一 GPU 上下文建不起来，渲染线程会立刻改成 copy-back —— 那件事必须发生在
+        // 任何一条流被加载之前，所以它紧跟上下文初始化，不等到第一次 play。
+        // 见 `render_loop` 里 `gpu == false` 的兜底分支。
+        set("hwdec", &hwdec);
+        set("audio-client-name", "开台直播");
+        set("cache", "yes");
+        set("demuxer-max-bytes", "48MiB");
+        set("network-timeout", "15");
+        // 咪咕 GSLB 会 302 到多个边缘节点，部分边缘是死的（404/无响应）——
+        // 一次请求撞上就整场失败。开 ffmpeg 层自动重连，让播放器自己换边重试。
+        //
+        // 【`live_start_index=-1` 试过又撤了，2026-12-14】留个记录，别再来一遍：
+        //   现象：ffmpeg 的 HLS demuxer 默认从倒数第三片起播，抓 http 访问日志看是
+        //        默认拉 3 个分片、`-1` 只拉 1 个 —— 看上去像白等两片。
+        //   于是用真机同一条 4K 流（浙江卫视4K，3.5MB/片）做了限速 A/B
+        //   （`probe_live_edge`，服务端记实际发送字节）：
+        //        · 默认 → 读走 5.0MB（s2 部分 + s3 部分）  首帧中位 211ms
+        //        · -2   → 读走 4.5MB                      首帧中位 225ms
+        //        · -1   → 读走 3.7MB（整片）               首帧中位 198ms
+        //   字节确实少了 26%，首帧只快 **13ms（6%）**。原因：多出来的那一片是
+        //   `http_multiple=1` **并发预取**的，根本不在首帧的关键路径上。
+        //   代价倒是实的：`-1` 从最后一整片起播 = 前向缓冲为零，且第三方直链的
+        //   末片有可能是还在写的半成品。收益 13ms 换这两个风险不值，故撤回默认值。
+        set(
+            "demuxer-lavf-o",
+            &format!(
+                "reconnect_streamed=1,reconnect_delay_max=3,http_multiple=1{}",
+                // 诊断开关（2026-12-14）：`KAITAI_LIVE_INDEX=-1` 让 ffmpeg 从**最后一片**
+                // 起播而不是默认的倒数第三片。真机观察：芒果 4K 首次切台稳定 5.5 秒，
+                // 而同一个台回切只要 0.5 秒 —— 怀疑就是这几片的前向下载。
+                // 之前用本地限速服务测过「只省 13ms」，但那是带宽不受限的场景，
+                // 真实 CDN 上每一片要走 3.4MB，值得在这个开关下重测一次。
+                std::env::var("KAITAI_LIVE_INDEX")
+                    .ok()
+                    .map(|v| format!(",live_start_index={}", v.trim()))
+                    .unwrap_or_default()
+            ),
+        );
+        // 不少 IPTV 源站按 UA 挑人，装成常见播放器更稳
+        set("ytdl", "no");
+        set(
+            "user-agent",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
+             (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+        );
+    }
+
+    pub fn play(&self, url: &str) {
+        let lib = match ffi::load() {
+            Some(l) => l,
+            None => return,
+        };
+        let h = self.handle as *mut c_void;
+        // 换台：清去重，等第一帧再替换画面（不再先隐藏，见下方注释）
+        self.shared.playing.store(true, Ordering::SeqCst);
+        self.shared.got_first.store(false, Ordering::SeqCst);
+        // 上一台还没来得及上屏的那一格首帧要一并作废（2026-12-14 加「最新帧优先」时补）：
+        // 留着它，新台的第一帧会被当成「已经揭过盖」，视图就一直 hidden。
+        self.shared.pending_first.store(false, Ordering::SeqCst);
+        self.shared
+            .load_started_ms
+            .store(crate::bridge::now_ms() as i64, Ordering::SeqCst);
+        self.shared.tls_hint.store(false, Ordering::SeqCst);
+        self.shared.await_start.store(true, Ordering::SeqCst);
+        self.shared.last_w.store(0, Ordering::SeqCst);
+        self.shared.last_h.store(0, Ordering::SeqCst);
+        // 【2026-12-14 改：换台不再先把画面抠掉】
+        // 原来这里立刻 `set_hidden(true)`，等新台首帧再亮出来 —— 那几百毫秒就是用户
+        // 说的「切换瞬间闪黑」。现在保留上一台最后一帧，由网页的「正在连接…」角标
+        // 表示正在换，新首帧到了直接替换画面（硬切，和原版换台的观感一致）。
+        // 真失败（END_FILE 非 STOP）那条路仍然会隐藏，见 `action != Silent` 分支。
+
+        // 把真正交给 mpv 的地址记下来：界面上「播不了」时，第一个要回答的问题就是
+        // 「它到底拿到了什么地址」——相对路径 / 被改写的 /ysp / 带错协议，只有这里看得见。
+        crate::bridge::append_line(&self.shared.app, &format!("[mpv] loadfile {url}"));
+
+        let (a, b, c) = (ffi::cstr("loadfile"), ffi::cstr(url), ffi::cstr("replace"));
+        let argv: [*const std::ffi::c_char; 4] = [a.as_ptr(), b.as_ptr(), c.as_ptr(), std::ptr::null()];
+        let rc = unsafe { (lib.mpv_command)(h, argv.as_ptr()) };
+        if rc < 0 {
+            let msg = err_str(lib, rc);
+            eprintln!("[mpv] loadfile 失败: {msg}");
+            self.shared.emit("fail", msg);
+            return;
+        }
+        self.arm_load_timeout();
+    }
+
+    /// 15 秒没有首帧就报一次失败。
+    ///
+    /// Swift 版有这件事（`MpvPlayer.swift` 的 `loadTimeout`，12 秒），移植时漏了。漏掉的代价：
+    /// 一条连得上但一直不上画面的源，会让网页的「正在连接…」永远挂着 —— 用户拿不到
+    /// 任何可行动的反馈，只能自己猜是网、是源、还是应用坏了。
+    ///
+    /// 与 Swift 版的两处**刻意不同**：
+    ///   1. 12 秒 → 15 秒。实测央视频中继某次冷启动 10.8 秒才出首帧（2026-12-13 真机日志），
+    ///      12 秒只留 1.2 秒余量，会把「慢但能播」的台误判成失败。
+    ///   2. 超时**不掐播放**（不置 playing=false、不隐藏视图）。Swift 版超时会 `stop`，
+    ///      这里如果照做，一条 16 秒才出画面的台会被自己掐死；现在的做法是只报事实，
+    ///      真出画面时 `firstframe` 会把提示清掉 —— 误判可以自愈。
+    fn arm_load_timeout(&self) {
+        let seq = self.shared.load_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let shared = Arc::clone(&self.shared);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(15));
+            if shared.load_seq.load(Ordering::SeqCst) != seq {
+                return; // 又换台了，这次等待作废
+            }
+            if shared.got_first.load(Ordering::SeqCst) {
+                return; // 已经出画面了
+            }
+            crate::bridge::append_line(
+                &shared.app,
+                &format!("[mpv] loadfile 后 15 秒没有首帧（load_seq={seq}），报失败但不掐流"),
+            );
+            shared.emit(
+                "fail",
+                "15 秒内没有出画面——源站可能已下线、限速，或这条线路当前拥堵。".to_string(),
+            );
+        });
+    }
+
+    pub fn stop(&self) {
+        self.shared.playing.store(false, Ordering::SeqCst);
+        // 落一行：`stop` 是「播放中 → 变黑」最快的路径（网页 resetPlayer / 切外部播放器都走它），
+        // 而它会顺手把 render_loop 停摆。没有这一行时，「开机自动播的那个台一直黑」
+        // 在 tick.log 里看不出任何痕迹 —— 只有一条 loadfile，然后什么都没有。
+        crate::bridge::append_line(&self.shared.app, "[mpv] stop（渲染随之停摆）");
+        self.command(&["stop"]);
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        let lib = match ffi::load() {
+            Some(l) => l,
+            None => return,
+        };
+        let v = ffi::cstr(if paused { "yes" } else { "no" });
+        unsafe { (lib.mpv_set_property_string)(self.handle as *mut c_void, ffi::cstr("pause").as_ptr(), v.as_ptr()) };
+    }
+
+    pub fn set_volume(&self, volume: f64) {
+        let lib = match ffi::load() {
+            Some(l) => l,
+            None => return,
+        };
+        let v = ffi::cstr(&format!("{volume:.1}"));
+        unsafe {
+            (lib.mpv_set_property_string)(self.handle as *mut c_void, ffi::cstr("volume").as_ptr(), v.as_ptr())
+        };
+    }
+
+    /// 渲染器是不是 GPU。
+    ///
+    /// 网页要用它决定画质档怎么下发（2026-12-14）：
+    ///   · GPU → mpv 原生参数（`deband` / `scale` / `sigmoid-upscaling` / `sharpen`），
+    ///     那是**着色器**，跑在缩放之后、在显卡上，和原版一模一样，几乎不花时间；
+    ///   · 软件 → 仍然是 `vf=lavfi=[deband…]`，CPU 上按 2160p 处理，约 48ms/帧。
+    /// 让网页猜（比如「有内嵌内核就是 GPU」）会猜错：GPU 上下文可能建不起来而回退。
+    pub fn is_gpu(&self) -> bool {
+        self.shared.gpu.load(Ordering::SeqCst)
+    }
+
+    /// 画质档位的落地口：网页 `setopt` 传什么就设什么。
+    /// key 只允许字母/数字/连字符 —— 防止网页侧拼出注入式的属性名。
+    ///
+    /// **值没变就不下发**（2026-12-13）。网页每次换台都会把整套画质档位重发一遍
+    /// （`mpvPlay()` 里的 `applyVideoQuality()`），一次 7~9 条。其中 `hwdec`、
+    /// `scale`/`cscale`/`dscale`、`deband` 这些每设一次都会让 mpv **重建视频链**
+    /// （关解码器 → 关 vo → 重新协商格式）。插播在刚 loadfile 之后，正好压在最贵的
+    /// 那段时间上，等于给每次换台额外加了几百毫秒的抖动。
+    ///
+    /// 换台后 mpv 确实会把部分属性回落（网页注释里写了这一点），所以不能整段跳过；
+    /// 只跳过「值与我们上次成功下发的完全一致」的那些 —— 回落了的属性值必然不同。
+    pub fn set_option(&self, key: &str, value: &str) -> Result<(), String> {
+        if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err("bad key".into());
+        }
+        let lib = ffi::load().ok_or("内核不可用")?;
+        // 网页按「GPU 渲染内核」的习惯发 hwdec=videotoolbox：
+        //   · GPU 上下文里原样可以，显存零拷贝，画质档的着色器才吃得到帧；
+        //   · 软件上下文里必须落到 copy-back，否则视频链会被改死（见 sw_render_hwdec）。
+        // 判据是渲染线程写好的 `shared.gpu`，不是猜。
+        let gpu = self.shared.gpu.load(Ordering::SeqCst);
+        let value = if key == "hwdec" && !gpu { Self::sw_render_hwdec(value) } else { value };
+        {
+            let mut applied = self.shared.applied_options.lock().unwrap();
+            if applied.get(key).map(String::as_str) == Some(value) {
+                return Ok(());
+            }
+            applied.insert(key.to_string(), value.to_string());
+        }
+        let (ck, cv) = (ffi::cstr(key), ffi::cstr(value));
+        let rc = unsafe {
+            (lib.mpv_set_property_string)(self.handle as *mut c_void, ck.as_ptr(), cv.as_ptr())
+        };
+        if rc < 0 {
+            return Err(err_str(lib, rc));
+        }
+        Ok(())
+    }
+
+    /// 画面视图搬家（画中画 / 归还主窗口）。
+    ///
+    /// 参数是裸指针转成的 `usize`：`*mut c_void` 不是 Send，进不了
+    /// `run_on_main_thread` 的闭包。指针本身由 bridge 在**主线程已有的**
+    /// 窗口对象上取到，这里只负责把它送到主线程执行（NSView 操作必须主线程）。
+    pub fn reattach_view(&self, host_ptr: usize, below: usize) {
+        let view = Arc::clone(&self.shared.view);
+        let app = self.shared.app.clone();
+        let log_app = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let ok = view.reattach(
+                host_ptr as *mut std::ffi::c_void,
+                below as *mut std::ffi::c_void,
+            );
+            crate::bridge::append_line(&log_app, &format!("[pip] 视图搬家落地 ok={ok}"));
+        });
+    }
+
+    /// 位置同步。网页报的是 CSS 像素（左上原点），这里翻成 AppKit 坐标。
+    ///
+    /// `host_h` 是**兜底值**：真正用的高度由 `view.set_frame` 从宿主的 `bounds`
+    /// 现量（网页侧从来没传过 `hostH`，这就是「有声音没画面」的根因，
+    /// 详见 `view.rs:set_frame` 的注释）。
+    pub fn set_rect(&self, x: f64, y: f64, w: f64, h: f64, host_h: f64) {
+        *self.shared.rect.lock().unwrap() = (x, y, w, h);
+        *self.shared.host_h.lock().unwrap() = host_h;
+        let view = Arc::clone(&self.shared.view);
+        let app = self.shared.app.clone();
+        let host = self.shared.app.clone();
+        let _ = host.run_on_main_thread(move || {
+            if view.set_frame(x, y, w, h, host_h) {
+                // 只在几何真的变了时落一行：视图被摆到可视区外，是「有声音没画面」
+                // 最隐蔽的一种形态 —— 解码、渲染、上屏全都正常，只是没人看得见。
+                crate::bridge::append_line(
+                    &app,
+                    &format!("[rect] 画面视图 {x:.0},{y:.0} {w:.0}x{h:.0}（宿主高度原生现量）"),
+                );
+            }
+        });
+    }
+
+    /// 面板打开时主动要一次快照（**不去重**）。
+    ///
+    /// 为什么不能只靠推送：换台时网页会把 `window.__mpvMedia` 清空，而 mpv 对
+    /// **相同分辨率**的新流不会再发 width 变化通知 —— 推送链一断，面板就永远
+    /// 写着「等待流解析…」（2026-12-13 用户实测报障的根因）。
+    pub fn send_media_snapshot(&self) {
+        let info = self.read_media_info().unwrap_or_default();
+        self.shared.emit("media", serde_json::to_string(&info).unwrap_or_else(|_| "{}".into()));
+    }
+
+    fn command(&self, args: &[&str]) {
+        let lib = match ffi::load() {
+            Some(l) => l,
+            None => return,
+        };
+        let owned: Vec<_> = args.iter().map(|s| ffi::cstr(s)).collect();
+        let mut argv: Vec<*const std::ffi::c_char> = owned.iter().map(|c| c.as_ptr()).collect();
+        argv.push(std::ptr::null());
+        unsafe { (lib.mpv_command)(self.handle as *mut c_void, argv.as_ptr()) };
+    }
+
+    // ---------------- 读数 ----------------
+
+    fn prop_i64(&self, name: &str) -> Option<i64> {
+        let lib = ffi::load()?;
+        let mut v: i64 = 0;
+        let rc = unsafe {
+            (lib.mpv_get_property)(
+                self.handle as *mut c_void,
+                ffi::cstr(name).as_ptr(),
+                MPV_FORMAT_INT64,
+                &mut v as *mut i64 as *mut c_void,
+            )
+        };
+        (rc >= 0).then_some(v)
+    }
+
+    fn prop_f64(&self, name: &str) -> Option<f64> {
+        let lib = ffi::load()?;
+        let mut v: f64 = 0.0;
+        let rc = unsafe {
+            (lib.mpv_get_property)(
+                self.handle as *mut c_void,
+                ffi::cstr(name).as_ptr(),
+                MPV_FORMAT_DOUBLE,
+                &mut v as *mut f64 as *mut c_void,
+            )
+        };
+        (rc >= 0).then_some(v)
+    }
+
+    /// 读一个 mpv 属性/选项的当前值。给冒烟探针用。
+    ///
+    /// 为什么需要"读"而不是只"写"：写进去不报错，不等于它被采纳。
+    /// 画质三档那次翻车就是这类 —— `scale`/`deband` 写进去 rc=0，软件渲染器压根不读，
+    /// 界面上什么都不会说。判据必须能回读，才能分清"设成功了"和"生效了"。
+    pub fn get_option(&self, key: &str) -> Option<String> {
+        self.prop_string(key)
+    }
+
+    fn prop_string(&self, name: &str) -> Option<String> {
+        let lib = ffi::load()?;
+        let p = unsafe {
+            (lib.mpv_get_property_string)(self.handle as *mut c_void, ffi::cstr(name).as_ptr())
+        };
+        if p.is_null() {
+            return None;
+        }
+        let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+        unsafe { (lib.mpv_free)(p as *mut c_void) };
+        Some(s)
+    }
+
+    /// 画面参数：mpv 渲在自己的图层里，网页的 `videoWidth` 恒为 0，
+    /// 流信息面板的读数只能从这里送回去。
+    fn read_media_info(&self) -> Option<Map<String, Value>> {
+        let w = self.prop_i64("width").filter(|v| *v > 0)?;
+        let h = self.prop_i64("height").filter(|v| *v > 0)?;
+        let mut info = Map::new();
+        info.insert("w".into(), Value::from(w));
+        info.insert("h".into(), Value::from(h));
+        if let Some(fmt) = self.prop_string("video-format") {
+            info.insert("fmt".into(), Value::from(fmt));
+        }
+        if let Some(pix) = self.prop_string("video-params/pixelformat") {
+            info.insert("pix".into(), Value::from(pix));
+        }
+        // container-fps 优先，缺失时退到 estimated-vf-fps（部分直播流只有后者）
+        if let Some(f) = self.prop_f64("container-fps").or_else(|| self.prop_f64("estimated-vf-fps")) {
+            if f.is_finite() && f > 0.0 {
+                info.insert("fps".into(), Value::from((f * 100.0).round() / 100.0));
+            }
+        }
+        if let Some(b) = self.prop_f64("video-bitrate") {
+            if b.is_finite() && b > 0.0 {
+                info.insert("kbps".into(), Value::from((b / 1000.0).round() as i64));
+            }
+        }
+        let pos = self.prop_f64("time-pos").filter(|v| v.is_finite() && *v >= 0.0);
+        if let Some(p) = pos {
+            info.insert("pos".into(), Value::from(p));
+        }
+        if let Some(d) = self.prop_f64("duration") {
+            if d.is_finite() && d > 0.0 {
+                info.insert("dur".into(), Value::from(d));
+            }
+        }
+        // buf = demuxer-cache-time − time-pos（与网页侧的「缓冲」语义一致）
+        if let (Some(ct), Some(p)) = (self.prop_f64("demuxer-cache-time"), pos) {
+            let ahead = ct - p;
+            if ahead.is_finite() && ahead >= 0.0 {
+                info.insert("buf".into(), Value::from(ahead));
+            }
+        }
+        Some(info)
+    }
+
+}
+
+fn err_str(lib: &'static Lib, rc: i32) -> String {
+    unsafe {
+        let p = (lib.mpv_error_string)(rc);
+        if p.is_null() {
+            format!("rc={rc}")
+        } else {
+            CStr::from_ptr(p).to_string_lossy().into_owned()
+        }
+    }
+}
+
+// ---------------- 事件线程 ----------------
+
+/// END_FILE 之后该往网页发什么。
+///
+/// 抽成纯函数 + 单测，是因为这条判断错了**不会报错**：只是给正在播的画面
+/// 盖一层「播放已结束」，或者在换台时把刚亮起的视图重新隐藏。靠人眼发现
+/// 的代价是一次发版（2026-12-13 就是这么发现的）。
+#[derive(Debug, PartialEq, Eq)]
+enum EndAction {
+    /// 真失败（reason=ERROR），要把 mpv 的错误串送到网页
+    Failed,
+    /// 流真的放完了（reason=EOF）
+    Ended,
+    /// 我们自己停的 / 退出 / 清单展开 —— 什么都不说
+    Silent,
+}
+
+fn classify_end(reason: c_int) -> EndAction {
+    match reason {
+        MPV_END_FILE_REASON_ERROR => EndAction::Failed,
+        MPV_END_FILE_REASON_EOF => EndAction::Ended,
+        // STOP / QUIT / REDIRECT，以及将来新增的未知值：一律当「不是播完了」。
+        // 未知值向静默侧兜底 —— 宁可少报一次「已结束」，也不能误报一次。
+        _ => EndAction::Silent,
+    }
+}
+
+fn end_reason_label(reason: c_int) -> &'static str {
+    match reason {
+        MPV_END_FILE_REASON_EOF => "EOF",
+        MPV_END_FILE_REASON_STOP => "STOP(自己停/换台)",
+        MPV_END_FILE_REASON_QUIT => "QUIT(退出)",
+        MPV_END_FILE_REASON_ERROR => "ERROR",
+        MPV_END_FILE_REASON_REDIRECT => "REDIRECT(清单展开)",
+        _ => "UNKNOWN",
+    }
+}
+
+/// 读一个 mpv 给的 C 字符串。空指针返回空串 —— 日志字段允许为空。
+unsafe fn cstr_string(p: *const std::os::raw::c_char) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned()
+}
+
+fn event_loop(handle: usize, shared: Arc<Shared>) {
+    let Some(lib) = ffi::load() else { return };
+    let h = handle as *mut c_void;
+    // 这里没有 Player 句柄，读属性用一份临时视图
+    let reader = RawProps { h, lib };
+
+    loop {
+        let ev = unsafe { (lib.mpv_wait_event)(h, -1.0) };
+        if ev.is_null() {
+            break;
+        }
+        let ev = unsafe { &*ev };
+        match ev.event_id {
+            MPV_EVENT_NONE => continue,
+            MPV_EVENT_SHUTDOWN => break,
+            MPV_EVENT_LOG_MESSAGE => {
+                // 「点了没画面」的唯一现场。落进 tick.log，因为 .app 的 stderr 没人看得到。
+                if !ev.data.is_null() {
+                    let lm = unsafe { &*(ev.data as *const ffi::MpvEventLogMessage) };
+                    let text = unsafe { cstr_string(lm.text) };
+                    let level = unsafe { cstr_string(lm.level) };
+                    let text = text.trim();
+                    if !text.is_empty() {
+                        // TLS/证书类失败留痕：END_FILE 那边只会说 "loading failed"，
+                        // 真原因（SSL connect error / certificate）只有 log message 有。
+                        let low = text.to_ascii_lowercase();
+                        if low.contains("ssl") || low.contains("tls") || low.contains("certificate") {
+                            shared.tls_hint.store(true, Ordering::SeqCst);
+                        }
+                        crate::bridge::append_line(
+                            &shared.app,
+                            &format!("[mpv/{}] {}", if level.is_empty() { "?" } else { level.trim() }, text),
+                        );
+                    }
+                }
+            }
+            MPV_EVENT_START_FILE => {
+                shared.await_start.store(false, Ordering::SeqCst);
+                // 换台耗时三段里的第一段：loadfile 命令发出 → mpv 开始打开文件。
+                // 正常情况下十几毫秒，超过 100ms 说明事件循环或线程被占住了。
+                let since = crate::bridge::now_ms() - shared.load_started_ms.load(Ordering::SeqCst) as f64;
+                crate::bridge::append_line(&shared.app, &format!("[mpv] start-file +{since:.0}ms"));
+            }
+            MPV_EVENT_FILE_LOADED => {
+                // 第二段：START_FILE → 解复用器就绪（HLS 的清单 + 首个分片已经吃到）。
+                // 这一段基本就是**网络 + 中继**：冷启动一个台，/ysp 要去央视频取清单，
+                // 实测 0.5~0.75 秒。切台慢的账要对在这里，不能算到解码头上。
+                let since = crate::bridge::now_ms() - shared.load_started_ms.load(Ordering::SeqCst) as f64;
+                crate::bridge::append_line(&shared.app, &format!("[mpv] file-loaded +{since:.0}ms"));
+            }
+            MPV_EVENT_END_FILE => {
+                let (reason, code) = unsafe {
+                    if ev.data.is_null() {
+                        (-1, 0)
+                    } else {
+                        let ef = &*(ev.data as *const MpvEventEndFile);
+                        (ef.reason as c_int, ef.error)
+                    }
+                };
+                let action = classify_end(reason);
+                // 每条 END_FILE 都落盘：换台黑屏、「播放已结束」误报、真断流，
+                // 这三件事在这一行的 reason 上直接分得清。.app 的 stderr 没人看得见，
+                // tick.log 是唯一现场。
+                crate::bridge::append_line(
+                    &shared.app,
+                    &format!(
+                        "[mpv] end-file reason={}{}",
+                        end_reason_label(reason),
+                        if action == EndAction::Failed {
+                            format!(" err={}", err_str(lib, code))
+                        } else {
+                            String::new()
+                        }
+                    ),
+                );
+                // 只有「真放完了」和「真失败」才动状态。
+                // STOP 是 loadfile 换台 / stop 命令触发的，QUIT 是退出，
+                // REDIRECT 是 m3u 清单被摊平 —— 都不是「这个台没数据了」。
+                // 2026-12-13 回归事故：这里原先「只要不是 ERROR 就发 ended」，
+                // 于是每次换台都会给新台盖一层「播放已结束」，并把刚亮起来的
+                // 画面重新隐藏（播放视图 hidden=true，一帧都不上新台）。
+                if action != EndAction::Silent {
+                    shared.playing.store(false, Ordering::SeqCst);
+                    let view = Arc::clone(&shared.view);
+                    let app = shared.app.clone();
+                    let _ = app.run_on_main_thread(move || view.set_hidden(true));
+                    if action == EndAction::Ended {
+                        shared.emit("ended", String::new());
+                    } else if shared.tls_hint.load(Ordering::SeqCst) {
+                        // 文案里必须出现 SSL/TLS 字样：网页侧靠它决定「换 http 再试一次」。
+                        crate::bridge::append_line(&shared.app, "[mpv] fail: SSL/TLS 握手失败");
+                        shared.emit(
+                            "fail",
+                            "SSL/TLS 握手失败：这条 https 线路的证书或协议版本不被接受。".to_string(),
+                        );
+                    } else {
+                        let msg = err_str(lib, code);
+                        crate::bridge::append_line(&shared.app, &format!("[mpv] fail: {msg}"));
+                        shared.emit("fail", msg);
+                    }
+                }
+            }
+            MPV_EVENT_VIDEO_RECONFIG => {
+                if let Some(info) = reader.media_info() {
+                    let w = info.get("w").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let hh = info.get("h").and_then(|v| v.as_i64()).unwrap_or(0);
+                    if w != shared.last_w.load(Ordering::SeqCst)
+                        || hh != shared.last_h.load(Ordering::SeqCst)
+                    {
+                        shared.last_w.store(w, Ordering::SeqCst);
+                        shared.last_h.store(hh, Ordering::SeqCst);
+                        shared.emit(
+                            "media",
+                            serde_json::to_string(&info).unwrap_or_else(|_| "{}".into()),
+                        );
+                    }
+                }
+            }
+            MPV_EVENT_PROPERTY_CHANGE => {
+                if let Some(info) = reader.media_info() {
+                    let w = info.get("w").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let hh = info.get("h").and_then(|v| v.as_i64()).unwrap_or(0);
+                    if w != shared.last_w.load(Ordering::SeqCst)
+                        || hh != shared.last_h.load(Ordering::SeqCst)
+                    {
+                        shared.last_w.store(w, Ordering::SeqCst);
+                        shared.last_h.store(hh, Ordering::SeqCst);
+                        shared.emit(
+                            "media",
+                            serde_json::to_string(&info).unwrap_or_else(|_| "{}".into()),
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// 事件线程里读属性用的极简句柄（Player 不可 Clone，但接口只有这几条）。
+struct RawProps {
+    h: *mut c_void,
+    lib: &'static Lib,
+}
+
+impl RawProps {
+    fn f64(&self, name: &str) -> Option<f64> {
+        let mut v: f64 = 0.0;
+        let rc = unsafe {
+            (self.lib.mpv_get_property)(
+                self.h,
+                ffi::cstr(name).as_ptr(),
+                MPV_FORMAT_DOUBLE,
+                &mut v as *mut f64 as *mut c_void,
+            )
+        };
+        (rc >= 0).then_some(v)
+    }
+
+    fn i64(&self, name: &str) -> Option<i64> {
+        let mut v: i64 = 0;
+        let rc = unsafe {
+            (self.lib.mpv_get_property)(
+                self.h,
+                ffi::cstr(name).as_ptr(),
+                MPV_FORMAT_INT64,
+                &mut v as *mut i64 as *mut c_void,
+            )
+        };
+        (rc >= 0).then_some(v)
+    }
+
+    fn string(&self, name: &str) -> Option<String> {
+        let p = unsafe { (self.lib.mpv_get_property_string)(self.h, ffi::cstr(name).as_ptr()) };
+        if p.is_null() {
+            return None;
+        }
+        let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+        unsafe { (self.lib.mpv_free)(p as *mut c_void) };
+        Some(s)
+    }
+
+    fn media_info(&self) -> Option<Map<String, Value>> {
+        let w = self.i64("width").filter(|v| *v > 0)?;
+        let h = self.i64("height").filter(|v| *v > 0)?;
+        let mut info = Map::new();
+        info.insert("w".into(), Value::from(w));
+        info.insert("h".into(), Value::from(h));
+        if let Some(f) = self.string("video-format") {
+            info.insert("fmt".into(), Value::from(f));
+        }
+        if let Some(f) = self.f64("container-fps").or_else(|| self.f64("estimated-vf-fps")) {
+            if f.is_finite() && f > 0.0 {
+                info.insert("fps".into(), Value::from((f * 100.0).round() / 100.0));
+            }
+        }
+        Some(info)
+    }
+}
+
+// ---------------- 渲染线程 ----------------
+
+fn render_loop(handle: usize, shared: Arc<Shared>) {
+    let Some(lib) = ffi::load() else { return };
+    let h = handle as *mut c_void;
+    let reader = RawProps { h, lib };
+
+    // ---------------- 渲染上下文：GPU 优先，软件兜底 ----------------
+    //
+    // 必须在这条线程上建（见 `Player::new` 里的长注释）。顺序也和原版一致：
+    // 先试 GPU，失败再退软件 —— 老机器上照样能播，只是画质档用不上。
+    //
+    // 一键回退：`KAITAI_RENDER=sw` 强制走软件渲染。万一 GPU 路径在某台机器上有
+    // 花屏/黑屏，改这一个环境变量就能退回改动前的行为，不用重编译。
+    let force_sw = std::env::var("KAITAI_RENDER").map(|v| v.trim() == "sw").unwrap_or(false);
+
+    #[cfg(target_os = "macos")]
+    let mut glctx = if force_sw { None } else { gl::GlCtx::new() };
+    #[cfg(not(target_os = "macos"))]
+    let mut glctx: Option<()> = None;
+
+    let mut ctx: *mut c_void = std::ptr::null_mut();
+
+    #[cfg(target_os = "macos")]
+    if glctx.is_some() {
+        let init = MpvOpenGlInitParams {
+            get_proc_address: Some(gl::get_proc_address),
+            get_proc_address_ctx: std::ptr::null_mut(),
+        };
+        let api = ffi::cstr("opengl");
+        let mut params = [
+            MpvRenderParam::new(MPV_RENDER_PARAM_API_TYPE, api.as_ptr() as *mut c_void),
+            MpvRenderParam::new(
+                MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+                &init as *const MpvOpenGlInitParams as *mut c_void,
+            ),
+            MpvRenderParam::end(),
+        ];
+        let rc = unsafe { (lib.mpv_render_context_create)(&mut ctx, h, params.as_mut_ptr()) };
+        if rc < 0 || ctx.is_null() {
+            crate::bridge::append_line(
+                &shared.app,
+                &format!(
+                    "[mpv] GPU 渲染上下文创建失败（{}）→ 回退软件渲染",
+                    err_str(lib, rc)
+                ),
+            );
+            ctx = std::ptr::null_mut();
+            // 释放 GL 上下文：留着不用的 OpenGL 上下文会白占一块显存
+            glctx = None;
+        }
+    }
+
+    let gpu = !ctx.is_null();
+    if !gpu {
+        let api = ffi::cstr("sw");
+        let mut params = [
+            MpvRenderParam::new(MPV_RENDER_PARAM_API_TYPE, api.as_ptr() as *mut c_void),
+            MpvRenderParam::end(),
+        ];
+        let rc = unsafe { (lib.mpv_render_context_create)(&mut ctx, h, params.as_mut_ptr()) };
+        if rc < 0 || ctx.is_null() {
+            crate::bridge::append_line(
+                &shared.app,
+                &format!("[mpv] 渲染上下文创建失败（连软件渲染都不行）：{}", err_str(lib, rc)),
+            );
+            return;
+        }
+        // 软件上下文吃不下纯 GPU 帧，hwdec 必须落回 copy-back。
+        // 这一步必须赶在任何一条流被加载之前 —— 运行中改 hwdec 会把视频链改死，
+        // 现场就是「有声音没画面」（见 sw_render_hwdec 的注释与实测数字）。
+        let want = std::env::var("KAITAI_HWDEC").unwrap_or_else(|_| "videotoolbox".into());
+        let mapped = Player::sw_render_hwdec(&want).to_string();
+        let (ck, cv) = (ffi::cstr("hwdec"), ffi::cstr(&mapped));
+        unsafe {
+            (lib.mpv_set_property_string)(h, ck.as_ptr(), cv.as_ptr());
+        }
+        crate::bridge::append_line(&shared.app, "[mpv] 渲染器就绪（软件渲染 · 画质增强走 lavfi，代价见 §10）");
+    } else {
+        crate::bridge::append_line(
+            &shared.app,
+            "[mpv] 渲染器就绪（GPU / OpenGL 离屏 FBO · 画质增强为着色器，缩放与 deband 不上 CPU）",
+        );
+    }
+    shared.gpu.store(gpu, Ordering::SeqCst);
+
+    let fmt = ffi::cstr("rgb0");
+    let mut first_black_checked = false;
+    // 「有声音没画面」的现场：mpv 在放（音频还在走），但渲染线程拿不到新帧。
+    // 这种情况界面上什么都不动，用户只能描述成「没画面」。给它一条落盘的事实。
+    let mut last_frame_at = crate::bridge::now_ms();
+    let mut stall_reported = false;
+    // 诊断开关（一次性排查用，见下面「帧亮度」那段）
+    let snap_dbg = std::path::Path::new("/tmp/kt-snap.flag").exists();
+    let mut last_bright_at = crate::bridge::now_ms();
+    let mut frames_since = 0u32;
+    // 诊断（存在 /tmp/kt-render-stats.flag 时）：把「渲染」和「GL 读回」分开计时。
+    // 为什么需要分开：4K/50fps 源下只看到总帧率掉到一半，无法判断是着色器贵
+    // 还是 glReadPixels 的同步贵 —— 两者的修法完全不同。默认不开，不污染日志。
+    // ⚠️ 必须声明在 loop 外：写在循环里 = 每帧清零，判断永远不成立（本轮踩过）。
+    let stats = std::path::Path::new("/tmp/kt-render-stats.flag").exists();
+    let mut stat_n = 0u32;
+    let mut stat_render = Duration::ZERO;
+    let mut stat_read = Duration::ZERO;
+    let mut stat_at = crate::bridge::now_ms();
+
+    loop {
+        if !shared.playing.load(Ordering::SeqCst) {
+            // 停播期间不算「停帧」：没有流在放，天然不会有新帧。
+            last_frame_at = crate::bridge::now_ms();
+            std::thread::sleep(Duration::from_millis(30));
+            continue;
+        }
+        // 放着的流 3 秒没有新帧 = 画面停了（音频可能照常在走）。
+        // 只在「已经在播」之后报，避免把首帧之前的正常等待误判成停滞。
+        if !stall_reported
+            && shared.got_first.load(Ordering::SeqCst)
+            && (crate::bridge::now_ms() - last_frame_at) > 3000.0
+            // 暂停是「本来就不出帧」，不是故障
+            && reader.string("pause").as_deref() != Some("yes")
+        {
+            stall_reported = true;
+            crate::bridge::append_line(
+                &shared.app,
+                "[mpv] 3 秒没有新帧：音频可能在走、画面已停（解码或渲染跟不上）",
+            );
+        }
+        // update 返回位掩码，1 = 有新帧
+        let flags = unsafe { (lib.mpv_render_context_update)(ctx) };
+        if flags & 1 == 0 {
+            std::thread::sleep(Duration::from_millis(4));
+            continue;
+        }
+
+        let Some(w) = reader.i64("width").filter(|v| *v > 0) else {
+            std::thread::sleep(Duration::from_millis(4));
+            continue;
+        };
+        let Some(hh) = reader.i64("height").filter(|v| *v > 0) else {
+            std::thread::sleep(Duration::from_millis(4));
+            continue;
+        };
+        // 上限 1080p（Swift 版 MpvPlayer.swift:774 有，移植时漏了）。
+        // 漏掉不是「多花点内存」：4K 台按 3840x2160 渲，每帧 33MB，
+        // 再在主线程上造 33MB 的 CGImage —— 主线程被压死，mpv 立刻报
+        // `Audio/Video desynchronisation … too slow hardware`，观感是「点了 4K 台没画面」。
+        // 画面要缩到窗口里，本来也不需要超过 1080p 的采样。
+        let (w, hh) = clamp_render_size(w as usize, hh as usize, MAX_RENDER_W, MAX_RENDER_H);
+        // stride 按 64 字节对齐（Swift 版同款）。不对齐时 mpv 可能回一个更大的 stride，
+        // 下面「stride_v > stride 就跳过」的判断会把每一帧都跳掉 —— 表现是纯黑但解码正常。
+        let stride = (w * 4 + 63) & !63;
+
+        let mut buf = shared.buf.lock().unwrap();
+        let need = stride * hh;
+        if buf.len() < need {
+            buf.resize(need, 0);
+        }
+
+        // ⚠️ 两个类型陷阱，都是 Swift 版踩过之后写在注释里的：
+        //   · SW_SIZE 要的是 int[2]（32 位），不是 int64[2] —— 传 64 位会被判 INVALID_PARAMETER
+        //   · SW_POINTER 要的是**画布指针本身**（void*），不是 void**。
+        //     传 &mut ptr 会让 mpv 把「指针变量的栈地址」当画布，直接往栈上写（Swift 版注释原话）
+        #[cfg(target_os = "macos")]
+        let gpu_path = gpu && glctx.is_some();
+        #[cfg(not(target_os = "macos"))]
+        let gpu_path = false;
+
+        let mut rendered = false;
+        if gpu_path {
+            #[cfg(target_os = "macos")]
+            if let Some(g) = glctx.as_mut() {
+                // 渲到我们自己的离屏 FBO：缩放、deband、sharpen 全在显卡上完成，
+                // 出来的就已经是 1920x1080 —— CPU 只负责最后一步 glReadPixels。
+                g.make_current();
+                let (fbo, fw, fh) = g.fbo_for(w as i32, hh as i32);
+                let mut fbo_p = MpvOpenGlFbo { fbo, w: fw, h: fh, internal_format: 0x8058 };
+                let mut block: c_int = 0;
+                let mut params = [
+                    MpvRenderParam::new(
+                        MPV_RENDER_PARAM_OPENGL_FBO,
+                        &mut fbo_p as *mut MpvOpenGlFbo as *mut c_void,
+                    ),
+                    MpvRenderParam::new(
+                        MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                        &mut block as *mut c_int as *mut c_void,
+                    ),
+                    MpvRenderParam::end(),
+                ];
+                let t0 = std::time::Instant::now();
+                let rc = unsafe { (lib.mpv_render_context_render)(ctx, params.as_mut_ptr()) };
+                let t1 = std::time::Instant::now();
+                if rc < 0 {
+                    eprintln!("[mpv] GPU render 失败: {}", err_str(lib, rc));
+                } else {
+                    g.read_pixels(w as i32, hh as i32, stride, &mut buf[..need]);
+                    if stats {
+                        stat_render += t1 - t0;
+                        stat_read += t1.elapsed();
+                        stat_n += 1;
+                    }
+                    rendered = true;
+                }
+            }
+        } else {
+            let mut size: [i32; 2] = [w as i32, hh as i32];
+            let mut stride_v: usize = stride;
+            let mut params = [
+                MpvRenderParam::new(MPV_RENDER_PARAM_SW_SIZE, size.as_mut_ptr() as *mut c_void),
+                MpvRenderParam::new(MPV_RENDER_PARAM_SW_FORMAT, fmt.as_ptr() as *mut c_void),
+                MpvRenderParam::new(
+                    MPV_RENDER_PARAM_SW_STRIDE,
+                    &mut stride_v as *mut usize as *mut c_void,
+                ),
+                MpvRenderParam::new(MPV_RENDER_PARAM_SW_POINTER, buf.as_mut_ptr() as *mut c_void),
+                MpvRenderParam::end(),
+            ];
+            let rc = unsafe { (lib.mpv_render_context_render)(ctx, params.as_mut_ptr()) };
+            if rc < 0 {
+                eprintln!("[mpv] render 失败: {}", err_str(lib, rc));
+                std::thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+            // stride 可能与 w*4 不同（mpv 可能按 32/64 对齐）；这里已按 w*4 申请，
+            // 若 mpv 报回更大的 stride，跳过这一帧比读越界好。
+            if stride_v > stride {
+                continue;
+            }
+            rendered = true;
+        }
+        if !rendered {
+            std::thread::sleep(Duration::from_millis(4));
+            continue;
+        }
+
+        frames_since += 1;
+        if stats && (crate::bridge::now_ms() - stat_at) >= 2000.0 {
+            let el = (crate::bridge::now_ms() - stat_at) / 1000.0;
+            let n = stat_n.max(1) as f64;
+            crate::bridge::append_line(
+                &shared.app,
+                &format!(
+                    "[mpv] 渲染耗时 {:.1} 帧/秒 · render {:.1}ms · readback {:.1}ms（{}x{}，共 {} 帧）",
+                    stat_n as f64 / el.max(0.1),
+                    stat_render.as_secs_f64() * 1000.0 / n,
+                    stat_read.as_secs_f64() * 1000.0 / n,
+                    w,
+                    hh,
+                    stat_n
+                ),
+            );
+            // 循环累加器的清零：下一次读之前还会再写，编译器据此报 unused_assignments
+            #[allow(unused_assignments)]
+            {
+                stat_n = 0;
+                stat_render = Duration::ZERO;
+                stat_read = Duration::ZERO;
+                stat_at = crate::bridge::now_ms();
+            }
+        }
+        let view = Arc::clone(&shared.view);
+        // 诊断：每 2 秒报一次「mpv 交给图层的那块内存」平均亮度。
+        // 这一步把「画面黑」拆成两种互斥的可能，也是本轮唯一分得清的做法：
+        //   内存里有内容 → 黑在上屏那一段（CALayer / 合成器）
+        //   内存里就是黑 → 黑在 mpv 输出（渲染上下文 / 像素格式 / 尺寸）
+        // 只在 /tmp/kt-snap.flag 存在时打，避免污染正常日志。
+        if snap_dbg && (crate::bridge::now_ms() - last_bright_at) > 2000.0 {
+            last_bright_at = crate::bridge::now_ms();
+            let mut sum: u64 = 0;
+            let mut cnt: u64 = 0;
+            let mut i = 0usize;
+            while i + 2 < need {
+                sum += (buf[i] as u64 + buf[i + 1] as u64 + buf[i + 2] as u64) / 3;
+                cnt += 1;
+                i += 997;
+            }
+            let secs = (crate::bridge::now_ms()
+                - (last_bright_at - 2000.0))
+                / 1000.0;
+            crate::bridge::append_line(
+                &shared.app,
+                &format!(
+                    "[mpv] 帧亮度 {} · {:.1} fps（{w}x{hh} stride={stride}）",
+                    sum / cnt.max(1),
+                    frames_since as f64 / secs.max(0.1)
+                ),
+            );
+            frames_since = 0;
+        }
+        // 换台后 1~2 帧是上一台的残留画面：等 START_FILE，或者等过 1.2 秒
+        // （万一某些源不发这条事件）—— 两种条件任一满足才算「新流的帧」。
+        let awaiting = shared.await_start.load(Ordering::SeqCst)
+            && (crate::bridge::now_ms() - shared.load_started_ms.load(Ordering::SeqCst) as f64) < 1200.0;
+        let show_first = !awaiting && !shared.got_first.load(Ordering::SeqCst);
+        // 死源失败前 mpv 也会送一帧过来，不能拿纯黑帧当「出画面」，
+        // 否则网页的「正在连接…」会提前消失。
+        let skip_black = show_first && !first_black_checked && !frame_has_content(&buf[..need]);
+        // ⚠️ 顺序不能颠倒：跳过的帧**不许进槽**。先进槽再跳过的话，槽位空→有的那一次
+        // 已经返回了 need_dispatch=true，可这一轮直接 continue 没派发；之后的帧又都走
+        // 「槽位非空 → 覆盖、不用派发」的分支 —— 结果是没有主线程回调被派出过，
+        // 画面永远停在上一台（或全黑）。2026-12-14 写这一版时就踩了一次。
+        if skip_black {
+            drop(buf);
+            std::thread::sleep(Duration::from_millis(4));
+            continue;
+        }
+        // ---- 交给「最新帧优先」的槽位（2026-12-14）----
+        // 槽位里已经有帧就直接覆盖：那是还没被主线程取走的过期帧，画出来也没有意义，
+        // 留着只会把换台命令继续往后顶。缓冲区从 spare 里复用，不每帧新分配 8MB。
+        let need_dispatch = shared.frames.stage(w, hh, stride, &buf[..need]);
+        drop(buf);
+        last_frame_at = crate::bridge::now_ms();
+        if stall_reported {
+            stall_reported = false;
+            crate::bridge::append_line(&shared.app, "[mpv] 画面恢复");
+        }
+        if show_first {
+            first_black_checked = true;
+            shared.got_first.store(true, Ordering::SeqCst);
+            // 首帧这一格可能被更新的帧覆盖掉，所以「要揭盖」这件事单独记在
+            // pending_first 上，由主线程接手时消费 —— 跟着帧走会把它弄丢。
+            shared.pending_first.store(true, Ordering::SeqCst);
+            // 首帧尺寸 + 时刻落盘：和上一行 `[mpv] loadfile` 的时间戳一减，
+            // 就是「这个源要几秒才出画面」。4K 源和 1080p 源的差别在这里最直观。
+            //
+            // 换台后 0.2 秒内到的这一帧通常是**上一个文件**的残留帧（mpv 换文件要几十毫秒，
+            // 期间渲染线程拿到的还是旧画面），照实标出来，免得把 4K 台的「首帧耗时」
+            // 记成 35ms 这种假数据。
+            let since = crate::bridge::now_ms() - shared.load_started_ms.load(Ordering::SeqCst) as f64;
+            let note = if since < 200.0 { "（可能是上一台的残留帧）" } else { "" };
+            // 把内核**实际生效**的解码器一起记下来（2026-12-14）。
+            // 为什么非要读 hwdec-current：`hwdec=videotoolbox` 只是「允许」，不是「用上了」。
+            // 在我们自己的 GL 上下文里零拷贝可能静默失败退回软解 —— 那样 4K HEVC 的首帧
+            // 和每帧成本都会翻几倍，而日志上什么都看不出来，只能靠这一栏分得清。
+            let hwd = reader.string("hwdec-current").unwrap_or_else(|| "?".into());
+            crate::bridge::append_line(
+                &shared.app,
+                &format!("[mpv] 首帧 {w}x{hh} stride={stride}，loadfile 后 {since}ms{note} · hwdec={hwd}"),
+            );
+        }
+
+        // 同一时刻只允许一个主线程回调在途；已经有一个就让它顺手把新帧画掉。
+        if need_dispatch && shared.frames.claim() {
+            let app = shared.app.clone();
+            let view = Arc::clone(&view);
+            let sh = Arc::clone(&shared);
+            let _ = app.clone().run_on_main_thread(move || {
+                sh.frames.release();
+                loop {
+                    let job = sh.frames.take();
+                    let Some(job) = job else { break };
+                    view.set_pixels(job.w, job.h, job.stride, &job.data);
+                    let first = sh.pending_first.swap(false, Ordering::SeqCst);
+                    if first {
+                        view.set_hidden(false);
+                        // 首帧落屏那一刻把视图的真实状态记一行。这一行是「有声音没画面」
+                        // 这类故障的唯一现场：解码/渲染/上屏三步都成功时界面依然可能什么都没有，
+                        // 差别只在视图是否 hidden、是否在窗口可视区内。不记就等于瞎猜。
+                        crate::bridge::append_line(
+                            &app,
+                            &format!("[mpv] 首帧已上屏 · 视图 {}", view.debug_state()),
+                        );
+                        // 首帧后自拍一张窗口内容（仅诊断开关打开时）。
+                        // 它是「画面到底有没有上屏」唯一不依赖外部截图工具的判据 —— 排查
+                        // 「有声音没画面」时，外部 screencapture 在本机多显示器负坐标区拿回
+                        // 的是缓存帧，全靠这张自拍才定位到 bitmap_info 那处笔误。
+                        // 默认关闭：每帧 PNG 编码会给换台加几十毫秒。
+                        if std::path::Path::new("/tmp/kt-snap.flag").exists() {
+                            let shot = crate::paths::data_root(&app).join("firstframe.png");
+                            match view.snapshot_to(&shot.to_string_lossy()) {
+                                Ok(note) => {
+                                    crate::bridge::append_line(&app, &format!("[mpv] 窗口自拍 {note}"))
+                                }
+                                Err(why) => crate::bridge::append_line(
+                                    &app,
+                                    &format!("[mpv] 窗口自拍失败：{why}"),
+                                ),
+                            }
+                        }
+                        // 连拍三张（0 / 2 / 4 秒）。只在 `/tmp/kt-snap.flag` 存在时做 —— 它是
+                        // 「区分内容没更新 vs 合成器没刷新」的唯一手段：
+                        //   三张里有差异 → 图层内容在动，屏幕却冻着 → 问题在合成/上屏，不在解码
+                        //   三张全同     → 内容确实停住了 → 问题在 mpv → layer.contents 这一段
+                        if std::path::Path::new("/tmp/kt-snap.flag").exists() {
+                            let app_shots = app.clone();
+                            let view_shots = Arc::clone(&view);
+                            std::thread::spawn(move || {
+                                for i in 1..3 {
+                                    std::thread::sleep(Duration::from_secs(2));
+                                    let app2 = app_shots.clone();
+                                    let v2 = Arc::clone(&view_shots);
+                                    let path = crate::paths::data_root(&app_shots)
+                                        .join(format!("snap-{i}.png"));
+                                    let p = path.to_string_lossy().into_owned();
+                                    let _ = app2.clone().run_on_main_thread(move || {
+                                        let note = match v2.snapshot_to(&p) {
+                                            Ok(n) => n,
+                                            Err(e) => format!("失败 {e}"),
+                                        };
+                                        crate::bridge::append_line(
+                                            &app2,
+                                            &format!("[mpv] 连拍{i} {note}"),
+                                        );
+                                    });
+                                }
+                            });
+                        }
+                    }
+                    // 缓冲还回池子：25fps 下每帧 8MB 的分配/释放是 200MB/s 的抖动，
+                    // 而这块内存的用途完全固定，复用它没有任何代价。
+                    sh.frames.recycle(job.data);
+                }
+            });
+        }
+        if show_first {
+            shared.emit("firstframe", String::new());
+        }
+    }
+}
+
+/// 抽样判断这一帧有没有内容（每 4000 字节取一点，凑够 8 个亮点就认）。
+fn frame_has_content(buf: &[u8]) -> bool {
+    let mut hits = 0;
+    let mut i = 0;
+    while i + 2 < buf.len() {
+        if buf[i] > 12 || buf[i + 1] > 12 || buf[i + 2] > 12 {
+            hits += 1;
+            if hits > 8 {
+                return true;
+            }
+        }
+        i += 4000;
+    }
+    false
+}
+
+/// 软件渲染的像素上限。Swift 版把每帧渲染尺寸钳在 1080p（`maxW = 1920, maxH = 1080`），
+/// 理由写在那边注释里：「再高的分辨率也不值得每帧多写一倍内存」。这条是**硬约束**：
+/// 4K 台不钳就会把主线程压死，看上去像「这个台播不了」。
+const MAX_RENDER_W: usize = 1920;
+const MAX_RENDER_H: usize = 1080;
+
+/// 等比缩到上限内，最小 8px（mpv 会拒绝 0）。
+fn clamp_render_size(w: usize, h: usize, max_w: usize, max_h: usize) -> (usize, usize) {
+    if w == 0 || h == 0 {
+        return (8, 8);
+    }
+    if w <= max_w && h <= max_h {
+        return (w, h);
+    }
+    let k = (max_w as f64 / w as f64).min(max_h as f64 / h as f64);
+    (((w as f64 * k) as usize).max(8), ((h as f64 * k) as usize).max(8))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 换台（loadfile replace）→ END_FILE(STOP)。这条是本次回归的核心：
+    /// 曾把 STOP 当「播完了」发给网页，于是每次换台都盖一层「播放已结束」。
+    #[test]
+    fn switching_channels_is_not_a_finished_stream() {
+        assert_eq!(classify_end(MPV_END_FILE_REASON_STOP), EndAction::Silent);
+    }
+
+    #[test]
+    fn quitting_is_not_a_finished_stream() {
+        assert_eq!(classify_end(MPV_END_FILE_REASON_QUIT), EndAction::Silent);
+    }
+
+    /// m3u/pls 清单会被 mpv 摊平成多个条目，每摊一次发一条 REDIRECT。
+    /// 用户自建源里 .m3u 很常见，误报一次就是满屏「播放已结束」。
+    #[test]
+    fn playlist_expansion_is_not_a_finished_stream() {
+        assert_eq!(classify_end(MPV_END_FILE_REASON_REDIRECT), EndAction::Silent);
+    }
+
+    #[test]
+    fn eof_is_the_only_finished_stream() {
+        assert_eq!(classify_end(MPV_END_FILE_REASON_EOF), EndAction::Ended);
+    }
+
+    #[test]
+    fn error_is_a_failure_not_an_ending() {
+        assert_eq!(classify_end(MPV_END_FILE_REASON_ERROR), EndAction::Failed);
+    }
+
+    /// 未来 mpv 加新 reason（client.h 里就写着「Unknown values should be
+    /// treated as unknown」）：静默侧兜底，绝不冒充「播完了」。
+    #[test]
+    fn unknown_reason_falls_back_to_silence() {
+        assert_eq!(classify_end(99), EndAction::Silent);
+        assert_eq!(classify_end(-1), EndAction::Silent);
+    }
+
+    /// 日志里的标签必须是每个 reason 都能认出来的样子 —— tick.log 是唯一现场，
+    /// 写出「UNKNOWN」等于把现场毁了。
+    #[test]
+    fn every_known_reason_has_its_own_label() {
+        for r in [
+            MPV_END_FILE_REASON_EOF,
+            MPV_END_FILE_REASON_STOP,
+            MPV_END_FILE_REASON_QUIT,
+            MPV_END_FILE_REASON_ERROR,
+            MPV_END_FILE_REASON_REDIRECT,
+        ] {
+            assert_ne!(end_reason_label(r), "UNKNOWN", "reason={r}");
+        }
+    }
+
+    /// 4K 必须被钳到 1080p：这是 Swift 版的 `maxW/maxH`，漏了就等于 4K 台播不动。
+    #[test]
+    fn render_size_is_capped_at_1080p() {
+        assert_eq!(clamp_render_size(3840, 2160, MAX_RENDER_W, MAX_RENDER_H), (1920, 1080));
+        // 21:9 的 4K：按宽度钳，高度跟着缩
+        assert_eq!(clamp_render_size(3840, 1600, MAX_RENDER_W, MAX_RENDER_H), (1920, 800));
+        // 已经在上限内的一律不动（1080p 以下的台不该被放大）
+        assert_eq!(clamp_render_size(1920, 1080, MAX_RENDER_W, MAX_RENDER_H), (1920, 1080));
+        assert_eq!(clamp_render_size(1280, 720, MAX_RENDER_W, MAX_RENDER_H), (1280, 720));
+        assert_eq!(clamp_render_size(720, 576, MAX_RENDER_W, MAX_RENDER_H), (720, 576));
+        // 竖屏 / 超窄：按更严的那条钳，且不得为 0（2160 * 1080/3840 = 607.5，向下取整）
+        assert_eq!(clamp_render_size(2160, 3840, MAX_RENDER_W, MAX_RENDER_H), (607, 1080));
+        assert_eq!(clamp_render_size(0, 0, MAX_RENDER_W, MAX_RENDER_H), (8, 8));
+    }
+
+    /// stride 必须 64 字节对齐：不对齐时 mpv 可能回更大的 stride，
+    /// 渲染循环会把每一帧都跳过 —— 解码正常但画面全黑。
+    #[test]
+    fn stride_is_64_byte_aligned() {
+        for w in [1280usize, 1920, 1600, 1000, 608, 8] {
+            let stride = (w * 4 + 63) & !63;
+            assert_eq!(stride % 64, 0, "w={w} stride={stride}");
+            assert!(stride >= w * 4, "w={w} stride={stride} 写不下这一行");
+        }
+    }
+
+    // MARK: 上屏帧交接槽（最新帧优先）
+
+    /// 主线程跟不上时，槽位里只能留最新那一帧。留旧帧等于让用户多等一整轮，
+    /// 而画面本来就要被新的覆盖 —— 这是「连续切台」那一千多毫秒的直接来源。
+    #[test]
+    fn only_the_newest_frame_survives() {
+        let slot = FrameSlot::new();
+        // 第一帧：槽位原来是空的 → 需要派发
+        assert!(slot.stage(2, 1, 8, &[1, 1, 1, 1, 0, 0, 0, 0]));
+        // 后面的帧在主线程还没来得及取走时到达 → 覆盖，不需要再派发
+        assert!(!slot.stage(2, 1, 8, &[2, 2, 2, 2, 0, 0, 0, 0]));
+        assert!(!slot.stage(2, 1, 8, &[9, 9, 9, 9, 0, 0, 0, 0]));
+
+        let job = slot.take().expect("应当拿到一帧");
+        assert_eq!(job.data[0], 9, "应当是最新那一帧，不是最早那一帧");
+        assert_eq!(job.w, 2);
+        assert_eq!(job.stride, 8);
+        // 取走之后槽位空了，下一帧要重新派发
+        assert!(slot.take().is_none());
+        assert!(slot.stage(2, 1, 8, &[3, 3, 3, 3, 0, 0, 0, 0]));
+    }
+
+    /// 不同尺寸的帧覆盖同一格时不能越界，也不能留下上一帧的尾巴。
+    #[test]
+    fn staging_a_larger_frame_resizes_safely() {
+        let slot = FrameSlot::new();
+        assert!(slot.stage(2, 1, 8, &[7; 8]));
+        let big = vec![5u8; 64];
+        assert!(!slot.stage(4, 2, 16, &big));
+        let job = slot.take().unwrap();
+        assert_eq!(job.data.len(), 64, "长度必须跟着新帧走");
+        assert_eq!(job.stride, 16);
+        assert!(job.data.iter().all(|b| *b == 5));
+    }
+
+    /// 归还的缓冲要真的被复用：25fps 下每帧新分配 8MB 是 200MB/s 的抖动。
+    #[test]
+    fn recycled_buffer_is_reused() {
+        let slot = FrameSlot::new();
+        assert!(slot.stage(2, 1, 8, &[1; 8]));
+        let job = slot.take().unwrap();
+        let cap = job.data.capacity();
+        slot.recycle(job.data);
+        assert!(slot.stage(2, 1, 8, &[2; 8]), "归还后槽位是空的，应当要派发");
+        let again = slot.take().unwrap();
+        assert_eq!(again.data.capacity(), cap, "应当复用同一块缓冲，不该重新分配");
+    }
+
+    /// 在途回调最多一个：抢到派发权的那个负责画，其余的只是覆盖槽位。
+    #[test]
+    fn dispatch_is_exclusive() {
+        let slot = FrameSlot::new();
+        assert!(slot.claim(), "第一次应当抢到");
+        assert!(!slot.claim(), "已有回调在途时不该再派发");
+        slot.release();
+        assert!(slot.claim(), "回调结束后必须能重新抢");
+    }
+}

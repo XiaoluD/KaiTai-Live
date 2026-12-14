@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 这份文件由 Tauri 打包时合并进产物 Info.plist（tauri-utils config.rs 原话：
+	     "Tauri also looks for a Info.plist file in the same directory as the
+	     Tauri configuration file"）。所以这里只放**自定义键** ——
+	     CFBundle* / LSMinimumSystemVersion / NSHighResolutionCapable 那些由 bundler 生成。
+
+	     内容逐条对齐 mac-app/build.sh 里那份（原版产物 plist 是唯一基准）。
+	     2026-12-13 补：此前 Tauri 版产物只有 10 个键，下面这些一个都没有。 -->
+
+	<key>NSApplicationDescription</key>
+	<string>网络电视直播客户端：libmpv 全格式播放（硬解）、AI 节目管家（对话式推荐与一键任务）、按节目单定时录制（字节级拷贝零转码）、预约播放（到点自动切台）、节目搜索。</string>
+
+	<!-- 更新检查的仓库名。Rust 侧现在是硬编码常量（updater.rs 的 REPO），
+	     所以缺了它功能也不会坏 —— 补上是为了和原版一致：原版就是从这个键读的，
+	     将来若改回"从 plist 动态读"，这里不用再改一遍。 -->
+	<key>GitHubRepo</key>
+	<string>XiaoluD/KaiTai-Live</string>
+
+	<!-- 一起看（视频会议）要用。缺这两条时用户点「开麦」不是弹窗拒绝，
+	     而是 **SIGABRT 直接把进程崩掉** —— TCC 对未声明用途的媒体权限就是这个处理。
+	     Tauri 版会议窗还没迁过来，但声明先补上，免得迁过来的第一天就崩。 -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>「一起看」语音连麦需要使用麦克风。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>「一起看」视频通话需要使用摄像头。</string>
+
+	<!-- 允许明文 http：直播源大量是 http。 
+	     2026-12-13 真机探针实测，ATS 当前**并没有**拦（no-cors 请求 resolve 成功，
+	     说明请求真发出去了；默认 fetch 的失败是 CORS，不是 ATS）。所以这条属于
+	     "声明缺失、但当前不生效"。补上是不想依赖系统默认的宽松度 —— 
+	     那不是承诺，换个系统版本或网络策略就可能收回。 -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+</dict>
+</plist>
