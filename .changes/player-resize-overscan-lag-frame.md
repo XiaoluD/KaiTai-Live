@@ -35,3 +35,7 @@ since: v1.9.12
   JS 的 `onMpvResizeEnd` 监听可留可删；overscan 只在 `apply_rect_resizing` 传 pad>0 时生效。
 - ⚠️ 观感（是否真的不「先长出去」）需要用户拖动窗口用眼睛验；日志与静态截图只能证明
   几何对了、没有漏底。
+- ⚠️ **已被取代（2026-12-15 第二轮）**：这套「慢一帧 + overscan」在用户复验「视频仍快于界面」后撤除。
+  原因：原生按实时窗口尺寸摆、网页层按旧页面拉伸，两边不是同一坐标系，拖慢一侧治不了相对位移。
+  现方案见 `perf-live-resize-web-stretch.md`（原生几何改从同一份「已提交页面尺寸 C」派生，
+  `pad`/`ApplyMode`/`RESIZE_OVERSCAN_NATIVE` 均已移除）。

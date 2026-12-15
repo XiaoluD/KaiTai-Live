@@ -218,9 +218,21 @@
     // wry 的 data-tauri-drag-region 只在**命中元素本身**时触发拖动，
     // 顶栏里的按钮是子元素，照样可点 —— 这正是 Swift 版 hitTest 穿透想达到的效果，
     // 而且不需要网页再上报 headerrects。
+    //
+    // 影院布局下顶栏被 `display:none`（theme.css），隐藏元素命中不了，
+    // 窗口就拖不动了（2026-12-15 用户报障）。所以另建一条透明拖动条
+    // `#ktDragStrip`：样式只在影院布局显示（同样在 theme.css），
+    // 平时 `display:none` 不占位也不拦点击。全屏时同样隐藏。
     function markDragRegion() {
       var bar = document.getElementById('topbar');
       if (bar) bar.setAttribute('data-tauri-drag-region', '');
+      if (!document.getElementById('ktDragStrip') && document.body) {
+        var strip = document.createElement('div');
+        strip.id = 'ktDragStrip';
+        strip.setAttribute('data-tauri-drag-region', '');
+        strip.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(strip);
+      }
     }
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', markDragRegion);

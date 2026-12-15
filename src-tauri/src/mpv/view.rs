@@ -547,11 +547,11 @@ impl MpvView {
             // 仍然保留 JS → bridge → apply_insets 那条路：窗口尺寸不变而内缩量变了
             // （切沉浸、收侧栏、nowbar 出现、画中画归位）只有网页知道，autoresizing
             // 帮不上忙。两条路写的是同一个 frame，幂等。
-            // 【2026-12-15 试制：慢一帧 + overscan】这里**不再**给视频视图
-            // `WidthSizable|HeightSizable`。原因见 `apply_insets` 的 `pad` 参数：
-            // 拖窗口时它让视频视图比数据源窗口晚一格提交（与 WebKit 远程图层
-            // 落后一帧同拍），多出来的那一格缺口由外扩的 overscan 盖住。
-            // 改回跟手模型只需把这一行恢复成 `msg_void_usize(view, "setAutoresizingMask:", 2 | 16);`
+            // 【2026-12-15 模块化 + 当日第二轮呈现同步】这里**不用** autoresizingMask：
+            // 拖动窗口时视频的几何必须和网页层按**同一份已提交页面尺寸 C**换算
+            // （见 apply_geometry 的 presentation），由 Geom 出口在 Resized 同一轮里
+            // 和网页层的 transform 一起落地。交给 AppKit 自动排的话它只懂"实时窗口"，
+            // 又会和网页层错开坐标系。静止态下两者算出来是同一个 frame。
             msg_void_usize(view, "setAutoresizingMask:", 0);
             // 诊断窗口：/tmp/kt-view-on-top 存在时把画面视图插到网页**上面**。
             // 用来一条命令分清「网页层不透明，压住了画面」和「画面本身没上去」：
@@ -668,27 +668,24 @@ impl MpvView {
     /// 网页也量不准 —— CSS px 不等于 AppKit 点（HiDPI），窗口缩放时两边还有时差。
     ///
     /// 返回「几何确实变了」——调用方据此决定要不要落一行日志。
-    #[cfg(target_os = "macos")]
-    /// `pad` = overscan（2026-12-15 试制「慢一帧 + overscan」）。
     ///
-    /// 背景：窗口放大时原生视频层先于 WebKit 远程图层到新尺寸（实测视频快 1 帧，
-    /// 缩小时看不出来），观感是「画面比界面先长出去」。反方向的做法是让视频视图
-    /// **也慢一帧**（关掉 autoresizingMask，由 `apply_rect` 排队后的那次
-    /// `setFrame:` 接管），代价是那一帧里新露出来的边会露出底下的东西 ——
-    /// 所以在拖动期间把 frame 的**右、上**两边各外扩 `pad` 点，事后由网页
-    /// 「缩放停止」的重报把 `pad` 收回 0（见 `10-mpv-pip.js` 的 resize 尾部回补）。
+    /// `presentation` = `Some((cw, ch))`：网页层此刻正被「呈现同步」按
+    /// `窗口 / 已提交页面 = (host_w/cw, host_h/ch)` 的缩放比拉着（见 `web_stretch.rs`）。
+    /// 屏幕上的透明洞（#screen）此刻位于「内缩量 × 缩放比」的位置 —— 视频必须落在**同一个
+    /// 已提交坐标系（cw×ch）**里换算出来的内缩量上，才能和那层被拉伸的网页严丝合缝：
     ///
-    /// 为什么只扩右和上：AppKit 未翻转坐标系里视图锚在原点上，窗口变大时
-    /// 旧 frame 缺的是右边一条与上边一条（左/下两条不动）。外扩只在拖动期间
-    /// 生效，静止时 pad=0，画面构图与之前逐像素一致。
-    /// 【2026-12-15 模块化 · 单一契约的原生落地】
+    /// ```text
+    /// l' = l·sx            t' = t·sy
+    /// r' = host_w - (cw - r)·sx     b' = host_h - (ch - b)·sy
+    /// ```
     ///
-    /// 一次算出**底板与视频两层**的 frame，包在同一个 CATransaction 里提交 —— 这是
-    /// "两层同帧"的关键：底板铺满整个宿主（防止任何时刻透出桌面），视频按四边内缩量
-    /// 落在内容区。以前底板靠 autoresizingMask、视频靠 apply，两套机制各走各的，
-    /// 放大窗口就出现"黑块先长大、画面后到"。现在只有这一个出口。
+    /// `None` = 没有被拉伸（静止 / 已对齐 / 补偿关闭）：按实时窗口尺寸直接用内缩量。
     ///
-    /// `pad` = 拖动窗口期间的 overscan（右/上外扩），`settled` 模式传 0。
+    /// 这一版把「慢一帧 + overscan」（右/上外扩 16pt）撤掉了：那时原生按实时尺寸摆、
+    /// 网页层按旧尺寸摆，两边坐标系不同才需要外扩遮缝；现在两边共用同一份已提交尺寸 C
+    /// （网页提交一变，`web_stretch::tick_main` 会立刻叫这里按新 C 重算），所以只在
+    /// `presentation` 生效时留 `SEAM` 一点亚像素余量，静止时不带任何外扩。
+    ///
     /// 返回是否真的动了 frame（供日志判断）。
     #[cfg(target_os = "macos")]
     pub fn apply_geometry(
@@ -699,7 +696,7 @@ impl MpvView {
         b: f64,
         fallback_host_w: f64,
         fallback_host_h: f64,
-        pad: f64,
+        presentation: Option<(f64, f64)>,
     ) -> bool {
         use sys::*;
         unsafe {
@@ -713,17 +710,21 @@ impl MpvView {
             if host_w <= 0.0 || host_h <= 0.0 {
                 return false;
             }
+            // 被拉伸的网页：把「已提交页面（cw×ch）」坐标系下的内缩量换算到当前窗口坐标系。
+            let (l, t, right, b) = match presentation
+                .and_then(|c| stretched_insets(l, t, right, b, c, (host_w, host_h)))
+            {
+                Some(v) => v,
+                None => (l, t, right, b),
+            };
             let w0 = host_w - l - right;
             let h0 = host_h - t - b;
             if w0 <= 0.0 || h0 <= 0.0 {
                 return false;
             }
-            let w = w0 + pad;
-            let h = h0 + pad;
-            let mut y = flip_y(host_h, t, h0, flipped);
-            if flipped {
-                y -= pad;
-            }
+            let w = w0;
+            let h = h0;
+            let y = flip_y(host_h, t, h0, flipped);
 
             // 一个事务包住两层：AppKit 在同一个 render 树更新里提交，不会一先一后。
             let ct = class("CATransaction");
@@ -745,7 +746,7 @@ impl MpvView {
                 }
                 moved
             };
-            // 视频：按内缩量 + pad，走原有去重（0.5pt 阈值）。
+            // 视频：按（必要时换算过的）内缩量，走原有去重（0.5pt 阈值）。
             let video_moved = self.set_frame_pts_inner(l, y, w, h);
             if !ct.is_null() {
                 msg_void(ct, "commit");
@@ -1223,6 +1224,47 @@ pub const RGB0_BITMAP_INFO: u32 = 5 | (4 << 12);
 
 /// 网页给的是左上原点的 CSS 坐标，AppKit 默认是左下原点。
 /// `flipped` 为真（宿主 view 覆写了 `isFlipped`）时两者一致，直接用。
+/// 「呈现同步」拉伸态下的内缩量换算（纯函数，便于单测）。
+///
+/// 入参：`l,t,right,b` = 网页在「已提交页面尺寸」`c=(cw,ch)` 下发布的内缩量（CSS px = 点）；
+/// `v=(vw,vh)` = 当前窗口/宿主尺寸。网页层此刻正被 `web_stretch` 按 `scale(vw/cw, vh/ch)`
+/// 等比拉着，所以透明洞（#screen）在屏幕上的位置恰是「内缩量 × 该比例」。
+/// 视频按同样的比例换算内缩量 → 落在同一个洞里。每边再外扩 `SEAM` 盖住亚像素取整。
+///
+/// 返回 `None` = 尺寸/比例异常（占位尺寸、刚切页等）：调用方应退回不换算的实时内缩量。
+pub fn stretched_insets(
+    l: f64,
+    t: f64,
+    right: f64,
+    b: f64,
+    c: (f64, f64),
+    v: (f64, f64),
+) -> Option<(f64, f64, f64, f64)> {
+    let (cw, ch) = c;
+    let (vw, vh) = v;
+    if cw <= 0.0 || ch <= 0.0 || vw <= 0.0 || vh <= 0.0 {
+        return None;
+    }
+    let sx = vw / cw;
+    let sy = vh / ch;
+    if !sx.is_finite()
+        || !sy.is_finite()
+        || !(0.2..=5.0).contains(&sx)
+        || !(0.2..=5.0).contains(&sy)
+    {
+        return None;
+    }
+    // 每边多探 1.5pt，盖住网页透明洞的亚像素取整；多出来的部分压在网页不透明 chrome
+    // 下面（右边贴着窗口边，被窗口裁掉）。
+    const SEAM: f64 = 1.5;
+    Some((
+        l * sx - SEAM,
+        t * sy - SEAM,
+        vw - (cw - right) * sx - SEAM,
+        vh - (ch - b) * sy - SEAM,
+    ))
+}
+
 pub fn flip_y(host_h: f64, y: f64, h: f64, flipped: bool) -> f64 {
     if flipped {
         y
@@ -1253,5 +1295,68 @@ mod tests {
         assert_eq!(flip_y(840.0, 52.0, 728.0, true), 52.0);
         // 宿主高缺失（网页侧从来没传过 hostH，默认 0）时的错误结果，留作对照
         assert_eq!(flip_y(0.0, 52.0, 728.0, false), -780.0);
+    }
+
+    // ---- 呈现同步：拉伸态下「已提交页面 C → 当前窗口 V」的内缩量换算 ----
+    // 网页层被 web_stretch 按 scale(V/C) 拉着时，透明洞位于「内缩量 × 比例」；
+    // 视频必须按同一比例换算，才能和 chrome 落在同一份坐标系里（用户 2026-12-15 第二轮：
+    // 「原生模式放大缩小，视频窗口变化快于应用窗口」）。
+
+    const SEAM: f64 = 1.5;
+
+    /// classic 布局实测：窗口 1380×935、内缩 l296 t52 r0 b60；网页提交落后到 1350×935。
+    #[test]
+    fn stretched_insets_land_video_on_the_scaled_hole() {
+        let (l, t, r, b) = (296.0, 52.0, 0.0, 60.0);
+        let c = (1350.0, 935.0);
+        let v = (1380.0, 935.0);
+        let (l2, t2, r2, b2) = stretched_insets(l, t, r, b, c, v).unwrap();
+        let sx = v.0 / c.0;
+        let sy = v.1 / c.1;
+        // 洞在 1380 宽窗口里的位置 = 内缩 × 比例（误差只剩 SEAM 余量）
+        assert!((l2 + SEAM - l * sx).abs() < 1e-9);
+        assert!((t2 + SEAM - t * sy).abs() < 1e-9);
+        // 换算后的视频矩形 = 洞 × 比例 + 每边 SEAM
+        let w = v.0 - l2 - r2;
+        let h = v.1 - t2 - b2;
+        assert!((w - ((c.0 - l - r) * sx + 2.0 * SEAM)).abs() < 1e-9);
+        assert!((h - ((c.1 - t - b) * sy + 2.0 * SEAM)).abs() < 1e-9);
+        // r=0（贴窗口右缘）：右侧不内缩，只在窗口外多探 SEAM
+        assert!((r2 + SEAM).abs() < 1e-9);
+        // AppKit 未翻转坐标：底边 = b2，顶边位置 = host_h - t2 - h
+        assert!((flip_y(v.1, t2, h, false) - (v.1 - t2 - h)).abs() < 1e-9);
+    }
+
+    /// 高也在变（V=1380×1000，C=1350×950）：t/b 必须按 sy 缩放，否则上下两条边露底板。
+    #[test]
+    fn stretched_insets_scale_vertically_too() {
+        let (l, t, r, b) = (296.0, 52.0, 0.0, 60.0);
+        let (c, v) = ((1350.0, 950.0), (1380.0, 1000.0));
+        let (l2, t2, r2, b2) = stretched_insets(l, t, r, b, c, v).unwrap();
+        let sy = v.1 / c.1;
+        assert!((t2 + SEAM - t * sy).abs() < 1e-9);
+        // 底边内缩（从窗口底往上）= b × sy - SEAM
+        assert!((b2 + SEAM - b * sy).abs() < 1e-9);
+        // 顶边在 AppKit 未翻转坐标里的位置 = vh - (t2 + h) = b2（视频底边）
+        let h = v.1 - t2 - b2;
+        assert!((flip_y(v.1, t2, h, false) - b2).abs() < 1e-9);
+        let _ = (l2, r2);
+    }
+
+    /// 已对齐（C == V）时换算结果 = 实时内缩量 + SEAM 余量：静止态没有任何偏移。
+    #[test]
+    fn stretched_insets_degenerate_to_live_plus_seam() {
+        let got = stretched_insets(296.0, 52.0, 0.0, 60.0, (1380.0, 935.0), (1380.0, 935.0)).unwrap();
+        let exp = (296.0 - SEAM, 52.0 - SEAM, -SEAM, 60.0 - SEAM);
+        assert!((got.0 - exp.0).abs() < 1e-9 && (got.1 - exp.1).abs() < 1e-9);
+        assert!((got.2 - exp.2).abs() < 1e-9 && (got.3 - exp.3).abs() < 1e-9);
+    }
+
+    /// 占位尺寸 / 离谱比例（刚切页、1×1 旧提交）一律不换算 → 调用方回退实时内缩量。
+    #[test]
+    fn stretched_insets_rejects_bogus_sizes() {
+        assert!(stretched_insets(296.0, 52.0, 0.0, 60.0, (0.0, 0.0), (1380.0, 935.0)).is_none());
+        assert!(stretched_insets(296.0, 52.0, 0.0, 60.0, (1.0, 1.0), (1380.0, 935.0)).is_none());
+        assert!(stretched_insets(296.0, 52.0, 0.0, 60.0, (1350.0, 935.0), (0.0, 935.0)).is_none());
     }
 }
