@@ -302,7 +302,7 @@ window.__mpv = function (kind, text) {
       yspRelayHeal(relayUrl, '直播流中断');
       return;
     }
-    setOverlay('播放已结束', '这个台没有新数据了，换一个试试。', false);
+    setOverlay('播放已结束', '这个台没有新数据了，换一个试试。', false, null, true);
   }
 };
 

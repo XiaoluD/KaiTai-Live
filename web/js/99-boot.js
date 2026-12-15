@@ -5,6 +5,9 @@ if (typeof loadEpg === 'function') loadEpg().catch(() => {});
 // 挂交互绑定（2026-12-08）：50-bindings.js 现在只声明、不执行，
 // 这一行之前页面上所有按钮都是死的。跑在 boot() 之前，保证首帧就绪。
 bindAll();
+// 影院四件套（2026-12-15）：? 浮层 / 控件 tooltip / 首启提示。
+// 失败不许拖垮启动——这是增强层，不是播放链路。
+try { if (typeof bindCinemaHelp === 'function') bindCinemaHelp(); } catch (e) { ktLog('cinema-help 挂载失败：' + e); }
 boot();
 
 /* 启动态取证（2026-12-12 十九改）：用户报「打开应用就自己弹出提醒框、点 × 也关不掉」，
