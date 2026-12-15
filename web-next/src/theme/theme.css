@@ -2501,6 +2501,66 @@ body.touch .btn:active { transform: scale(.96); }
 .ov-title { font-size: var(--text-title); font-weight: 600; color: var(--color-ink-inv); }
 .ov-sub { margin-top: 6px; font-size: 12px; color: rgba(255,255,255,.65); }
 
+/* ---------- 空状态说明书 / 影院四件套（2026-12-15） ----------
+ * 方案④：setOverlay(..., keys=true) 与 Screen.vue 首帧共用的键位行。
+ * 只放"找台+重试"4 个核心键，字号走 12px（--text-meta），键帽用 rgba 不写裸 hex。 */
+.ov-keys { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+.ov-keys > span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(255,255,255,.7); }
+.ov-keys kbd, .kh-row kbd, .kt-tip kbd, .kt-first-keys kbd {
+  font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16);
+  border-bottom-width: 2px; border-radius: var(--radius-btn); padding: 3px 6px;
+  color: var(--color-ink-inv); white-space: nowrap;
+}
+.ov-keys-hint { margin-top: 10px; font-size: 11px; color: rgba(255,255,255,.45); }
+
+/* 方案①：底栏 ? 按钮 + 快捷键浮层（原生 dialog，自带 Esc / 遮罩 / 焦点圈禁） */
+.kbd-help-btn .qm { font-size: 15px; font-weight: 600; line-height: 1; }
+dialog.kbd-help {
+  border: 1px solid rgba(255,255,255,.16); border-radius: var(--radius-card);
+  background: var(--color-surface); color: var(--color-ink);
+  padding: 20px 22px 16px; min-width: 340px; max-width: min(520px, 92vw);
+  box-shadow: 0 30px 80px -20px rgba(0,0,0,.85);
+}
+dialog.kbd-help::backdrop { background: rgba(0,0,0,.5); }
+.kh-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+.kh-head h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.kh-head span { font-size: 11px; color: var(--color-ink-3); }
+.kh-cols { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 22px; }
+.kh-cols h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; color: var(--color-brand); font-weight: 600; }
+.kh-row { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  font-size: 12px; color: var(--color-ink-2); padding: 3px 0; }
+.kh-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 16px;
+  padding-top: 12px; border-top: 1px solid rgba(255,255,255,.09); }
+.kh-foot span { font-size: 11px; color: var(--color-ink-3); }
+.kh-foot button { font-size: 12px; padding: 5px 14px; border-radius: var(--radius-btn);
+  border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.06); color: var(--color-ink); cursor: pointer; }
+.kh-foot button:hover { border-color: var(--color-brand); }
+
+/* 方案②：命令式 tooltip（自绘，避免原生 title 等 1.5s） */
+.kt-tip { position: fixed; transform: translate(-50%, -100%);
+  background: var(--color-surface); border: 1px solid rgba(255,255,255,.16);
+  border-radius: var(--radius-btn); padding: 6px 10px; font-size: 12px; color: var(--color-ink);
+  z-index: 60; pointer-events: none; box-shadow: 0 10px 30px -12px rgba(0,0,0,.8); white-space: nowrap; }
+.kt-tip kbd { margin-right: 6px; }
+.kt-tip[hidden] { display: none; }
+
+/* 方案③：首启一次性提示（影院布局内浮卡） */
+.kt-first { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%);
+  width: min(420px, 80%); padding: 13px 16px; z-index: 14;
+  background: var(--color-surface); border: 1px solid rgba(255,255,255,.16);
+  border-radius: var(--radius-card); box-shadow: 0 20px 50px -18px rgba(0,0,0,.85);
+  font-size: 12px; color: var(--color-ink-2); }
+.kt-first b { display: block; font-size: 13px; color: var(--color-ink); margin-bottom: 8px; }
+.kt-first-x { position: absolute; right: 10px; top: 9px; cursor: pointer; color: var(--color-ink-3); }
+.kt-first-x svg { width: 14px; height: 14px; display: block; }
+.kt-first-keys { display: flex; gap: 12px; flex-wrap: wrap; }
+.kt-first-keys > span { display: inline-flex; align-items: center; gap: 5px; }
+.kt-first-mini { display: flex; gap: 8px; margin-top: 10px; }
+.kt-first-mini button { font-size: 12px; padding: 5px 12px; border-radius: var(--radius-btn); cursor: pointer; }
+.kt-first-mini .ok { border: 1px solid var(--color-brand); background: var(--color-brand); color: var(--color-ink-inv); }
+.kt-first-mini .ghost { border: 1px solid rgba(255,255,255,.16); background: transparent; color: var(--color-ink-2); }
+
 /* 暂停/播放状态指示：画面中央圆形徽标 */
 .play-state {
   position: absolute; inset: 0;

@@ -111,7 +111,9 @@ function playChannel(ch, src, auto) {
     // 已经又换台了，或者已经弹出别的浮层（失败原因），都不要覆盖
     if (!state.current || state.current.url !== ch.url) return;
     if (!$('overlay').classList.contains('hide')) return;
-    setOverlay('正在连接…', '', false);
+    // 2026-12-15：切台空画面也放说明书（方案④）——这段画面本来就是空的，
+    // 趁机把「找不到台怎么办」说清楚。keys=true 由 setOverlay 追加 4 个核心键。
+    setOverlay('正在连接…', '选一个频道，或直接按数字键跳台', false, null, true);
   }, 350);
 
   resetPlayer(false);   // 切台：不清内核，交给 loadfile replace（见 resetPlayer 的注释）
@@ -339,7 +341,7 @@ function failPlayback(detail) {
   const tail = externalPlayers.length
     ? '点上方「用 ' + externalPlayers[0] + ' 打开」交给原生播放器，或复制直链用别的播放器。'
     : '可点「复制直链」换一个播放器再试。';
-  setOverlay('这个源播不了', body + ' ' + tail, true);
+  setOverlay('这个源播不了', body + ' ' + tail, true, null, true);
 }
 
 /* hard = 真停（默认）。切台传 false —— 见下面的说明。

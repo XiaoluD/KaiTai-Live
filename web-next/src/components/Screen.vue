@@ -39,6 +39,15 @@
     </div>
     <div class="ov-title">选一个频道开始</div>
     <div class="ov-sub">左侧挑选频道 · 视频流由本机直连源站</div>
+    <!-- 首帧空状态说明书（2026-12-15 方案④）：与 setOverlay(...,keys=true) 追加的
+         键位行同构；setOverlay 一旦调用会重造 #overlay，这段只负责第一帧。
+         键位取自 core 的 KT_EMPTY_KEYS（单一数据源），这里写死是因为 Vue 模板
+         不能引用模块常量且组件刻意全静态；改键位时记得两处同步。 -->
+    <div class="ov-keys">
+      <span><kbd>1 2 3</kbd> 数字跳台</span><span><kbd>↑ ↓</kbd> 换台</span>
+      <span><kbd>E</kbd> 节目单</span><span><kbd>R</kbd> 重试</span>
+    </div>
+    <div class="ov-keys-hint">更多快捷键：点底栏 ? 或按 ? 查看</div>
   </div>
   <!-- 频道名角标：全屏时 nowbar 隐藏，频道名改显示在画面右上角（与 #now 同源，见 40-playback） -->
   <div class="screen-chip" id="screenChip" hidden></div>

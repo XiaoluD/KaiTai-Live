@@ -163,8 +163,30 @@ function toast(text) {
   el._t = setTimeout(() => el.classList.remove('on'), 4000);
 }
 
-/* 播放区状态浮层：title 为空即隐藏。bad=true 用红色失败样式 */
-function setOverlay(title, sub, bad, link) {
+/* ---------- 快捷键：单一数据源（2026-12-15） ----------
+ * 影院模式四个方案（底栏 ? 浮层 / 控件 tooltip / 首启提示 / 空状态说明书）
+ * 和 handleShortcut() 的键位必须一致，否则「说明写 R、实际按 R 没反应」。
+ * 放在最底层 core：任何模块都能读，且这里不认识业务。键位改动只动这一处 +
+ * handleShortcut 的 switch（那里是真值来源，本表是它的展示投影）。
+ * 每条经过真机自检 21 条全绿（见 tools/cinema-prototype-1to4.html 附录）。 */
+const KT_SHORTCUTS = [
+  { group: '播放', keys: [
+    ['暂停 / 继续', '空格'], ['音量 − / +', '← →'], ['静音', 'M'],
+    ['全屏', 'F'], ['重试', 'R']
+  ]},
+  { group: '频道', keys: [
+    ['上 / 下一台', '↑ ↓'], ['数字跳台', '1-9'], ['节目单', 'E'], ['搜索频道', '⌘F']
+  ]},
+  { group: '窗口', keys: [['画中画', '⇧⌘P']] }
+];
+/* 空状态说明书只放「找台 + 重试」4 个核心键，其余空态下无意义或属进阶 */
+const KT_EMPTY_KEYS = [
+  ['1 2 3', '数字跳台'], ['↑ ↓', '换台'], ['E', '节目单'], ['R', '重试']
+];
+
+/* 播放区状态浮层：title 为空即隐藏。bad=true 用红色失败样式。
+ * keys=true 时在底部追加「空状态说明书」键位行（方案④ + 切台空画面共用）。 */
+function setOverlay(title, sub, bad, link, keys) {
   const ov = $('overlay');
   const chip = $('screenChip');
   if (chip) chip.hidden = !!title;   // 有浮层（空状态/连接中/失败）时画面角标让位
@@ -191,6 +213,21 @@ function setOverlay(title, sub, bad, link) {
     a.textContent = link.text;
     a.className = 'ov-link';
     ov.append(a);
+  }
+  if (keys) {
+    const box = document.createElement('div');
+    box.className = 'ov-keys';
+    KT_EMPTY_KEYS.forEach(([k, label]) => {
+      const item = document.createElement('span');
+      const cap = document.createElement('kbd');
+      cap.textContent = k;
+      item.append(cap, document.createTextNode(' ' + label));
+      box.append(item);
+    });
+    const hint = document.createElement('div');
+    hint.className = 'ov-keys-hint';
+    hint.textContent = '更多快捷键：点底栏 ? 或按 ? 查看';
+    ov.append(box, hint);
   }
 }
 
