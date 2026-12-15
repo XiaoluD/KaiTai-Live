@@ -36,6 +36,14 @@ use tauri::Manager;
 /// 所以需要一份进程内的记忆（见那段注释：拖窗口边框会连续触发 Resized）。
 static FS_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// 拖动窗口期间视频视图的 overscan（单位：点，≈ CSS px）。
+///
+/// 视频视图关掉了 autoresizingMask，窗口 resize 的落地要排队到下一轮（故意慢一帧，
+/// 与 WebKit 远程图层同拍）。那一帧里视频旧的 frame 比新窗口小一圈，新露出来的
+/// 右边/上边靠这圈外扩盖住。16 是「一帧内拖得再快也追得上」的余量：按 1000pt/s
+/// 的拖动速度，一帧只走 16.7pt。
+const RESIZE_OVERSCAN: f64 = 16.0;
+
 fn main() {
     let mut builder = tauri::Builder::default();
 
@@ -116,6 +124,11 @@ fn main() {
                 //
                 // 不能省略：省略之后那种断点宽度下画面会比界面错一行，而且一直错着，
                 // 直到网页自己下一次报点位才修回来。
+                // 【2026-12-15 试制：慢一帧 + overscan】视频视图已关掉 autoresizingMask，
+                // 所以窗口每一次 resize 都要由这里接管：
+                //   · main：`apply_rect_resizing` 排队到下一轮 + 右/上外扩 16pt；
+                //     拖动停下后由网页 resize 尾部回补（pad=0）收回外扩。
+                //   · pip：画中画没有内缩量模型，直接铺满宿主。
                 if window.label() == "main" {
                     let st = window.app_handle().state::<crate::bridge::AppState>();
                     // 先把锁的 Result 绑到名字上：写成 `if let Ok(g) = st.player.lock()`
@@ -123,7 +136,15 @@ fn main() {
                     let guard = st.player.lock();
                     if let Ok(g) = guard {
                         if let Some(p) = g.as_ref() {
-                            p.apply_rect("窗口缩放");
+                            p.apply_rect_resizing("窗口缩放", RESIZE_OVERSCAN);
+                        }
+                    }
+                } else if window.label() == "pip" {
+                    let st = window.app_handle().state::<crate::bridge::AppState>();
+                    let guard = st.player.lock();
+                    if let Ok(g) = guard {
+                        if let Some(p) = g.as_ref() {
+                            p.fit_host();
                         }
                     }
                 }

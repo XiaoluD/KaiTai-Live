@@ -501,7 +501,12 @@ impl MpvView {
             // 仍然保留 JS → bridge → apply_insets 那条路：窗口尺寸不变而内缩量变了
             // （切沉浸、收侧栏、nowbar 出现、画中画归位）只有网页知道，autoresizing
             // 帮不上忙。两条路写的是同一个 frame，幂等。
-            msg_void_usize(view, "setAutoresizingMask:", 2 | 16);
+            // 【2026-12-15 试制：慢一帧 + overscan】这里**不再**给视频视图
+            // `WidthSizable|HeightSizable`。原因见 `apply_insets` 的 `pad` 参数：
+            // 拖窗口时它让视频视图比数据源窗口晚一格提交（与 WebKit 远程图层
+            // 落后一帧同拍），多出来的那一格缺口由外扩的 overscan 盖住。
+            // 改回跟手模型只需把这一行恢复成 `msg_void_usize(view, "setAutoresizingMask:", 2 | 16);`
+            msg_void_usize(view, "setAutoresizingMask:", 0);
             // 诊断窗口：/tmp/kt-view-on-top 存在时把画面视图插到网页**上面**。
             // 用来一条命令分清「网页层不透明，压住了画面」和「画面本身没上去」：
             //   插到上面后看得见 → 是网页层不透明（WKWebView 的 drawsBackground 没关掉）
@@ -615,6 +620,18 @@ impl MpvView {
     ///
     /// 返回「几何确实变了」——调用方据此决定要不要落一行日志。
     #[cfg(target_os = "macos")]
+    /// `pad` = overscan（2026-12-15 试制「慢一帧 + overscan」）。
+    ///
+    /// 背景：窗口放大时原生视频层先于 WebKit 远程图层到新尺寸（实测视频快 1 帧，
+    /// 缩小时看不出来），观感是「画面比界面先长出去」。反方向的做法是让视频视图
+    /// **也慢一帧**（关掉 autoresizingMask，由 `apply_rect` 排队后的那次
+    /// `setFrame:` 接管），代价是那一帧里新露出来的边会露出底下的东西 ——
+    /// 所以在拖动期间把 frame 的**右、上**两边各外扩 `pad` 点，事后由网页
+    /// 「缩放停止」的重报把 `pad` 收回 0（见 `10-mpv-pip.js` 的 resize 尾部回补）。
+    ///
+    /// 为什么只扩右和上：AppKit 未翻转坐标系里视图锚在原点上，窗口变大时
+    /// 旧 frame 缺的是右边一条与上边一条（左/下两条不动）。外扩只在拖动期间
+    /// 生效，静止时 pad=0，画面构图与之前逐像素一致。
     pub fn apply_insets(
         &self,
         l: f64,
@@ -623,6 +640,7 @@ impl MpvView {
         b: f64,
         fallback_host_w: f64,
         fallback_host_h: f64,
+        pad: f64,
     ) -> bool {
         use sys::*;
         unsafe {
@@ -639,13 +657,43 @@ impl MpvView {
             if host_w <= 0.0 || host_h <= 0.0 {
                 return false;
             }
-            let w = host_w - l - right;
-            let h = host_h - t - b;
-            if w <= 0.0 || h <= 0.0 {
+            let w0 = host_w - l - right;
+            let h0 = host_h - t - b;
+            if w0 <= 0.0 || h0 <= 0.0 {
                 return false;
             }
-            self.set_frame_pts(l, flip_y(host_h, t, h, flipped), w, h)
+            let w = w0 + pad;
+            let h = h0 + pad;
+            // 向上长：未翻转坐标系 y 不动、高度加 pad 即顶边抬 pad；翻转向下坐标
+            // 要把 y 减 pad。横向同理只抬右边（x 不动、宽加 pad）。
+            let mut y = flip_y(host_h, t, h0, flipped);
+            if flipped {
+                y -= pad;
+            }
+            self.set_frame_pts(l, y, w, h)
         }
+    }
+
+    /// 画中画窗口缩放用：铺满整个宿主（画中画没有内缩量模型）。
+    #[cfg(target_os = "macos")]
+    pub fn fit_host(&self) -> bool {
+        use sys::*;
+        unsafe {
+            let host = msg_0(self.raw, "superview");
+            if host.is_null() {
+                return false;
+            }
+            let b = msg_rect_get(host, "bounds");
+            if b.size.width <= 0.0 || b.size.height <= 0.0 {
+                return false;
+            }
+            self.set_frame_pts(b.origin.x, b.origin.y, b.size.width, b.size.height)
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn fit_host(&self) -> bool {
+        false
     }
 
     /// 已经是 AppKit 坐标的绝对 frame：比对 + 落地。
@@ -685,6 +733,7 @@ impl MpvView {
     }
 
     #[cfg(not(target_os = "macos"))]
+    #[allow(clippy::too_many_arguments)]
     pub fn apply_insets(
         &self,
         _l: f64,
@@ -693,6 +742,7 @@ impl MpvView {
         _b: f64,
         _fallback_host_w: f64,
         _fallback_host_h: f64,
+        _pad: f64,
     ) -> bool {
         false
     }

@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开台直播 · 影院模式「讲清功能与用法」的 5 种方案</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0c0f14;
+    --panel: #141920;
+    --panel-2: #1a2029;
+    --line: rgba(255, 255, 255, .09);
+    --line-2: rgba(255, 255, 255, .16);
+    --ink: #e8ecf2;
+    --ink-2: #b6c0cd;
+    --ink-3: #7f8b9a;
+    --brand: #e1551d;
+    --brand-soft: rgba(225, 85, 29, .14);
+    --ok: #3ddc97;
+    --warn: #ffb454;
+    --bad: #ff6b6b;
+    --r: 16px;
+    --r-sm: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background:
+      radial-gradient(1100px 520px at 85% -10%, rgba(225, 85, 29, .13), transparent 62%),
+      radial-gradient(900px 480px at -10% 8%, rgba(64, 125, 255, .09), transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font: 15px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 48px 28px 96px; }
+
+  /* ---------- 页头 ---------- */
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; letter-spacing: .12em; color: var(--brand);
+    background: var(--brand-soft); border: 1px solid rgba(225, 85, 29, .3);
+    padding: 4px 12px; border-radius: 999px;
+  }
+  .eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); display: inline-block; }
+  h1 { font-size: 40px; line-height: 1.2; letter-spacing: -.02em; margin: 18px 0 14px; font-weight: 700; }
+  h1 em { font-style: normal; color: var(--brand); }
+  .lead { color: var(--ink-2); max-width: 860px; margin: 0 0 10px; }
+  .lead b { color: var(--ink); font-weight: 600; }
+  .meta { display: flex; gap: 18px; flex-wrap: wrap; color: var(--ink-3); font-size: 13px; margin-top: 16px; }
+  .meta span { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); }
+
+  h2 { font-size: 24px; margin: 64px 0 8px; letter-spacing: -.01em; }
+  h2 small { font-size: 13px; color: var(--ink-3); font-weight: 400; margin-left: 8px; letter-spacing: 0; }
+  .sub { color: var(--ink-2); margin: 0 0 22px; max-width: 880px; }
+
+  /* ---------- 约束卡 ---------- */
+  .constraints { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 24px; }
+  .c-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 18px 18px 16px; }
+  .c-card h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+  .c-card p { margin: 0; font-size: 13px; color: var(--ink-2); }
+  .c-card code, code.k {
+    font: 12px/1.5 ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+    background: rgba(255, 255, 255, .07); border: 1px solid var(--line);
+    padding: 1px 6px; border-radius: 6px; color: var(--ink);
+  }
+  .axis {
+    margin-top: 16px; display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap;
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-sm);
+    padding: 12px 16px; font-size: 13px; color: var(--ink-2);
+  }
+  .axis b { color: var(--ink); font-weight: 600; }
+  .axis .sep { color: var(--line-2); }
+
+  /* ---------- 方案卡 ---------- */
+  .plan {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--r);
+    margin-top: 18px; overflow: hidden;
+    display: grid; grid-template-columns: 1.05fr .95fr;
+  }
+  .plan-head {
+    grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px;
+    padding: 18px 22px 0;
+  }
+  .plan-num {
+    font: 700 13px/1 ui-monospace, Menlo, monospace; color: var(--brand);
+    border: 1px solid rgba(225, 85, 29, .4); background: var(--brand-soft);
+    width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; flex: none;
+  }
+  .plan-head h3 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
+  .plan-tag { font-size: 12px; color: var(--ink-3); margin-left: auto; white-space: nowrap; }
+  .plan-body { padding: 12px 22px 20px; }
+  .plan-body p.one { margin: 0 0 14px; color: var(--ink-2); }
+  .plan-body p.one b { color: var(--ink); }
+  .plan-side { padding: 14px 22px 20px 0; display: flex; flex-direction: column; gap: 10px; }
+  .kv { display: grid; grid-template-columns: 62px 1fr; gap: 4px 12px; font-size: 13px; }
+  .kv dt { color: var(--ink-3); }
+  .kv dd { margin: 0; color: var(--ink-2); }
+  .kv dd b { color: var(--ink); font-weight: 600; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-2); }
+  .chip.good { color: var(--ok); border-color: rgba(61, 220, 151, .35); background: rgba(61, 220, 151, .08); }
+  .chip.mid { color: var(--warn); border-color: rgba(255, 180, 84, .35); background: rgba(255, 180, 84, .08); }
+  .chip.bad { color: var(--bad); border-color: rgba(255, 107, 107, .35); background: rgba(255, 107, 107, .08); }
+  .proscons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px; }
+  .pc { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px 12px; }
+  .pc h4 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; color: var(--ink-3); font-weight: 600; }
+  .pc ul { margin: 0; padding-left: 16px; color: var(--ink-2); }
+  .pc li { margin: 2px 0; }
+  .pc.minus h4 { color: var(--warn); }
+  .pc.plus h4 { color: var(--ok); }
+
+  /* ---------- 窗口示意 ---------- */
+  .mock {
+    position: relative; background: #07090d; border: 1px solid var(--line-2);
+    border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 10;
+    box-shadow: 0 18px 40px -24px rgba(0, 0, 0, .8);
+  }
+  .mock .bar-top {
+    position: absolute; left: 0; right: 0; top: 0; height: 26px;
+    background: rgba(255, 255, 255, .04); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 5px; padding-left: 10px;
+  }
+  .mock .tl { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .18); }
+  .mock .pic {
+    position: absolute; inset: 26px 0 0 0;
+    background:
+      radial-gradient(60% 70% at 62% 38%, rgba(225, 120, 60, .35), transparent 70%),
+      radial-gradient(70% 80% at 25% 70%, rgba(50, 100, 190, .35), transparent 70%),
+      linear-gradient(135deg, #1d2430, #0f131a 70%);
+  }
+  .mock .rail {
+    position: absolute; left: 10px; top: 38px; bottom: 14px; width: 78px;
+    background: rgba(14, 17, 23, .92); border: 1px solid var(--line-2); border-radius: 10px;
+    padding: 8px 6px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .mock .rline { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .1); }
+  .mock .rline.on { background: rgba(225, 85, 29, .55); }
+  .mock .railbar {
+    position: absolute; left: 10px; bottom: 14px; width: 78px; height: 22px;
+    display: flex; align-items: center; justify-content: space-around;
+    color: rgba(255, 255, 255, .55); font-size: 11px;
+  }
+  .mock .ub {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 46px;
+    background: linear-gradient(180deg, rgba(7, 9, 13, 0), rgba(7, 9, 13, .88) 36%, #07090d);
+    border-top: 1px solid rgba(255, 255, 255, .1);
+    display: flex; align-items: center; gap: 10px; padding: 0 14px 0 100px;
+    font-size: 10px; color: var(--ink-2);
+  }
+  .mock .gap { flex: 1; }
+  .mock .kbd {
+    font: 10px/1 ui-monospace, Menlo, monospace; color: var(--ink-2);
+    border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 5px;
+    padding: 3px 6px; background: rgba(255, 255, 255, .05); white-space: nowrap;
+  }
+  .mock .qmark {
+    width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+    border: 1px solid rgba(225, 85, 29, .65); color: var(--brand); font-weight: 700; font-size: 12px;
+    box-shadow: 0 0 0 4px rgba(225, 85, 29, .14);
+  }
+  .mock .pill {
+    position: absolute; display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(12, 15, 20, .92); border: 1px solid var(--line-2); border-radius: 999px;
+    padding: 5px 10px; font-size: 10.5px; color: var(--ink-2); white-space: nowrap;
+    box-shadow: 0 10px 24px -12px rgba(0, 0, 0, .9);
+  }
+  .mock .pill.on { border-color: rgba(225, 85, 29, .6); color: var(--ink); }
+  .mock .sheet {
+    position: absolute; right: 10px; top: 36px; width: 44%; bottom: 54px;
+    background: rgba(13, 16, 22, .96); border: 1px solid var(--line-2); border-radius: 10px;
+    padding: 10px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .mock .sheet .st { font-size: 10px; color: var(--ink-3); letter-spacing: .06em; }
+  .mock .sheet .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 10px; color: var(--ink-2); }
+  .mock .toast {
+    position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%);
+    background: rgba(13, 16, 22, .95); border: 1px solid rgba(225, 85, 29, .45);
+    border-radius: 12px; padding: 12px 16px; width: 58%; font-size: 11px; color: var(--ink-2);
+    box-shadow: 0 24px 50px -20px rgba(0, 0, 0, .9);
+  }
+  .mock .toast b { display: block; color: var(--ink); font-size: 12px; margin-bottom: 4px; }
+  .mock .toast .mini { display: flex; gap: 6px; margin-top: 8px; }
+  .mock .toast .btn {
+    font-size: 10px; padding: 3px 10px; border-radius: 6px; background: var(--brand); color: #fff; font-weight: 600;
+  }
+  .mock .toast .btn.ghost { background: transparent; border: 1px solid var(--line-2); color: var(--ink-2); font-weight: 400; }
+  .mock .empty {
+    position: absolute; inset: 26px 0 0 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 8px; text-align: center;
+    background: rgba(8, 10, 14, .82);
+  }
+  .mock .empty h5 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .mock .empty p { margin: 0; font-size: 11px; color: var(--ink-3); max-width: 70%; }
+  .mock .empty .keys { display: flex; gap: 6px; margin-top: 2px; flex-wrap: wrap; justify-content: center; }
+  .mock .palette {
+    position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%);
+    width: 62%; background: rgba(13, 16, 22, .97); border: 1px solid var(--line-2);
+    border-radius: 12px; overflow: hidden; box-shadow: 0 30px 60px -24px #000;
+  }
+  .mock .palette .inp { padding: 10px 12px; font-size: 11px; color: var(--ink-3); border-bottom: 1px solid var(--line); }
+  .mock .palette .it { display: flex; justify-content: space-between; padding: 7px 12px; font-size: 11px; color: var(--ink-2); }
+  .mock .palette .it.sel { background: rgba(225, 85, 29, .18); color: var(--ink); }
+  .mock-cap { font-size: 12px; color: var(--ink-3); margin-top: 8px; }
+
+  /* ---------- 对比表 ---------- */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; min-width: 860px; }
+  th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  thead th { color: var(--ink-3); font-weight: 600; font-size: 12px; letter-spacing: .04em; background: var(--panel-2); }
+  tbody th { color: var(--ink-2); font-weight: 500; white-space: nowrap; }
+  tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
+  td.yes { color: var(--ok); }
+  td.no { color: var(--bad); }
+  td.mid { color: var(--warn); }
+  .stars { letter-spacing: 1px; color: var(--brand); white-space: nowrap; }
+  .stars i { color: rgba(255, 255, 255, .14); font-style: normal; }
+
+  /* ---------- 组合建议 ---------- */
+  .combo { display: grid; grid-template-columns: 1.15fr .85fr; gap: 18px; align-items: start; }
+  .steps { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 0; }
+  .step { display: grid; grid-template-columns: 54px 1fr; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .step:last-child { border-bottom: 0; }
+  .step .when { font-size: 11px; color: var(--ink-3); letter-spacing: .06em; padding-top: 2px; }
+  .step h4 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+  .step p { margin: 0; font-size: 13px; color: var(--ink-2); }
+  .note {
+    background: linear-gradient(160deg, rgba(225, 85, 29, .12), rgba(225, 85, 29, .03));
+    border: 1px solid rgba(225, 85, 29, .28); border-radius: var(--r); padding: 18px 20px;
+  }
+  .note h4 { margin: 0 0 8px; font-size: 13px; color: var(--brand); letter-spacing: .04em; }
+  .note p { margin: 0 0 8px; font-size: 13px; color: var(--ink-2); }
+  .note p:last-child { margin-bottom: 0; }
+
+  /* ---------- 附录 ---------- */
+  .keys-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .keys-box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 18px; }
+  .keys-box h4 { margin: 0 0 10px; font-size: 12px; color: var(--ink-3); letter-spacing: .06em; font-weight: 600; }
+  .krow { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; font-size: 13px; color: var(--ink-2); border-bottom: 1px dashed rgba(255, 255, 255, .06); }
+  .krow:last-child { border-bottom: 0; }
+  .krow .kk { display: inline-flex; gap: 4px; }
+  .demo-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+  button.btn {
+    font: inherit; font-size: 13px; cursor: pointer; padding: 8px 16px; border-radius: 10px;
+    border: 1px solid rgba(225, 85, 29, .5); background: var(--brand-soft); color: var(--ink);
+  }
+  button.btn:hover { background: rgba(225, 85, 29, .24); }
+  button.btn:focus-visible, dialog a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  dialog.kbd {
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line-2);
+    border-radius: var(--r); padding: 0; width: min(560px, 92vw);
+    box-shadow: 0 40px 80px -30px #000;
+  }
+  dialog.kbd::backdrop { background: rgba(4, 6, 9, .72); }
+  dialog.kbd .dg { padding: 20px 22px 18px; }
+  dialog.kbd h1 { font-size: 18px; margin: 0 0 4px; }
+  dialog.kbd p.hint { margin: 0 0 14px; font-size: 12px; color: var(--ink-3); }
+  dialog.kbd .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  dialog.kbd h2 { font-size: 11px; letter-spacing: .08em; color: var(--ink-3); margin: 0 0 8px; }
+  dialog.kbd .krow { font-size: 12.5px; }
+  dialog.kbd .foot { display: flex; justify-content: space-between; align-items: center; padding: 12px 22px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+  dialog.kbd .close { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: transparent; color: var(--ink-2); cursor: pointer; }
+
+  footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+  @media (max-width: 900px) {
+    h1 { font-size: 30px; }
+    .constraints, .combo, .keys-grid { grid-template-columns: 1fr; }
+    .plan { grid-template-columns: 1fr; }
+    .plan-side { padding: 0 22px 20px; }
+    dialog.kbd .cols { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .plan, .c-card { transition: border-color .18s ease-out; }
+    .plan:hover, .c-card:hover { border-color: rgba(255, 255, 255, .2); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <span class="eyebrow"><i></i>开台直播 · 交互设计备选</span>
+    <h1>影院模式下，怎么把<em>「功能与用法」</em>讲清楚<br>—— 5 种方案</h1>
+    <p class="lead">
+      影院模式 (<code class="k">data-layout="cinema"</code>) 把顶栏直接删掉、侧栏改成浮在画面上的卡、底栏压成 48px 的一条带子 ——
+      全部是为了「看」让路。代价是：<b>能点的地方少了，藏起来的东西多了</b>。
+      以下 5 案不是在讨论「要不要说明书」，而是在回答同一个问题：<b>影院模式把 chrome 收走之后，什么时候、以什么姿态把它临时还回来。</b>
+    </p>
+    <div class="meta">
+      <span><span class="dot"></span>依据：web-next/src/theme/theme.css、components/{Screen,NowBar,TopBar,Sidebar}.vue、web/js/50-bindings.js</span>
+      <span><span class="dot"></span>键位来自 <code class="k">handleShortcut()</code> 与 <code class="k">menu.rs</code> 实际定义</span>
+      <span><span class="dot"></span>2026-12-15</span>
+    </div>
+  </header>
+
+  <h2>先摆清约束<small>为什么影院模式独有这个问题</small></h2>
+  <p class="sub">
+    classic（原生）布局下，顶栏常驻、侧栏常驻、菜单栏就在屏幕上 —— 功能本身就是说明书。
+    影院模式把这套「自解释性」拆了三处，用户还没有别的入口补回来。
+  </p>
+  <div class="constraints">
+    <div class="c-card">
+      <h3>顶栏被 <code class="k">display:none</code></h3>
+      <p>搜索、源切换、源管理、设置、外观切换都在 <code class="k">.topbar</code> 里。影院模式下它们整块消失，只剩侧栏那一份入口。</p>
+    </div>
+    <div class="c-card">
+      <h3>侧栏是浮层，不是常驻</h3>
+      <p>影院里 <code class="k">.rail</code> 是 <code class="k">position:absolute</code> 的浮卡（left:72 / top:14 / 圆角），收起时 <code class="k">visibility:hidden</code> 彻底退场，连「这里曾经有个侧栏」都看不出来。</p>
+    </div>
+    <div class="c-card">
+      <h3>菜单栏不在视线里</h3>
+      <p>14 条裸键（空格 / ↑↓ / ←→ / m / f / r / e / 数字跳台…）和 ⌘ 系菜单项全在菜单栏里，沉浸看片时没人会把鼠标移到屏幕最顶端去翻。</p>
+    </div>
+  </div>
+  <div class="axis">
+    <span><b>5 案的坐标轴：</b></span>
+    <span>触发 = 用户主动（按一下）<span class="sep"> / </span>系统被动（自己出现）</span>
+    <span class="sep">｜</span>
+    <span>寿命 = 常驻入口<span class="sep"> / </span>一次性<span class="sep"> / </span>只在异常态出现</span>
+    <span class="sep">｜</span>
+    <span>覆盖面 = 全套键位<span class="sep"> / </span>单个控件<span class="sep"> / </span>一条动作</span>
+  </div>
+
+  <h2>5 种方案<small>每案一张卡：示意 → 触发 → 参照 → 落地 → 得失</small></h2>
+
+  <!-- 方案 1 -->
+  <article class="plan">
+    <div class="plan-head">
+      <span class="plan-num">01</span>
+      <h3>底栏 <span style="color:var(--brand)">?</span> 快捷键浮层</h3>
+      <span class="plan-tag">主动 · 常驻入口 · 全套键位</span>
+    </div>
+    <div class="plan-body">
+      <p class="one">
+        在底栏（<code class="k">.nowbar</code>）右端放一枚 <b>?</b>，点它或按 <code class="k">?</code> 弹出一张居中的快捷键浮层。
+        它不占画面、不看片时不用管，想看用法时按一下就有 —— 本质是把菜单栏里的键位表<b>搬到片场里来</b>。
+      </p>
+      <div class="mock" aria-hidden="true">
+        <div class="bar-top"><span class="tl"></span><span class="tl"></span><span class="tl"></span></div>
+        <div class="pic"></div>
+        <div class="rail">
+          <div class="rline on"></div><div class="rline"></div><div class="rline"></div><div class="rline"></div><div class="rline"></div><div class="rline"></div>
+        </div>
+        <div class="railbar"><span>▦</span><span>⚙</span></div>
+        <div class="sheet">
+          <div class="st">快捷键</div>
+          <div class="row"><span>暂停 / 继续</span><span class="kbd">空格</span></div>
+          <div class="row"><span>换台</span><span class="kbd">↑ ↓</span></div>
+          <div class="row"><span>音量</span><span class="kbd">← →</span></div>
+          <div class="row"><span>静音</span><span class="kbd">M</span></div>
+          <div class="row"><span>全屏</span><span class="kbd">F</span></div>
+          <div class="row"><span>重试</span><span class="kbd">R</span></div>
+          <div class="row"><span>节目单</span><span class="kbd">E</span></div>
+          <div class="row"><span>跳台</span><span class="kbd">1 2 3…</span></div>
+        </div>
+        <div class="ub">
+          <span>央视频 · 40</span><span class="gap"></span><span>CCTV1 综合</span><span class="qmark">?</span>
+        </div>
+      </div>
+      <div class="mock-cap">底栏右端常驻一枚 ?，点开就是完整键位表；Esc 关闭。</div>
+    </div>
+    <div class="plan-side">
+      <dl class="kv">
+        <dt>触发</dt><dd>点底栏 <b>?</b> / 键盘 <code class="k">?</code> / 菜单「帮助」</dd>
+        <dt>行为</dt><dd>居中浮层，列表分组（播放 / 频道 / 窗口），<b>Esc 或点遮罩关闭</b></dd>
+        <dt>参照</dt><dd><b>YouTube</b>（按 ? 出快捷键面板，分组两列）、<b>Figma</b>（Help → Keyboard shortcuts 独立浮层）</dd>
+        <dt>落地</dt><dd><code class="k">NowBar.vue</code> 加一颗按钮 + <code class="k">50-bindings.js</code> 的 <code class="k">handleShortcut</code> 加 <code class="k">?</code> 分支 + 一份 <code class="k">kbd</code> 数据表</dd>
+        <dt>成本</dt><dd><div class="chips"><span class="chip good">低</span><span class="chip mid">中：需维护键位表与实现同步</span></div></dd>
+      </dl>
+      <div class="proscons">
+        <div class="pc plus">
+          <h4>值得做</h4>
+          <ul>
+            <li>常驻可查，不打扰看片</li>
+            <li>同时解决「不知道有哪些键」和「忘了键位」</li>
+            <li>底栏宽度本来就有空位，不新增容器</li>
+          </ul>
+        </div>
+        <div class="pc minus">
+          <h4>要付的代价</h4>
+          <ul>
+            <li>? 是个「冷」入口，新用户不知道它存在</li>
+            <li>键位表要跟 <code class="k">handleShortcut</code> 同源，不然会写错</li>
+          </ul>
+        </div>
+      </div>
+      <div class="demo-row">
+        <button class="btn" type="button" onclick="document.getElementById('kbdDlg').showModal()">点开看实物：原生 &lt;dialog&gt; 示意</button>
+      </div>
+    </div>
+  </article>
+
+  <!-- 方案 2 -->
+  <article class="plan">
+    <div class="plan-head">
+      <span class="plan-num">02</span>
+      <h3>键名印在控件上（tooltip 带键位）</h3>
+      <span class="plan-tag">被动 · 常驻 · 单个控件</span>
+    </div>
+    <div class="plan-body">
+      <p class="one">
+        不新增任何面板：把<b>已经存在</b>的按钮（暂停、重试、音量、全屏、节目单）的悬停提示改成「动作名 + 键帽」，
+        例如 <code class="k">暂停 / 继续　空格</code>。用户把鼠标停在哪儿，用法就在哪儿。
+      </p>
+      <div class="mock" aria-hidden="true">
+        <div class="bar-top"><span class="tl"></span><span class="tl"></span><span class="tl"></span></div>
+        <div class="pic"></div>
+        <div class="rail">
+          <div class="rline on"></div><div class="rline"></div><div class="rline"></div><div class="rline"></div><div class="rline"></div>
+        </div>
+        <div class="pill" style="left:34%; bottom:74px;"><span class="kbd">空格</span> 暂停 / 继续</div>
+        <div class="pill on" style="left:52%; bottom:62px;"><span class="kbd">F</span> 全屏</div>
+        <div class="pill" style="left:66%; bottom:80px;"><span class="kbd">← →</span> 音量 − / +</div>
+        <div class="ub">
+          <span>央视频 · 40</span><span class="gap"></span>
+          <span class="kbd">E</span><span class="kbd">R</span><span>⏸</span><span>🔊</span><span class="kbd">F</span>
+        </div>
+      </div>
+      <div class="mock-cap">键名列在按钮已有的 title/aria-label 上；触屏没有悬停，所以键帽只做补充、不做唯一入口。</div>
+    </div>
+    <div class="plan-side">
+      <dl class="kv">
+        <dt>触发</dt><dd>悬停 / 聚焦按钮 → 系统提示（或自绘 120ms 淡入 tooltip）</dd>
+        <dt>行为</dt><dd>只回答「这一个按钮怎么按」，不解释全局</dd>
+        <dt>参照</dt><dd><b>VS Code / Figma</b> 的按钮 tooltip 带快捷键；<b>Bunker</b> 这类把键名直接印在控件旁的做法</dd>
+        <dt>落地</dt><dd><code class="k">Screen.vue</code> 各按钮的 <code class="k">title</code> / <code class="k">aria-label</code> 加键位；<code class="k">NowBar.vue</code> 的 <code class="k">#epgBtn</code> 同上 —— <b>0 个新组件</b></dd>
+        <dt>成本</dt><dd><div class="chips"><span class="chip good">极低</span><span class="chip good">约半天</span></div></dd>
+      </dl>
+      <div class="proscons">
+        <div class="pc plus">
+          <h4>值得做</h4>
+          <ul>
+            <li>零布局改动、零新状态</li>
+            <li>完全被动，不打扰看片</li>
+            <li>键位就写在渲染该按钮的地方，天然不容易过期</li>
+          </ul>
+        </div>
+        <div class="pc minus">
+          <h4>要付的代价</h4>
+          <ul>
+            <li>只能覆盖「画面上看得见的控件」，数字跳台这种无按钮的键学不到</li>
+            <li>macOS 原生 title 要等 1.5s 才弹，观感比自绘慢</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 方案 3 -->
+  <article class="plan">
+    <div class="plan-head">
+      <span class="plan-num">03</span>
+      <h3>首次进入影院的一次性内联提示</h3>
+      <span class="plan-tag">被动 · 一次性 · 一条动作</span>
+    </div>
+    <div class="plan-body">
+      <p class="one">
+        第一次切到影院布局时，在画面底部或侧栏边缘浮一张<b>只出现一次</b>的小卡片，极简 3 条键位，点「知道了」或 8 秒后自动消失，
+        并写进 <code class="k">localStorage</code> 永不再来。
+      </p>
+      <div class="mock" aria-hidden="true">
+        <div class="bar-top"><span class="tl"></span><span class="tl"></span><span class="tl"></span></div>
+        <div class="pic"></div>
+        <div class="rail"><div class="rline on"></div><div class="rline"></div><div class="rline"></div><div class="rline"></div></div>
+        <div class="toast">
+          <b>影院模式已开启</b>
+          空格 暂停 · ↑↓ 换台 · F 全屏 · ? 查看全部快捷键
+          <div class="mini"><span class="btn">知道了</span><span class="btn ghost">别再提示</span></div>
+        </div>
+        <div class="ub"><span>央视频 · 40</span><span class="gap"></span><span>CCTV1 综合</span></div>
+      </div>
+      <div class="mock-cap">只在第一次切到影院布局时出现一次；任何一次手动关闭都记为已读。</div>
+    </div>
+    <div class="plan-side">
+      <dl class="kv">
+        <dt>触发</dt><dd>布局首次切到 <code class="k">cinema</code>（<code class="k">localStorage</code> 无标记）</dd>
+        <dt>行为</dt><dd>内联浮卡，3~4 条最常用键位 + 一个「看全部」入口（可直连方案 01）</dd>
+        <dt>参照</dt><dd><b>Spruto</b> 一类首启 onboarding 卡：一次性、内联、可跳过</dd>
+        <dt>落地</dt><dd><code class="k">15-shell-mobile.js</code> 旁边加影院布局的 <code class="k">MutationObserver</code> 或复用视觉层；样式进 <code class="k">theme.css</code>（注意 tokens.lint：字号只能取 11/12/13/14/15…）</dd>
+        <dt>成本</dt><dd><div class="chips"><span class="chip mid">低~中</span><span class="chip mid">1 天</span></div></dd>
+      </dl>
+      <div class="proscons">
+        <div class="pc plus">
+          <h4>值得做</h4>
+          <ul>
+            <li>唯一能在「用户还没产生问题」时主动开口的方案</li>
+            <li>只出现一次，不会长期污染画面</li>
+          </ul>
+        </div>
+        <div class="pc minus">
+          <h4>要付的代价</h4>
+          <ul>
+            <li>打断第一次看片的沉浸感 —— 与影院模式的初衷相反</li>
+            <li>只教一次，忘了就找不回来；必须搭配一个可回查的入口</li>
+            <li>「已读」状态要跟账号/本地存储对齐，多端会重复弹</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 方案 4 -->
+  <article class="plan">
+    <div class="plan-head">
+      <span class="plan-num">04</span>
+      <h3>空状态即说明书</h3>
+      <span class="plan-tag">被动 · 异常/空态 · 全套键位</span>
+    </div>
+    <div class="plan-body">
+      <p class="one">
+        只在<b>画面本来就没有内容</b>的时候（未选台、切台失败、首帧未到、播放结束）把空画面做成说明书：
+        大标题一句话 + 常用键位 + 「按 E 打开节目单 / 按 R 重试」。画面有片在播时<b>一个字都不加</b>。
+      </p>
+      <div class="mock" aria-hidden="true">
+        <div class="bar-top"><span class="tl"></span><span class="tl"></span><span class="tl"></span></div>
+        <div class="pic"></div>
+        <div class="empty">
+          <h5>还没选频道，或者这一台暂时播不了</h5>
+          <p>按数字键直接跳台，或者用节目单找一台在播的。</p>
+          <div class="keys">
+            <span class="kbd">1 2 3 跳台</span><span class="kbd">↑ ↓ 换台</span><span class="kbd">E 节目单</span><span class="kbd">R 重试</span>
+          </div>
+        </div>
+        <div class="ub"><span>央视频 · 40</span><span class="gap"></span><span>—</span></div>
+      </div>
+      <div class="mock-cap">空态文案与错误态共用同一块 overlay；没有错误时不出现。</div>
+    </div>
+    <div class="plan-side">
+      <dl class="kv">
+        <dt>触发</dt><dd>起播失败 / 未选台 / 播放结束的 <code class="k">set_hidden(true)</code> 时刻</dd>
+        <dt>行为</dt><dd>错误文案 + 3~4 条对应键位（R 重试、E 节目单、数字跳台）</dd>
+        <dt>参照</dt><dd>播放器类产品的空状态/错误页；<b>Spotify</b> 空列表、<b>YouTube</b> 错误屏的「下一步做什么」写法</dd>
+        <dt>落地</dt><dd><code class="k">Screen.vue</code> 的 overlay 文案 + 键位行（现有错误文案已在此处）；<code class="k">theme.css</code> 少量样式</dd>
+        <dt>成本</dt><dd><div class="chips"><span class="chip good">低</span><span class="chip good">半天</span></div></dd>
+      </dl>
+      <div class="proscons">
+        <div class="pc plus">
+          <h4>值得做</h4>
+          <ul>
+            <li>出现时机最合理：画面本来就空着，不抢任何东西</li>
+            <li>顺手把「出错了怎么办」和「怎么找台」一起答了</li>
+            <li>与「切台镂空底板」天然配套 —— 空画面终于不是一块黑</li>
+          </ul>
+        </div>
+        <div class="pc minus">
+          <h4>要付的代价</h4>
+          <ul>
+            <li>正常播放的用户永远看不到，覆盖不了「学到快捷键」</li>
+            <li>错误态文案一多，容易喧宾夺主</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 方案 5 -->
+  <article class="plan">
+    <div class="plan-head">
+      <span class="plan-num">05</span>
+      <h3>⌘K 命令面板（搜索即执行）</h3>
+      <span class="plan-tag">主动 · 常驻入口 · 全套能力</span>
+    </div>
+    <div class="plan-body">
+      <p class="one">
+        按 <code class="k">⌘K</code> 弹出一个输入框：打「静音」「画中画」「设」「节目单」都能命中，
+        选中即执行，行尾印着对应快捷键。它不是一个<span style="color:var(--ink-3)">说明书</span>，而是一套<b>不用记键位也能用全部功能</b>的入口 —— 说明书只是它的副产品。
+      </p>
+      <div class="mock" aria-hidden="true">
+        <div class="bar-top"><span class="tl"></span><span class="tl"></span><span class="tl"></span></div>
+        <div class="pic"></div>
+        <div class="rail"><div class="rline on"></div><div class="rline"></div><div class="rline"></div><div class="rline"></div></div>
+        <div class="palette">
+          <div class="inp">输入命令…「画中画」</div>
+          <div class="it sel"><span>画中画</span><span class="kbd">⇧⌘P</span></div>
+          <div class="it"><span>切换静音</span><span class="kbd">M</span></div>
+          <div class="it"><span>节目指南</span><span class="kbd">⇧⌘G</span></div>
+          <div class="it"><span>打开设置…</span><span class="kbd">⌘,</span></div>
+        </div>
+        <div class="ub"><span>央视频 · 40</span><span class="gap"></span><span>CCTV1 综合</span></div>
+      </div>
+      <div class="mock-cap">搜索 → 执行 → 行尾显示键位；用多了键位自然被记住。</div>
+    </div>
+    <div class="plan-side">
+      <dl class="kv">
+        <dt>触发</dt><dd><code class="k">⌘K</code>（及 <code class="k">/</code> 或底栏入口）</dd>
+        <dt>行为</dt><dd>命令列表（带键位）+ 频道搜索二合一；上下选择、回车执行</dd>
+        <dt>参照</dt><dd><b>Linear</b>、<b>Raycast</b>、<b>Figma</b> 的命令面板</dd>
+        <dt>落地</dt><dd>新组件 + 一份命令注册表（<code class="k">cmds.on</code> 已有动作总线可挂）+ 键盘焦点管理 + <code class="k">theme.css</code> 一整套面板样式</dd>
+        <dt>成本</dt><dd><div class="chips"><span class="chip bad">中高</span><span class="chip bad">3~5 天</span></div></dd>
+      </dl>
+      <div class="proscons">
+        <div class="pc plus">
+          <h4>值得做</h4>
+          <ul>
+            <li>顺带解决「影院模式没顶栏」的一整类问题：不用去找按钮，打名字就行</li>
+            <li>命令表是单一事实来源，键位不会写两遍</li>
+          </ul>
+        </div>
+        <div class="pc minus">
+          <h4>要付的代价</h4>
+          <ul>
+            <li>成本是前四案的总和，且要先有一套干净的命令抽象</li>
+            <li>⌘K 本身也是个要背的键（得配入口，否则回到方案 01 的问题）</li>
+            <li>看片时弹全屏面板，打断感最强</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <h2>横向对比<small>同一把尺子量 5 案</small></h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>维度</th>
+          <th>01 · 底栏 ? 浮层</th>
+          <th>02 · 键名印在控件上</th>
+          <th>03 · 首启一次性提示</th>
+          <th>04 · 空状态即说明书</th>
+          <th>05 · ⌘K 命令面板</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th>什么时候出现</th>
+          <td>用户按 ? / 点按钮</td>
+          <td>悬停/聚焦按钮</td>
+          <td>第一次进影院</td>
+          <td>仅空态/错误态</td>
+          <td>用户按 ⌘K</td>
+        </tr>
+        <tr>
+          <th>打扰看片</th>
+          <td class="yes">不打扰</td>
+          <td class="yes">不打扰</td>
+          <td class="no">打扰一次</td>
+          <td class="yes">不打扰（画面本就空）</td>
+          <td class="mid">主动唤起时全屏遮挡</td>
+        </tr>
+        <tr>
+          <th>首次发现率</th>
+          <td class="mid">中（? 不显眼）</td>
+          <td class="yes">高（落到每个按钮上）</td>
+          <td class="yes">最高</td>
+          <td class="mid">中（只在出错时）</td>
+          <td class="mid">中（先得知道 ⌘K）</td>
+        </tr>
+        <tr>
+          <th>可反复查阅</th>
+          <td class="yes">是</td>
+          <td class="mid">仅单点</td>
+          <td class="no">否</td>
+          <td class="no">否</td>
+          <td class="yes">是（搜得到）</td>
+        </tr>
+        <tr>
+          <th>覆盖范围</th>
+          <td>全部键位</td>
+          <td>有按钮的键</td>
+          <td>3~4 条</td>
+          <td>出错相关几条</td>
+          <td>全部命令 + 频道</td>
+        </tr>
+        <tr>
+          <th>实现成本</th>
+          <td class="yes">低</td>
+          <td class="yes">极低</td>
+          <td class="mid">低~中</td>
+          <td class="yes">低</td>
+          <td class="no">中高</td>
+        </tr>
+        <tr>
+          <th>维护风险</th>
+          <td class="mid">键位表要和 handleShortcut 同源</td>
+          <td class="yes">低（就地写）</td>
+          <td class="mid">已读状态要多端对齐</td>
+          <td class="yes">低</td>
+          <td class="mid">命令注册表要收口</td>
+        </tr>
+        <tr>
+          <th>综合评价</th>
+          <td class="stars" aria-label="4 分（满分 5）">★★★★<i>★</i></td>
+          <td class="stars" aria-label="5 分（满分 5）">★★★★★</td>
+          <td class="stars" aria-label="3 分（满分 5）">★★★<i>★★</i></td>
+          <td class="stars" aria-label="4 分（满分 5）">★★★★<i>★</i></td>
+          <td class="stars" aria-label="3 分（满分 5）">★★★<i>★★</i></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>推荐组合<small>不是五选一，是按依赖顺序叠</small></h2>
+  <div class="combo">
+    <div class="steps">
+      <div class="step">
+        <div class="when">先做</div>
+        <div>
+          <h4>② 键名印在控件上 —— 零成本，先补上「最顺手的那一层」</h4>
+          <p>改的都是现有元素的 <code class="k">title/aria-label</code>，不占任何空间，也不会挡画面。它是后面 ① 的原料：键位表就从这些按钮里长出来。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="when">再做</div>
+        <div>
+          <h4>① 底栏 ? 浮层 —— 把「全部键位」放进片场</h4>
+          <p>一份 <code class="k">kbd</code> 数据表同时喂 ① 的面板和 ② 的 tooltip，键位只有一个事实来源。底栏右端本来就有空位。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="when">顺手</div>
+        <div>
+          <h4>④ 空状态即说明书 —— 画面本来就空时，把错和用法一起说</h4>
+          <p>切台失败/未选台那一块 overlay 现在只有一句错误文案；加上 <code class="k">R 重试 · E 节目单 · 数字跳台</code> 三颗键帽即可。和前几天的「切台镂空底板」正好是同一块地方的两种状态。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="when">可选</div>
+        <div>
+          <h4>③ 首启一次性提示 —— 只给第一次进影院的用户</h4>
+          <p>它和影院模式的「沉浸」理念有冲突，建议默认关、或做成设置里可开。若上，只放 3 条键位 + 一个「看全部」按钮，点一下直接打开 ① 的面板。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="when">以后</div>
+        <div>
+          <h4>⑤ ⌘K 命令面板 —— 等命令抽象收口后再做</h4>
+          <p>它的价值不止是说明书：影院模式没有顶栏，打名字就能执行能补回一整个 chrome。但成本是前四案之和，不建议一期上。</p>
+        </div>
+      </div>
+    </div>
+    <aside class="note">
+      <h4>一句话结论</h4>
+      <p><b>先 ② 再 ①，顺手做 ④，③ 看口味，⑤ 以后。</b></p>
+      <p>理由：影院模式本来就是为了「少一点 chrome」；说明书必须<b>在用户需要它的那一瞬间才出现</b>，并且用完就走。</p>
+      <p>① 的键位表必须从 <code class="k">handleShortcut()</code> + 菜单的定义里来，不要手抄 —— 手抄的键位表迟早和实现分叉。</p>
+    </aside>
+  </div>
+
+  <h2>附录 A：当前真实键位<small>写方案前先对齐的事实</small></h2>
+  <div class="keys-grid">
+    <div class="keys-box">
+      <h4>网页裸键 · <code class="k">50-bindings.js</code> handleShortcut()</h4>
+      <div class="krow"><span>暂停 / 继续</span><span class="kk"><span class="kbd">空格</span></span></div>
+      <div class="krow"><span>上 / 下一台</span><span class="kk"><span class="kbd">↑</span><span class="kbd">↓</span></span></div>
+      <div class="krow"><span>音量 − / +（5 一档）</span><span class="kk"><span class="kbd">←</span><span class="kbd">→</span></span></div>
+      <div class="krow"><span>静音开关</span><span class="kk"><span class="kbd">M</span></span></div>
+      <div class="krow"><span>全屏</span><span class="kk"><span class="kbd">F</span></span></div>
+      <div class="krow"><span>重试当前频道</span><span class="kk"><span class="kbd">R</span></span></div>
+      <div class="krow"><span>节目单</span><span class="kk"><span class="kbd">E</span></span></div>
+      <div class="krow"><span>数字跳台（连按组号）</span><span class="kk"><span class="kbd">0</span>–<span class="kbd">9</span><span class="kbd">+</span></span></div>
+      <div class="krow"><span>清空数字缓冲</span><span class="kk"><span class="kbd">⌫</span></span></div>
+    </div>
+    <div class="keys-box">
+      <h4>菜单栏 · <code class="k">menu.rs</code>（影院模式下它们仍然生效）</h4>
+      <div class="krow"><span>暂停 / 继续</span><span class="kk"><span class="kbd">⌘P</span></span></div>
+      <div class="krow"><span>重试</span><span class="kk"><span class="kbd">⇧⌘R</span></span></div>
+      <div class="krow"><span>画中画</span><span class="kk"><span class="kbd">⇧⌘P</span></span></div>
+      <div class="krow"><span>搜索频道</span><span class="kk"><span class="kbd">⌘F</span></span></div>
+      <div class="krow"><span>节目指南</span><span class="kk"><span class="kbd">⇧⌘G</span></span></div>
+      <div class="krow"><span>设置</span><span class="kk"><span class="kbd">⌘,</span></span></div>
+      <div class="krow"><span>全屏</span><span class="kk"><span class="kbd">⌃⌘F</span></span></div>
+      <div class="krow"><span>录制任务</span><span class="kk"><span class="kbd">⇧⌘T</span></span></div>
+      <div class="krow"><span>AI 节目管家</span><span class="kk"><span class="kbd">⇧⌘A</span></span></div>
+    </div>
+  </div>
+
+  <footer>
+    <span>开台直播 · 影院模式交互备选 · 2026-12-15</span>
+    <span>单文件静态页，无外部依赖 · 方案内“落地”列指 web-next/ 与 web/js/ 的实际位置</span>
+  </footer>
+</div>
+
+<!-- 方案 01 的可交互实物：原生 <dialog>，自带 Esc 关闭 / 焦点圈禁 / ::backdrop -->
+<dialog class="kbd" id="kbdDlg" aria-labelledby="kbdTitle">
+  <div class="dg">
+    <h1 id="kbdTitle">快捷键</h1>
+    <p class="hint">按 Esc 或点下方按钮关闭 —— 这就是方案 01 的面板，原生 dialog 直接提供遮罩与 Esc。</p>
+    <div class="cols">
+      <div>
+        <h2>播放</h2>
+        <div class="krow"><span>暂停 / 继续</span><span class="kbd">空格</span></div>
+        <div class="krow"><span>静音</span><span class="kbd">M</span></div>
+        <div class="krow"><span>音量 ±5</span><span class="kk"><span class="kbd">←</span><span class="kbd">→</span></span></div>
+        <div class="krow"><span>全屏</span><span class="kbd">F</span></div>
+        <div class="krow"><span>重试</span><span class="kbd">R</span></div>
+      </div>
+      <div>
+        <h2>频道与窗口</h2>
+        <div class="krow"><span>换台</span><span class="kk"><span class="kbd">↑</span><span class="kbd">↓</span></span></div>
+        <div class="krow"><span>数字跳台</span><span class="kbd">1 2 3…</span></div>
+        <div class="krow"><span>节目单</span><span class="kbd">E</span></div>
+        <div class="krow"><span>画中画</span><span class="kbd">⇧⌘P</span></div>
+        <div class="krow"><span>搜索频道</span><span class="kbd">⌘F</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot">
+    <span>点遮罩空白处不关（closedby 渐进增强）</span>
+    <button class="close" type="button" onclick="this.closest('dialog').close()">关闭</button>
+  </div>
+</dialog>
+</body>
+</html>

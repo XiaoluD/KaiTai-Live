@@ -1161,8 +1161,8 @@ html.native .nowbar { position: relative; z-index: 1; }
    ⚠️ 这三条"归零"（border / background / box-shadow）是本节的**核心**，
    不是顺手清理：.ctl 是给浅色面板上的文字按钮用的，画面上不需要那层壳。 */
 .playbar .ctl {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   justify-content: center;
   border: 0;
@@ -1170,6 +1170,19 @@ html.native .nowbar { position: relative; z-index: 1; }
   background: transparent;
   box-shadow: none;
   color: rgba(255,255,255,.94);
+}
+/* 2026-12-15：图标统一放大到 24px（原来是 20，喇叭那颗还是 19 —— 五颗里唯独它小一号，
+   放在一排里肉眼能看出"这颗矮一点"）。按钮 36 → 40 一起抬，否则 24 的图形
+   在 36 的圆形点击区里只剩 6px 边距，hover 圆一出来就贴脸。
+   参照的是 YouTube 的播放控制区：图标 24px、点击区 48px（比例 0.5）；
+   这里 24/40 = 0.6 略挤，但影院底栏只有 48px 高，按钮再大就会把画面吃掉一条。
+   ⚠️ 显式 `display: block`：SVG 默认是 inline 替换元素，带字体基线偏移，
+   在 flex 居中的容器里会往上浮 1~2px（"图标没跟文字/按钮对齐"的经典来源）。 */
+.playbar .ctl svg,
+.playbar #volico svg {
+  width: 24px;
+  height: 24px;
+  display: block;
 }
 .playbar .ctl:hover {
   border: 0;
@@ -1194,7 +1207,7 @@ html.native .nowbar { position: relative; z-index: 1; }
 /* 音量：容器也不要壳（原来是一整个带边框的胶囊），只留喇叭键 + 滑条。
    喇叭键本身跟其它键同一套：36×36 圆形点击区、hover 才亮。 */
 .playbar .volwrap {
-  height: 36px;
+  height: 40px;
   padding: 0;
   gap: 2px;
   border: 0;
@@ -1204,8 +1217,8 @@ html.native .nowbar { position: relative; z-index: 1; }
 .playbar .volwrap:hover { background: transparent; border: 0; }
 .playbar .pb-flex { flex: 1; }
 .playbar #volico {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
