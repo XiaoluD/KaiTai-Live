@@ -472,6 +472,8 @@ const ok = (cond, label, extra) => {
   //      `padding-bottom: calc((var(--ub-h) - 44px)/2)` 算成 −22px、负数内边距被判无效
   //      掉回 0，于是设置键贴到窗口最低一行：1280×840 全屏实测
   //      `设置 10…54 y796…840`／`播放条 0…1280 y760…840`／`pause 14…50 y792…828` 正面对撞。
+  //      （2026-12-15：设置已按用户要求挪到「一起看」下面、不再贴底，那条 padding-bottom 也删了；
+  //       下面的断言保留作回归 —— 图标轨上的设置键无论在哪，都不能落进播放条矩形。）
   //   ② 浮卡 `.rail`（left:72 + clamp(260, --rail-w, 392)，底边还比播放条上沿低 66px），
   //      面板展开时卡片页脚（一起看 / 设置）落在播放条矩形里，反过来 pause/retry/vol 躲在卡片下。
   //
@@ -539,7 +541,7 @@ const ok = (cond, label, extra) => {
   ok(pbGeo.opened.rightFlush === 0,
     '影院布局：播放条右缘仍贴画面右缘（只挪左边界，没有两边一起缩）',
     `right 差=${pbGeo.opened.rightFlush}px`);
-  // ② 全屏：卡片没了，但仍要躲开图标轨底部那颗「设置」（用户报的那一叠）
+  // ② 全屏：卡片没了，但仍要躲开图标轨那列的「设置」键（用户报的那一叠；该键现已上移）
   ok(pbGeo.fs.barLeft === pbGeo.railbarW,
     '全屏：播放条左边界让到图标轨右侧（卡片已隐藏，只让图标轨）',
     `left=${pbGeo.fs.barLeft} / 图标轨宽=${pbGeo.railbarW}`);

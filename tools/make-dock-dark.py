@@ -2,6 +2,11 @@
 # -*- coding: utf-8 -*-
 """重出 Dock 暗色图标（dock-dark.png），把整个图形按同一比例放大。
 
+⚠️ 2026-12-15 晚更新：用户反馈「应用图标比标准 macdock 图标大了一点」→ 四套 Dock 图标
+统一回 macOS 标准栅格（主体 824 / 画布 1024，边距 100）。所以下面这套「放大到 912」
+（NEW_MARGIN=56）已废止，NEW_MARGIN 改回 100、K=1 —— 脚本现在只保留「渐变减半」这一步，
+几何回到标准。其余 g1..g3 位图由 tools/normalize-dock-icons.py 归一；两边的口径见那边注释。
+
 背景（2026-12-14 夜，用户第三条）：「dock 栏的黑色图标可以大一点」。
 
 为什么它看起来小 —— 两个版本画布一样、底板包围盒也一样（100..923，824/1024 = 80.5%），
@@ -49,7 +54,8 @@ CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 TILE = 1024
 
 OLD_MARGIN = 100          # A11 原稿：底板 100..923
-NEW_MARGIN = 56           # 放大后：56..967
+# 2026-12-15 晚：放大（56）已废止，回标准 824 / 边距 100；见文件头说明。
+NEW_MARGIN = 100
 OLD_PLATE = TILE - 2 * OLD_MARGIN
 NEW_PLATE = TILE - 2 * NEW_MARGIN
 K = NEW_PLATE / OLD_PLATE

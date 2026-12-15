@@ -3847,6 +3847,20 @@ html[data-layout=cinema] .rb-railbar .rb {
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 html[data-layout=cinema] .rb-railbar .rb svg { width: 20px; height: 20px; }
+/* ---------- 设置那颗（#rb-settings）的图标要「缩一档」才和邻居同大 ----------
+ * 2026-12-15 用户：「把设置图标提到一起看的下面，大小也做个匹配」。
+ * 实测（无头 getBBox，20px 视口）：gear 的字形在 24 视框里从 1 占到 23（22 单位 ≈ 18.3px），
+ * 邻居们是 users 17.3 / bell 17.2 / calGrid 17.2 / list 17.6（≈ 14–15px）—— 齿轮天生
+ * 画得满，摆进 44px 的格子里比一起看大一圈（视觉上像 22px 图标混进了 20px 队列）。
+ * 只改图标轨里的这一颗：容器仍 20×20 的格（44 按钮居中不变），svg 盒收到 16 → 字形
+ * 22×(16/24) ≈ 14.7px，和一起看 14.1 / 节目单 14.5 同档；描边按同一比例补回去
+ * （1.8 × 20/24 = 1.5px，等价 CSS stroke-width = 2.25 × 16/24 ≈ 1.5px），
+ * 否则缩完齿轮的线比旁边细一截。侧栏页脚里那颗 18px 的 gear 不动（那是 classic 的规格）。 */
+html[data-layout=cinema] .rb-railbar #rb-settings svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.25;
+}
 html[data-layout=cinema] .rb-railbar .rb:hover { color: var(--kt-on-dark); background: var(--kt-veil-4); }
 html[data-layout=cinema] .rb-railbar .rb:focus-visible {
   outline: 2px solid var(--color-brand);
@@ -3875,7 +3889,8 @@ html[data-layout=cinema] .rb-railbar .rb-div {
   background: var(--kt-veil-8);
   margin: 7px 0;
 }
-html[data-layout=cinema] .rb-railbar .rb-sp { flex: 1; }
+/* 原先还有个 .rb-sp { flex:1 } 把「设置」顶到列底；2026-12-15 设置已挪到「一起看」下面，
+   列里没有贴底元素，弹性空隙与 19-railbar.js 里的 { sp:true } 一起删掉。 */
 /* 原生端顶部 52px 是 DragStripView，红绿灯就落在这段的左端 ——
    图标轨第一颗（现在品牌标已删，就是「频道列表」）留在 y=16 会被三个窗口按钮压住，
    所以 mac 上把整列下移一个拖拽条的高度。
@@ -4216,15 +4231,12 @@ html[data-layout=cinema] .stage:has(.epg:not([hidden])) .nowbar {
   html[data-layout=cinema] .epg { margin-bottom: var(--ub-h); }
 }
 
-/* ---------- 影院：底部带与图标轨的对齐（十八改） ---------- */
-
-/* 图标轨最下面那颗（设置）与控制带里的播放键**同一条中线**。
-   用户的原话是「设置键和播放键对齐」—— 一个是左列贴底的图标、一个是带子里的按钮，
-   两条各自贴底就会差十几像素，看着像没对齐。写计算而不是写死 26：
-   改 --ub-h 时两者不会各跑各的。 */
-html[data-layout=cinema] .rb-railbar {
-  padding-bottom: calc((var(--ub-h) - 44px) / 2);
-}
+/* ---------- 影院：图标轨底部不再贴「设置」（2026-12-15 改） ----------
+ * 十八改时这里有一条 `padding-bottom: calc((var(--ub-h) - 44px) / 2)`，让列底那颗
+ * 「设置」与控制带里的播放键同一条中线（原话「设置键和播放键对齐」）。
+ * 本轮用户：「把设置图标提到一起看的下面」—— 设置不再是贴底元素，这条对齐也没了对象，
+ * 规则与注释一起删掉，padding-bottom 回落到 .rb-railbar 基准的 14px。
+ * ⚠️ 别再把它加回来「对齐」：现在列底是空的，加它只会在底部留一段无用的空白。 */
 
 /* 影院不要顶栏那枚「展开频道列表」：图标轨第一颗就是同一个动作，
    顶上再留一枚只会让人以为侧栏还能从上面开。 */

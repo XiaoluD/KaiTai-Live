@@ -118,7 +118,13 @@ unsafe fn msg_bytes(cls: *mut c_void, s: &str, p: *const u8, len: usize) -> *mut
 }
 
 /// 换 Dock 图标。`dark` 选浅/深，`pick` 选组（0..3，越界兜到 `DEFAULT_PICK`）；
-/// 8 张图都是 1024×1024 透明底 PNG。
+/// 8 张图都是 1024×1024 透明底 PNG，**主体统一占 824×824 居中、四边各 100px 透明**
+/// （macOS 11+ app 图标标准栅格 824/1024 ≈ 80.5%，与系统 App 的 Dock 观感同大）。
+/// 2026-12-15 用户反馈「比标准 macdock 图标大了一点」后，四套统一归一到这个栅格：
+/// 原先 g0-dark 912 / g1·g3 960 / g2 满画布 1024 都偏大；归一脚本见
+/// `tools/normalize-dock-icons.py`（g0 暗色由 `tools/make-dock-dark.py` 按矢量重出）。
+/// 归一的是**素材**、不是运行时 — Dock 把整张画布缩进贴图格，所以改 `apply` 里的
+/// NSImage 尺寸也没用（何况下面说了不碰 NSSize）；以后换图要再跑一遍 `--check`。
 ///
 /// 不用 `-[NSImage setSize:]` 把逻辑尺寸压到 512：NSSize 是 16 字节的结构体，
 /// 按值传进 objc_msgSend 要赌 ABI（arm64 走 d0/d1、x86_64 走 xmm0/xmm1）。

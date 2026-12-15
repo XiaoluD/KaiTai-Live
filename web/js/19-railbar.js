@@ -22,8 +22,10 @@
 
 /* 图标源：全部是**现有节点**的选择器（取它里面的 <svg>）。
    顺序照原型 .skin-cinema .railbar：列表/节目单/收藏/最近/搜索 →
-   分隔 → 提醒/一起看 → 弹性空隙 → 设置。
-   （原型最前面的品牌标已于 2026-12-14 删除，见 buildRailbar 里的说明。） */
+   分隔 → 提醒/一起看/设置。
+   2026-12-15 改：用户「影院模式下，把设置图标提到一起看的下面，大小也做个匹配」——
+   设置原先被弹性空隙顶到列底（和播放键同中线），现在紧跟在一起看下面、不再单独贴底；
+   弹性空隙（rb-sp）一起去掉，列里已没有需要贴底的东西。 */
 const RB_ITEMS = [
   {
     key: 'list', title: '频道列表', label: '频道列表',
@@ -67,7 +69,6 @@ const RB_ITEMS = [
     icon: '#watchBtn',
     act: function () { clickEl('#watchBtn'); }
   },
-  { sp: true },
   {
     key: 'settings', title: '设置', label: '设置',
     icon: '#settingsBtn',
@@ -119,10 +120,10 @@ function buildRailbar() {
 
   let built = 0;
   RB_ITEMS.forEach(function (it) {
-    if (it.div || it.sp) {
+    if (it.div) {
       const d = document.createElement('div');
-      d.className = it.div ? 'rb-div' : 'rb-sp';
-      if (it.div) d.setAttribute('role', 'separator');
+      d.className = 'rb-div';
+      d.setAttribute('role', 'separator');
       bar.appendChild(d);
       return;
     }
