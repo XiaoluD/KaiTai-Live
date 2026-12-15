@@ -8,16 +8,16 @@
  */
 
 let mpvOn = false;
-let mpvRectTimer = null;
-let mpvResizeEndTimer = 0;   // 缩放停止后的回补（见 onMpvResizeEnd）
-let mpvObserver = null;
-let mpvRectRaf = 0;     // 合帧用（见 syncMpvRectSoon）
-let mpvLastRect = '';   // 上次同步的**内缩量**缓存（变化才跨桥，见 syncMpvRect）
-let pipOn = false;      // 画中画中：画面在原生悬浮面板，主窗口不跟进 rect
+let pipOn = false;      // 画中画中：画面在原生悬浮面板，主窗口不跟进几何
+
+/* 【2026-12-15 模块化】几何状态（观察器 / 去重 / epoch）已全部搬去
+ * 10a-video-geometry.js。本文件只保留播放链路与 PiP 的调用点薄封装：
+ *   syncMpvRect / startMpvRectWatch / stopMpvRectWatch
+ * 这样"改界面布局"与"视频该贴在哪"之间只有一个契约出口，不再有四路触发。 */
 
 /* ---------- 画中画（⇧⌘P / 菜单「播放 → 画中画」，仅内嵌版） ----------
  * 原生侧把 mpv 视图搬进悬浮面板；网页这边只管开关与状态提示。
- * 返回主窗口时清 rect 缓存，让下一次 syncMpvRect 立刻把视图放回 #screen。 */
+ * 几何模块进入 suspend/resume：PiP 期间主窗口不再发契约，返回时强发一次。 */
 async function togglePip() {
   if (!hasEmbeddedPlayer) { toast('画中画仅内嵌版（App）支持'); return; }
   if (!mpvOn && !pipOn) { toast('还没有在播的频道'); return; }
@@ -41,18 +41,20 @@ async function togglePip() {
   if (pb) pb.classList.toggle('on', pipOn);
   // 叠加层跟着画面走：视图被搬进悬浮窗后，DOM 仍留在主窗口，必须收起
   if (typeof setOverlayPip === 'function') setOverlayPip(pipOn);
-  if (!pipOn) {
-    mpvLastRect = '';      // 强制重发主窗口 rect，播放视图回到 #screen
-    syncMpvRect();
-    toast('已返回主窗口');
-  } else {
+  if (pipOn) {
+    // 【2026-12-15 模块化】进入 PiP：暂停几何发布即可。观察器保留，
+    // 返回时 resume() 不必重新绑 #screen（Screen.vue 的挂载点一生只建一次）。
+    if (typeof VideoGeometry !== 'undefined') VideoGeometry.suspend();
     toast('已进入画中画 · ⇧⌘P 或双击顶条返回');
+  } else {
+    restoreGeometry();     // 强发一份契约，播放视图立刻回到 #screen
+    toast('已返回主窗口');
   }
 }
 
 /* 原生广播的画中画状态（窗口被直接关掉 / 被系统收走时走这里）。
  * 只同步状态，不弹 toast：用户是自己关的，不需要再被告知一次。
- * `mpvLastRect` 必须清空 —— 否则回到主窗口后视图停在旧位置（半截画面）。 */
+ * 归位必须走 restoreGeometry()，否则视图停在悬浮窗的旧位置（半截画面）。 */
 window.__pip = function (on) {
   const want = !!on;
   if (want === pipOn) return;
@@ -60,11 +62,19 @@ window.__pip = function (on) {
   const pb = $('pipBtn');
   if (pb) pb.classList.toggle('on', pipOn);
   if (typeof setOverlayPip === 'function') setOverlayPip(pipOn);
-  if (!pipOn) {
-    mpvLastRect = '';
-    syncMpvRect();
+  if (pipOn) {
+    if (typeof VideoGeometry !== 'undefined') VideoGeometry.suspend();
+  } else {
+    restoreGeometry();
   }
 };
+
+/* PiP 返回的唯一几何入口：仍在播放且已回主窗口，才恢复观察器并强发。
+ * 写成函数而不是在两处 PiP 分支里各写一遍，是为了避免以后只改其中一处。 */
+function restoreGeometry() {
+  if (!mpvOn || pipOn) return;
+  if (typeof VideoGeometry !== 'undefined') VideoGeometry.resume();
+}
 
 function mpvCall(op, extra) {
   if (!nativeBridge) return Promise.resolve(null);
@@ -85,100 +95,35 @@ function mpvCallStrict(op, extra) {
     .catch((e) => ({ ok: false, error: String((e && e.message) || e || '未知原因') }));
 }
 
-/* ---------- 把 #screen 的位置告诉原生（2026-12-14 晚改成「内缩量」） ----------
+/* ---------- 视频几何：本文件只留三个薄封装（2026-12-15 模块化） ----------
  *
- * 报的**不是**绝对 x/y/w/h，而是画面相对网页视口的四条内缩（左/上/右/下）。
+ * 报给原生的仍是画面相对视口的四条内缩 l/t/r/b（不是绝对 x/y/w/h）：
+ * 它在**纯窗口缩放**时不变，所以那一段交给原生 Resized 跟手，零跨桥；
+ * 只在**布局形状**变了（影院/侧栏/nowbar/全屏/PiP 归位）才发 geometry+epoch。
  *
- * 为什么（用户原话「软件界面放大缩小的时候，播放画面的放大缩小和整体软件界面
- * 衔接不流畅，不丝滑」）：拖窗口边框时 window 的 resize 每帧都来一次，原来的实现
- * 每帧都跨一次桥送绝对矩形 —— postMessage（跨进程 + JSON）→ bridge → 再排队到
- * 主线程 setFrame:。三跳下来，画面永远在追**上一帧**的界面位置，看起来就是
- * 「画面被界面拖着走」。
+ * 旧实现在这里有四路触发（ResizeObserver、window resize、scroll、500ms 轮询）
+ * 加一路 200ms resize-end 回补，窗口一缩放就跨桥追帧；改界面时只要漏掉其中一路，
+ * 就会出现"布局变了、视频没跟上"。现在测量/去重/合帧/版本号全在
+ * 10a-video-geometry.js，本文件只负责"什么时候启动、什么时候停"。
  *
- * 内缩量的好处是它在窗口缩放时**不变**：拉着边框放大缩小，左/上/右/下四个数
- * 一模一样，`mpvLastRect` 一命中就直接返回，一次跨桥都没有。原生那边则靠
- * `autoresizingMask`（四边距固定、宽高吸收）在 AppKit 自己的 layout 里跟，零延迟。
- *
- * 换算方向与原生侧 `view.rs::apply_insets` 一一对应，改一边必须改另一边。
- * 这几个数只在**布局形状**变了时才动：切沉浸/影院布局、收展侧栏、nowbar 出现、
- * 进出全屏、画中画归位。那几种情况本来就该重算。
+ * 换算与原生侧 `src-tauri/src/mpv/view.rs::apply_geometry` 一一对应，
+ * 改一边必须改另一边。
  */
 function syncMpvRect() {
-  if (!mpvOn) return;
-  if (pipOn) return;   // 画中画时画面在悬浮面板里，主窗口 rect 不再驱动位置
-  const el = $('screen');
-  if (!el) return;
-  const r = el.getBoundingClientRect();
-  // 视口尺寸取根元素：它是 getBoundingClientRect 的原点，两者必须在同一坐标系里
-  const vw = document.documentElement.clientWidth;
-  const vh = document.documentElement.clientHeight;
-  if (r.width < 8 || r.height < 8 || vw <= 0 || vh <= 0) return;
-  // 取整再比对：亚像素抖动不该触发跨桥，也不该让原生 setFrame 反复落 0.3pt 的位移
-  const l = Math.round(r.left);
-  const t = Math.round(r.top);
-  const right = Math.round(vw - r.right);
-  const bottom = Math.round(vh - r.bottom);
-  const key = l + ',' + t + ',' + right + ',' + bottom;
-  if (key === mpvLastRect) return;
-  mpvLastRect = key;
-  mpvCall('rect', { l, t, r: right, b: bottom, vw, vh });
-}
-
-/* resize 一次拖动会来几十次，ResizeObserver 也可能一帧来好几条；
- * 合到一帧里只量一次 —— getBoundingClientRect 是强制布局，频道列表六百多项时
- * 这一步是实打实的毫秒，放在 resize 回调里逐次跑会把布局抖动放大。 */
-function syncMpvRectSoon() {
-  if (mpvRectRaf) return;
-  mpvRectRaf = requestAnimationFrame(() => {
-    mpvRectRaf = 0;
-    syncMpvRect();
-  });
-}
-
-/* 拖动窗口期间，原生侧把视频视图右/上各外扩 16pt（overscan，见 main.rs 的
- * RESIZE_OVERSCAN）。停下之后必须把外扩收回来，否则静止时画面构图会永久偏
- * 1~2%。这里用「resize 停止 200ms」做回补：清掉内缩量缓存、强发一次 rect，
- * 原生 set_rect 走的 apply_rect 是 pad=0 的精确矩形。 */
-function onMpvResizeEnd() {
-  if (mpvResizeEndTimer) clearTimeout(mpvResizeEndTimer);
-  mpvResizeEndTimer = setTimeout(() => {
-    mpvResizeEndTimer = 0;
-    mpvLastRect = '';
-    syncMpvRect();
-  }, 200);
+  if (!mpvOn || pipOn) return;
+  // 保留这个入口供 PiP/调试强制重发；真正的测量与去重在 VideoGeometry 里。
+  if (typeof VideoGeometry !== 'undefined') VideoGeometry.forcePublish();
 }
 
 function startMpvRectWatch() {
-  stopMpvRectWatch();
-  mpvObserver = new ResizeObserver(syncMpvRectSoon);
-  mpvObserver.observe($('screen'));
-  window.addEventListener('resize', syncMpvRectSoon);
-  window.addEventListener('resize', onMpvResizeEnd);
-  window.addEventListener('scroll', syncMpvRectSoon, true);
-  // 滚动 / 布局变化基本都会触发上面几个事件，这里再兜一层，代价可以忽略
-  mpvRectTimer = setInterval(syncMpvRect, 500);
+  if (typeof VideoGeometry === 'undefined') return;
+  if (!mpvOn) { VideoGeometry.stop(); return; }
+  if (pipOn) { VideoGeometry.suspend(); return; }  // PiP 期间主窗口不驱动
+  VideoGeometry.start();   // 内部已发首份契约，不再依赖外部 syncMpvRect
 }
 
 function stopMpvRectWatch() {
-  if (mpvObserver) {
-    try { mpvObserver.disconnect(); } catch (e) {}
-    mpvObserver = null;
-  }
-  window.removeEventListener('resize', syncMpvRectSoon);
-  window.removeEventListener('resize', onMpvResizeEnd);
-  window.removeEventListener('scroll', syncMpvRectSoon, true);
-  if (mpvResizeEndTimer) {
-    clearTimeout(mpvResizeEndTimer);
-    mpvResizeEndTimer = 0;
-  }
-  if (mpvRectRaf) {
-    cancelAnimationFrame(mpvRectRaf);
-    mpvRectRaf = 0;
-  }
-  if (mpvRectTimer) {
-    clearInterval(mpvRectTimer);
-    mpvRectTimer = null;
-  }
+  if (typeof VideoGeometry !== 'undefined') VideoGeometry.stop();
 }
 
 async function mpvPlay(url) {
@@ -187,11 +132,11 @@ async function mpvPlay(url) {
   // 上一台的画面参数立刻作废：原生侧要等新流解析出 SPS/PMT 才会再报，
   // 这段空窗期（几百毫秒到几秒）里如果留着旧值，流信息面板会显示上一台的分辨率。
   window.__mpvMedia = null;
-  // 【顺序有意义，2026-12-14】换台命令先发出去，再去算视图矩形。
-  // syncMpvRect 会 getBoundingClientRect（强制一次布局），列表有六百多个频道时
-  // 这一步是实打实的毫秒；放在 play 前面等于把它加到「点了台名 → 内核开始拉流」上。
+  // 【顺序有意义，2026-12-14】换台命令先发出去，再去量 #screen。
+  // VideoGeometry.start() 内部会 getBoundingClientRect（强制一次布局），列表有
+  // 六百多个频道时这一步是实打实的毫秒；放在 play 前面等于把它加到
+  // 「点了台名 → 内核开始拉流」上。start() 已带首份契约，不必再 syncMpvRect。
   const firing = mpvCall('play', { url });
-  syncMpvRect();
   startMpvRectWatch();
   await firing;
   // hwdec 与画质档都不再「每次换台无条件重发」：两者都会让 mpv 重建视频链，

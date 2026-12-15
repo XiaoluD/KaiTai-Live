@@ -60,7 +60,48 @@ pub fn on_main_thread() -> bool {
     true
 }
 
+/// 拖动窗口期间视频/底板右、上两边的外扩（点，≈CSS px）。
+/// 与网页已解除耦合：这是原生模块自己的参数，网页不需要知道。
+/// 16 是"一帧内拖得再快也追得上"的余量：按 1000pt/s 一帧走 16.7pt。
+const RESIZE_OVERSCAN_NATIVE: f64 = 16.0;
+
+/// 窗口 resize 事件停止多久后收掉 overscan（毫秒）。
+/// 旧实现靠网页 200ms resize 回补；网页收敛后这件事归原生，
+/// 所以这里必须自己 debounce，否则静止画面会永久外扩 16pt。
+const RESIZE_SETTLE_MS: u64 = 180;
+
 type Notify = Box<dyn Fn(&str, String) + Send + Sync>;
+
+/// 【2026-12-15 模块化】视频几何的**单一契约状态**。
+///
+/// 以前同一件事散在三处：`insets`（四边内缩）、`host_wh`（兜底视口）、以及散在
+/// main.rs/view.rs 的 overscan 与 autoresizingMask 策略。现在收敛成一个结构：
+///   · `insets` = 网页唯一能改的东西（#screen 内容区相对视口的四边内缩）
+///   · `host_wh` = 网页报内缩那一刻的视口，仅供宿主还没进视图树时兜底
+///   · `epoch`  = 契约版本号，网页每次布局形状变化 +1；纯窗口缩放不变
+///
+/// 不变式（网页与原生共同遵守，见 web/js/video-geometry.js）：
+///   - 窗口单纯缩放时 insets/epoch 都不变 → 原生自己 Resized 跟手，零跨桥；
+///   - 布局形状变了（影院/侧栏/全屏）→ 网页 publish 新 insets + epoch+1。
+#[derive(Clone, Copy)]
+struct Geometry {
+    insets: Option<(f64, f64, f64, f64)>,
+    host_wh: (f64, f64),
+    epoch: u64,
+    /// 窗口 resize 事件的序号：每来一次 +1，debounce 到点后比对，
+    /// 只让"最后一次 resize"触发 pad=0 精确落地。
+    resize_seq: u64,
+}
+
+/// 落地模式：决定 overscan 与是否排队到下一帧。
+///   · Settled    —— 静止/布局变化：pad=0，精确落地，主线程直接调（同帧）。
+///   · Interactive —— 拖窗口：pad=OVERSCAN，排队到下一轮（与 WebKit 远程图层同拍）。
+/// 这个值**只由原生**根据窗口 resize 事件决定，网页不参与 —— 这是"去隐藏耦合"的关键。
+#[derive(Clone, Copy, PartialEq)]
+enum ApplyMode {
+    Settled,
+    Interactive,
+}
 
 struct Shared {
     app: AppHandle,
@@ -99,9 +140,8 @@ struct Shared {
     ///
     /// 2026-12-14 晚从「绝对 x/y/w/h」改过来，动因与换算见 `view.rs::apply_insets`。
     /// 一句话：内缩量在窗口缩放时是不变量，所以窗口单纯变大变小不需要任何同步。
-    insets: Mutex<Option<(f64, f64, f64, f64)>>,
-    /// 网页报内缩量那一刻的视口尺寸 `(宽, 高)`，只做「宿主还没进视图树」时的兜底。
-    host_wh: Mutex<(f64, f64)>,
+    /// 视频几何单一契约（insets + 兜底视口 + epoch）。见 Geometry 定义。
+    geometry: Mutex<Geometry>,
     /// 上一次成功下发的 `setopt`（键 → 值）。用来跳过「值没变」的重复下发。
     ///
     /// 动因（2026-12-13 用户报「切台比 Swift 版慢太多」）：网页 `mpvPlay()` 每次换台
@@ -218,6 +258,42 @@ pub struct Player {
 unsafe impl Send for Player {}
 unsafe impl Sync for Player {}
 
+/// 几何落地的共享实现：Player 方法与"缩放停止后的延时回补"都走这里。
+/// 写成自由函数而不是 Player 方法，是为了让 debounce 线程只持有 Arc<Shared>，
+/// 不必 clone 整个 Player（也就不必关心 mpv handle 的生命周期）。
+fn apply_geometry_with(shared: &Arc<Shared>, mode: ApplyMode, why: &str) {
+    let (l, t, right, b, fw, fh, epoch) = {
+        let g = shared.geometry.lock().unwrap();
+        match g.insets {
+            Some((l, t, right, b)) => (l, t, right, b, g.host_wh.0, g.host_wh.1, g.epoch),
+            // 网页还没发布过契约（起播前）：视图隐藏，硬摆没有意义。
+            None => return,
+        }
+    };
+    let pad = if mode == ApplyMode::Interactive { RESIZE_OVERSCAN_NATIVE } else { 0.0 };
+    let defer = mode == ApplyMode::Interactive;
+    let view = Arc::clone(&shared.view);
+    let app = shared.app.clone();
+    let log_app = shared.app.clone();
+    let why = why.to_string();
+    let run = move || {
+        if view.apply_geometry(l, t, right, b, fw, fh, pad) {
+            crate::bridge::append_line(
+                &log_app,
+                &format!(
+                    "[geom] epoch{epoch} 内缩 l{l:.0} t{t:.0} r{right:.0} b{b:.0} pad{pad:.0} → 落地（{why}）"
+                ),
+            );
+        }
+    };
+    // Settled 在主线程直接调（同帧）；Interactive 投递排队（慢一帧，和 WebKit 同拍）。
+    if on_main_thread() && !defer {
+        run();
+    } else {
+        let _ = app.run_on_main_thread(run);
+    }
+}
+
 impl Player {
     /// 建内核并把视图挂到 webview 下面。返回 None 表示内核不可用。
     pub fn new(app: AppHandle, ns_window: *mut c_void, notify: Notify) -> Option<Player> {
@@ -279,8 +355,9 @@ impl Player {
             last_h: AtomicI64::new(0),
             buf: Mutex::new(Vec::new()),
             gpu: AtomicBool::new(false),
-            insets: Mutex::new(None),
-            host_wh: Mutex::new((0.0, 0.0)),
+            geometry: Mutex::new(Geometry {
+                insets: None, host_wh: (0.0, 0.0), epoch: 0, resize_seq: 0,
+            }),
             applied_options: Mutex::new(std::collections::HashMap::new()),
             frames: FrameSlot::new(),
             pending_first: AtomicBool::new(false),
@@ -569,69 +646,65 @@ impl Player {
         });
     }
 
-    /// 位置同步。网页报的是**四边内缩量**（相对网页视口，左上原点，CSS px）。
+    /// 【契约入口 · 网页唯一能调的几何接口】发布一份新几何。
     ///
-    /// 换算与「为什么不发绝对矩形」见 `view.rs::apply_insets` 的长注释。
-    /// `host_w/host_h` 是兜底用的视口尺寸：真正落地的尺寸永远由原生从宿主的
-    /// `bounds` 现量（网页量不准 HiDPI，窗口缩放时还会差一帧）。
-    pub fn set_rect(&self, l: f64, t: f64, right: f64, b: f64, host_w: f64, host_h: f64) {
-        *self.shared.insets.lock().unwrap() = Some((l, t, right, b));
-        *self.shared.host_wh.lock().unwrap() = (host_w, host_h);
-        self.apply_rect("网页报点位");
-    }
-
-    /// 把内存里的内缩量重新落到视图上（窗口 resize / 布局形状变了时调）。
-    ///
-    /// `why` 只进日志：这条日志平时**不会出现**（几何没变就早退），一旦出现就说明
-    /// 「autoresizing 没兜住」，是很值钱的信号 —— 比如某个宽度断点上 nowbar 换了行、
-    /// 底边内缩量跟着变了。
-    pub fn apply_rect(&self, why: &str) {
-        self.apply_rect_opts(why, 0.0, false);
-    }
-
-    /// 【2026-12-15 试制：慢一帧 + overscan】拖动窗口期间专用。
-    ///
-    /// 与 `apply_rect` 两点不同，都是**故意**的：
-    ///   · `defer = true`：即使已经在主线程，也走 `run_on_main_thread` 排队，
-    ///     让这次 `setFrame:` 落在**下一个 runloop 轮次**、也就是下一帧提交 ——
-    ///     与 WebKit 远程图层那一帧的滞后同拍（见 `render_loop` 上方那段实测）。
-    ///   · `pad > 0`：frame 的右、上两边外扩，盖住「慢一帧」期间新露出的那条边。
-    ///
-    /// 拖动停下后由网页的重报（`10-mpv-pip.js` 的 resize 尾部 200ms 回补）把
-    /// `pad` 收回 0，所以静止时画面构图与之前逐像素一致。
-    pub fn apply_rect_resizing(&self, why: &str, pad: f64) {
-        self.apply_rect_opts(why, pad, true);
-    }
-
-    fn apply_rect_opts(&self, why: &str, pad: f64, defer: bool) {
-        let insets = match *self.shared.insets.lock().unwrap() {
-            Some(v) => v,
-            // 网页还没报过点位（起播之前）。此时视图要么不存在、要么是隐藏的，
-            // 硬算一个 frame 没有任何收益，反而可能把它摆到可视区外。
-            None => return,
-        };
-        let (l, t, right, b) = insets;
-        let (fw, fh) = *self.shared.host_wh.lock().unwrap();
-        let view = Arc::clone(&self.shared.view);
-        let app = self.shared.app.clone();
-        let log_app = self.shared.app.clone();
-        let why = why.to_string();
-        let run = move || {
-            if view.apply_insets(l, t, right, b, fw, fh, pad) {
-                crate::bridge::append_line(
-                    &log_app,
-                    &format!(
-                        "[rect] 内缩 l{l:.0} t{t:.0} r{right:.0} b{b:.0} pad{pad:.0} → 已落地（{why}）"
-                    ),
-                );
+    /// 网页只在**布局形状变化**时调（#screen 尺寸变：影院/侧栏/全屏/画中画归位）。
+    /// 纯窗口缩放不会调这里——原生 Resized 自己跟手（见 main.rs），零跨桥、零延迟。
+    /// `epoch` 由网页单调递增；收到旧 epoch 直接丢弃（乱序的迟到消息不能覆盖新布局）。
+    pub fn publish(&self, l: f64, t: f64, right: f64, b: f64, host_w: f64, host_h: f64, epoch: u64) {
+        {
+            let mut g = self.shared.geometry.lock().unwrap();
+            if epoch < g.epoch {
+                // 迟到的旧契约：布局已经往前走了，忽略。
+                return;
             }
-        };
-        // 已经在主线程上且不要求慢一帧，就直接调；否则投递等下一个 runloop 轮次。
-        if on_main_thread() && !defer {
-            run();
-        } else {
-            let _ = app.run_on_main_thread(run);
+            g.insets = Some((l, t, right, b));
+            g.host_wh = (host_w, host_h);
+            g.epoch = epoch;
         }
+        // 布局形状变化 = 几何真的换了 → 精确落地（Settled，同帧）。
+        self.apply_geometry(ApplyMode::Settled, "网页发布契约");
+    }
+
+    /// 兼容旧桥接：不带 epoch 的 rect 消息当作 epoch+1 处理。
+    /// 新网页请用 publish；保留它是为了不破坏还没升级的 web 资源。
+    pub fn set_rect(&self, l: f64, t: f64, right: f64, b: f64, host_w: f64, host_h: f64) {
+        let epoch = self.shared.geometry.lock().unwrap().epoch + 1;
+        self.publish(l, t, right, b, host_w, host_h, epoch);
+    }
+
+    /// 【落地出口 · 原生唯一几何出口】把当前契约落到视图上。
+    ///
+    /// `mode` 只由原生根据窗口事件决定：
+    ///   · Settled    —— 布局发布后、缩放停止后：pad=0 精确落地，主线程直接调；
+    ///   · Interactive —— 拖窗口期间：pad=OVERSCAN，排队到下一 runloop 轮次。
+    ///
+    /// 底板与视频在 `view::apply_geometry` 里用同一个 CATransaction 落地——
+    /// 这是"黑块不再抢跑"的结构性保证，不再依赖任何一处 autoresizingMask。
+    fn apply_geometry(&self, mode: ApplyMode, why: &str) {
+        apply_geometry_with(&self.shared, mode, why);
+    }
+
+    /// 窗口缩放事件入口（main.rs 调）：拖动期间用 overscan 跟手。
+    /// 停止后由原生自己 debounce 回 pad=0 —— 这件事以前靠网页 resize 尾部回补，
+    /// 网页收敛成单一几何发布模块后不能再依赖它，否则 overscan 永久不收。
+    pub fn on_window_resized(&self) {
+        let seq = {
+            let mut g = self.shared.geometry.lock().unwrap();
+            g.resize_seq = g.resize_seq.wrapping_add(1);
+            g.resize_seq
+        };
+        self.apply_geometry(ApplyMode::Interactive, "窗口缩放");
+
+        let shared = Arc::clone(&self.shared);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(RESIZE_SETTLE_MS));
+            // 只有"最后一次 resize"才收 overscan；拖动中来的那些线程自动作废。
+            let latest = shared.geometry.lock().unwrap().resize_seq;
+            if latest == seq {
+                apply_geometry_with(&shared, ApplyMode::Settled, "缩放停止");
+            }
+        });
     }
 
     /// 画中画窗口缩放：铺满宿主。reason 同上 —— 视频视图不再有 autoresizingMask，
@@ -1183,9 +1256,9 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
         // 也慢一帧，再用 overscan 遮住因此新露出的边。那属于布局模型的改动
         // （要关掉 autoresizingMask、由 apply_rect 接管），不在这一处，需单独评估。
         //
-        // 【2026-12-15 已按这条路试制】：view.rs::attach 关了 autoresizingMask，
-        // 拖动窗口走 apply_rect_resizing(why, pad)（慢一帧 + 右/上外扩），
-        // 停下后网页 resize 尾部回补精确矩形。
+        // 【2026-12-15 已按这条路落地】：view.rs::attach 关了 autoresizingMask，
+        // 拖动窗口走 apply_geometry(Interactive)（慢一帧 + 右/上外扩），
+        // 停下后原生 debounce 收 overscan 并精确落地（网页不再发 resize 回补）。
 
         let Some(w) = reader.i64("width").filter(|v| *v > 0) else {
             std::thread::sleep(Duration::from_millis(4));
