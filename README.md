@@ -1,6 +1,6 @@
 # 摸鱼台 · MoYuTai
 
-![version](https://img.shields.io/github/v/release/XiaoluD/KaiTai-Live) ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey) ![license](https://img.shields.io/badge/license-GPL--2.0-green)
+![version](https://img.shields.io/github/v/release/XiaoluD/KaiTai-Live) ![platform](https://img.shields.io/badge/platform-macOS-lightgrey) ![license](https://img.shields.io/badge/license-GPL--2.0-green)
 
 内置 libmpv 播放内核的网络电视直播客户端。点开频道就出画面——无广告、无依赖、关窗即释放资源。2.0 起外壳为 Tauri 2（Rust + 系统 WebView），并新增启动页、画面右上角台标与画中画浮窗。
 
@@ -111,7 +111,6 @@ macOS 2.0.0 起由 Tauri 2 外壳（`src-tauri/`）打包，发版脚本统一�
 ```bash
 # 正常发版：推 tag → GitHub Actions 自动构建并发布 Release
 git tag v2.0.1 && git push origin v2.0.1                 # macOS → dist/moyutai-full-arm64.zip + 同名 .sha256（另附同内容 kaitai-full-arm64.zip 兼容旧客户端）
-git tag windows-2.0.0 && git push origin windows-2.0.0   # Windows 用独立 tag（windows-build.yml）
 
 # 本地出包（版本号 = tag = tauri.conf.json = Cargo.toml，脚本会校验）
 bash scripts/package-macos.sh 2.0.0                      # 构建 → 收拢 libmpv → 签名 → 打包，产物在 dist/
@@ -150,14 +149,14 @@ node tools/audit/visual-metrics.js --deep    # 六项视觉指标 → docs/audit
 
 ## 🗂 数据与更新
 
-- 用户数据：macOS `~/Library/Application Support/top.wusi321.kaitai/playlists/`（首次启动自动沿用旧目录 `~/Library/Application Support/IPTVWeb/playlists/` 里已有的收藏、设置与记录），Windows 在程序目录 `web/playlists/`；收藏 / 最近观看 / 设置 / 上次观看存 `user-prefs.json`，升级不受影响
+- 用户数据：macOS `~/Library/Application Support/top.wusi321.kaitai/playlists/`（首次启动自动沿用旧目录 `~/Library/Application Support/IPTVWeb/playlists/` 里已有的收藏、设置与记录）；收藏 / 最近观看 / 设置 / 上次观看存 `user-prefs.json`，升级不受影响
 - 频道清单走服务端静默同步（启动或菜单「更新播放源」按频道集合 diff 落盘）
 - 「一起看」服务地址在 设置 › 连接 填写（源码零硬编码，留空则该功能停用；也支持部署时注入）
 
 ## ⚠️ 已知限制
 
 - 频道可播性依赖上游，失效属 IPTV 固有属性；「更新播放源」可重新拉取清单
-- Windows 版基于 WebView2，连麦麦克风权限暂未开放
+- Windows 版：原 C# WebView2 壳已于 2026-12-16 移除，Windows 包自 v1.9.7 后停发，待 Tauri 2 壳迁移落地后恢复
 - 合规：清单为公开网络收集，仅供个人自用，不得商用或对外分发
 
 ## License
