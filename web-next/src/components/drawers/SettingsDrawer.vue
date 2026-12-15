@@ -162,6 +162,22 @@
                 <button data-v="compact">紧凑</button>
               </div>
             </div>
+            <!-- 应用图标（2026-12-15 自选，用户：「在设置——外观里面加一个选项，支持用户自定义
+                 选择应用图标。默认选择浅色：20 浅水气泡 + 左上柔光；深色：03 松石墨绿 + 左上柔光」）：
+                 4 组 × 浅/深共 8 张 1024 PNG 在原生侧（src-tauri/icons/dock/，见 dock.rs 的 SETS），
+                 这里只是选择器 —— 渲染由 17-settings-ui.js 的 pushDockTheme() 带上 pick 下发，
+                 原生 `setApplicationIconImage:` 换 macOS Dock 运行时图标。默认 g1（满屏大鱼）。
+                 ⚠️ img 不写 src：静态 src 会被 Vite 当模块解析（同 Sidebar.vue 以前 brandIcon 的坑），
+                 由 17-settings-ui.js 的 syncAppIconThumbs() 按当前明暗在运行期填 ./icons/dock/gX-{light,dark}.png。 -->
+            <div class="row">
+              <div class="row-label">应用图标<em>Dock 图标按明暗换图；这里选风格（默认「满屏大鱼」：浅色 20 浅水气泡 / 深色 03 松石墨绿）</em></div>
+              <div class="seg icon-seg" id="setAppIcon">
+                <button type="button" data-v="g0" title="经典 · 水波底 + 三竖条"><img data-icon="g0" alt=""><span>经典</span></button>
+                <button type="button" data-v="g1" title="满屏大鱼 · 浅水气泡 / 松石墨绿"><img data-icon="g1" alt=""><span>满屏大鱼</span></button>
+                <button type="button" data-v="g2" title="像素小丑鱼 · 耳机"><img data-icon="g2" alt=""><span>像素小丑鱼</span></button>
+                <button type="button" data-v="g3" title="06 耳机 × 13 夜空"><img data-icon="g3" alt=""><span>06×13 夜空</span></button>
+              </div>
+            </div>
           </div>
         </div>
 

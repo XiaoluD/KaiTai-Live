@@ -20,9 +20,6 @@
 import { computed, onMounted, onUnmounted, onUpdated, ref } from 'vue'
 import ChanLogo from './ChanLogo.vue'
 
-// 页脚台标走运行期字符串：静态 src="./icons/…" 会被 Vite 当模块解析，lib 构建直接失败
-const brandIcon = './icons/icon-192.png'
-
 /* 初值是空壳：本 bundle 排在所有 js/ 之前，mount 那一刻 railParts/listModel 还不存在。
  * 但 DOM 必须先出来 —— 17-settings-ui 顶层要 $('settingsBtn')、20-pwa-boot 要 $('catTitle')，
  * 节点缺席就是静默死键。所以先渲染空壳（count 显示"加载中…"，与原静态标记一致），
@@ -504,7 +501,10 @@ onUpdated(() => {
        17-settings-ui 给两个按钮挂监听），Vue 只管 #count 这一处文案。 -->
   <div class="rail-foot">
     <div class="foot-row">
-      <img v-once class="brand-logo" :src="brandIcon" alt="开台直播" title="开台直播 · 网络电视">
+      <!-- 2026-12-15 用户：「侧边栏最左端最靠左那个图标删掉吧，文字内容往左移」——
+           原来最左是一颗 32px 的品牌小图标（.brand-logo = ./icons/icon-192.png），
+           删掉后 #count 读数直接顶到页脚最左（.foot-row 是 flex，无占位元素自然左移）。
+           别再补回品牌图标：这一行只放实时读数 + 工具键，品牌名在窗口标题里。 -->
       <div class="count" id="count" :title="list.countText">{{ list.countText }}</div>
       <!-- ⚠️ 这里**不能加 v-once**（2026-12-12 十改）：本 bundle 排在 js/00-core.js
            之前，首帧渲染时全局 icon() 还不存在，ico() 只能返回空串；制服的办法是

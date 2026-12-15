@@ -1,11 +1,13 @@
 'use strict';
 /* 台标本地化契约测试（2026-12-15）
  *
- * 钉死三件事，任何一件悄悄退化都会让频道列表「整列没图标」：
- *   ① 随包台标准确 52 张，web/logo/tv（暗色）与 web/logo/ink（浅色墨色版）文件名一一对应；
+ * 钉死四件事，任何一件悄悄退化都会让频道列表「整列没图标」：
+ *   ① 随包台标准确 56 张，web/logo/tv（暗色）与 web/logo/ink（浅色墨色版）文件名一一对应；
  *   ② fanmingming 形态的远程地址（/tv/<名>.png，含 %2B、中文百分号编码）能改写到随包文件；
  *   ③ 认不出 URL 时按频道名兜底（WUSI321 源那种 logo-cache/<hash>.png —— 远程主机 TLS 都
- *      握不上手），且带 4K/高清 等后缀要能归一；白名单外的名字必须返回空串（不瞎猜）。
+ *      握不上手），且带 4K/高清 等后缀要能归一；白名单外的名字必须返回空串（不瞎猜）；
+ *   ④ **内置清单 cctv.m3u 的每个频道都能落到一张真实存在的随包台标**（2026-12-15 补：
+ *      CCTV风云剧场 / CCTV第一剧场 / CCTV怀旧剧场 / 国学频道 此前缺图）。
  *
  * 加载方式：ink.js 是 ESM（import { isDark } from './theme.js'），这里不做打包 —— 把
  * import 换成常量桩、去掉 export 关键字后包进 new Function 求值，直接拿到同一份纯函数。
@@ -31,29 +33,55 @@ function loadInk() {
 const ink = loadInk();
 const decode = (p) => decodeURIComponent(p);
 
-test('随包台标：tv/ink 各 52 张且文件名集合与白名单一致', () => {
+test('随包台标：tv/ink 各 56 张且文件名集合与白名单一致', () => {
   const tv = fs.readdirSync(TV_DIR).filter((f) => f.endsWith('.png')).map((f) => f.replace(/\.png$/, ''));
   const ik = fs.readdirSync(INK_DIR).filter((f) => f.endsWith('.png')).map((f) => f.replace(/\.png$/, ''));
-  assert.strictEqual(ink.BUNDLED.size, 52, '白名单必须是 52 个');
+  assert.strictEqual(ink.BUNDLED.size, 56, '白名单必须是 56 个');
   assert.deepStrictEqual([...tv].sort(), [...ink.BUNDLED].sort(), 'web/logo/tv 与白名单必须一一对应');
   assert.deepStrictEqual([...ik].sort(), [...ink.BUNDLED].sort(), 'web/logo/ink 与白名单必须一一对应');
 });
 
-test('台标素材：去文字图形版（2026-12-15）—— tv/ink 同名同尺寸，卫视 256 方形、央视 480 宽', () => {
-  // 素材由 tools/make-mark-logos.py 从 tools/logo-src 生成：图形去文字、重排画布。
-  // 尺寸钉死是防「有人拿回老素材/直接改图」——CSS 的 .chan img(46px 高 / 84px 上限)
-  // 是按这套方形画布与 480 宽长条调的，比例变了会挤或糊。
+test('台标素材：卫视去文字 256 方形；央视频/剧场/国学保持官方原版整幅（带下标识）', () => {
+  // 素材由 tools/make-mark-logos.py 从 tools/logo-src 生成。
+  //   · 卫视：图形去文字、256×256 方形画布；
+  //   · 央视频 21 个 + 3 剧场 + 国学频道：**官方原版整幅**（2026-12-15 二改：不再行切去
+  //     「综合/体育」—— 用户要求带下标识）→ tv/ 下文件必须与 tools/logo-src 官方原图
+  //     逐字节一致；ink 同名同尺寸（只换色不换构图）。尺寸钉死是防「有人拿回老素材/直接改图」。
+  const SRC_DIR = path.join(ROOT, 'tools', 'logo-src');
   const pngSize = (buf) => ({ w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) });
+  const isOrig = (n) => n.startsWith('CCTV') || n === 'CGTN' || n === 'CETV1' || n === '国学频道';
+  let origCount = 0;
   for (const name of ink.BUNDLED) {
-    const tv = pngSize(fs.readFileSync(path.join(TV_DIR, name + '.png')));
+    const tvBuf = fs.readFileSync(path.join(TV_DIR, name + '.png'));
+    const tv = pngSize(tvBuf);
     const ik = pngSize(fs.readFileSync(path.join(INK_DIR, name + '.png')));
     assert.deepStrictEqual(tv, ik, `${name}: tv/ink 尺寸必须一致`);
-    if (name.startsWith('CCTV') || name === 'CGTN' || name === 'CETV1') {
-      assert.strictEqual(tv.w, 480, `${name} 央视/教育台标统一 480 宽`);
-      assert.ok(tv.h > 60 && tv.h < 200, `${name} 高度应保持原标识比例（60..200），实为 ${tv.h}`);
+    if (isOrig(name)) {
+      origCount++;
+      const srcBuf = fs.readFileSync(path.join(SRC_DIR, name + '.png'));
+      assert.ok(tvBuf.equals(srcBuf), `${name}: tv/ 必须与官方原图逐字节一致（不要裁切/缩放）`);
     } else {
       assert.deepStrictEqual(tv, { w: 256, h: 256 }, `${name} 卫视图形统一 256×256 方形画布`);
     }
+  }
+  assert.strictEqual(origCount, 25, '原版整幅应为 25 个：央视频 21 + 3 剧场 + 国学频道');
+});
+
+test('内置清单 61 个频道全部能落到随包台标（按 URL 或按频道名）', () => {
+  const m3u = fs.readFileSync(path.join(ROOT, 'web', 'playlists', 'cctv.m3u'), 'utf8');
+  const entries = m3u.split(/\r?\n/).filter((l) => l.startsWith('#EXTINF'))
+    .map((l) => ({
+      logo: (l.match(/tvg-logo="([^"]*)"/) || [])[1] || '',
+      name: l.slice(l.lastIndexOf(',') + 1).trim(),
+    }))
+    .filter((e) => e.name);
+  assert.strictEqual(entries.length, 63, 'cctv.m3u 应有 63 条（聚合后 61 个频道）');
+  for (const e of entries) {
+    const loc = (e.logo && ink.localLogo(e.logo)) || ink.localLogoForName(e.name);
+    assert.match(loc, /^\.\/logo\/tv\//, `${e.name} 没有随包台标（logo=${e.logo || '无'}）`);
+    const file = path.basename(decode(loc));
+    assert.ok(fs.existsSync(path.join(TV_DIR, file)), `${e.name} → ${file} 不存在`);
+    assert.ok(fs.existsSync(path.join(INK_DIR, file)), `${e.name} → ink/${file} 不存在`);
   }
 });
 

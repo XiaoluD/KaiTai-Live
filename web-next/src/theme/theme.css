@@ -789,29 +789,10 @@ html[data-theme='dark'] .cat-sel { color-scheme: dark; }
   font-variant-numeric: tabular-nums;
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.brand-logo {
-  /* 26 → 32（2026-12-14 晚，用户「底栏最左侧的应用图标大一点」）。
-     上一轮刚把外圈描边和投影去掉，图形直接落在白底上 —— 视觉重量本来就比带框时轻，
-     26px 在一条 13px 文案旁边压不住左侧。32 是这一行的上限：再大 `.foot-row`
-     就要挤占 `#count` 的宽度（那一行 "显示 40 / 591 个频道" 本来就在走省略号），
-     而且 `.rail-foot` 每高 6px，`.chans` 就矮 6px，直接少半张频道卡。 */
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-btn);          /* 走档位，不写裸 px（tokens.lint 会拦） */
-  flex: 0 0 auto;
-  display: block;
-  /* 2026-12-14 四改：原来这里有一圈 `0 0 0 1px rgba(0,0,0,.08)` + --shadow-card。
-     用户的说法是「界面底部最左侧的图标，图标框去掉」—— 他看到的「框」就是这圈描边。
-     为什么之前看着像个框：图标底板是米白 #FFFDF8，而侧栏底（--color-surface）是纯白，
-     底板跟底同色等于看不见，留在眼里就只剩那圈 1px 描边 + 投影，读起来像一张缩略图的边框。
-     去掉以后图形（三根条）直接落在白底上，26px 的尺寸反而更干净。
-     ⚠️ 别再按「图标要有边界」的印象加回来：这个位置在**侧栏页脚**，不是独立卡片，
-     周围没有任何需要跟它区分的面。 */
-  transition: transform var(--dur-base) var(--ease-out);
-  cursor: default;
-  user-select: none;
-}
-.brand-logo:hover { transform: scale(1.08); }
+/* 2026-12-15：`.brand-logo`（页脚最左的 32px 品牌小图标）已删 —— 用户要求「侧边栏最左端
+   最靠左那个图标删掉吧，文字内容往左移」。模板里那颗 <img> 一起删了（Sidebar.vue），
+   `#count` 现在是 `.foot-row` 的第一个子元素，自然贴左；这一行省出 32+8=40px 给读数。
+   ⚠️ 别再往页脚补品牌图标：这一行只放实时读数 + 工具键。 */
 .chans {
   flex: 1;
   min-height: 0;
@@ -1603,6 +1584,26 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   color: var(--color-ink);
   font-weight: 600;
   box-shadow: var(--shadow-card);
+}
+/* 带缩略图的 .seg —— 应用图标组（2026-12-15 自选，#setAppIcon）。每格「图标 + 名字」竖排；
+   值匹配仍走 `seg(id,key)` 的 button[data-v]（17-settings-ui.js），这里只换长相：
+   常态 26px 高的胶囊装不下 34px 的图，所以这一种把高度放开。 */
+.seg.icon-seg { padding: 3px; gap: 4px; }
+.seg.icon-seg button {
+  height: auto;
+  padding: 4px 6px 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.seg.icon-seg button img {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-btn);
+  display: block;
 }
 .switch {
   width: 40px; height: 24px;
@@ -3463,12 +3464,8 @@ body.fs-mode .stage { position: relative; }
      2026-12-12 四改起这里改的是**变量**而不是 .rail 的 width —— 侧栏、顶栏的 margin-left、
      舞台的 margin-left 是同一份宽度，只改一处会立刻错位。 */
   :root { --rail-w: 236px; }
-  /* 页脚让出品牌 logo（2026-12-12 十三改）：236 − 24 内衬 − 1 右边框 = 可用 211，
-     页脚一行要装 logo 26 + 8 + 读数 128 + 8 + 两颗按钮 66 = 236，差 25px。
-     这里三样东西只有 logo 不承载实时信息（品牌名在频道台名旁边也读得到），
-     让出 26+8=34 后 202 ≤ 211，那句「显示 N / M 个频道」才能整句显示而不是被截成
-     「显示 40 / 5…」——截断恰好砍掉的正是那两个数字。 */
-  .brand-logo { display: none; }
+  /* 2026-12-15 起页脚不再有品牌 logo（已删），窄侧栏那一行为「读数 + 两颗按钮」，
+     原本靠这里 `display:none` 让出的空间不再需要。 */
   .settings { width: min(520px, 92vw); }
   /* 选项卡形态不能跟着收成 520：它左边还有 172 的导航栏，520 只剩 348 内容 ——
      比原型论证过的「760 − 172 = 548」还窄，「名称 + 标签 + 频道数 + 开关」那行会散成三行。

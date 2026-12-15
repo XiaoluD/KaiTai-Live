@@ -1,4 +1,17 @@
-//! Dock 图标跟随明暗主题（2026-12-14 夜，用户要求）。
+//! Dock 图标跟随明暗主题 + 可自选图标组（2026-12-14 夜立，2026-12-15 扩成 4 组）。
+//!
+//! 2026-12-15（用户：「设置——外观里面加一个选项，支持用户自定义选择应用图标。默认选择
+//! 浅色：20 浅水气泡 + 左上柔光；深色：03 松石墨绿 + 左上柔光」）：
+//! 原来只有「亮 / 暗」两张（A12b / A11）。现在 4 组 × 浅深 = 8 张 1024×1024 PNG，
+//! 由 `apply(dark, pick)` 一起决定取哪一张；`pick` 来自网页设置里的 `appIcon`（g0..g3），
+//! 经 bridge.rs 的 `"theme"` 动作带过来。**默认组 = 1（满屏大鱼）**，见 `DEFAULT_PICK`。
+//!   g0 = 原有（浅 A12b 18 水波 / 深 A11）   —— 文件还是 icons/dock-{light,dark}.png
+//!   g1 = 满屏大鱼（浅 20 浅水气泡 / 深 03 松石墨绿） ← 默认
+//!   g2 = 像素小丑鱼·耳机（浅 20 浅水气泡 / 深 13 深海微光）
+//!   g3 = 06 耳机 × 13 夜空（浅 20 浅水气泡 / 深 06×13 组合稿）
+//! 定稿与说明见工作区 moyutai-final-8.html（组 0 浅色在 2026-12-15 换成了「18 水波」底，
+//! 落在 icons/dock-light.png，tools/make-dock-dark.py 指向的 dock-dark.png 未动）。
+//! 只作用于 macOS Dock 的**运行期**图标；.icns/.ico 仍是打包期单张（不在本次范围）。
 //!
 //! 为什么要原生：Tauri 2 的 `Window::set_icon` 只对 Windows / Linux 生效，
 //! macOS 的 Dock 图标是 `NSApplication.applicationIconImage`，没有跨平台入口。
@@ -25,10 +38,32 @@ extern "C" {
     fn objc_msgSend();
 }
 
-/// 亮色版：A12 加粗圆点（用户 2026-12-14 定的应用图标）
-static LIGHT: &[u8] = include_bytes!("../icons/dock-light.png");
-/// 暗色版：A11（同一套三根竖条 + 底部横线，底板换成 #1A1D22 的深色系）
-static DARK: &[u8] = include_bytes!("../icons/dock-dark.png");
+/// 4 组 × (浅色, 深色)。索引 = 设置里的 appIcon（g0..g3），越界兜到 DEFAULT_PICK。
+/// 组 0 的两张沿用 icons/dock-light.png（已是 g0-light「18 水波」）/ dock-dark.png（A11）；
+/// 组 1..3 是 2026-12-15 新增，放 icons/dock/gX-{light,dark}.png。
+static SETS: [(&[u8], &[u8]); 4] = [
+    (
+        include_bytes!("../icons/dock-light.png"),
+        include_bytes!("../icons/dock-dark.png"),
+    ),
+    (
+        include_bytes!("../icons/dock/g1-light.png"),
+        include_bytes!("../icons/dock/g1-dark.png"),
+    ),
+    (
+        include_bytes!("../icons/dock/g2-light.png"),
+        include_bytes!("../icons/dock/g2-dark.png"),
+    ),
+    (
+        include_bytes!("../icons/dock/g3-light.png"),
+        include_bytes!("../icons/dock/g3-dark.png"),
+    ),
+];
+/// 默认组 = g1 满屏大鱼（浅 20 浅水气泡 / 深 03 松石墨绿）——2026-12-15 用户指定。
+/// 与 web 侧 `web/js/01-settings.js` 的 `appIcon: 'g1'`、`17-settings-ui.js` 的兜底必须一致。
+pub const DEFAULT_PICK: usize = 1;
+/// 组名（只进日志；「这一版到底下发过没有」在 Dock 这种截不到图的地方只能靠日志认）
+const PICK_NAMES: [&str; 4] = ["g0 经典", "g1 满屏大鱼", "g2 像素小丑鱼", "g3 06×13 夜空"];
 
 fn sel(name: &str) -> *mut c_void {
     let c = CString::new(name).unwrap();
@@ -82,20 +117,25 @@ unsafe fn msg_bytes(cls: *mut c_void, s: &str, p: *const u8, len: usize) -> *mut
     f(cls, sel(s), p, len)
 }
 
-/// 换 Dock 图标。`dark` 选版本；两张图都是 1024×1024 透明底 PNG。
+/// 换 Dock 图标。`dark` 选浅/深，`pick` 选组（0..3，越界兜到 `DEFAULT_PICK`）；
+/// 8 张图都是 1024×1024 透明底 PNG。
 ///
 /// 不用 `-[NSImage setSize:]` 把逻辑尺寸压到 512：NSSize 是 16 字节的结构体，
 /// 按值传进 objc_msgSend 要赌 ABI（arm64 走 d0/d1、x86_64 走 xmm0/xmm1）。
 /// 省这一步的代价只是 Dock 拿一张 1024 "点"的图缩到 ~128 的贴图格 ——
 /// 缩放是它本来就要做的，视觉上没有区别，反而是 2× 的余量。
-pub fn apply(dark: bool) {
+pub fn apply(dark: bool, pick: usize) {
+    let pick = if pick < SETS.len() { pick } else { DEFAULT_PICK };
     // 留一行：Dock 图标是「改了但看不见」的高危区 —— 它不在窗口里，截图截不到，
     // 出问题时既没法量像素也没有 DOM 可查。至少能证明「这一版到底下发过没有」。
     eprintln!(
-        "[dock] 应用图标 → {}",
-        if dark { "暗色 A11" } else { "亮色 A12b" }
+        "[dock] 应用图标 → 组 {}（{}）· {}",
+        pick,
+        PICK_NAMES[pick],
+        if dark { "深色" } else { "浅色" }
     );
-    let bytes = if dark { DARK } else { LIGHT };
+    let (light, dark_bytes) = SETS[pick];
+    let bytes = if dark { dark_bytes } else { light };
     unsafe {
         // 手工开的对象（NSImage 的 alloc/init）必须挂在自动释放池里，
         // 否则每次切主题漏两个对象。切主题频率低，漏也不致命，
