@@ -127,16 +127,16 @@ test('按频道名兜底：卫视全列 + 4K/高清后缀归一；白名单外�
   assert.strictEqual(ink.logoSrc(custom), custom);
 });
 
-test('央视长条判据 isWideMark：只认随包 CCTV*（22 张 2:1 原版），卫视/CGTN/CETV1/国学/远程都不算', () => {
-  // 22 = CCTV1..17 + CCTV5+ / CCTV4K + 3 个剧场，全部 640×320
-  const wide = [...ink.BUNDLED].filter((n) => n.startsWith('CCTV'));
-  assert.strictEqual(wide.length, 22, '随包 CCTV* 必须是 22 张');
+test('长条判据 isWideMark：随包 CCTV* 22 张 + CGTN 共 23 张命中；卫视/CETV1/国学/远程不命中', () => {
+  // 22 = CCTV1..17 + CCTV5+ / CCTV4K + 3 个剧场（640×320）+ CGTN（512×137）
+  const wide = [...ink.BUNDLED].filter((n) => n.startsWith('CCTV') || n === 'CGTN');
+  assert.strictEqual(wide.length, 23, '随包长条必须是 23 张（CCTV* 22 + CGTN）');
   for (const n of wide) {
     const enc = encodeURIComponent(n);
     assert.strictEqual(ink.isWideMark('./logo/tv/' + enc + '.png'), true, `${n} tv 必须命中`);
     assert.strictEqual(ink.isWideMark('./logo/ink/' + enc + '.png'), true, `${n} ink 必须命中`);
   }
-  for (const n of ['湖南卫视', '浙江卫视', 'CGTN', 'CETV1', '国学频道']) {
+  for (const n of ['湖南卫视', '浙江卫视', 'CETV1', '国学频道']) {
     assert.strictEqual(ink.isWideMark('./logo/tv/' + encodeURIComponent(n) + '.png'), false, `${n} 不该被缩`);
   }
   // 白名单外 / 远程未知地址不瞎猜
@@ -149,6 +149,11 @@ test('央视长条判据 isWideMark：只认随包 CCTV*（22 张 2:1 原版）�
   assert.ok(css.includes('.chan img.wide'), 'b-theme.css 需重新构建（缺 .chan img.wide）');
   assert.ok(css.includes('body.compact .chan img.wide'), '缺紧凑档的 .wide 尺寸');
   assert.ok(css.includes('.chans.grid-mode .chan img.wide'), '缺网格档的 .wide 尺寸');
+  // 四改：卫视基准 40 / 30 / 48 与 wide 补位 margin 5 / 4；应用图标按钮只剩 img 无 span
+  assert.ok(css.includes('height:40px') && css.includes('height:48px'), '卫视四改尺寸需在 b-theme.css 里');
+  const drawer = fs.readFileSync(path.join(ROOT, 'web-next', 'src', 'components', 'drawers', 'SettingsDrawer.vue'), 'utf8');
+  const blk = drawer.slice(drawer.indexOf('id="setAppIconLight"'), drawer.indexOf('id="setAppIconDark"'));
+  assert.ok(blk.length > 100 && !blk.includes('<span'), '应用图标按钮不应再带文字 span');
 });
 
 test('接线：侧栏产物要挂出按名映射，聚合层要调用它', () => {

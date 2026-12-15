@@ -865,18 +865,12 @@ body.compact .chan { padding: 4px 10px; }
 }
 .chan img {
   flex: 0 0 auto;
-  /* 2026-12-15：台标素材已「去文字」——图片里不再带「湖南卫视」「综合」这类频道名
-     （生成脚本 tools/make-mark-logos.py，裁完只留图形，居中在 256×256 画布）。
-     文字一去掉，图形就能放大：高度 32 → **46**，宽度跟着图自身的比例走：
-       · 卫视图形 ≈ 方形 → 盒 46×46
-       · CCTV 标识 ≈ 3.9:1 长条 → 盒被 max-width 84 收住，contain 后 84×22 居中；
-         宽度上限 84 是按侧栏可用宽度定的：274 − 20(padding) − 2(border) − 84 − 10(gap)
-         = 158px 留给台名，13px 中文约 11 字，仍够用（长名照旧省略号）。
-     `object-position: left center`：contain 留出的空只出现在右侧，图形贴左，
-     和后面 10px 的 flex gap 相加才是图形到台名的实际距离（不贴左会多出 19px 空档）。 */
+  /* 2026-12-15 四改（用户「卫视图标，列表和网格模式都缩下一个规格吧」）：高度 46 → **40**、
+     宽度上限 84 → **72**（卫视方形图形就是 40×40；紧凑 34→30 / 64→56；网格 56→48 见 grid 规则）。
+     普适对象是卫视等「方形 / 近方形」图形；央视原版长条另见下方 .chan img.wide。 */
   width: auto;
-  height: 46px;
-  max-width: 84px;
+  height: 40px;
+  max-width: 72px;
   object-fit: contain;
   object-position: left center;
   /* 2026-12-12 二改：**去掉边框与垫底色**（用户原话「频道图标的那个框框，你去除掉吧」）。
@@ -886,16 +880,18 @@ body.compact .chan { padding: 4px 10px; }
      ⚠️ 代价说清楚：极少数「白色/透明底 + 白色主体」的台标在浅色主题下会变淡 ——
      真遇到了按台标补，不要整体把框加回来。 */
 }
-body.compact .chan img { height: 34px; max-width: 64px; }
-/* 2026-12-15 三改：央视台标（官方原版整幅 640×320，2:1 带下部频道名）单独缩小。
- * 用户原话「央视的图标太大」—— 原版整幅按 46 高显示被 max-width 84 卡成 84×42，
- * 比方形卫视（46×46）在高度上几乎一样、宽度却是它 1.8 倍，一列看下去央视一组明显压过卫视。
- * 判据走 ChanLogo.vue 绑的 `.wide` 类（lib/ink.js isWideMark：随包白名单里 CCTV* 那 22 张，
- * 即 17 个 CCTV + CCTV5+ / CCTV4K + 3 个剧场；CGTN(3.74:1) / CETV1 / 国学频道(1.67:1)
- * 本来就不到 46 高也不宽，不在此列）。尺寸：列表 60×30、紧凑 44×22、网格 68×34；
- * 列表 / 紧凑用上下 margin 把占位补回 46 / 34，行高不随台标种类跳（一列频道卡高度统一）。 */
-.chan img.wide { width: 60px; height: 30px; margin: 8px 0; }
-body.compact .chan img.wide { width: 44px; height: 22px; margin: 6px 0; }
+body.compact .chan img { height: 30px; max-width: 56px; }
+/* 2026-12-15 三改：央视长条单独缩小；四改扩到 CGTN 并跟卫视新规格重新配平。
+ * 三改：原版整幅 640×320（2:1 带下部频道名）按 46 高显示被 max-width 84 卡成 84×42，
+ * 比方形卫视大近一倍（用户「央视的图标太大」）。四改：CGTN（512×137，3.74:1）沿用
+ * max-width 84 时是 84×22.5，视觉上仍偏宽（用户「CGTN 的图标还是很大，你调整下」）→ 一并归入。
+ * 判据走 ChanLogo.vue 绑的 `.wide` 类（lib/ink.js isWideMark：随包白名单里 CCTV* 22 张 +
+ * CGTN 共 23 张；CETV1 / 国学频道 1.67:1 不在此列）。尺寸：列表盒 60×30、紧凑 44×22、网格 68×34；
+ * contain 会把 CGTN 这类超宽图放进同一个盒（60×16 左对齐），不会撑宽。
+ * 四改后卫视基准是 40 / 30 / 48；这里用上下 margin 5 / 4 补位（30+5×2=40、22+4×2=30），
+ * 与旁边的方形卫视占位齐平，列表里一行央视一行卫视也不会一高一矮。 */
+.chan img.wide { width: 60px; height: 30px; margin: 5px 0; }
+body.compact .chan img.wide { width: 44px; height: 22px; margin: 4px 0; }
 .chan .nm {
   flex: 1;
   min-width: 0;
@@ -1071,14 +1067,14 @@ body.compact .fav { top: 16px; bottom: 0; right: 5px; width: 16px; height: 16px;
   display: block;
   align-self: flex-start;
   width: auto;
-  height: 56px;
+  height: 48px;
   max-width: 100%;
   border-radius: var(--radius-btn);
   object-fit: contain;
   object-position: left center;
 }
-/* 网格里的央视长条（2026-12-15 三改，同列表「央视的图标太大」）：原版 2:1 之前被卡宽撑到
-   约 97×48，比卫视 56×56 还抢眼；钉 68×34（高度减 4 成、宽度收 3 成），卫视 56 不动。 */
+/* 网格里的长条（2026-12-15 三改央视、四改并 CGTN）：钉 68×34；卫视四改后 48×48（原 56）。
+   央视 68×34 与卫视 48×48 面积接近（2312 vs 2304），网格两列看起来齐。 */
 .chans.grid-mode .chan img.wide { width: 68px; height: 34px; margin: 0; }
 .chans.grid-mode .chan .col {
   flex: 0 0 auto;
@@ -1598,19 +1594,17 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   box-shadow: var(--shadow-card);
 }
 /* 带缩略图的 .seg —— 应用图标组（2026-12-15 自选，#setAppIconLight / #setAppIconDark 两行同屏）。
-   每格「图标 + 名字」竖排；值匹配仍走 `seg(id,key)` 的 button[data-v]（17-settings-ui.js），
-   这里只换长相：常态 26px 高的胶囊装不下 34px 的图，所以这一种把高度放开。
-   三改：浅/深各一行（各 4 格），不再跟主题换图；样式共用这条，无需按主题分支。 */
+ * 四改（用户「应用图标设置这里，不用放文字描述，直接放图标就好」）：按钮里不再有文字
+ * （模板已删 span），只剩 34×34 的图，所以内衬收成四边 4px、不再竖排。
+ * 值匹配仍走 `seg(id,key)` 的 button[data-v]（17-settings-ui.js）；常态 26px 高的胶囊装不下
+ * 34px 的图，所以这一种把高度放开。名字留在 button title 悬停提示里。 */
 .seg.icon-seg { padding: 3px; gap: 4px; }
 .seg.icon-seg button {
   height: auto;
-  padding: 4px 6px 3px;
+  padding: 4px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 3px;
-  font-size: 11px;
-  line-height: 1.2;
+  justify-content: center;
 }
 .seg.icon-seg button img {
   width: 34px;

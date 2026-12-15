@@ -164,7 +164,9 @@
             </div>
             <!-- 应用图标（2026-12-15 自选，用户：「在设置——外观里面加一个选项，支持用户自定义
                  选择应用图标。默认选择浅色：20 浅水气泡 + 左上柔光；深色：03 松石墨绿 + 左上柔光」。
-                 同日三改，用户：「应用图标的选择其实是可以同时设置的，没必要在浅色和深色之间去做切换」）：
+                 同日三改，用户：「应用图标的选择其实是可以同时设置的，没必要在浅色和深色之间去做切换」；
+                 四改，用户：「应用图标设置这里，不用放文字描述，直接放图标就好」→ 按钮里**只留图**，
+                 不带「经典/满屏大鱼…」文字；名字与配色改放 title 悬停提示，色块本身就是区分度。
                  从「4 格 + 缩略图跟主题换图 + 浅深共用 appIcon」改成**浅/深两行同屏、各选各的**：
                  浅色行绑 settings.appIconLight、深色行绑 settings.appIconDark（01-settings.js）。
                  当前明暗那一行的选择即时下发原生换 Dock 图标（17-settings-ui.js 的 pushDockTheme →
@@ -176,19 +178,19 @@
             <div class="row">
               <div class="row-label">应用图标 · 浅色<em>浅色界面下 Dock 显示的图标（默认「满屏大鱼」：20 浅水气泡 + 左上柔光）</em></div>
               <div class="seg icon-seg" id="setAppIconLight">
-                <button type="button" data-v="g0" title="浅色 · 经典：18 水波 + 三竖条"><img data-icon="g0-light" alt=""><span>经典</span></button>
-                <button type="button" data-v="g1" title="浅色 · 满屏大鱼：20 浅水气泡 + 左上柔光（默认）"><img data-icon="g1-light" alt=""><span>满屏大鱼</span></button>
-                <button type="button" data-v="g2" title="浅色 · 像素小丑鱼：20 浅水气泡 + 耳机"><img data-icon="g2-light" alt=""><span>像素小丑鱼</span></button>
-                <button type="button" data-v="g3" title="浅色 · 06×13 夜空：06 耳机 + 20 浅水气泡"><img data-icon="g3-light" alt=""><span>06×13 夜空</span></button>
+                <button type="button" data-v="g0" title="浅色 · 经典：18 水波 + 三竖条"><img data-icon="g0-light" alt=""></button>
+                <button type="button" data-v="g1" title="浅色 · 满屏大鱼：20 浅水气泡 + 左上柔光（默认）"><img data-icon="g1-light" alt=""></button>
+                <button type="button" data-v="g2" title="浅色 · 像素小丑鱼：20 浅水气泡 + 耳机"><img data-icon="g2-light" alt=""></button>
+                <button type="button" data-v="g3" title="浅色 · 06×13 夜空：06 耳机 + 20 浅水气泡"><img data-icon="g3-light" alt=""></button>
               </div>
             </div>
             <div class="row">
               <div class="row-label">应用图标 · 深色<em>深色界面下 Dock 显示的图标（默认「满屏大鱼」：03 松石墨绿 + 左上柔光）</em></div>
               <div class="seg icon-seg" id="setAppIconDark">
-                <button type="button" data-v="g0" title="深色 · 经典：A11"><img data-icon="g0-dark" alt=""><span>经典</span></button>
-                <button type="button" data-v="g1" title="深色 · 满屏大鱼：03 松石墨绿 + 左上柔光（默认）"><img data-icon="g1-dark" alt=""><span>满屏大鱼</span></button>
-                <button type="button" data-v="g2" title="深色 · 像素小丑鱼：13 深海微光 · 耳机"><img data-icon="g2-dark" alt=""><span>像素小丑鱼</span></button>
-                <button type="button" data-v="g3" title="深色 · 06×13 夜空：06×13 组合稿"><img data-icon="g3-dark" alt=""><span>06×13 夜空</span></button>
+                <button type="button" data-v="g0" title="深色 · 经典：A11"><img data-icon="g0-dark" alt=""></button>
+                <button type="button" data-v="g1" title="深色 · 满屏大鱼：03 松石墨绿 + 左上柔光（默认）"><img data-icon="g1-dark" alt=""></button>
+                <button type="button" data-v="g2" title="深色 · 像素小丑鱼：13 深海微光 · 耳机"><img data-icon="g2-dark" alt=""></button>
+                <button type="button" data-v="g3" title="深色 · 06×13 夜空：06×13 组合稿"><img data-icon="g3-dark" alt=""></button>
               </div>
             </div>
           </div>
