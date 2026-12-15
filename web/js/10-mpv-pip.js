@@ -9,6 +9,7 @@
 
 let mpvOn = false;
 let mpvRectTimer = null;
+let mpvResizeEndTimer = 0;   // 缩放停止后的回补（见 onMpvResizeEnd）
 let mpvObserver = null;
 let mpvRectRaf = 0;     // 合帧用（见 syncMpvRectSoon）
 let mpvLastRect = '';   // 上次同步的**内缩量**缓存（变化才跨桥，见 syncMpvRect）
@@ -134,11 +135,25 @@ function syncMpvRectSoon() {
   });
 }
 
+/* 拖动窗口期间，原生侧把视频视图右/上各外扩 16pt（overscan，见 main.rs 的
+ * RESIZE_OVERSCAN）。停下之后必须把外扩收回来，否则静止时画面构图会永久偏
+ * 1~2%。这里用「resize 停止 200ms」做回补：清掉内缩量缓存、强发一次 rect，
+ * 原生 set_rect 走的 apply_rect 是 pad=0 的精确矩形。 */
+function onMpvResizeEnd() {
+  if (mpvResizeEndTimer) clearTimeout(mpvResizeEndTimer);
+  mpvResizeEndTimer = setTimeout(() => {
+    mpvResizeEndTimer = 0;
+    mpvLastRect = '';
+    syncMpvRect();
+  }, 200);
+}
+
 function startMpvRectWatch() {
   stopMpvRectWatch();
   mpvObserver = new ResizeObserver(syncMpvRectSoon);
   mpvObserver.observe($('screen'));
   window.addEventListener('resize', syncMpvRectSoon);
+  window.addEventListener('resize', onMpvResizeEnd);
   window.addEventListener('scroll', syncMpvRectSoon, true);
   // 滚动 / 布局变化基本都会触发上面几个事件，这里再兜一层，代价可以忽略
   mpvRectTimer = setInterval(syncMpvRect, 500);
@@ -150,7 +165,12 @@ function stopMpvRectWatch() {
     mpvObserver = null;
   }
   window.removeEventListener('resize', syncMpvRectSoon);
+  window.removeEventListener('resize', onMpvResizeEnd);
   window.removeEventListener('scroll', syncMpvRectSoon, true);
+  if (mpvResizeEndTimer) {
+    clearTimeout(mpvResizeEndTimer);
+    mpvResizeEndTimer = 0;
+  }
   if (mpvRectRaf) {
     cancelAnimationFrame(mpvRectRaf);
     mpvRectRaf = 0;

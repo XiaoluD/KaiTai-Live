@@ -586,6 +586,24 @@ impl Player {
     /// 「autoresizing 没兜住」，是很值钱的信号 —— 比如某个宽度断点上 nowbar 换了行、
     /// 底边内缩量跟着变了。
     pub fn apply_rect(&self, why: &str) {
+        self.apply_rect_opts(why, 0.0, false);
+    }
+
+    /// 【2026-12-15 试制：慢一帧 + overscan】拖动窗口期间专用。
+    ///
+    /// 与 `apply_rect` 两点不同，都是**故意**的：
+    ///   · `defer = true`：即使已经在主线程，也走 `run_on_main_thread` 排队，
+    ///     让这次 `setFrame:` 落在**下一个 runloop 轮次**、也就是下一帧提交 ——
+    ///     与 WebKit 远程图层那一帧的滞后同拍（见 `render_loop` 上方那段实测）。
+    ///   · `pad > 0`：frame 的右、上两边外扩，盖住「慢一帧」期间新露出的那条边。
+    ///
+    /// 拖动停下后由网页的重报（`10-mpv-pip.js` 的 resize 尾部 200ms 回补）把
+    /// `pad` 收回 0，所以静止时画面构图与之前逐像素一致。
+    pub fn apply_rect_resizing(&self, why: &str, pad: f64) {
+        self.apply_rect_opts(why, pad, true);
+    }
+
+    fn apply_rect_opts(&self, why: &str, pad: f64, defer: bool) {
         let insets = match *self.shared.insets.lock().unwrap() {
             Some(v) => v,
             // 网页还没报过点位（起播之前）。此时视图要么不存在、要么是隐藏的，
@@ -599,21 +617,35 @@ impl Player {
         let log_app = self.shared.app.clone();
         let why = why.to_string();
         let run = move || {
-            if view.apply_insets(l, t, right, b, fw, fh) {
+            if view.apply_insets(l, t, right, b, fw, fh, pad) {
                 crate::bridge::append_line(
                     &log_app,
-                    &format!("[rect] 内缩 l{l:.0} t{t:.0} r{right:.0} b{b:.0} → 已落地（{why}）"),
+                    &format!(
+                        "[rect] 内缩 l{l:.0} t{t:.0} r{right:.0} b{b:.0} pad{pad:.0} → 已落地（{why}）"
+                    ),
                 );
             }
         };
-        // 已经在主线程上就直接调 —— `run_on_main_thread` 是「投递」语义，投出去要等
-        // 一个 runloop 轮次。窗口 resize 就在主线程上，白等一轮就等于画面比窗口慢一帧，
-        // 正好是要修的那个毛病。只有从网页命令（异步运行时线程）进来时才需要排队。
-        if on_main_thread() {
+        // 已经在主线程上且不要求慢一帧，就直接调；否则投递等下一个 runloop 轮次。
+        if on_main_thread() && !defer {
             run();
         } else {
             let _ = app.run_on_main_thread(run);
         }
+    }
+
+    /// 画中画窗口缩放：铺满宿主。reason 同上 —— 视频视图不再有 autoresizingMask，
+    /// 画中画那边没有内缩量可依，只能按 host bounds 直接铺。
+    pub fn fit_host(&self) {
+        let view = Arc::clone(&self.shared.view);
+        let app = self.shared.app.clone();
+        let log_app = self.shared.app.clone();
+        let run = move || {
+            if view.fit_host() {
+                crate::bridge::append_line(&log_app, "[rect] 画中画窗口缩放 → 铺满宿主");
+            }
+        };
+        let _ = app.run_on_main_thread(run);
     }
 
     /// 面板打开时主动要一次快照（**不去重**）。
@@ -1150,6 +1182,10 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
         // 结论：这是结构性的，调帧率治不了。真要动只能反方向 —— 让视频视图
         // 也慢一帧，再用 overscan 遮住因此新露出的边。那属于布局模型的改动
         // （要关掉 autoresizingMask、由 apply_rect 接管），不在这一处，需单独评估。
+        //
+        // 【2026-12-15 已按这条路试制】：view.rs::attach 关了 autoresizingMask，
+        // 拖动窗口走 apply_rect_resizing(why, pad)（慢一帧 + 右/上外扩），
+        // 停下后网页 resize 尾部回补精确矩形。
 
         let Some(w) = reader.i64("width").filter(|v| *v > 0) else {
             std::thread::sleep(Duration::from_millis(4));
