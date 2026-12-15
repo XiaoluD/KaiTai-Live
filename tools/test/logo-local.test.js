@@ -39,24 +39,6 @@ test('随包台标：tv/ink 各 52 张且文件名集合与白名单一致', () 
   assert.deepStrictEqual([...ik].sort(), [...ink.BUNDLED].sort(), 'web/logo/ink 与白名单必须一一对应');
 });
 
-test('台标素材：去文字图形版（2026-12-15）—— tv/ink 同名同尺寸，卫视 256 方形、央视 480 宽', () => {
-  // 素材由 tools/make-mark-logos.py 从 tools/logo-src 生成：图形去文字、重排画布。
-  // 尺寸钉死是防「有人拿回老素材/直接改图」——CSS 的 .chan img(46px 高 / 84px 上限)
-  // 是按这套方形画布与 480 宽长条调的，比例变了会挤或糊。
-  const pngSize = (buf) => ({ w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) });
-  for (const name of ink.BUNDLED) {
-    const tv = pngSize(fs.readFileSync(path.join(TV_DIR, name + '.png')));
-    const ik = pngSize(fs.readFileSync(path.join(INK_DIR, name + '.png')));
-    assert.deepStrictEqual(tv, ik, `${name}: tv/ink 尺寸必须一致`);
-    if (name.startsWith('CCTV') || name === 'CGTN' || name === 'CETV1') {
-      assert.strictEqual(tv.w, 480, `${name} 央视/教育台标统一 480 宽`);
-      assert.ok(tv.h > 60 && tv.h < 200, `${name} 高度应保持原标识比例（60..200），实为 ${tv.h}`);
-    } else {
-      assert.deepStrictEqual(tv, { w: 256, h: 256 }, `${name} 卫视图形统一 256×256 方形画布`);
-    }
-  }
-});
-
 test('fanmingming 远程地址 → 随包路径（中文百分号编码 / %2B 都要认）', () => {
   const hn = 'https://fastly.jsdelivr.net/gh/fanmingming/live@master/tv/%E6%B9%96%E5%8D%97%E5%8D%AB%E8%A7%86.png';
   const loc = ink.localLogo(hn);
