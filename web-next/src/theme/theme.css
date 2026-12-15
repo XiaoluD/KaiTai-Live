@@ -884,20 +884,8 @@ body.compact .chan { padding: 4px 10px; }
 }
 .chan img {
   flex: 0 0 auto;
-  /* 2026-12-15：台标素材已「去文字」——图片里不再带「湖南卫视」「综合」这类频道名
-     （生成脚本 tools/make-mark-logos.py，裁完只留图形，居中在 256×256 画布）。
-     文字一去掉，图形就能放大：高度 32 → **46**，宽度跟着图自身的比例走：
-       · 卫视图形 ≈ 方形 → 盒 46×46
-       · CCTV 标识 ≈ 3.9:1 长条 → 盒被 max-width 84 收住，contain 后 84×22 居中；
-         宽度上限 84 是按侧栏可用宽度定的：274 − 20(padding) − 2(border) − 84 − 10(gap)
-         = 158px 留给台名，13px 中文约 11 字，仍够用（长名照旧省略号）。
-     `object-position: left center`：contain 留出的空只出现在右侧，图形贴左，
-     和后面 10px 的 flex gap 相加才是图形到台名的实际距离（不贴左会多出 19px 空档）。 */
-  width: auto;
-  height: 46px;
-  max-width: 84px;
+  width: 48px; height: 32px;
   object-fit: contain;
-  object-position: left center;
   /* 2026-12-12 二改：**去掉边框与垫底色**（用户原话「频道图标的那个框框，你去除掉吧」）。
      上一版为了修「暗色图标太丑」铺了一层 var(--color-logo-plate) + 1px 描边，
      结果每个台标外面多出一个可见的方框，一列看下去像四十个空格子。
@@ -905,7 +893,7 @@ body.compact .chan { padding: 4px 10px; }
      ⚠️ 代价说清楚：极少数「白色/透明底 + 白色主体」的台标在浅色主题下会变淡 ——
      真遇到了按台标补，不要整体把框加回来。 */
 }
-body.compact .chan img { height: 34px; max-width: 64px; }
+body.compact .chan img { width: 40px; height: 26px; }
 .chan .nm {
   flex: 1;
   min-width: 0;
@@ -1072,20 +1060,12 @@ body.compact .fav { top: 16px; bottom: 0; right: 5px; width: 16px; height: 16px;
      下限一旦抬到 110，窄档就掉成 1 列（234+4 装不下两个 110），
      整块网格当场变成单列大卡。
    台名 12px 下 "CCTV1综合" 约 54px，窄档 97px 内宽有富余，长台名照旧走省略号。 */
-/* 2026-12-15：网格台标跟着「去文字图形版」放大 —— 素材变成方形图形（或 CCTV 长条），
-   钉死 72×36 会把它横向压扁/两边留空。改成高度 56、宽度随比例、max-width 100% 兜底：
-     · 卫视方形图形 → 56×56
-     · CCTV 长条 → 宽度被卡宽（97~117）收住，contain 后高度 ≈ 26~30，垂直居中
-   `object-position: left center` 让图形贴左（网格台名在下面，左对齐才成套）。 */
 .chans.grid-mode .chan img {
   display: block;
   align-self: flex-start;
-  width: auto;
-  height: 56px;
-  max-width: 100%;
+  width: 72px; height: 36px;
   border-radius: var(--radius-btn);
   object-fit: contain;
-  object-position: left center;
 }
 .chans.grid-mode .chan .col {
   flex: 0 0 auto;
