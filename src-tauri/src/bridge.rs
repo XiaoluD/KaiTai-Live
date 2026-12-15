@@ -631,15 +631,21 @@ fn pip_set(app: &AppHandle, player: &Arc<Player>, on: bool) -> Result<(), String
         .build()
         .map_err(|e| format!("建画中画窗口失败: {e}"))?;
 
-    // 初始位置贴主窗口右下角。**不用屏幕右下**：多显示器时用户要的是
-    // 「跟着这个窗口」，跑到另一块屏上等于没出现。
-    if let (Ok(pos), Ok(size)) = (main.outer_position(), main.outer_size()) {
-        let x = pos.x + size.width as i32 - 500;
-        let y = pos.y + size.height as i32 - 300;
-        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
-    }
-
+    // 初始位置：主窗口所在屏幕的**右上角**（2026-12-15 用户要求，替换原来的「贴主窗口右下」）。
+    // 仍跟「主窗口所在的那块屏」而不是写死主屏 —— 多显示器时跑到另一块屏上等于没出现。
+    // 具体算在 place_pip_top_right 里（AppKit visibleFrame，扣菜单栏/Dock）。
     let ns = win.ns_window().map_err(|e| format!("取画中画窗口句柄失败: {e}"))?;
+    #[cfg(target_os = "macos")]
+    let pos_note = unsafe {
+        let main_ns = main
+            .ns_window()
+            .map(|p| p as *mut std::ffi::c_void)
+            .unwrap_or(std::ptr::null_mut());
+        place_pip_top_right(main_ns, ns as *mut std::ffi::c_void)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let pos_note = String::new();
+
     let (host, webview) = crate::mpv::view::MpvView::split_host_and_webview(
         ns as *mut std::ffi::c_void,
     );
@@ -652,11 +658,62 @@ fn pip_set(app: &AppHandle, player: &Arc<Player>, on: bool) -> Result<(), String
     append_line(
         app,
         &format!(
-            "[pip] 已进入，播放视图搬到第二个窗口（webview {})",
-            if webview.is_null() { "尚未就绪，已压到最底层" } else { "就位，插在其下方" }
+            "[pip] 已进入，播放视图搬到第二个窗口（webview {}；初始位置 {})",
+            if webview.is_null() { "尚未就绪，已压到最底层" } else { "就位，插在其下方" },
+            if pos_note.is_empty() { "由系统决定" } else { pos_note.as_str() }
         ),
     );
     Ok(())
+}
+
+/// 把画中画窗口摆到主窗口所在屏幕的**右上角**（2026-12-15）。
+///
+/// 为什么用 AppKit 的 `NSScreen.visibleFrame` 而不是 Tauri 的 `Monitor`：
+///   · `Monitor` 只给整块屏的 bounds（CGDisplayBounds），没有「可见区」——
+///     菜单栏（~38pt）和贴在右侧的 Dock 都在里面，直接拿屏幕右上角会被菜单栏压住。
+///   · `visibleFrame` 是 AppKit 扣掉菜单栏/Dock 之后的区域，坐标是 Cocoa 逻辑点
+///     （左下原点），和目标窗口的 `frame` 同一套坐标，算完直接 `setFrameOrigin:`
+///     即可 —— 不用做「物理/逻辑」「上/下」两套换算，@2x 与多屏都天然正确。
+///
+/// 屏幕取主窗口的 `-screen`，拿不到再退 `NSScreen.mainScreen`：多显示器时画中画
+/// 跟着主窗口所在的那块屏走（和旧版「贴主窗口右下」同一个理由）。
+///
+/// 返回一句人话读数（写进 `[pip]` 日志）；失败也返回原因而不是 Err —— 定位失败
+/// 不该拖垮「进入画中画」本身。
+#[cfg(target_os = "macos")]
+unsafe fn place_pip_top_right(
+    main_ns: *mut std::ffi::c_void,
+    pip_ns: *mut std::ffi::c_void,
+) -> String {
+    use crate::mpv::view::sys::{class, msg_0, msg_2f, msg_rect_get};
+    if pip_ns.is_null() {
+        return "画中画窗口为空，未定位".into();
+    }
+    let mut screen = if main_ns.is_null() {
+        std::ptr::null_mut()
+    } else {
+        msg_0(main_ns, "screen")
+    };
+    if screen.is_null() {
+        screen = msg_0(class("NSScreen"), "mainScreen");
+    }
+    if screen.is_null() {
+        return "取不到屏幕信息，未定位".into();
+    }
+    let vf = msg_rect_get(screen, "visibleFrame");
+    let f = msg_rect_get(pip_ns, "frame");
+    if vf.size.width <= 0.0 || vf.size.height <= 0.0 || f.size.width <= 0.0 || f.size.height <= 0.0 {
+        return "屏幕/窗口尺寸无效，未定位".into();
+    }
+    // 离可见区上沿、右沿各留 16pt（与系统浮窗边距观感一致）。
+    const MARGIN: f64 = 16.0;
+    let x = vf.origin.x + vf.size.width - f.size.width - MARGIN;
+    let y = vf.origin.y + vf.size.height - f.size.height - MARGIN;
+    msg_2f(pip_ns, "setFrameOrigin:", x, y);
+    format!(
+        "右上角 ({x:.0},{y:.0})（可见区 {:.0}×{:.0} @({:.0},{:.0})，窗 {:.0}×{:.0}）",
+        vf.size.width, vf.size.height, vf.origin.x, vf.origin.y, f.size.width, f.size.height
+    )
 }
 
 #[cfg(not(target_os = "macos"))]

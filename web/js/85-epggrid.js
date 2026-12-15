@@ -90,7 +90,11 @@ function renderEpgGrid() {
     ticks += '<div class="eg-tick" style="left:' + (m * px) + 'px"><span>' + hm(ts) + '</span></div>';
   }
 
-  // 频道行（带台标：高清图床 logo 优先，失败回退源 logo，再失败隐藏留序号）
+  // 频道行（带台标：随包台标优先，失败回退源 logo，再失败隐藏留序号）
+  // 按主题取地址：暗色用原图、浅色用墨色版 —— 与侧栏/网格同一份映射
+  // （ink.js 挂在 window 的 ktLogoSrc；06-sources.js 已把 a.logo 本地化）。
+  // 网格只在打开/重绘时求值：开着网格切主题不会即时换，重新打开即正确。
+  const egLogo = (u) => (typeof ktLogoSrc === 'function' && u ? ktLogoSrc(u) : u);
   let rowsHtml = '';
   EG.rows.forEach(({ a, pick, list }, idx) => {
     let blocks = '';
@@ -115,8 +119,8 @@ function renderEpgGrid() {
     rowsHtml += '<div class="eg-row" data-idx="' + idx + '">' +
       '<div class="eg-chan"><span class="eg-no">' + (idx + 1) + '</span>' +
       '<img class="eg-logo" alt="" loading="lazy" referrerPolicy="no-referrer"' +
-      (a.logo ? ' src="' + escapeHtml(a.logo) + '"' : '') +
-      (a.fallbackLogo ? ' data-fb="' + escapeHtml(a.fallbackLogo) + '"' : '') + '>' +
+      (a.logo ? ' src="' + escapeHtml(egLogo(a.logo)) + '"' : '') +
+      (a.fallbackLogo ? ' data-fb="' + escapeHtml(egLogo(a.fallbackLogo)) + '"' : '') + '>' +
       '<span class="eg-cname">' + escapeHtml(a.name) + '</span></div>' +
       '<div class="eg-track" style="width:' + width + 'px">' + blocks + '</div></div>';
   });

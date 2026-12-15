@@ -240,6 +240,66 @@
       markDragRegion();
     }
 
+    // ---- 双击顶栏「最大化/还原」：改走原生逐帧动画（2026-12-15）----
+    // 为什么要拦：Tauri 内置 drag.js 双击时调 plugin:window|internal_toggle_maximize
+    // → NSWindow.zoom:。macOS 的系统动画（~280ms）**期间一条 Resized 都不发**，
+    // 视频视图（autoresizingMask 关闭、几何全靠 Resized 驱动）整段停在旧位置，
+    // 动画最后一帧才「啪」地跳到终点 ⇒ 界面丝滑、视频不同步（用户报障）。
+    // 这里在捕获阶段（window，早于 drag.js 挂在 document 冒泡阶段的 mouseup）截下
+    // 双击，改调 win_zoom_toggle：Rust 侧按 60fps 逐帧改窗口 frame，每一步都发
+    // Resized，网页与视频照旧走同一条「呈现同步」链路（和鼠标拖边框完全一致）。
+    // 其余行为与 drag.js 对齐：只认 Mac 的 mouseup + detail===2 + 光标未动 + 命中
+    // 拖动区；单击拖动（start_dragging）不拦，仍由 drag.js 走系统拖动。
+    (function () {
+      if (typeof navigator !== 'undefined' && navigator.platform
+        && navigator.platform.indexOf('Mac') !== 0) return;
+      // 契约测试（tools/test/tauri-bridge.test.js）的沙箱只给了最小 window 壳，没有
+      // addEventListener；缺了它整段跳过，别让垫片在加载期抛错把后面的桥初始化一起带走。
+      if (typeof window.addEventListener !== 'function') return;
+      var CLICKABLE = { A: 1, BUTTON: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, LABEL: 1, SUMMARY: 1 };
+      var ROLES = { button: 1, link: 1, menuitem: 1, tab: 1, checkbox: 1, radio: 1, switch: 1, option: 1 };
+      function isClickable(el) {
+        if (CLICKABLE[el.tagName]) return true;
+        if (el.hasAttribute && el.hasAttribute('contenteditable') && el.getAttribute('contenteditable') !== 'false') return true;
+        if (el.hasAttribute && el.hasAttribute('tabindex') && el.getAttribute('tabindex') !== '-1') return true;
+        return !!(el.getAttribute && ROLES[el.getAttribute('role')]);
+      }
+      function isDragRegion(path) {
+        for (var i = 0; i < path.length; i++) {
+          var el = path[i];
+          if (typeof HTMLElement !== 'undefined' && !(el instanceof HTMLElement)) continue;
+          var attr = el.getAttribute('data-tauri-drag-region');
+          if (isClickable(el) && attr === null) return false;
+          if (attr === null) continue;
+          if (attr === 'false') return false;
+          if (attr === 'deep') return true;
+          if (attr === '' || attr === 'true') return el === path[0];
+        }
+        return false;
+      }
+      var downX = 0, downY = 0, armed = false;
+      window.addEventListener('mousedown', function (e) {
+        if (e.button === 0 && e.detail === 2 && isDragRegion(e.composedPath())) {
+          downX = e.clientX; downY = e.clientY; armed = true;
+        }
+      }, true);
+      window.addEventListener('mouseup', function (e) {
+        if (!armed) return;
+        armed = false;
+        if (e.button !== 0 || e.detail !== 2) return;
+        if (e.clientX !== downX || e.clientY !== downY) return;
+        if (!isDragRegion(e.composedPath())) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        bridgeHandler.postMessage({ action: 'jslog', msg: '[zoom] js 拦截双击，调 win_zoom_toggle' });
+        // 调不到（旧壳 / 权限）就退回内置行为，别把最大化整个弄没
+        invoke('win_zoom_toggle').catch(function (err) {
+          bridgeHandler.postMessage({ action: 'jslog', msg: '[zoom] invoke 失败: ' + err });
+          try { invoke('plugin:window|internal_toggle_maximize'); } catch (_) {}
+        });
+      }, true);
+    })();
+
     // ---- 启动自检：IPC 到底通不通 ----
     // 成功会走到 Rust 的 [bridge] jslog；被 capability 拒掉能抓到错误原文。
     // 两样都没有 = invoke 从未 settle，说明请求连 IPC 通道都没出去。

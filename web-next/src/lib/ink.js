@@ -1,55 +1,111 @@
-/* 台标明暗分版（2026-12-14 夜）。
+/* 台标：随包本地化 + 明暗分版（2026-12-14 夜立，2026-12-15 改）。
  *
- * 远程那套央视台标（fanmingming/live）是为**压在视频画面上**画的：
- * 透明底、白色主体逐像素实测 63,038 / 79,168 = 79%，红块只占 7%。
- * 放在近白的侧栏底（#eeeff2）或白卡片上，白字等于消失，48×32 里只剩约 7×8 的红点。
+ * ## 2026-12-15：为什么改成随包（修「频道列表很多卫视没有图标」）
  *
- * 所以同一张图出两份：
- *   · 画面右上角的角标 —— 继续用远程原图（白字压视频，正确）
- *   · 侧栏列表 / 网格卡片 —— 浅色主题用随包的墨色版（web/logo/ink/）
- * 暗色主题下侧栏底是 #12151b，白字反而是对的，所以暗色仍用原图。
+ * 源清单（web/playlists/cctv.m3u）里的 tvg-logo 全是 fanmingming/live 图床的
+ * `…/tv/<名>.png`。实测：`fastly.jsdelivr.net` 那条一会儿 301 到 GitHub raw，
+ * 在 WKWebView 里几乎必挂/极慢；就连历史注释里「改直连 raw.githubusercontent」
+ * 也只是把央视那 21 个改写了（06-sources.js 的 premiumLogo 只认 CCTV/CGTN），
+ * 31 个省级卫视原样留在 jsdelivr 上 → 整列卫视台标空白（用户截图即此）。
  *
- * 这个模块给 ChanLogo.vue（列表）和 App.vue（网格）共用 —— 两处都得换，
- * 只换一处会变成「列表正常、切到网格又全是小红点」。
+ * 现在 52 张原图全部随包在 web/logo/tv/（暗色主题用，白字压深底是对的）；
+ * 浅色主题的墨色版在 web/logo/ink/（52 张，与 tv/ 文件名一一对应，由
+ * tools/make-ink-logos.py 生成）。远程地址只在「清单外的自定义源」上继续用。
+ *
+ * ## 墨色版为什么还要（2026-12-14 夜）
+ *
+ * 远程那套台标是为**压在视频画面上**画的：透明底、白色主体占 79%，红块只占 7%。
+ * 放在近白的侧栏底（#eeeff2）或白卡片上，白字等于消失。所以同一张图出两份：
+ *   · 暗色主题 → `./logo/tv/` 原图（白字压 #12151b，正确）
+ *   · 浅色主题 → `./logo/ink/` 墨色版（白→#181a1f，红保留，alpha 不动）
+ *
+ * 这个模块给 ChanLogo.vue（侧栏列表 / 网格）和 App.vue 共用；老 vanilla JS
+ * （06-sources.js 聚合、85-epggrid.js 节目指南网格）通过这里挂到 window 的
+ * ktLocalLogo / ktLogoSrc 用同一份映射 —— 只改一处会变成「列表好了、节目指南
+ * 又是一片空白」。
  */
 import { isDark } from './theme.js'
 
-/* 随包带了墨色版的台。
- * ⚠️ 必须是白名单，不能靠路径猜：省级卫视的 tvg-logo 也挂在同一个仓库的 /tv/ 下
- * （…/tv/湖南卫视.png），放行的话它们会被改写成不存在的本地文件，
- * 结果是整列卫视台标变破图。这份清单与 web/logo/ink/ 下的文件名一一对应。 */
-const INK = new Set([
+/* 随包台标全集 = web/logo/tv/ 与 web/logo/ink/ 的文件名（52 个）。
+ * ⚠️ 必须是白名单，不能靠路径猜：清单外的自定义源也可能挂同一个图床的台标
+ * （…/tv/某某台.png），放行的话会被改写成不存在的本地文件，结果是破图。
+ * 21 个央视/CGTN/CETV1 + 31 个省级卫视。 */
+const BUNDLED = new Set([
   'CCTV1', 'CCTV2', 'CCTV3', 'CCTV4', 'CCTV5', 'CCTV5+', 'CCTV6', 'CCTV7',
   'CCTV8', 'CCTV9', 'CCTV10', 'CCTV11', 'CCTV12', 'CCTV13', 'CCTV14', 'CCTV15',
-  'CCTV16', 'CCTV17', 'CCTV4K', 'CGTN',
-  /* CETV1（2026-12-14 四改，用户「可以一起换过去」）：实测 300×180、不透明像素
-     10,661、白占 85.2%、红 0 —— 比央视那批更白，浅色主题下基本等于消失。
-     它没有红块，墨化后整张就是一个 #181A1F，所以产物里残留白像素同样是 0。 */
-  'CETV1',
+  'CCTV16', 'CCTV17', 'CCTV4K', 'CGTN', 'CETV1',
+  '湖南卫视', '浙江卫视', '东方卫视', '北京卫视', '江苏卫视', '湖北卫视', '广东卫视',
+  '广西卫视', '黑龙江卫视', '海南卫视', '重庆卫视', '深圳卫视', '四川卫视', '河南卫视',
+  '东南卫视', '贵州卫视', '江西卫视', '辽宁卫视', '安徽卫视', '河北卫视', '山东卫视',
+  '天津卫视', '吉林卫视', '陕西卫视', '宁夏卫视', '内蒙古卫视', '云南卫视', '山西卫视',
+  '青海卫视', '西藏卫视', '新疆卫视',
 ])
 
-/* 远程地址 → 本地墨色版地址；不是这批台就返回空串。
- *
- * 用运行期字符串拼接、不用静态 `src="./logo/…"`：Vite 会把静态 src 当模块解析，
- * lib 构建直接失败（Sidebar.vue 的 brandIcon 上面记过同样的坑）。
- *
- * ⚠️ 拼接时用已编码形态（CCTV5%2B）：磁盘上的文件叫 CCTV5+.png，
- * 请求带 %2B 由服务器解码回来；反过来拼字面量 `+` 会被当成空格。 */
-export function inkFor(url) {
+/* 从任意 fanmingming 形态的地址（jsdelivr / raw.githubusercontent / 已是本地路径）
+ * 里抽出 `<名>.png` 的已编码片段（如 CCTV5%2B）+ 解码后的名字。
+ * ⚠️ 拼接时用已编码形态（CCTV5%2B）：磁盘上的文件叫 CCTV5+.png，请求带 %2B
+ * 由静态服务解码回来；反过来拼字面量 `+` 会被当成路径里的加号/空格语义。 */
+function tvName(url) {
   const m = /\/tv\/([^/]+)\.png$/i.exec(url || '')
-  if (!m) return ''
+  if (!m) return null
   let base
   try {
     base = decodeURIComponent(m[1])
   } catch (e) {
-    return ''
+    return null
   }
-  return INK.has(base) ? './logo/ink/' + m[1] + '.png' : ''
+  return BUNDLED.has(base) ? { enc: m[1], base } : null
+}
+
+/* 远程地址 → 随包原图地址（暗色用）；不是随包这批台就返回空串。
+ *
+ * 用运行期字符串拼接、不用静态 `src="./logo/…"`：Vite 会把静态 src 当模块解析，
+ * lib 构建直接失败（Sidebar.vue 的 brandIcon 上面记过同样的坑）。 */
+export function localLogo(url) {
+  const t = tvName(url)
+  return t ? './logo/tv/' + t.enc + '.png' : ''
+}
+
+/* 按「频道名」找随包台标（2026-12-15 补，修「卫视整列没图标」的第二层原因）。
+ *
+ * 为什么不能只按 URL 认：用户实际启用的源（WUSI321，界面自定义源）里，卫视行的
+ * tvg-logo 指向他自己的图床 —— 有的是 `logo-pack/湖南卫视.png`（名字不含 /tv/），
+ * 更多是 `logo-cache/<hash>.png?v=…`（文件名是哈希，根本看不出是哪台）。而且那台
+ * 主机在本机 TLS 握手就被拒（LibreSSL 实测 `tlsv1 alert protocol version`），
+ * WKWebView 同样拉不到 → 整列空白。频道名 / tvg-id 却是干净的「湖南卫视」「东方卫视」。
+ *
+ * 归一化只做一件事：去掉画质后缀（4K / 8K / 高清 / 超清 / HD…）再查白名单。
+ * 仍严格白名单：名字不在 52 个里的（地方台、港澳台、景观…）返回空串，绝不猜。
+ * 返回值与 localLogo 同一形态（已编码片段），下游 logoSrc / inkFor 都能接着换墨色版。 */
+export function localLogoForName(name) {
+  const raw = String(name || '').trim()
+  if (!raw) return ''
+  if (BUNDLED.has(raw)) return './logo/tv/' + encodeURIComponent(raw) + '.png'
+  const stripped = raw.replace(/\s*(?:4K|8K|超高清|高清|超清|标清|蓝光|FHD|UHD|HD)$/i, '').trim()
+  if (BUNDLED.has(stripped)) return './logo/tv/' + encodeURIComponent(stripped) + '.png'
+  return ''
+}
+
+/* 地址（远程或已本地化）→ 本地墨色版地址；不是这批台就返回空串。 */
+export function inkFor(url) {
+  const t = tvName(url)
+  return t ? './logo/ink/' + t.enc + '.png' : ''
 }
 
 /* 按当前主题给出该显示哪个地址。
  * 读 isDark.value 会让调用它的模板/计算属性自动跟着主题重新求值。 */
 export function logoSrc(url) {
-  if (!url || isDark.value) return url
-  return inkFor(url) || url
+  if (!url) return url
+  const base = localLogo(url) || url
+  if (isDark.value) return base
+  return inkFor(base) || base
+}
+
+/* 给老 vanilla JS 的同一份映射（见文件头）。
+ * b-sidebar.js（本模块的宿主）在 index.html 里排在 js/06-sources.js 等之前加载，
+ * 脚本求值时就挂上；老 JS 调用前仍会 `typeof === 'function'` 判一下，缺了退回原地址。 */
+if (typeof window !== 'undefined') {
+  window.ktLocalLogo = localLogo
+  window.ktLocalLogoForName = localLogoForName
+  window.ktLogoSrc = logoSrc
 }
