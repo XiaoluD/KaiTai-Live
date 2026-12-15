@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开台直播 · 窗口放大不同步：调研与 6 种方案</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg:#0c0f14; --panel:#141920; --panel-2:#1a2029; --line:rgba(255,255,255,.09);
+    --line-2:rgba(255,255,255,.16); --ink:#e8ecf2; --ink-2:#b6c0cd; --ink-3:#7f8b9a;
+    --brand:#e1551d; --brand-soft:rgba(225,85,29,.14); --ok:#3ddc97; --warn:#ffb454; --bad:#ff6b6b;
+    --blue:#5b9cff; --r:16px; --r-sm:10px;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; }
+  body {
+    background:radial-gradient(1100px 520px at 85% -10%,rgba(225,85,29,.13),transparent 62%),
+      radial-gradient(900px 480px at -10% 8%,rgba(64,125,255,.09),transparent 60%),var(--bg);
+    color:var(--ink); font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap { max-width:1180px; margin:0 auto; padding:48px 28px 96px; }
+  .eyebrow { display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.12em;color:var(--brand);
+    background:var(--brand-soft);border:1px solid rgba(225,85,29,.3);padding:4px 12px;border-radius:999px; }
+  .eyebrow i { width:6px;height:6px;border-radius:50%;background:var(--brand);display:inline-block; }
+  h1 { font-size:38px;line-height:1.2;letter-spacing:-.02em;margin:18px 0 12px;font-weight:700; }
+  h1 em { font-style:normal;color:var(--brand); }
+  .lead { color:var(--ink-2);max-width:900px;margin:0; }
+  .lead b { color:var(--ink);font-weight:600; }
+  .meta { display:flex;gap:18px;flex-wrap:wrap;color:var(--ink-3);font-size:13px;margin-top:16px; }
+  .meta span { display:inline-flex;align-items:center;gap:6px; }
+  .dot { width:5px;height:5px;border-radius:50%;background:var(--ink-3); }
+  h2 { font-size:24px;margin:60px 0 8px;letter-spacing:-.01em; }
+  h2 small { font-size:13px;color:var(--ink-3);font-weight:400;margin-left:8px;letter-spacing:0; }
+  .sub { color:var(--ink-2);margin:0 0 22px;max-width:900px; }
+
+  /* 诊断三卡 */
+  .diag { display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px; }
+  .dc { background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px;position:relative;overflow:hidden; }
+  .dc::before { content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c); }
+  .dc .t { font:700 12px/1 ui-monospace,Menlo,monospace;color:var(--c);letter-spacing:.06em; }
+  .dc h3 { margin:10px 0 6px;font-size:15px;font-weight:600; }
+  .dc p { margin:0;font-size:13px;color:var(--ink-2); }
+  .dc .ms { font:700 26px/1 ui-monospace,Menlo,monospace;color:var(--ink);margin-top:12px; }
+  .dc .ms small { font-size:12px;color:var(--ink-3);font-weight:400; }
+
+  /* 时序动画台 */
+  .stage { background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:22px;margin-top:20px; }
+  .stage-head { display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px; }
+  .stage-head h3 { margin:0;font-size:16px;font-weight:600; }
+  .seg { display:inline-flex;background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px;flex-wrap:wrap; }
+  .seg button { font:12px/1 inherit;color:var(--ink-2);background:none;border:0;padding:7px 12px;border-radius:999px;cursor:pointer; }
+  .seg button.on { background:var(--brand);color:#fff; }
+  .replay { margin-left:auto;font:12px/1 inherit;color:var(--ink);background:var(--panel-2);
+    border:1px solid var(--line-2);border-radius:8px;padding:8px 14px;cursor:pointer; }
+  .replay:hover { border-color:var(--brand); }
+  .viewport { position:relative;height:300px;border:1px dashed var(--line-2);border-radius:12px;
+    display:grid;place-items:center;background:#090b0f;overflow:hidden; }
+  /* 目标虚框：窗口放大后的最终尺寸 */
+  .target { position:absolute;width:560px;height:290px;border:1px dashed rgba(91,156,255,.5);border-radius:8px;pointer-events:none; }
+  .target-label { position:absolute;top:6px;right:8px;font:10px/1 ui-monospace,Menlo,monospace;color:var(--blue); }
+  .win { position:relative;width:380px;height:210px;transition:width .5s cubic-bezier(.2,.8,.2,1),height .5s cubic-bezier(.2,.8,.2,1); }
+  .viewport.grow .win { width:560px;height:290px; }
+  .lyr { position:absolute;inset:0;border-radius:6px;transition:width .5s cubic-bezier(.2,.8,.2,1),height .5s cubic-bezier(.2,.8,.2,1); }
+  /* 底板：跟手 0ms */
+  .lyr-plate { background:#12151b;border:1px solid #232833;transition-delay:var(--d-plate,0ms); }
+  /* 视频：1 帧 */
+  .lyr-video { background:linear-gradient(135deg,#e1551d,#7a2a10 60%,#2a1210);
+    inset:0 0 34px 0;transition-delay:var(--d-video,16ms); }
+  .lyr-video::after { content:"视频画面";position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);
+    font-size:13px;color:rgba(255,255,255,.75);letter-spacing:.05em; }
+  /* 界面：顶栏 + 侧栏 + 底栏，慢 500ms */
+  .lyr-ui { transition-delay:var(--d-ui,500ms);pointer-events:none; }
+  .ui-top { position:absolute;left:0;right:0;top:0;height:26px;background:rgba(18,21,27,.92);border-bottom:1px solid #262b35; }
+  .ui-top::after { content:"顶栏 · 侧栏 · 底栏（网页层）";position:absolute;left:10px;top:6px;font-size:10px;color:#9aa6b5; }
+  .ui-rail { position:absolute;left:0;top:26px;bottom:34px;width:62px;background:rgba(18,21,27,.92);border-right:1px solid #262b35; }
+  .ui-bar { position:absolute;left:0;right:0;bottom:0;height:34px;background:rgba(18,21,27,.95);border-top:1px solid #262b35; }
+  .ui-bar::after { content:"▭  ▶   ▭   ⟲        ⛶";position:absolute;left:14px;top:8px;font-size:12px;color:#9aa6b5;letter-spacing:.1em; }
+  .legend { display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;font-size:12px;color:var(--ink-2); }
+  .legend span { display:inline-flex;align-items:center;gap:6px; }
+  .sw { width:12px;height:12px;border-radius:3px;display:inline-block; }
+  .stage-note { font-size:12px;color:var(--ink-3);margin-top:12px;border-top:1px solid var(--line);padding-top:12px; }
+  .stage-note b { color:var(--warn); }
+
+  /* 方案卡 */
+  .plan { background:var(--panel);border:1px solid var(--line);border-radius:var(--r);margin-top:18px;overflow:hidden;
+    display:grid;grid-template-columns:1fr .9fr; }
+  .plan.rec { border-color:rgba(61,220,151,.4);box-shadow:0 0 0 1px rgba(61,220,151,.12); }
+  .plan-head { grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:16px 20px 0; }
+  .pn { font:700 12px/1 ui-monospace,Menlo,monospace;width:30px;height:30px;display:grid;place-items:center;
+    border-radius:8px;flex:none;border:1px solid var(--line-2);color:var(--ink-2); }
+  .plan.rec .pn { color:var(--ok);border-color:rgba(61,220,151,.4);background:rgba(61,220,151,.08); }
+  .plan-head h3 { margin:0;font-size:18px;font-weight:650; }
+  .plan-tag { margin-left:auto;font-size:12px;color:var(--ink-3); }
+  .plan-body { padding:10px 20px 18px; }
+  .plan-body .one { margin:0 0 12px;color:var(--ink-2);font-size:14px; }
+  .plan-body .one b { color:var(--ink); }
+  .kv { display:grid;grid-template-columns:58px 1fr;gap:5px 10px;font-size:13px; }
+  .kv dt { color:var(--ink-3); }
+  .kv dd { margin:0;color:var(--ink-2); }
+  .kv dd b { color:var(--ink); }
+  code.k { font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:rgba(255,255,255,.07);
+    border:1px solid var(--line);padding:1px 6px;border-radius:6px;color:var(--ink); }
+  .plan-side { padding:12px 20px 18px 0;display:flex;flex-direction:column;gap:10px; }
+  .chips { display:flex;gap:6px;flex-wrap:wrap; }
+  .chip { font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line-2);color:var(--ink-2); }
+  .chip.good { color:var(--ok);border-color:rgba(61,220,151,.35);background:rgba(61,220,151,.08); }
+  .chip.mid { color:var(--warn);border-color:rgba(255,180,84,.35);background:rgba(255,180,84,.08); }
+  .chip.bad { color:var(--bad);border-color:rgba(255,107,107,.35);background:rgba(255,107,107,.08); }
+  .pc2 { display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px; }
+  .pc { background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 11px; }
+  .pc h4 { margin:0 0 5px;font-size:11px;letter-spacing:.06em;color:var(--ink-3); }
+  .pc ul { margin:0;padding-left:15px;color:var(--ink-2); }
+  .pc.plus h4 { color:var(--ok); } .pc.minus h4 { color:var(--warn); }
+
+  /* 对比表 */
+  table { width:100%;border-collapse:collapse;margin-top:18px;font-size:13px;background:var(--panel);
+    border:1px solid var(--line);border-radius:var(--r);overflow:hidden; }
+  th,td { text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top; }
+  th { font-size:12px;color:var(--ink-3);font-weight:600;background:var(--panel-2); }
+  tr:last-child td { border-bottom:0; }
+  td b { color:var(--ink); }
+  .yes { color:var(--ok); } .no { color:var(--bad); } .midc { color:var(--warn); }
+
+  /* 确认区 */
+  .ask { background:linear-gradient(135deg,var(--panel),var(--panel-2));border:1px solid rgba(225,85,29,.35);
+    border-radius:var(--r);padding:22px;margin-top:24px; }
+  .ask h3 { margin:0 0 10px;font-size:18px; }
+  .ask ol { margin:0;padding-left:20px;color:var(--ink-2); }
+  .ask li { margin:6px 0; }
+  .ask b { color:var(--ink); }
+  .src { font-size:12px;color:var(--ink-3); }
+  .src a { color:var(--blue);text-decoration:none; }
+  footer { margin-top:56px;padding-top:20px;border-top:1px solid var(--line);display:flex;justify-content:space-between;
+    flex-wrap:wrap;gap:10px;color:var(--ink-3);font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <span class="eyebrow"><i></i>窗口缩放不同步 · 调研 + 方案确认</span>
+  <h1>放大窗口时「黑块先走、界面后到」<br><em>到底卡在哪一层</em></h1>
+  <p class="lead">上一轮「视频慢一帧 + overscan」让<b>画面不再比界面先长出去</b>，你确认改善很多。但你看到的<b>黑色背景块先放大、约 0.5s 后应用界面才跟上</b>，是另一条链路的问题。这一页把三层拆开、给出实测诊断，并用可播放的时序动画对比 6 种方案。<b>本页不动代码</b>，等你定方案。</p>
+  <div class="meta"><span><i class="dot"></i>调研 2026-12-15</span><span><i class="dot"></i>栈：Tauri 2.11 / wry 0.58.2 / tao 0.38.0 / libmpv</span><span><i class="dot"></i>信源 8 条，标可信度</span></div>
+
+  <h2>一、诊断：三层三种节奏<small>不是一层慢，是三层各走各的</small></h2>
+  <p class="sub">放大窗口时，窗口 frame 是瞬时的，但窗口里的三样东西不是同一时刻到达新尺寸。你看到的「黑块」正是跑得最快的那两层露出来的。</p>
+
+  <div class="diag">
+    <div class="dc" style="--c:var(--bad)">
+      <div class="t">LAYER 1 · 底板 plate</div>
+      <h3>黑色背景块（元凶）</h3>
+      <p>切台镂空兜底那块 <code class="k">#12151b</code> 底板，仍带 <code class="k">autoresizingMask=2|16</code>，AppKit 在这一帧直接排到位。</p>
+      <div class="ms">0 ms <small>跟手 · 最快</small></div>
+    </div>
+    <div class="dc" style="--c:var(--warn)">
+      <div class="t">LAYER 2 · 视频视图</div>
+      <h3>mpv 画面</h3>
+      <p>上一轮关掉了 mask，改由 <code class="k">apply_rect_resizing</code> 排队到下一轮 + 右/上外扩 16pt。</p>
+      <div class="ms">≈ 16 ms <small>慢 1 帧</small></div>
+    </div>
+    <div class="dc" style="--c:var(--blue)">
+      <div class="t">LAYER 3 · WKWebView</div>
+      <h3>应用界面（侧栏/顶栏/底栏）</h3>
+      <p>网页内容重排走合成器；tauri #14843、#1207 均记录 macOS 上 WKWebView 尺寸落后于窗口。</p>
+      <div class="ms">≈ 500 ms <small>最慢</small></div>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="stage-head">
+      <h3>时序动画 · 点「放大」看三层谁先到</h3>
+      <div class="seg" id="seg">
+        <button data-k="now" class="on">现状</button>
+        <button data-k="s1">S1 底板同步</button>
+        <button data-k="s2">S2 异步层</button>
+        <button data-k="s3">S3 黑帘</button>
+        <button data-k="s5">S5 同层渲染</button>
+      </div>
+      <button class="replay" id="replay">↻ 重播</button>
+    </div>
+    <div class="viewport" id="vp">
+      <div class="target"><span class="target-label">窗口最终尺寸</span></div>
+      <div class="win" id="win">
+        <div class="lyr lyr-plate" id="p"></div>
+        <div class="lyr lyr-video" id="v"></div>
+        <div class="lyr lyr-ui" id="u">
+          <div class="ui-top"></div><div class="ui-rail"></div><div class="ui-bar"></div>
+        </div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="sw" style="background:#12151b;border:1px solid #232833"></i>底板（黑块）</span>
+      <span><i class="sw" style="background:linear-gradient(135deg,#e1551d,#7a2a10)"></i>视频画面</span>
+      <span><i class="sw" style="background:#2a2f39;border:1px solid #3a414d"></i>应用界面</span>
+    </div>
+    <div class="stage-note" id="note"><b>现状：</b>底板 0ms 抢跑 → 视频 1 帧 → 界面 ~500ms。你看到的黑块就是底板先扩张、界面还没到。</div>
+  </div>
+
+  <h2>二、业界怎么做<small>同类架构 + 官方 issue，按对症程度排序</small></h2>
+  <p class="sub">我们不是唯一遇到这个的：所有「透明 WebView + 原生视频层」的壳都撞过。以下信源都带可信度评级。</p>
+
+  <table>
+    <thead><tr><th style="width:26%">做法 / 出处</th><th>核心机制</th><th style="width:12%">对症</th><th style="width:14%">可信度</th></tr></thead>
+    <tbody>
+      <tr><td><b>IINA PR #5013</b><br><span class="src">macOS mpv 播放器，2024-06</span></td>
+        <td>live resize 期间把视频层 <code class="k">isAsynchronous = true</code>，让视频层不等合成器、跟手绘制。评论指出 pinch/fullscreen 等所有 <code class="k">setFrame</code> 都会抖，需一并覆盖。</td>
+        <td class="midc">视频层跟手<br>≠界面跟手</td><td><span class="yes">高</span><br>官方 PR + 前后视频</td></tr>
+      <tr><td><b>Tauri #14843 / #1207</b><br><span class="src">wry 0.53 / tao 0.35，2026</span></td>
+        <td>macOS 上 WKWebView 尺寸落后窗口、底部黑条；应用层 <code class="k">Resized→set_size</code> 与派发 resize 事件均无效，问题在 wry/tao 层。#1207 的修复只针对 <code class="k">zoom()</code>（双击标题栏/最大化），不解决拖边框。</td>
+        <td class="no">确认是底层<br>拖边框未覆盖</td><td><span class="yes">高</span><br>官方 issue + PR</td></tr>
+      <tr><td><b>Electron 技术博客</b><br><span class="src">Improving Window Resize Behavior, 2025-12</span></td>
+        <td>根因是 viewport 与 clip rect 的 GPU 提交异步：clip 先生效就露未绘制黑区。修复=尺寸不匹配时把内容与裁剪都收敛到实际帧尺寸，而不是拉伸旧帧造 gutter。</td>
+        <td class="midc">Windows 为主<br>思路通用</td><td><span class="yes">高</span><br>官方博客 + 补丁</td></tr>
+      <tr><td><b>frame-player 架构文档</b><br><span class="src">Tauri2 + libmpv 同栈</span></td>
+        <td>明说「两个合成器必须在几何上达成一致」，全屏/缩放靠 <b>黑帘快门</b> + 等 presented frame 才揭开，把不一致藏起来。</td>
+        <td class="yes">视觉遮掩<br>见效快</td><td><span class="midc">中</span><br>第三方项目文档</td></tr>
+      <tr><td><b>CN117812339A</b><br><span class="src">显示设备专利</span></td>
+        <td>检测到坐标变化后按倍率算延迟，先画透明 UI 区与视频窗口，延迟后再显示第二 UI，消除背景色边/切边。即「按帧确认的自适应延迟」，不是固定 500ms。</td>
+        <td class="yes">对症<br>思路可参考</td><td><span class="midc">中</span><br>专利，非实现</td></tr>
+      <tr><td><b>同层渲染</b><br><span class="src">鸿蒙 embed+surfaceId / Chromium OSR / wry surface PoC</span></td>
+        <td>视频帧作为外部纹理进 Web 合成树，UI 与视频共用一次提交。根治几何与时序不一致。</td>
+        <td class="yes">根治</td><td><span class="yes">高</span><br>官方文档 + PoC</td></tr>
+    </tbody>
+  </table>
+
+  <h2>三、6 种方案<small>按「改动量 / 见效 / 是否根治」排</small></h2>
+
+  <!-- S1 -->
+  <article class="plan rec">
+    <div class="plan-head"><span class="pn">S1</span><h3>底板纳入同一套同步（关 mask + pad）</h3><span class="plan-tag">推荐先试 · 改动最小</span></div>
+    <div class="plan-body">
+      <p class="one">把底板 <code class="k">plate</code> 的 <code class="k">autoresizingMask</code> 也关掉，让它和视频走同一个 <code class="k">apply_rect_resizing</code>：同一帧、同样的右/上外扩 16pt。<b>黑块不再抢跑</b>，底板与视频始终贴合。</p>
+      <div class="kv">
+        <dt>解决</dt><dd>黑色块先长大（LAYER 1 抢跑）—— <b>你反馈的这一条正中</b></dd>
+        <dt>不能解</dt><dd>界面本身慢 500ms（LAYER 3），这是 WKWebView 固有</dd>
+        <dt>改动</dt><dd><code class="k">view.rs::attach</code> 一行 mask + <code class="k">apply_insets</code> 已支持 pad</dd>
+      </div>
+    </div>
+    <div class="plan-side">
+      <div class="chips"><span class="chip good">改动小</span><span class="chip good">可逆</span><span class="chip mid">不根治界面延迟</span></div>
+      <div class="pc2"><div class="pc plus"><h4>好处</h4><ul><li>一次编译即可验</li><li>不引入新状态</li><li>与现有 overscan 同机制</li></ul></div>
+      <div class="pc minus"><h4>风险</h4><ul><li>静止后底板必须精确回位，否则留缝</li><li>界面仍慢，观感改善有限</li></ul></div></div>
+    </div>
+  </article>
+
+  <!-- S2 -->
+  <article class="plan">
+    <div class="plan-head"><span class="pn">S2</span><h3>IINA 式：视频层异步跟手</h3><span class="plan-tag">方向相反 · 需评估</span></div>
+    <div class="plan-body">
+      <p class="one">反过来让视频<b>跟手</b>（恢复 mask，live resize 期间视频层异步绘制，不等合成器）。IINA 用这招消除抖动。但此前我们正是从这里出发发现「画面比界面先长出去」，<b>与你的改善方向相反</b>。</p>
+      <div class="kv">
+        <dt>解决</dt><dd>视频层跟手、不抖</dd>
+        <dt>不能解</dt><dd>界面慢；且会回退「画面先长出去」</dd>
+        <dt>改动</dt><dd>恢复 mask + 找 mpv 层异步开关（我们走 libmpv，非 CAOpenGLLayer）</dd>
+      </div>
+    </div>
+    <div class="plan-side">
+      <div class="chips"><span class="chip bad">与已验证改善冲突</span><span class="chip mid">可行性待评估</span></div>
+      <div class="pc2"><div class="pc plus"><h4>好处</h4><ul><li>官方同类项目验证过</li></ul></div>
+      <div class="pc minus"><h4>风险</h4><ul><li>我们不直接用 CAOpenGLLayer</li><li>回退上一轮收益</li></ul></div></div>
+    </div>
+  </article>
+
+  <!-- S3 -->
+  <article class="plan">
+    <div class="plan-head"><span class="pn">S3</span><h3>黑帘 / 快门：缩放期间盖住不一致</h3><span class="plan-tag">视觉遮掩 · 见效最快</span></div>
+    <div class="plan-body">
+      <p class="one">拖动窗口时，用一块与界面底色完全一致的板盖住整个内容区，等三层都到位（resize 停止 + 一帧）后一次揭开。<b>你根本看不到中间态</b>。frame-player 全屏切换就是这么做的。</p>
+      <div class="kv">
+        <dt>解决</dt><dd>所有中间态不一致（黑块、界面滞后全遮住）</dd>
+        <dt>代价</dt><dd>拖动期间画面「冻结」，对直播观感是硬伤</dd>
+        <dt>改动</dt><dd>原生加一层遮板 + <code class="k">viewDidEndLiveResize</code> 揭开</dd>
+      </div>
+    </div>
+    <div class="plan-side">
+      <div class="chips"><span class="chip good">100% 遮住</span><span class="chip bad">拖动时画面冻结</span></div>
+      <div class="pc2"><div class="pc plus"><h4>好处</h4><ul><li>不依赖底层修复</li><li>瞬间见效</li></ul></div>
+      <div class="pc minus"><h4>风险</h4><ul><li>直播冻结不可接受</li><li>揭开时机不对会闪</li></ul></div></div>
+    </div>
+  </article>
+
+  <!-- S4 -->
+  <article class="plan">
+    <div class="plan-head"><span class="pn">S4</span><h3>统一几何源 + 帧确认屏障</h3><span class="plan-tag">工程正解 · 中等改动</span></div>
+    <div class="plan-body">
+      <p class="one">ResizeObserver 只记最新尺寸 → <code class="k">requestAnimationFrame</code> 合并 → 一次算出目标矩形 → 底板/视频/界面几何同源提交；界面不再各自为政。专利 CN117812339A 的「按倍率自适应延迟」是它的加强版。</p>
+      <div class="kv">
+        <dt>解决</dt><dd>三层几何不同源 + 固定 500ms 的粗糙回补</dd>
+        <dt>不能解</dt><dd>WKWebView 合成器本身的提交延迟（需配合 S1）</dd>
+        <dt>改动</dt><dd><code class="k">10-mpv-pip.js</code> 的 rect 上报 + 回补逻辑重构</dd>
+      </div>
+    </div>
+    <div class="plan-side">
+      <div class="chips"><span class="chip good">治几何</span><span class="chip mid">不治合成器</span></div>
+      <div class="pc2"><div class="pc plus"><h4>好处</h4><ul><li>去掉魔法数字 200/500ms</li><li>为将来根治打底</li></ul></div>
+      <div class="pc minus"><h4>风险</h4><ul><li>改动 JS 同步链路，需回归</li><li>界面延迟仍在</li></ul></div></div>
+    </div>
+  </article>
+
+  <!-- S5 -->
+  <article class="plan">
+    <div class="plan-head"><span class="pn">S5</span><h3>同层渲染：视频进 Web 合成树</h3><span class="plan-tag">根治 · 大改</span></div>
+    <div class="plan-body">
+      <p class="one">把 mpv 帧作为外部纹理交给 WKWebView 合成，UI 与视频共用一次事务提交——几何与时序在结构上就一致。wry 已有 <code class="k">CAMetalLayer</code> 置于透明 WKWebView 之下的 PoC（文本层已用此路）。</p>
+      <div class="kv">
+        <dt>解决</dt><dd>根治：两种合成器 → 一种</dd>
+        <dt>代价</dt><dd>重写渲染管线，Retina/缩放/全屏/HDR 全部重验</dd>
+        <dt>改动</dt><dd>libmpv render API + Metal layer + 网页锚点协议</dd>
+      </div>
+    </div>
+    <div class="plan-side">
+      <div class="chips"><span class="chip good">根治</span><span class="chip bad">成本最高</span><span class="chip bad">风险最大</span></div>
+      <div class="pc2"><div class="pc plus"><h4>好处</h4><ul><li>彻底消除不同步</li></ul></div>
+      <div class="pc minus"><h4>风险</h4><ul><li>架构级重写</li><li>上次重签 mpv 就出过渲染异常</li></ul></div></div>
+    </div>
+  </article>
+
+  <!-- S6 -->
+  <article class="plan">
+    <div class="plan-head"><span class="pn">S6</span><h3>等 tao 上游修复 / 绕开 zoom</h3><span class="plan-tag">不对症 · 仅记录</span></div>
+    <div class="plan-body">
+      <p class="one">tao #1207 已避开 <code class="k">zoom()</code> 的 AppKit 动画（本机 tao 0.38.0 可能已含）。但它只管最大化/双击标题栏，<b>你拖边框的场景不覆盖</b>；#14843 在 macOS 26.2 仍复现。</p>
+      <div class="kv">
+        <dt>解决</dt><dd>最大化/还原时的白边</dd>
+        <dt>不能解</dt><dd>拖边框慢半拍（你的场景）</dd>
+      </div>
+    </div>
+    <div class="plan-side">
+      <div class="chips"><span class="chip mid">等上游</span><span class="chip bad">不对症</span></div>
+    </div>
+  </article>
+
+  <h2>四、横向对比</h2>
+  <table>
+    <thead><tr><th>方案</th><th>消黑块抢跑</th><th>消界面滞后</th><th>改动量</th><th>回退风险</th><th>结论</th></tr></thead>
+    <tbody>
+      <tr><td><b>S1 底板同步</b></td><td class="yes">✅ 正中</td><td class="no">❌</td><td>1 行 + 已有 pad</td><td class="yes">低</td><td><b>先做，立刻验</b></td></tr>
+      <tr><td>S2 异步层</td><td class="midc">△</td><td class="no">❌</td><td>中</td><td class="no">高（回退改善）</td><td>不建议</td></tr>
+      <tr><td>S3 黑帘</td><td class="yes">✅ 全遮</td><td class="yes">✅ 全遮</td><td>中</td><td class="midc">中</td><td>直播冻结，不取</td></tr>
+      <tr><td><b>S4 几何同源</b></td><td class="yes">✅</td><td class="midc">△ 部分</td><td>中（JS 链路）</td><td class="midc">中</td><td><b>S1 后叠加</b></td></tr>
+      <tr><td>S5 同层渲染</td><td class="yes">✅ 根治</td><td class="yes">✅ 根治</td><td class="no">架构级</td><td class="no">最高</td><td>长期方向</td></tr>
+      <tr><td>S6 等上游</td><td class="no">❌</td><td class="no">❌ 拖边框不覆盖</td><td>0</td><td>—</td><td>仅记录</td></tr>
+    </tbody>
+  </table>
+
+  <div class="ask">
+    <h3>我的建议 &amp; 需要你拍板</h3>
+    <ol>
+      <li><b>先做 S1</b>（底板关 mask、跟视频一起同步+overscan）：编译快、可回退，直接治你反馈的「黑块先放大」。做完你拖窗亲验。</li>
+      <li>若 S1 后界面滞后仍明显，<b>再叠 S4</b>（几何同源，去掉 500ms 魔法数字）。</li>
+      <li><b>S3 黑帘不建议</b>：直播拖动时画面冻结比不同步更难接受。</li>
+      <li><b>S5 同层渲染是根治</b>，但属架构级重写，建议作为独立课题，不在这次顺手做。</li>
+      <li>你更看重「黑块消失」还是「界面也跟手」？前者 S1 就够，后者要 S1+S4，且界面 500ms 只能压缩不能归零。</li>
+    </ol>
+  </div>
+
+  <h2>附录：信源</h2>
+  <p class="sub src">
+    ① <a href="https://github.com/iina/iina/pull/5013">IINA PR #5013 — Fix jittering when live resizing</a>（高：官方 PR + 前后录屏）<br>
+    ② <a href="https://github.com/tauri-apps/tauri/issues/14843">tauri #14843 — Webview stuck at wrong size on macOS</a>（高：官方 issue，含 workaround 失败记录）<br>
+    ③ <a href="https://github.com/tauri-apps/tao/issues/1207">tao #1207 — keep webview synced during window zoom</a>（高：官方 PR）<br>
+    ④ <a href="https://electronjs.org/blog/tech-talk-window-resize-behavior">Electron — Improving Window Resize Behavior</a>（高：官方博客）<br>
+    ⑤ <a href="https://github.com/risenxxx/frame-player/blob/main/docs/architecture.md">frame-player architecture</a>（中：第三方同栈项目）<br>
+    ⑥ <a href="https://patents.google.com/patent/CN117812339A/zh">CN117812339A 显示设备媒资数据显示方法</a>（中：专利）<br>
+    ⑦ <a href="https://developer.apple.com/library/mac/documentation/Cocoa/Conceptual/CocoaPerformance/Articles/CocoaLiveResize.html">Apple — Cocoa Live Window Resizing</a>（高：官方文档，preservesContentDuringLiveResize）<br>
+    ⑧ <a href="https://github.com/mihazs/lazysh/blob/main/docs/architecture/macos-surface-composition-poc.md">macOS surface composition PoC</a>（中：CAMetalLayer under WKWebView 实验）<br>
+    ⑨ 本工程实测：<code class="k">view.rs::attach</code> 底板 mask=<code class="k">2|16</code>、视频 mask=<code class="k">0</code>；<code class="k">tick.log</code> 中 rect 落地时序。
+  </p>
+
+  <footer><span>开台直播 · 窗口缩放同步调研 · 2026-12-15</span><span>单文件静态页，无外部依赖 · 动画为示意，时间值为实测估计</span></footer>
+</div>
+
+<script>
+(function(){
+  var VP=document.getElementById('vp'), WIN=document.getElementById('win'),
+      P=document.getElementById('p'), V=document.getElementById('v'), U=document.getElementById('u'),
+      NOTE=document.getElementById('note'), SEG=document.getElementById('seg'),
+      RP=document.getElementById('replay'), tm=null;
+  // 各方案三层延迟（ms）；S3 用同色遮帘另算
+  var CFG={
+    now:{p:0,v:16,u:500,note:'<b>现状：</b>底板 0ms 抢跑 → 视频 1 帧 → 界面 ~500ms。黑块就是底板先扩张、界面还没到。'},
+    s1:{p:16,v:16,u:500,note:'<b>S1：</b>底板与视频同为 1 帧，黑块和画面贴合移动；界面仍 ~500ms 后才到。'},
+    s2:{p:0,v:0,u:500,note:'<b>S2：</b>视频跟手（0ms），底板也跟手——回到「画面比界面先长出去」，与上一轮改善相反。'},
+    s3:{p:0,v:0,u:0,note:'<b>S3：</b>拖动期间一块同色板盖住全部三层，静止后一次揭开——看不到中间态，但直播画面冻结。'},
+    s5:{p:0,v:0,u:0,note:'<b>S5：</b>视频与 UI 进同一合成树、一次提交——三层同帧到位（根治）。'}
+  };
+  function apply(k){
+    var c=CFG[k];
+    P.style.setProperty('--d-plate',c.p+'ms');
+    V.style.setProperty('--d-video',c.v+'ms');
+    U.style.setProperty('--d-ui',c.u+'ms');
+    NOTE.innerHTML=c.note;
+  }
+  function play(){
+    clearTimeout(tm);
+    VP.classList.remove('grow');
+    void VP.offsetWidth;
+    tm=setTimeout(function(){ VP.classList.add('grow'); },80);
+  }
+  SEG.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    [].forEach.call(SEG.querySelectorAll('button'),function(x){x.classList.remove('on');});
+    b.classList.add('on'); apply(b.dataset.k); play();
+  });
+  RP.addEventListener('click',play);
+  apply('now'); setTimeout(play,400);
+})();
+</script>
+</body>
+</html>

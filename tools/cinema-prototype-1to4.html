@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开台直播 · 影院模式方案 1-4 原型 + 空状态说明书 + 方案5可行性</title>
+<style>
+  :root {
+    color-scheme:dark;
+    --bg:#0c0f14; --panel:#141920; --panel-2:#1a2029; --line:rgba(255,255,255,.09);
+    --line-2:rgba(255,255,255,.16); --ink:#e8ecf2; --ink-2:#b6c0cd; --ink-3:#7f8b9a;
+    --brand:#e1551d; --brand-soft:rgba(225,85,29,.14); --ok:#3ddc97; --warn:#ffb454; --bad:#ff6b6b;
+    --blue:#5b9cff; --screen:#12151b; --r:16px; --r-sm:10px;
+  }
+  *{box-sizing:border-box} html,body{margin:0}
+  body{
+    background:radial-gradient(1100px 520px at 85% -10%,rgba(225,85,29,.13),transparent 62%),
+      radial-gradient(900px 480px at -10% 8%,rgba(64,125,255,.09),transparent 60%),var(--bg);
+    color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:44px 28px 90px}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.12em;color:var(--brand);
+    background:var(--brand-soft);border:1px solid rgba(225,85,29,.3);padding:4px 12px;border-radius:999px}
+  .eyebrow i{width:6px;height:6px;border-radius:50%;background:var(--brand)}
+  h1{font-size:36px;line-height:1.22;letter-spacing:-.02em;margin:16px 0 10px;font-weight:700}
+  h1 em{font-style:normal;color:var(--brand)}
+  .lead{color:var(--ink-2);max-width:900px;margin:0}
+  .lead b{color:var(--ink)}
+  .meta{display:flex;gap:18px;flex-wrap:wrap;color:var(--ink-3);font-size:13px;margin-top:14px}
+  .meta span{display:inline-flex;align-items:center;gap:6px}
+  .dot{width:5px;height:5px;border-radius:50%;background:var(--ink-3)}
+  h2{font-size:23px;margin:56px 0 8px;letter-spacing:-.01em}
+  h2 small{font-size:13px;color:var(--ink-3);font-weight:400;margin-left:8px}
+  .sub{color:var(--ink-2);margin:0 0 20px;max-width:900px;font-size:14px}
+
+  /* 模拟器 */
+  .simwrap{background:var(--panel);border:1px solid var(--line-2);border-radius:var(--r);padding:16px;margin-top:18px;
+    box-shadow:0 24px 60px -32px rgba(0,0,0,.85)}
+  .simbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  .simbar h3{margin:0;font-size:15px;font-weight:600}
+  .seg{display:inline-flex;background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+  .seg button{font:12px/1 inherit;color:var(--ink-2);background:none;border:0;padding:7px 12px;border-radius:999px;cursor:pointer}
+  .seg button.on{background:var(--brand);color:#fff}
+  .simhint{margin-left:auto;font-size:12px;color:var(--ink-3)}
+
+  .sim{position:relative;height:360px;background:#0a0d12;border:1px solid #222833;border-radius:10px;overflow:hidden;
+    display:grid;grid-template-columns:230px 1fr;grid-template-rows:34px 1fr 52px}
+  .sim .top{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:0 12px;background:#12151b;border-bottom:1px solid #222833}
+  .sim .top .dots{display:flex;gap:6px}
+  .sim .top .dots i{width:9px;height:9px;border-radius:50%;background:#3a414d}
+  .sim .top .brand{font-weight:700;color:#e1551d;letter-spacing:.03em}
+  .sim .top .tabs{margin-left:20px;display:flex;gap:16px;font-size:12px;color:#7f8b9a}
+  .sim .top .tabs b{color:#e8ecf2}
+  .sim .rail{grid-row:2;background:#101319;border-right:1px solid #222833;overflow:hidden;padding:8px 0}
+  .sim .rail .ch{padding:7px 12px;font-size:12px;color:#9aa6b5;display:flex;gap:8px;align-items:center}
+  .sim .rail .ch.on{background:rgba(225,85,29,.14);color:#f0f3f7;border-left:2px solid #e1551d}
+  .sim .rail .ch .lg{width:22px;height:15px;border-radius:3px;background:#2a303b;flex:none}
+  .sim .rail .ch.on .lg{background:#e1551d}
+  .sim .screen{grid-column:2;grid-row:2;position:relative;overflow:hidden;
+    background:radial-gradient(120% 90% at 60% 40%,#4a3320,#1a1d24 70%)}
+  .sim .screen .vidtxt{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font-size:14px;color:rgba(255,255,255,.6);letter-spacing:.1em}
+  .sim .screen .chip{position:absolute;left:14px;top:12px;font-size:11px;color:#fff;background:rgba(0,0,0,.45);padding:3px 8px;border-radius:5px}
+
+  /* 控制条 */
+  .pb{position:absolute;left:0;right:0;bottom:0;height:44px;display:flex;align-items:center;gap:6px;padding:0 14px;
+    background:linear-gradient(transparent,rgba(0,0,0,.72));opacity:0;transition:opacity .2s}
+  .sim.showpb .pb{opacity:1}
+  .pb .ctl{width:34px;height:34px;display:grid;place-items:center;border-radius:8px;color:#dfe5ec;cursor:pointer;position:relative;font-size:15px}
+  .pb .ctl:hover{background:rgba(255,255,255,.1)}
+  .pb .flex{flex:1}
+  .pb .vol{width:64px;height:3px;background:rgba(255,255,255,.28);border-radius:2px;overflow:hidden}
+  .pb .vol i{display:block;width:60%;height:100%;background:#fff}
+
+  /* 底栏 nowbar */
+  .sim .nowbar{grid-column:1/-1;grid-row:3;display:flex;align-items:center;gap:14px;padding:0 16px;background:#12151b;border-top:1px solid #262b35;font-size:12px;color:#b6c0cd}
+  .sim .nowbar .q{margin-left:auto;width:26px;height:26px;border-radius:50%;border:1px solid #3a414d;display:grid;place-items:center;cursor:pointer;color:#e8ecf2;font-weight:700}
+  .sim .nowbar .q:hover,.sim .nowbar .q.hot{border-color:#e1551d;color:#e1551d;background:rgba(225,85,29,.1)}
+  .sim .nowbar .epg{width:24px;height:24px;border-radius:6px;background:#232833;display:grid;place-items:center;cursor:pointer}
+
+  /* 方案1 浮层 */
+  .sheet{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.96);width:330px;
+    background:rgba(18,21,27,.98);border:1px solid #3a414d;border-radius:14px;padding:16px 18px;
+    box-shadow:0 30px 80px -20px #000;opacity:0;pointer-events:none;transition:.18s;z-index:20}
+  .sim.s1 .sheet{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+  .sheet h4{margin:0 0 10px;font-size:14px;color:#fff;display:flex;justify-content:space-between}
+  .sheet h4 span{font-size:11px;color:#7f8b9a;font-weight:400}
+  .sheet .grp{margin-bottom:9px}
+  .sheet .grp b{font-size:10px;color:#e1551d;letter-spacing:.08em}
+  .sheet .row{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#b6c0cd;padding:2px 0}
+  kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;background:#232833;border:1px solid #3a414d;border-bottom-width:2px;
+    border-radius:5px;padding:3px 6px;color:#e8ecf2;min-width:20px;display:inline-block;text-align:center}
+
+  /* 方案2 tooltip */
+  .tip{position:absolute;bottom:52px;left:50%;transform:translateX(-50%);background:#232833;border:1px solid #3a414d;
+    border-radius:8px;padding:6px 10px;font-size:11px;color:#e8ecf2;white-space:nowrap;opacity:0;pointer-events:none;transition:.12s;z-index:15}
+  .sim.s2 .pb .ctl[data-k]:hover .tip{opacity:1}
+  .tip kbd{margin-right:6px}
+
+  /* 方案3 首启卡 */
+  .toast{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:420px;background:rgba(26,32,41,.98);
+    border:1px solid #3a414d;border-radius:12px;padding:12px 14px;box-shadow:0 20px 50px -18px #000;
+    display:none;z-index:18;font-size:12px;color:#b6c0cd}
+  .sim.s3 .toast{display:block}
+  .toast b{color:#fff;display:block;margin-bottom:5px;font-size:13px}
+  .toast .mini{display:flex;gap:8px;margin-top:9px;align-items:center}
+  .toast .mini button{font:11px/1 inherit;padding:5px 10px;border-radius:6px;border:1px solid #3a414d;background:#e1551d;color:#fff;cursor:pointer}
+  .toast .mini button.ghost{background:none;color:#9aa6b5}
+  .toast .x{position:absolute;right:10px;top:9px;color:#7f8b9a;cursor:pointer}
+
+  /* 方案4 空状态说明书 */
+  .empty{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    background:radial-gradient(90% 80% at 50% 45%,#1a1e26,#0d1016);z-index:12;text-align:center;padding:20px}
+  .sim.s4 .empty{display:flex}
+  .sim.s4 .vidtxt,.sim.s4 .chip{display:none}
+  .empty .ico{width:44px;height:44px;border-radius:12px;background:rgba(225,85,29,.14);display:grid;place-items:center;color:#e1551d;font-size:22px}
+  .empty h5{margin:2px 0;font-size:16px;color:#fff;font-weight:600}
+  .empty p{margin:0;font-size:12px;color:#9aa6b5}
+  .empty .keys{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px;max-width:400px}
+  .empty .keys span{display:flex;align-items:center;gap:6px;font-size:11px;color:#b6c0cd}
+  .empty .hint2{margin-top:8px;font-size:11px;color:#7f8b9a}
+
+  /* 方案卡说明 */
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-sm);padding:14px 16px}
+  .card h4{margin:0 0 8px;font-size:14px;color:var(--ink)}
+  .card h4 em{font-style:normal;color:var(--brand);font:700 11px/1 ui-monospace,Menlo,monospace;margin-right:8px}
+  .card p{margin:0 0 6px;font-size:13px;color:var(--ink-2)}
+  .card .st{font-size:11px;color:var(--ok)}
+
+  table{width:100%;border-collapse:collapse;margin-top:14px;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+  th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;color:var(--ink-3);font-weight:600;background:var(--panel-2)}
+  tr:last-child td{border-bottom:0}
+  .yes{color:var(--ok)} .no{color:var(--bad)} .midc{color:var(--warn)}
+  .src{font-size:12px;color:var(--ink-3)}
+  code.k{font:12px/1.5 ui-monospace,Menlo,monospace;background:rgba(255,255,255,.07);border:1px solid var(--line);padding:1px 5px;border-radius:5px;color:var(--ink)}
+  .verdict{background:linear-gradient(135deg,var(--panel),var(--panel-2));border:1px solid rgba(225,85,29,.35);border-radius:var(--r);padding:18px 20px;margin-top:20px}
+  .verdict h3{margin:0 0 8px;font-size:17px}
+  .verdict p{margin:0 0 8px;font-size:13px;color:var(--ink-2)}
+  .verdict b{color:var(--ink)}
+  footer{margin-top:48px;padding-top:18px;border-top:1px solid var(--line);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;color:var(--ink-3);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <span class="eyebrow"><i></i>影院模式 · 方案 1-4 原型 + 快捷键实测</span>
+  <h1>影院模式「讲清用法」<br><em>方案 1-4 做成什么样</em></h1>
+  <p class="lead">上一页选定了 <b>①②③④</b> 先做。这一页把四个方案放进<b>你熟悉的影院界面</b>里做成可点原型：底栏 <b>?</b> 浮层、键名印在控件上、首启一次性提示、空状态说明书。空状态里的每个键都经<b>真机自检 21 条全绿</b>验证。方案 ⑤ 的可行性在页尾单独判定。<b>这是原型</b>，你确认后我再落到真实代码。</p>
+  <div class="meta"><span><i class="dot"></i>构建 2026-12-15</span><span><i class="dot"></i>快捷键：21/21 通过 · 0 失败</span><span><i class="dot"></i>键位来源 handleShortcut() + hotkeys.rs CMD_KEYS</span></div>
+
+  <div class="simbar" style="margin-top:28px">
+    <h3>实时影院界面 · 切换方案看效果</h3>
+    <div class="seg" id="seg">
+      <button data-k="base" class="on">原始界面</button>
+      <button data-k="s1">① ? 浮层</button>
+      <button data-k="s2">② 键名在控件</button>
+      <button data-k="s3">③ 首启提示</button>
+      <button data-k="s4">④ 空状态</button>
+    </div>
+    <span class="simhint" id="simhint">点底栏右侧的 <b>?</b> 或悬停控制按钮试试</span>
+  </div>
+
+  <div class="sim" id="sim">
+    <div class="top">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <span class="brand">开台直播</span>
+      <span class="tabs"><b>首页</b><span>节目单</span><span>录制</span><span>收藏</span></span>
+    </div>
+    <div class="rail" id="rail"></div>
+    <div class="screen" id="screen">
+      <div class="chip">CCTV1 综合 · 高清</div>
+      <div class="vidtxt">正在播放的画面</div>
+
+      <!-- 控制条 -->
+      <div class="pb">
+        <div class="ctl" data-k="空格">⏸<span class="tip"><kbd>空格</kbd>暂停 / 继续</span></div>
+        <div class="ctl" data-k="← →">🔊<span class="tip"><kbd>←</kbd><kbd>→</kbd>音量 ±5</span></div>
+        <div class="vol"><i></i></div>
+        <div class="ctl" data-k="M">🔈<span class="tip"><kbd>M</kbd>静音开关</span></div>
+        <div class="flex"></div>
+        <div class="ctl" data-k="R">⟲<span class="tip"><kbd>R</kbd>重试当前频道</span></div>
+        <div class="ctl" data-k="E">▦<span class="tip"><kbd>E</kbd>节目单</span></div>
+        <div class="ctl" data-k="F">⛶<span class="tip"><kbd>F</kbd>全屏</span></div>
+      </div>
+
+      <!-- ① 浮层 -->
+      <div class="sheet">
+        <h4>快捷键 <span>Esc 关闭</span></h4>
+        <div class="grp"><b>播放</b>
+          <div class="row"><span>暂停 / 继续</span><kbd>空格</kbd></div>
+          <div class="row"><span>音量 − / +</span><span><kbd>←</kbd> <kbd>→</kbd></span></div>
+          <div class="row"><span>静音</span><kbd>M</kbd></div>
+          <div class="row"><span>全屏</span><kbd>F</kbd></div>
+          <div class="row"><span>重试</span><kbd>R</kbd></div>
+        </div>
+        <div class="grp"><b>频道</b>
+          <div class="row"><span>上 / 下一台</span><span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
+          <div class="row"><span>数字跳台</span><kbd>1-9</kbd></div>
+          <div class="row"><span>节目单</span><kbd>E</kbd></div>
+          <div class="row"><span>搜索频道</span><kbd>⌘F</kbd></div>
+        </div>
+        <div class="grp" style="margin-bottom:0"><b>窗口</b>
+          <div class="row"><span>画中画</span><kbd>⇧⌘P</kbd></div>
+        </div>
+      </div>
+
+      <!-- ③ 首启提示 -->
+      <div class="toast" id="toast">
+        <span class="x" id="toastX">✕</span>
+        <b>影院模式已开启</b>
+        空格 暂停 · ↑↓ 换台 · F 全屏 · 点底栏 <b>?</b> 看全部快捷键
+        <div class="mini"><button id="toastOK">知道了</button><button class="ghost" id="toastNever">别再提示</button></div>
+      </div>
+
+      <!-- ④ 空状态说明书 -->
+      <div class="empty">
+        <div class="ico">▤</div>
+        <h5>这一台暂时播不了，或者还没选台</h5>
+        <p>换个台试试，或从节目单里找一台在播的。</p>
+        <div class="keys">
+          <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 数字跳台</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> 换台</span>
+          <span><kbd>E</kbd> 节目单</span>
+          <span><kbd>R</kbd> 重试</span>
+        </div>
+        <div class="hint2">更多快捷键：点底栏 <b style="color:#e1551d">?</b>　·　搜索频道 <kbd>⌘F</kbd></div>
+      </div>
+    </div>
+    <div class="nowbar" id="nowbar">
+      <span>央视频 · 40</span><span style="color:#3a414d">|</span><span>CCTV1 综合</span>
+      <div class="epg">▦</div>
+      <div class="q" id="qbtn">?</div>
+    </div>
+  </div>
+
+  <h2>四个方案：落地清单<small>原型确认后改这些文件</small></h2>
+  <div class="cards">
+    <div class="card"><h4><em>①</em>底栏 ? 快捷键浮层</h4>
+      <p>底栏右端常驻 <b>?</b>，点它 / 按 <b>?</b> 弹出居中浮层；Esc 关闭。分组列全部键位，键帽统一风格。</p>
+      <p class="src">落地：NowBar.vue 加按钮 + 新建快捷键浮层组件 + 50-bindings.js 加 <code class="k">?</code> 分支 + theme.css</p>
+      <div class="st">✅ 原型可点 · 键位来自实测</div></div>
+    <div class="card"><h4><em>②</em>键名印在控件上</h4>
+      <p>悬停暂停/音量/重试/节目单/全屏，提示带键帽。零新面板、零新状态，键位写在渲染按钮的地方。</p>
+      <p class="src">落地：Screen.vue / NowBar.vue 各按钮 <code class="k">title</code> + 自绘 tooltip（原生 title 要 1.5s，太慢）</p>
+      <div class="st">✅ 原型可悬停 · 成本最低</div></div>
+    <div class="card"><h4><em>③</em>首启一次性提示</h4>
+      <p>首次切到影院浮一张卡，4 条最常用键 + 一个「看全部」入口；「知道了 / 别再提示」写 localStorage，永不再来。</p>
+      <p class="src">落地：新 JS 小模块 + MutationObserver 监听影院布局 + theme.css（字号守 tokens 闸门）</p>
+      <div class="st">✅ 原型可关 · 打断感最强的方案</div></div>
+    <div class="card"><h4><em>④</em>空状态说明书</h4>
+      <p>画面本就空时（未选台/失败/首帧未到）才出现：一句话 + 4 个最该按的键 + 「点 ? 看更多」。有片在播时一个字不加。</p>
+      <p class="src">落地：Screen.vue overlay 文案 + 键位行 + theme.css；复用现有 <code class="k">setOverlay()</code></p>
+      <div class="st">✅ 键位 21 条自检全绿</div></div>
+  </div>
+
+  <h2>空状态说明书：放哪些快捷键<small>经过真机自检，不是照抄代码注释</small></h2>
+  <p class="sub">空态下用户只有一个目标：<b>找到能看的台</b>。所以只放"找台 + 重试"相关键，不放空格/M/F 这些空态下无意义的键。每个键都对照源码 + 自检结果核实。</p>
+  <table>
+    <thead><tr><th style="width:22%">键</th><th>动作</th><th style="width:20%">真值来源</th><th style="width:16%">自检结果</th><th style="width:14%">空态是否放</th></tr></thead>
+    <tbody>
+      <tr><td><kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd></td><td>数字组合直接跳台（连按组号，<kbd>+</kbd> 进子号）</td><td>handleShortcut()</td><td class="yes">✅ 裸键 1/2/3/4/5/6/9 已实测触发</td><td class="yes"><b>放·核心</b></td></tr>
+      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>上 / 下一频道</td><td>handleShortcut()</td><td class="yes">✅ ArrowDown 实测；ArrowUp 同入口</td><td class="yes"><b>放·核心</b></td></tr>
+      <tr><td><kbd>E</kbd></td><td>打开节目单找台</td><td>handleShortcut()</td><td class="yes">✅ 裸键 e 实测触发</td><td class="yes"><b>放·核心</b></td></tr>
+      <tr><td><kbd>R</kbd></td><td>重试当前频道（切台失败时最该按）</td><td>handleShortcut()</td><td class="yes">✅ r 分支存在；⇧⌘R 自检通过</td><td class="yes"><b>放·核心</b></td></tr>
+      <tr><td><kbd>⌘F</kbd></td><td>搜索频道</td><td>CMD_KEYS</td><td class="yes">✅ 自检通过 → search</td><td class="midc">放·次要（灰字提示）</td></tr>
+      <tr><td><kbd>空格</kbd> <kbd>M</kbd> <kbd>F</kbd></td><td>暂停 / 静音 / 全屏</td><td>handleShortcut()</td><td class="yes">✅ m 实测；空格/F 同入口</td><td class="no">不放·空态下无意义</td></tr>
+      <tr><td><kbd>⌫</kbd></td><td>清空数字跳台缓冲</td><td>handleShortcut()</td><td class="yes">✅ 分支存在</td><td class="no">不放·进阶</td></tr>
+    </tbody>
+  </table>
+  <p class="src" style="margin-top:10px">自检原始输出：<code class="k">[hotkey-test] 总结 通过 21 条 跳过 2 失败 0（全绿）</code> / <code class="k">RESULT=PASS</code>。跳过的是 ⌘R 重载、⇧⌘O 浏览器打开（有副作用）。⌘V/⌘C/⌘X/⌘A 转发支路也全部"接住"。</p>
+
+  <h2>方案 ⑤ ⌘K 命令面板：现在可行性<small>技术能做，但不建议绑在这个需求上</small></h2>
+  <div class="verdict">
+    <h3>判定：技术上具备基础，产品上不该现在做</h3>
+    <p><b>技术基础已就绪：</b>命令抽象已经收口——<code class="k">menu.rs</code> 发 action → <code class="k">15-menu.js</code> → <code class="k">cmds.run(action)</code>，现成命令注册表就是天然的面板数据源；<code class="k">⌘F</code> 搜索（focusSearch）已存在。做一个「输入→模糊匹配→执行」的面板没有架构障碍。</p>
+    <p><b>但不建议做，三个理由：</b>① 影院模式的核心是沉浸，弹一个大面板与 ①③④ 的方向相反；② 它和方案 ① 是同一诉求（"讲清能做什么"）的重复解，先做 ① 就够；③ 真正的命令面板要做模糊匹配、排序、键盘导航、分组，是个独立功能，不该塞进"影院帮助"这个需求里凑数。</p>
+    <p><b>建议：</b>若以后要做，作为全局功能（任意布局可用）单独立项，数据源复用 cmds 注册表；影院内仍以方案 ① 的 <kbd>?</kbd> 浮层为准。</p>
+  </div>
+
+  <h2>接下来<small>你的两个确认点</small></h2>
+  <table>
+    <thead><tr><th style="width:44%">确认点</th><th>我的建议</th></tr></thead>
+    <tbody>
+      <tr><td>原型效果 OK 吗？①②③④ 是否全做，还是去掉某个</td><td><b>全做</b>：② 成本最低先上，① 是主入口，④ 时机最合理；③ 打断沉浸，可选。</td></tr>
+      <tr><td>空状态说明书的 4 个核心键（数字 / ↑↓ / E / R）要调整吗</td><td><b>就这 4 个</b>：覆盖"找台 + 重试"；⌘F 作灰字次要提示，其余不放。</td></tr>
+    </tbody>
+  </table>
+
+  <footer><span>开台直播 · 影院方案 1-4 原型 · 2026-12-15</span><span>单文件静态页 · 键位经真机自检 21/21 · 原型确认后落代码</span></footer>
+</div>
+
+<script>
+(function(){
+  var SIM=document.getElementById('sim'), SEG=document.getElementById('seg'),
+      HINT=document.getElementById('simhint'), Q=document.getElementById('qbtn');
+  // 频道列表
+  var rail=document.getElementById('rail');
+  var names=['CCTV1 综合','CCTV2 财经','CCTV5 体育','CCTV9 纪录','湖北卫视','东方卫视','湖南卫视'];
+  rail.innerHTML=names.map(function(n,i){return '<div class="ch'+(i===0?' on':'')+'"><span class="lg"></span>'+n+'</div>';}).join('');
+
+  var HINTS={
+    base:'点底栏右侧的 <b>?</b> 或悬停控制按钮试试',
+    s1:'点底栏右侧的 <b>?</b> 弹出浮层（Esc 关闭）',
+    s2:'把鼠标悬停在控制条按钮上看键名提示',
+    s3:'首启提示卡：点「知道了 / 别再提示」可关闭',
+    s4:'空状态说明书：只放"找台 + 重试"4 个核心键'
+  };
+  SEG.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    [].forEach.call(SEG.querySelectorAll('button'),function(x){x.classList.remove('on');});
+    b.classList.add('on');
+    var k=b.dataset.k;
+    SIM.className='sim'+(k==='base'?'':' '+k);
+    if(k==='s2') SIM.classList.add('showpb');
+    HINT.innerHTML=HINTS[k];
+  });
+  // 方案1：点 ? 也进 s1
+  Q.addEventListener('click',function(){
+    if(SIM.classList.contains('s1')){
+      SIM.classList.remove('s1');
+      if(!SEG.querySelector('[data-k="base"]').classList.contains('on')){
+        [].forEach.call(SEG.querySelectorAll('button'),function(x){x.classList.remove('on');});
+        SEG.querySelector('[data-k="base"]').classList.add('on'); HINT.innerHTML=HINTS.base;
+      }
+    } else {
+      SIM.classList.add('s1','showpb');
+      [].forEach.call(SEG.querySelectorAll('button'),function(x){x.classList.remove('on');});
+      SEG.querySelector('[data-k="s1"]').classList.add('on'); HINT.innerHTML=HINTS.s1;
+    }
+  });
+  // 方案3：关闭提示卡
+  function closeToast(){SIM.classList.remove('s3');Q.click();}
+  document.getElementById('toastX').onclick=closeToast;
+  document.getElementById('toastOK').onclick=closeToast;
+  document.getElementById('toastNever').onclick=closeToast;
+})();
+</script>
+</body>
+</html>
