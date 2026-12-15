@@ -3712,6 +3712,11 @@ html[data-skin=indigo][data-theme=dark] {
    常驻节点 + 按属性显隐，比「切布局时增删 DOM」少一条时序路径。 */
 .rb-railbar { display: none; }
 
+/* 影院布局的窗口拖动条（js/00-tauri-bridge.js 在 Tauri 壳里建出来）。
+   默认不显示；影院布局的显隐规则写在下面的 @media (min-width:961px) 里。
+   普通浏览器 / PWA 里这个节点根本不会被建出来。 */
+#ktDragStrip { display: none; }
+
 @media (min-width: 961px) {
 
 /* ============================================================
@@ -3735,13 +3740,38 @@ html[data-layout=cinema] .layout { margin-left: 0; }
  *   2. 那颗回程键有等价物：图标轨（js/19-railbar.js）第一颗「频道列表」走
  *      `clickEl('#railToggle')`。收起态 `.rail` 是 opacity/visibility 隐藏，
  *      元素仍在、`.click()` 照样派发 —— 这套转发本来就是这么设计的。
- *   3. 拖窗口不靠顶栏：原生 DragStripView 常驻覆盖顶部 52px。
+ *   3. 拖窗口不靠顶栏：影院布局下由 `#ktDragStrip` 透明拖动条接管（见下面的规则），
+ *      classic 布局仍走顶栏自己的 `data-tauri-drag-region`。
  *
  * 于是原来那一整套「顶栏做成压在画面上的渐隐浮层」的规则（absolute + 渐变 +
  * ::after 延伸 30px + hover 提亮 brand + mac 补 84px 内边距）全部失去意义，
  * 一起删掉。留着它们只会让人以为顶栏还在、只是看不见。
  */
 html[data-layout=cinema] .topbar { display: none; }
+
+/* ---------- 影院布局的窗口拖动条 ----------
+ * 顶栏被藏掉之后，整页只剩 #topbar 那一个 `data-tauri-drag-region` 也跟着没了
+ * （wry/Tauri 的 drag.js 只能在命中带属性的元素本身时触发 start_dragging），
+ * 结果影院模式下窗口拖不动（用户 2026-12-15 第二轮报障）。
+ *
+ * 做法：js/00-tauri-bridge.js 建一条 `#ktDragStrip` 透明条，盖在画面顶部 52px
+ * （与 classic 顶栏同高），由这里的规则只在影院布局显示、全屏时隐藏。
+ *   · left 与底栏同一条「内容区左缘」：侧栏展开时不压到侧栏卡片，收起时让开 64px
+ *     图标轨（图标轨 z-index 12 也在更高层，双重保险）；
+ *   · z-index 3 高于 #screen（无 z-index），低于 stage::before/after（4/5）、
+ *     底栏/侧栏/图标轨与所有弹层；它只吃掉落在画面顶部空白处的鼠标按下；
+ *   · 不写 pointer-events:none —— 那正是它要接住的手势。
+ * 全屏（fs-mode）不可拖窗口，直接隐藏，不留一个看不见的拦截层。 */
+html[data-layout=cinema] #ktDragStrip {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: max(var(--rail-w), 64px);
+  right: 0;
+  height: 52px;
+  z-index: 3;
+}
+html[data-layout=cinema] body.fs-mode #ktDragStrip { display: none; }
 
 /* ---------- 左侧 64px 图标轨 ----------
    原型 .skin-cinema .side（64 宽、整高、右侧渐隐到透明）+ .railbar 里的
@@ -3944,6 +3974,14 @@ html[data-layout=cinema] {
    * 图标轨最底下那颗设置键就贴到窗口最低一行（这条坑 12-13 已经踩过一次，
    * 见下方「播放条避让左侧两件家具」那段注释）。48 是 44 之上最近的一档。 */
   --ub-h: 48px;
+  /* 底部控制带的左边界（2026-12-15 第二轮，用户「下边栏可以变宽一点（加四分之一的宽度）」）。
+   * 前一轮刚把左边界从 64 收到「内容区左缘」（与 classic 同宽），用户觉得窄了。
+   * 这一轮在当前宽度上再放 25%：把左边界的缺口（相当于当前带宽的 1/4）从左侧补上，
+   * 左边界的位移量 = (100vw - 当前左边界) × 0.25；窗口再宽也不会把边界推到 0 以外，
+   * 用 max(0px, …) 兜住。侧栏收起时 --rail-w=0，max 得到 64，照样按同一公式外扩。
+   * ⚠️ 三个消费方（.stage::after 带底、.stage::before 氛围光、.nowbar 内容）必须
+   * 共用这一个变量，只改一处又会回到「内容缩了、黑带子还是通栏」的老毛病。 */
+  --ub-left: max(0px, calc(max(var(--rail-w), 64px) - (100vw - max(var(--rail-w), 64px)) * 0.25));
   /* 先抄基础墨色，再让侧栏的半透明面去混（自引用会失效，见 git 记录与
      INTEGRATION.md 第 4.4 节） */
   --g-ink: var(--color-ink);
@@ -3982,7 +4020,7 @@ html[data-layout=cinema] body.fs-mode .stage::after { display: none; }
 html[data-layout=cinema] .stage::after {
   content: "";
   position: absolute;
-  left: max(var(--rail-w), 64px);
+  left: var(--ub-left);
   right: 0;
   bottom: 0;
   height: var(--ub-h);
@@ -4001,7 +4039,7 @@ html[data-layout=cinema] .stage::after {
 html[data-layout=cinema] .stage::before {
   content: "";
   position: absolute;
-  left: max(var(--rail-w), 64px);
+  left: var(--ub-left);
   right: 0;
   bottom: var(--ub-h);
   height: 120px;
@@ -4043,7 +4081,7 @@ html[data-layout=cinema] .stage:has(.epg:not([hidden]))::before { display: none;
    `-webkit-mask-image` 两条都写：WKWebView 仍认带前缀的那条。 */
 html[data-layout=cinema] .nowbar {
   position: absolute;
-  left: max(var(--rail-w), 64px);
+  left: var(--ub-left);
   right: 0;
   bottom: 0;
   transform: none;
@@ -4063,25 +4101,37 @@ html[data-layout=cinema] .nowbar {
 }
 /* 上沿的模糊层。用 ::before 而不是给 .nowbar 自己加 backdrop-filter：
    后者会把整条 48px 连下沿一起糊掉，而且 `mask-image` 作用在元素自身上时
-   会连它的**子内容**一起渐隐（台名跟着变半透明）—— 作用在伪元素上只糊背景。 */
+   会连它的**子内容**一起渐隐（台名跟着变半透明）—— 作用在伪元素上只糊背景。
+
+   ---------- 2026-12-15 第二轮：让模糊真的糊到画面上 ----------
+   上一版把模糊层放在 nowbar 自己那 48px 里，可带子背后是原生底板（纯色），
+   backdrop-filter 采样到的只有一块 #12151b —— 等于糊了个寂寞，界面上完全看不出
+   玻璃感（用户第二轮反馈「上边做好模糊效果」）。
+   这一版把模糊层**向上探出 28px**，压到视频的最下沿：WKWebView 的 backdrop-filter
+   实测能采样到 webview 下面那层原生 mpv 视图（/tmp/blurtest.swift），所以视频下沿
+   会真的被高斯模糊，再经遮罩渐隐过渡进带子，形成「画面沉进控制带」的磨砂过渡。
+   模糊从 8 → 16px 且加一点 saturate：采样的是一整条 1400px 宽的视频下沿，
+   8px 在 2x 屏上几乎看不出高斯感。
+   遮罩：最上沿透明 → 到带子上沿（28 / 76 ≈ 37%）时到全强度 → 往下保持；
+   下沿本来就被带子的渐变盖死，不需要再渐隐。 */
 html[data-layout=cinema] .nowbar::before {
   content: "";
   position: absolute;
   left: 0;
   right: 0;
-  top: 0;
-  height: 100%;
+  top: -28px;
+  height: calc(100% + 28px);
   z-index: -1;
   pointer-events: none;
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  backdrop-filter: blur(16px) saturate(1.15);
   /* 遮罩里必须用**绝对色**，不能引 var(--color-*)：这一层是 alpha 遮罩，
      颜色只当"显示强度"用。走 ink 变量的话，暗色主题下 ink 变白、
      遮罩语义跟着反过来，模糊层会跑到下半部去。
      写 `black` 关键字而不是十六进制字面量 —— 裸 hex 会被 tokens.lint 拦下，
      而这里确实不该有"主题色"的含义。 */
-  -webkit-mask-image: linear-gradient(180deg, black 0%, black 20%, transparent 55%);
-  mask-image: linear-gradient(180deg, black 0%, black 20%, transparent 55%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 42%, black 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, black 42%, black 100%);
 }
 /* 影院是用来"看"的，台名要比 classic 大：22 → 现在回到 18（--text-brand）。
  * 2026-12-14 晚带子减半到 48 之后，22px 的字在带子里只剩 13px 上下留白，

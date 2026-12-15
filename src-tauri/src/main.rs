@@ -104,49 +104,42 @@ fn main() {
                     }
                 }
 
-                // ---- 画面视图跟随窗口尺寸（2026-12-14 晚）----
+                // ---- 画面视图跟随窗口尺寸（2026-12-15，第二轮：呈现同步）----
                 //
-                // autosizing 已经替我们做了大半：`attach()` 里给播放视图设了
-                // `autoresizingMask = WidthSizable|HeightSizable`（四边距固定），
-                // contentView 一变尺寸 AppKit 就在同一次 layout 里把视图排好，
-                // 不经过网页、不经过 ipc。所以**绝大多数情况下下面这行是空转**
-                // （`apply_rect` 读到几何没变就早退，不落日志）。
+                // 视频视图在 attach() 里关掉了 autoresizingMask，窗口每变一次都由这里
+                // 接管几何（同帧、不经过网页/ipc/异步队列）。两步**必须**同轮、按顺序：
                 //
-                // 留着它是要兜住「内缩量真的变了」的那一小部分：窗口窄到某个断点时
-                // nowbar 换行 / 侧栏收成图标条，底边和左边距跟着变，autoresizing
-                // 算不出来（它只会按比例吸收）。这一步在主线程、和这次 resize 在
-                // 同一个 runloop turn，落在同一帧，不会表现为「画面抖一下」。
+                //   ① web_stretch::on_window_resized —— 网页层（WKWebView 远程图层）若还
+                //      停在旧尺寸，就把它等比拉到窗口新尺寸，并把「已提交页面尺寸 C」
+                //      写进 PRESENTATION（已对齐时清空）。
+                //   ② player.on_window_resized —— 原生几何落地：presentation 有值就按
+                //      同一份 C 换算内缩量（视频落进被拉伸网页的透明洞里），否则按实时
+                //      窗口尺寸；底板铺满宿主。之后 180ms debounce 再补一次实时几何。
                 //
-                // 不能省略：省略之后那种断点宽度下画面会比界面错一行，而且一直错着，
-                // 直到网页自己下一次报点位才修回来。
-                // 【2026-12-15 试制：慢一帧 + overscan】视频视图已关掉 autoresizingMask，
-                // 所以窗口每一次 resize 都要由这里接管：
-                //   · main：`apply_rect_resizing` 排队到下一轮 + 右/上外扩 16pt；
-                //     拖动停下后由网页 resize 尾部回补（pad=0）收回外扩。
-                //   · pip：画中画没有内缩量模型，直接铺满宿主。
+                // 为什么这样能「同步」：拖边框时 AppKit 同步改窗口 → 同一轮里网页层
+                // transform 和视频 frame 一起改（同一次 CA 提交）→ 屏幕上永远是「同一份
+                // 已提交布局」的拉伸态；WebContent 新提交一到，web_stretch 的主线程
+                // 复查会把网页层与视频一起换成新布局。两边不再各用各的坐标系
+                // （以前原生按实时窗口、网页按旧页面 + 故意慢一帧 + overscan，永远差一拍）。
+                //
+                // 布局形状变化（断点换行、侧栏），内缩量变了，网页会 publish 新契约
+                // （mpv/mod.rs::publish），走同一个几何出口，幂等。
                 if window.label() == "main" {
-                    let st = window.app_handle().state::<crate::bridge::AppState>();
-                    // 先把锁的 Result 绑到名字上：写成 `if let Ok(g) = st.player.lock()`
-                    // 时那个临时 Result 会活到块尾，借用检查会报「临时值析构早于 st」。
-                    let guard = st.player.lock();
-                    if let Ok(g) = guard {
-                        if let Some(p) = g.as_ref() {
-                            // 【2026-12-15 模块化】不再传 pad 常量：overscan 归
-                            // mpv 几何模块自己管，这里只报告"窗口在缩放"这个事实。
-                            p.on_window_resized();
-                        }
-                    }
-                    // 网页层呈现补偿（2026-12-15）：拖边框时 WebKit 的已提交页面图层
-                    // 仍停在旧尺寸，新露出的边只能看到底下的视频/底板（用户报的
-                    // 「黑框先于界面变大」）。这里在同一主线程回调里把已提交页面层
-                    // 等比拉到窗口新尺寸，等 WebKit 新图层树提交到达后复位。
-                    // 几何契约（视频/底板）不归它管 —— 两件事正交，互不依赖。
+                    // ① 呈现同步（先跑：② 要读它写下的 PRESENTATION）
                     #[cfg(target_os = "macos")]
                     if let Ok(ns) = window.ns_window() {
                         crate::web_stretch::on_window_resized(
                             window.app_handle(),
                             ns as *mut std::ffi::c_void,
                         );
+                    }
+                    // ② 原生几何落地（锁的 Result 绑到名字上：临时值析构不能早于 st）
+                    let st = window.app_handle().state::<crate::bridge::AppState>();
+                    let guard = st.player.lock();
+                    if let Ok(g) = guard {
+                        if let Some(p) = g.as_ref() {
+                            p.on_window_resized();
+                        }
                     }
                 } else if window.label() == "pip" {
                     let st = window.app_handle().state::<crate::bridge::AppState>();
