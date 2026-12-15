@@ -29,3 +29,12 @@ commands.allow = ["bridge"]
 identifier = "allow-app-update-check"
 description = "允许网页层触发「检查更新」（只读：查询 GitHub Releases 最新版本，不下载、不安装）。"
 commands.allow = ["app_update_check"]
+
+# 双击顶栏最大化/还原的逐帧动画（2026-12-15）。为什么不并进 bridge：
+#   ① 它由 JS 捕获阶段的 mouseup 直接触发（和 Tauri 内置 drag.js 的
+#      plugin:window|internal_toggle_maximize 并列），不走网页的 bridge 垫片；
+#   ② 只是窗口几何动作，不碰播放器状态，权限面独立更清楚。
+[[permission]]
+identifier = "allow-win-zoom-toggle"
+description = "允许网页层触发「双击顶栏最大化/还原」的逐帧动画（只改主窗口 frame）。"
+commands.allow = ["win_zoom_toggle"]

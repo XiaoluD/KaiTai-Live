@@ -30,6 +30,8 @@ mod updater;
 // 窗口 live resize 的网页层呈现补偿（只在 macOS 有；见其头注释）
 #[cfg(target_os = "macos")]
 mod web_stretch;
+// 双击顶栏最大化/还原的逐帧动画（替代 NSWindow.zoom: 的系统动画；见其头注释）
+mod win_zoom;
 
 use bridge::AppState;
 use std::sync::Arc;
@@ -62,7 +64,9 @@ fn main() {
             bridge::bridge,
             // 检查更新单独一条：它要发网络请求，不能跟 `bridge` 一起在主线程同步跑。
             // 见 `bridge::app_update_check` 头部两条理由。
-            bridge::app_update_check
+            bridge::app_update_check,
+            // 双击顶栏最大化/还原（逐帧动画，见 win_zoom.rs 头注释）
+            win_zoom::win_zoom_toggle
         ])
         .on_menu_event(|app, ev| {
             use tauri::Emitter;

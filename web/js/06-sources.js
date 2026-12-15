@@ -147,6 +147,35 @@ async function loadAllSourcesOnce() {
     }
   }
 
+  // 台标本地化（2026-12-15）：fanmingming 图床 /tv/<名>.png 的 52 张（21 央视/CGTN/CETV1
+  // + 31 省级卫视）已全部随包在 web/logo/tv/。远程 jsdelivr 会 301 去 GitHub raw，在
+  // WKWebView 里几乎必挂 —— 卫视整列没图标就是这个原因（央视是被上面 premiumLogo 改写
+  // 成 raw 直连才侥幸有图）。这里把聚合结果里的远程地址统一改写成随包相对路径：
+  // 白名单与映射在 web-next/src/lib/ink.js（经 b-sidebar.js 挂到 window.ktLocalLogo）。
+  // 侧栏、网格、节目指南三处读的都是这份数据，一处改写三处生效；浅色主题的墨色版由
+  // logoSrc（Vue 侧）/ window.ktLogoSrc（老 JS 侧）在渲染期按主题换。
+  if (typeof ktLocalLogo === 'function') {
+    for (const a of state.aggregated) {
+      // ① URL 认得出是随包 52 张之一（fanmingming `/tv/<名>.png` 形态；CCTV 经 premiumLogo 改写后即此）
+      const uLoc = a.logo && ktLocalLogo(a.logo);
+      if (uLoc) {
+        a.logo = uLoc;
+        const fb = a.fallbackLogo && ktLocalLogo(a.fallbackLogo);
+        if (fb) a.fallbackLogo = fb;
+        continue;
+      }
+      // ② URL 认不出（界面自定义源的 logo-pack/<名>@light.png、logo-cache/<hash>.png?v=… 等）
+      //    → 按频道名落回随包台标（ktLocalLogoForName 会去掉 4K/高清 后缀再查白名单）。
+      //    这是「卫视整列没图标」的主因：那些行全来自 WUSI321 源的哈希文件名图床，
+      //    且该主机本机 TLS 握手就失败，远程地址永远拉不到。
+      const nLoc = typeof ktLocalLogoForName === 'function' ? ktLocalLogoForName(a.name) : '';
+      if (nLoc) {
+        a.logo = nLoc;
+        a.fallbackLogo = '';   // 原远程地址已证实不可达，留着只会让 onError 白跳一次
+      }
+    }
+  }
+
   // 自定义源产出的分类单独记一份：分类行排序时它们优先（避免每次渲染都重扫 items）
   stateW.customCats(new Set());
   for (const { src, channels } of results) {

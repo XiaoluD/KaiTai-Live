@@ -251,6 +251,24 @@ pub(crate) mod sys {
         f(obj, sel(s), r)
     }
 
+    /// `-setFrame:display:`（CGRect + BOOL）。用于自绘窗口缩放的逐帧落地
+    /// （win_zoom.rs）：`display:YES` 让每步 frame 立刻重绘，和 AppKit 自己
+    /// 动画的节奏一致；单个 CGRect 参数的 `msg_rect`（`setFrame:`）已在上方。
+    pub unsafe fn msg_rect_bool(obj: *mut c_void, s: &str, r: CGRect, flag: bool) {
+        let f: extern "C" fn(*mut c_void, *mut c_void, CGRect, bool) =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel(s), r, flag)
+    }
+
+    /// 两个 CGFloat 参数（`-setFrameOrigin:` 的 NSPoint 是两个 double）。
+    /// x86_64（SSE 寄存器）与 arm64（d0/d1）都按两个独立浮点参数传，和两个
+    /// `f64` 形参的 C ABI 一致。
+    pub unsafe fn msg_2f(obj: *mut c_void, s: &str, a: f64, b: f64) {
+        let f: extern "C" fn(*mut c_void, *mut c_void, f64, f64) =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel(s), a, b)
+    }
+
     /// 取 BOOL 型返回值（`-isHidden` / `-isFlipped` 这类）。
     ///
     /// 注意：ObjC 的 BOOL 是 signed char（1 字节），Rust 的 `bool` 也是 1 字节，
