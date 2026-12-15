@@ -452,7 +452,7 @@ impl Player {
         // 任何一条流被加载之前，所以它紧跟上下文初始化，不等到第一次 play。
         // 见 `render_loop` 里 `gpu == false` 的兜底分支。
         set("hwdec", &hwdec);
-        set("audio-client-name", "开台直播");
+        set("audio-client-name", "摸鱼台");
         set("cache", "yes");
         set("demuxer-max-bytes", "48MiB");
         set("network-timeout", "15");

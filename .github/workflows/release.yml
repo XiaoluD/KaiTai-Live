@@ -4,7 +4,8 @@ name: release
 # runner 是原生 arm64 macOS，Homebrew 安装 mpv 走正常流程（无本机沙箱问题）。
 #
 # 打包的全部步骤都在 scripts/package-macos.sh 里（构建 → 收拢 libmpv 与依赖链 → 拷 web 资源
-# → 签名 → 公证/装订 → 自检 → dist/kaitai-full-arm64.zip + .sha256）。本地 scripts/release.sh
+# → 签名 → 公证/装订 → 自检 → dist/moyutai-full-arm64.zip + .sha256；同内容另附旧名
+# dist/kaitai-full-arm64.zip + .sha256 兼容还没换新名的旧客户端）。本地 scripts/release.sh
 # 调的也是它 —— 两条路同一份代码，别在这里内联打包逻辑。
 #
 # v2.0.0 起对外发版的壳是 **Tauri 2**（src-tauri/）；Swift 壳（mac-app/build.sh）不再随
@@ -112,13 +113,17 @@ jobs:
           set -euo pipefail
           ls -lh dist
           VER="${GITHUB_REF_NAME#v}"
-          PL="src-tauri/target/release/bundle/macos/开台直播.app/Contents/Info.plist"
+          PL="src-tauri/target/release/bundle/macos/摸鱼台.app/Contents/Info.plist"
           GOT=$(plutil -extract CFBundleShortVersionString raw "$PL")
           [ "$GOT" = "$VER" ] || { echo "::error::Info.plist 版本 $GOT 与 tag v$VER 不一致"; exit 1; }
-          WANT=$(cat dist/kaitai-full-arm64.zip.sha256)
-          HAVE=$(shasum -a 256 dist/kaitai-full-arm64.zip | awk '{print $1}')
-          [ "$WANT" = "$HAVE" ] || { echo "::error::.sha256 与 zip 不一致"; exit 1; }
-          echo "资产与 tag 一致：v$VER · $(wc -c < dist/kaitai-full-arm64.zip) B · sha256 ${HAVE:0:16}…"
+          WANT=$(cat dist/moyutai-full-arm64.zip.sha256)
+          HAVE=$(shasum -a 256 dist/moyutai-full-arm64.zip | awk '{print $1}')
+          [ "$WANT" = "$HAVE" ] || { echo "::error::moyutai .sha256 与 zip 不一致"; exit 1; }
+          # 旧名兼容副本：必须存在、与主资产逐字节同内容、自带 .sha256 也一致
+          OLD=$(shasum -a 256 dist/kaitai-full-arm64.zip | awk '{print $1}')
+          [ "$OLD" = "$HAVE" ] || { echo "::error::旧名兼容副本 kaitai-full-arm64.zip 与主资产不一致"; exit 1; }
+          [ "$(cat dist/kaitai-full-arm64.zip.sha256)" = "$OLD" ] || { echo "::error::旧名 .sha256 与 zip 不一致"; exit 1; }
+          echo "资产与 tag 一致：v$VER · $(wc -c < dist/moyutai-full-arm64.zip) B · sha256 ${HAVE:0:16}…（另附同内容 kaitai-full-arm64.zip 兼容旧客户端）"
 
       - name: 发布 Release
         uses: softprops/action-gh-release@v2

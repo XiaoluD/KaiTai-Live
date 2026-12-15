@@ -62,7 +62,7 @@ const isCur = (ch) => current.value?.url === ch.url
     <header class="relative h-[52px] shrink-0 flex items-center justify-between gap-4 pl-[18px] pr-[14px] bg-surface border-b border-line">
       <div class="flex items-center gap-2 min-w-0">
         <img :src="brandIcon" alt="" class="w-[22px] h-[22px] rounded-[10px] shrink-0" />
-        <span class="text-[14px] font-bold tracking-[0.01em] whitespace-nowrap">开台直播</span>
+        <span class="text-[14px] font-bold tracking-[0.01em] whitespace-nowrap">摸鱼台</span>
       </div>
 
       <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(440px,46vw)]">

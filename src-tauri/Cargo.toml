@@ -1,7 +1,7 @@
 [package]
 name = "kaitai"
 version = "2.0.0"
-description = "开台直播 — Tauri 2 外壳"
+description = "摸鱼台 — Tauri 2 外壳"
 edition = "2021"
 rust-version = "1.77"
 publish = false

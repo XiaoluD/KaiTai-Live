@@ -136,7 +136,7 @@ final class MpvPlayerView: NSView {
         if let hq = ProcessInfo.processInfo.environment["IPTV_HQ"], !hq.isEmpty {
             applyHQToNative(h, hq)
         }
-        mpv_set_option_string(h, "audio-client-name", "开台直播")
+        mpv_set_option_string(h, "audio-client-name", "摸鱼台")
         mpv_set_option_string(h, "cache", "yes")
         mpv_set_option_string(h, "demuxer-max-bytes", "48MiB")
         mpv_set_option_string(h, "network-timeout", "15")

@@ -307,7 +307,7 @@
               </div>
             </div>
             <div class="row">
-              <div class="row-label">保存位置<em id="recDirLabel">~/Downloads/Movies/开台录制/按频道分目录</em></div>
+              <div class="row-label">保存位置<em id="recDirLabel">~/Downloads/Movies/摸鱼录制/按频道分目录</em></div>
               <div class="ai-test-row">
                 <button class="btn" id="recPickDirBtn">更改…</button>
                 <button class="btn" id="recDirResetBtn" hidden>恢复默认</button>

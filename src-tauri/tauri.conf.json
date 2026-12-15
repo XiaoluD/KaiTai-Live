@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "开台直播",
+  "productName": "摸鱼台",
   "version": "2.0.0",
   "identifier": "top.wusi321.kaitai",
   "build": {

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <!-- viewport-fit=cover：iPhone 刘海/灵动岛与底部横条内容延伸，布局用 safe-area 补偿 -->
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
-<title>开台直播 · 网络电视</title>
+<title>摸鱼台 · 网络电视</title>
 <meta name="theme-color" content="#101216">
 <!-- iOS 添加到主屏幕（PWA） -->
 <link rel="manifest" href="./manifest.json">
@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="开台直播">
+<meta name="apple-mobile-web-app-title" content="摸鱼台">
 <!-- 原生 App 壳探测：给 <html> 打 native 标记，样式层据此翻转 mpv/网页层级（网页透明盖在视频上）
      ⚠️ 这段必须留在 <head>：native 类决定 body/.screen 是不是透明，晚一步打上，
      首帧出来时页面还是实底 —— 视频被网页盖住，观感就是「有声音没画面」。
@@ -73,7 +73,7 @@
        原来是 2px 轨道 + 一段循环滑过的亮条 —— 那个只说"还在动"；频谱说的是
        "里面有声音"，对一个视频应用更像在说自己的事。 -->
   <div class="boot-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <div class="boot-note">正在开台</div>
+  <div class="boot-note">正在摸鱼</div>
 </div>
 
 <!-- 应用自更新的进度条（2026-12-13 十八改）：2px，fixed 贴在顶栏下沿，只在下载/解压期间显示。
@@ -114,8 +114,8 @@
 <!-- 访问密码门（网页/PWA）：App 端免密 -->
 <div id="authGate" hidden>
   <div class="auth-card">
-    <img class="auth-logo" src="./icons/icon-192.png" alt="开台直播">
-    <div class="auth-title">开台直播</div>
+    <img class="auth-logo" src="./icons/icon-192.png" alt="摸鱼台">
+    <div class="auth-title">摸鱼台</div>
     <div class="auth-sub">私人频道站 · 请输入访问密码</div>
     <input id="authInput" aria-label="访问密码" type="password" inputmode="numeric" autocomplete="off" placeholder="访问密码">
     <button id="authBtn" class="btn">进 入</button>

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 打 macOS 发行包（Tauri 2 外壳 + 内置 libmpv 内核）→ dist/kaitai-full-arm64.zip + .sha256
+# 打 macOS 发行包（Tauri 2 外壳 + 内置 libmpv 内核）→ dist/moyutai-full-arm64.zip + .sha256
+# （同一份内容另存旧名 dist/kaitai-full-arm64.zip + .sha256，给还没换新名的旧客户端兼容）
 #
 # 这是 2.0.0 起**唯一**的 macOS 发版路径：
 #   · CI：.github/workflows/release.yml 在推 v* tag 时调它；
@@ -13,9 +14,11 @@
 #     bash scripts/package-macos.sh 2.0.0            # 有证书：逐库重签 + 硬化运行时 + 公证装订
 #
 # 与 App 自更新（src-tauri/src/updater.rs）绑定的三个硬约束，改之前先看那边：
-#   1. 资产名固定 kaitai-full-arm64.zip —— updater 按 variant 拼名，改名 = 所有人 404；
+#   1. 主资产名固定 moyutai-full-arm64.zip —— updater 按 variant 拼名（moyutai-{full|lite}-arm64.zip），
+#      改名 = 所有人 404；同一个 Release 里还必须放一份同内容的 kaitai-full-arm64.zip（旧名兼容）：
+#      Swift 壳与 2.0.0 改名前的客户端找的是旧名，少了它旧客户端检查更新会 404；
 #   2. Info.plist 的 CFBundleShortVersionString 必须等于发布 tag —— 入参 version 就是它；
-#   3. 必须同时产出 kaitai-full-arm64.zip.sha256（只有哈希一行）—— 缺了客户端 fail-closed 拒绝安装。
+#   3. 两份资产必须各带同名 .sha256（只有哈希一行）—— 缺了客户端 fail-closed 拒绝安装。
 #
 # 打包时做的四件「不写脚本就会漏」的事（都是踩过的）：
 #   A. **libmpv 与整条依赖链收进 Contents/Frameworks**：外壳是 dlopen 运行时加载，不打包的话
@@ -28,8 +31,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="开台直播"
-ASSET="kaitai-full-arm64"          # 勿改：见约束 1
+APP_NAME="摸鱼台"
+ASSET="moyutai-full-arm64"         # 主资产名（updater 按 variant 拼）：勿改，见约束 1
+LEGACY_ASSET="kaitai-full-arm64"   # 旧名兼容副本：与主资产逐字节相同，给旧客户端
 DIST="${DIST:-$ROOT/dist}"
 TAURI_CLI_VERSION="${TAURI_CLI_VERSION:-2.13.1}"
 
@@ -238,19 +242,25 @@ PY
 [ -f "$RES/web/index.html" ] || { echo "包内缺 Resources/web/index.html" >&2; exit 1; }
 echo "   主程序 $(du -h "$BIN" | cut -f1) · Frameworks $(du -sh "$FW" | cut -f1) · Resources $(du -sh "$RES" | cut -f1) · 整包 $(du -sh "$APP" | cut -f1)"
 
-echo "== 6/6 打包（资产名 $ASSET.zip，与自更新契约绑定）"
+echo "== 6/6 打包（主资产 $ASSET.zip + 旧名兼容 $LEGACY_ASSET.zip，与自更新契约绑定）"
 mkdir -p "$DIST"
-rm -f "$DIST/$ASSET.zip" "$DIST/$ASSET.zip.sha256"
+rm -f "$DIST/$ASSET.zip" "$DIST/$ASSET.zip.sha256" "$DIST/$LEGACY_ASSET.zip" "$DIST/$LEGACY_ASSET.zip.sha256"
 ditto -c -k --keepParent "$APP" "$DIST/$ASSET.zip"
-( cd "$DIST" && shasum -a 256 "$ASSET.zip" | awk '{print $1}' > "$ASSET.zip.sha256" )
-# 校验：清单与压缩包一致、清单只有一行 64 位十六进制
-H=$(cat "$DIST/$ASSET.zip.sha256")
+# 旧名兼容副本：同一份字节直接 cp（不再 ditto 第二遍），保证两个包逐字节相同、哈希一致
+cp "$DIST/$ASSET.zip" "$DIST/$LEGACY_ASSET.zip"
+H=$(shasum -a 256 "$DIST/$ASSET.zip" | awk '{print $1}')
+printf '%s\n' "$H" > "$DIST/$ASSET.zip.sha256"
+printf '%s\n' "$H" > "$DIST/$LEGACY_ASSET.zip.sha256"
+# 校验：清单只有一行 64 位十六进制，两份清单相同且与各自的 zip 一致
 [ ${#H} -eq 64 ] || { echo ".sha256 内容异常：$H" >&2; exit 1; }
+[ "$H" = "$(cat "$DIST/$ASSET.zip.sha256")" ] || { echo ".sha256 写入异常" >&2; exit 1; }
+[ "$H" = "$(cat "$DIST/$LEGACY_ASSET.zip.sha256")" ] || { echo "旧名 .sha256 写入异常" >&2; exit 1; }
 [ "$H" = "$(shasum -a 256 "$DIST/$ASSET.zip" | awk '{print $1}')" ] || { echo ".sha256 与 zip 不一致" >&2; exit 1; }
-# 顶层目录必须就是 开台直播.app（自更新靠 find_app_bundle 找 .app，套不套父目录都行，但别改结构）
+[ "$H" = "$(shasum -a 256 "$DIST/$LEGACY_ASSET.zip" | awk '{print $1}')" ] || { echo "旧名兼容副本与主资产不一致" >&2; exit 1; }
+# 顶层目录必须就是 摸鱼台.app（自更新靠 find_app_bundle 找 .app，套不套父目录都行，但别改结构）
 echo
 echo "== 产出"
-ls -lh "$DIST/$ASSET.zip" "$DIST/$ASSET.zip.sha256"
+ls -lh "$DIST/$ASSET.zip" "$DIST/$ASSET.zip.sha256" "$DIST/$LEGACY_ASSET.zip" "$DIST/$LEGACY_ASSET.zip.sha256"
 echo "SHA256 $H"
 echo "版本 $VER · 签名 $(codesign -dv --verbose=2 "$APP" 2>&1 | grep -E '^Signature' | sed 's/^Signature=//')"
 echo "安装提醒：未公证的包在新机上首次打开需右键 →「打开」，或 xattr -dr com.apple.quarantine \"/Applications/$APP_NAME.app\""

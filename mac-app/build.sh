@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 构建「开台」.app（原生，无 Electron）
+# 构建「摸鱼台」.app（原生，无 Electron）
 #
 # 用法:
 #   ./mac-app/build.sh                  # 内嵌版（默认）：内置 libmpv 播放内核，全格式直播
@@ -32,11 +32,11 @@ fi
 
 case "$VARIANT" in
   lite)
-    APP_NAME="开台直播"
+    APP_NAME="摸鱼台"
     BUNDLE_ID="io.github.xiaolud.kaitai"
     ;;
   embedded)
-    APP_NAME="开台直播"
+    APP_NAME="摸鱼台"
     BUNDLE_ID="io.github.xiaolud.kaitai.embedded"
     ;;
   *)
@@ -45,12 +45,12 @@ case "$VARIANT" in
     ;;
 esac
 
-# 名字三分离（v1.0.9「开台」→「开台直播」，加品类词，一眼看出是直播类）：
+# 名字三分离（v1.0.9「摸鱼台」→「摸鱼台」，加品类词，一眼看出是直播类）：
 #   APP_NAME         bundle 目录名 / zip 内文件名 / 构建产物名
 #   APP_DISPLAY_NAME Dock / 启动台 / Finder 显示名
 #   APP_MENU_NAME    菜单栏程序名（CFBundleName，太长会挤占菜单栏）
-APP_DISPLAY_NAME="开台直播"
-APP_MENU_NAME="开台"
+APP_DISPLAY_NAME="摸鱼台"
+APP_MENU_NAME="摸鱼台"
 
 APP="$HERE/build/$APP_NAME.app"
 CONTENTS="$APP/Contents"
@@ -154,7 +154,7 @@ echo "== 复制前端资源"
 # 另外 App 在运行时 rm 会失败，所以先确保进程已退出。
 if pgrep -x KaiTai >/dev/null 2>&1; then
   echo "   检测到 App 正在运行，先退出（否则资源文件被占用，覆盖会失败）"
-  osascript -e 'tell application "开台直播" to quit' >/dev/null 2>&1 || true
+  osascript -e 'tell application "摸鱼台" to quit' >/dev/null 2>&1 || true
   sleep 2
   pgrep -x KaiTai >/dev/null 2>&1 && pkill -x KaiTai 2>/dev/null
   sleep 1

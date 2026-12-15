@@ -65,7 +65,7 @@ function playChannel(ch, src, auto) {
     });
   }
   stateW.current(ch);
-  // 会议窗口「共享开台窗口」免系统选择器：把当前频道写进 localStorage
+  // 会议窗口「共享摸鱼台窗口」免系统选择器：把当前频道写进 localStorage
   // （同源同 WKWebsiteDataStore，主窗口和会议窗共享），meeting.html 据此拉流 captureStream
   try { localStorage.setItem('__kaitai_current', JSON.stringify({ name: ch.name, url: ch.url })); } catch (e) {}
   // EPG 跟源走：换源后清单头 x-tvg-url 可能变化，loadEpg 的 from 校验会自动重拉；

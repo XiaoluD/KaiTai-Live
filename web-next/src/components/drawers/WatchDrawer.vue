@@ -32,12 +32,12 @@
       <div id="watchLobby">
         <div class="watch-sec">发起一起看</div>
         <div class="watch-mode-card sel" id="watchModeFollow">
-          <b>① 一起跟随看 <span class="tag-g">好友装了开台 App 时推荐</span></b>
-          <p>朋友各自用自己的开台拉流，你换台他自动跟随，可语音聊天。朋友需要装有开台 App。</p>
+          <b>① 一起跟随看 <span class="tag-g">好友装了摸鱼台 App 时推荐</span></b>
+          <p>朋友各自用自己的摸鱼台拉流，你换台他自动跟随，可语音聊天。朋友需要装有摸鱼台 App。</p>
         </div>
         <div class="watch-mode-card" id="watchModeShare">
           <b>② 共享我的屏幕 <span class="tag-o">好友没装 App / 用 iPad 时推荐</span></b>
-          <p>把你的画面（开台窗口 / 其他窗口 / 桌面）直接推给朋友，朋友用浏览器链接就能看，无需装 App。</p>
+          <p>把你的画面（摸鱼台窗口 / 其他窗口 / 桌面）直接推给朋友，朋友用浏览器链接就能看，无需装 App。</p>
         </div>
         <div class="watch-row" style="margin-top:10px">
           <input id="watchNick" aria-label="昵称" class="src-input" placeholder="你的昵称" maxlength="16" autocomplete="off">

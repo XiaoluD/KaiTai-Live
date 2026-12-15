@@ -160,12 +160,12 @@ final class RecordingManager {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("recordings.json")
     }()
-    /// 录制根目录：默认 ~/Downloads/Movies/开台录制；用户可在设置里改
+    /// 录制根目录：默认 ~/Downloads/Movies/摸鱼录制；用户可在设置里改
     /// （UserDefaults recRootDir 持久化，目录不存在时回退默认）
     static let defaultRootDir: URL = {
         let base = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Movies", isDirectory: true)
-            .appendingPathComponent("开台录制", isDirectory: true)
+            .appendingPathComponent("摸鱼录制", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
     }()
@@ -567,8 +567,8 @@ final class RecordingManager {
     /// 发一条测试通知，让用户当场验证链路（权限被拒时系统会静默丢弃，所以要看授权状态）
     func sendTestNotification() {
         pruneNotificationAuth()
-        notify(title: "测试通知 · 开台直播",
-               body: "录制完成会在这里提醒你。如果看不到这条横幅，请到 系统设置 → 通知 → 开台直播 里开启「允许通知」。")
+        notify(title: "测试通知 · 摸鱼台",
+               body: "录制完成会在这里提醒你。如果看不到这条横幅，请到 系统设置 → 通知 → 摸鱼台 里开启「允许通知」。")
     }
 
     private func notify(title: String, body: String) {

@@ -234,8 +234,10 @@ pub fn check(local_version: &str) -> Result<Option<serde_json::Value>, String> {
         return Ok(None);
     }
     // 资产名固定 ASCII：GitHub 上传中文资产名会丢前缀（v1.0.2 实测）
+    // 2.0.0 改名「摸鱼台」后主资产叫 moyutai-full-arm64.zip；同一个 Release 里还放着
+    // 一份同内容的 kaitai-full-arm64.zip 给改名前（含 Swift 壳）的客户端用，别删。
     let zip_url = format!(
-        "https://github.com/{REPO}/releases/download/{tag}/kaitai-{}-arm64.zip",
+        "https://github.com/{REPO}/releases/download/{tag}/moyutai-{}-arm64.zip",
         variant()
     );
     Ok(Some(json!({ "tag": tag, "zipURL": zip_url, "version": tag.trim_start_matches('v') })))

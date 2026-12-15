@@ -20,7 +20,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const checks = await page.evaluate(() => {
     const $ = (id) => document.getElementById(id);
     return {
-      title: document.title.includes('开台直播'),
+      title: document.title.includes('摸鱼台'),
       hasLivekit: typeof window.LivekitClient !== 'undefined',
       railList: !!$('list'),
       groups: !!$('groups'),

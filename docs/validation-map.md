@@ -1,4 +1,4 @@
-# 开台直播 · 验证地图（Validation Map）
+# 摸鱼台 · 验证地图（Validation Map）
 
 > 改了什么，最低成本跑什么。原则：**先跑最便宜的能证明改动的验证，再谈更贵的**。
 > 所有脚本默认从仓库根目录执行。
@@ -13,7 +13,7 @@ for f in web/js/*.js; do node --check "$f" || break; done
 
 # 构建产物核对（构建后必做，防误装旧包）
 APP_VERSION=9.9.9 ./mac-app/build.sh   # 本地验证必须显式版本号，否则自更新回滚（见 §3）
-diff -r web mac-app/build/开台直播.app/Contents/Resources/web
+diff -r web mac-app/build/摸鱼台.app/Contents/Resources/web
 # ⚠️ 禁止 `./mac-app/build.sh | grep xxx` —— 管道吞退出码，构建失败也会"成功"
 ```
 
@@ -136,7 +136,7 @@ ECS 路径需外网可达；Worker 路径只需 Worker 本身可达。
 ### 2.4 菜单端到端自检（App 内，人工配合）
 
 ```bash
-IPTV_MENU_ACT=1 /Applications/开台直播.app/Contents/MacOS/KaiTai
+IPTV_MENU_ACT=1 /Applications/摸鱼台.app/Contents/MacOS/KaiTai
 ```
 
 判定标准：网页状态真的变了（不是菜单能点）。
@@ -144,7 +144,7 @@ IPTV_MENU_ACT=1 /Applications/开台直播.app/Contents/MacOS/KaiTai
 ### 2.4b 键盘自检（App 内，⌘ 全表 + Esc 三态）
 
 ```bash
-IPTV_HOTKEY_TEST=1 ./mac-app/build/开台直播.app/Contents/MacOS/KaiTai
+IPTV_HOTKEY_TEST=1 ./mac-app/build/摸鱼台.app/Contents/MacOS/KaiTai
 ```
 
 不需要人工配合，也不需要辅助功能权限：自检用 `NSApp.postEvent` 把合成的键事件塞进**真实事件队列**，

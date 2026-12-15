@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>开台 · 一起看</title>
+<title>摸鱼台 · 一起看</title>
 <script src="./vendor/livekit-client.umd.js"></script>
 <!-- 原生桥垫片（2026-12-14）。会议窗在 Tauri 壳里是个独立 webview，而本页第 230 行
      直接读 `window.webkit.messageHandlers.iptv` —— 那是 Swift 壳的地址，Tauri 里没有。
@@ -35,7 +35,7 @@
   /* 窗口材质已随主窗一起移除（2026-12-14 晚，用户「毛玻璃难看，还原」）。
      这里原本给 body 放行透明、给 header 62% 的半透明 + 内高光；现在会议窗就是一块
      干净的不透明面板，与主窗同一个做法。舞台 .stage 一直是不透明深色，未动。 */
-  /* ===== 顶栏：开台 · 一起看 — 房间 A8K2（3 人） ===== */
+  /* ===== 顶栏：摸鱼台 · 一起看 — 房间 A8K2（3 人） ===== */
   header{flex:none; display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); background:var(--surface);}
   header .dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:none;}
   header .t{font-weight:600;}
@@ -159,7 +159,7 @@
 <body>
 <header>
   <span class="dot"></span>
-  <span class="t">开台 · 一起看</span>
+  <span class="t">摸鱼台 · 一起看</span>
   <span class="code" id="mCode" title="点击复制邀请链接"></span>
   <span class="n" id="mCount"></span>
   <button class="hbtn" id="mSide">隐藏侧栏</button>
@@ -210,7 +210,7 @@
   </button>
 </footer>
 <div class="share-pop" id="sharePop">
-  <div data-k="app">共享开台节目画面（免选择器，直接推当前频道）</div>
+  <div data-k="app">共享摸鱼台节目画面（免选择器，直接推当前频道）</div>
   <div data-k="win">共享其他窗口…</div>
   <div data-k="desk">共享整个桌面…</div>
 </div>
@@ -263,7 +263,7 @@ let room = null, micOn = false, camOn = false, screenOn = false;
 const tracks = {};   // trackSid -> { track, who, isLocal, cell, source }
 let focusSid = '';   // 手动点选的主画面（点主画面取消，回到自动）
 let layout = 'film'; // film 胶片条(默认) / side 右侧栏 / grid 全宫格
-let shareLabel = ''; // 共享内容：开台节目画面 / 应用窗口 / 整个桌面
+let shareLabel = ''; // 共享内容：摸鱼台节目画面 / 应用窗口 / 整个桌面
 const speakers = new Set();  // 正在说话的 participant identity
 const closed = {};   // 全屏时被单个关掉的 tile（sid -> true，退全屏/切布局清零）
 
@@ -620,7 +620,7 @@ let shareEl = null;
 async function shareAppCapture() {
   let cur = null;
   try { cur = JSON.parse(localStorage.getItem('__kaitai_current') || 'null'); } catch (e) {}
-  if (!cur || !cur.url) { mlog('共享开台窗口：无当前频道'); return false; }
+  if (!cur || !cur.url) { mlog('共享摸鱼台窗口：无当前频道'); return false; }
   if (!document.createElement('video').captureStream) return false;
   const v = document.createElement('video');
   v.muted = true; v.playsInline = true;
@@ -636,11 +636,11 @@ async function shareAppCapture() {
       setTimeout(() => { if (v.videoWidth > 0) { clearTimeout(timer); finish(true); } }, 1500);
     }).catch(() => finish(false));
   });
-  if (!ok) { v.removeAttribute('src'); mlog('共享开台窗口：拉流失败，回退窗口选择器'); return false; }
+  if (!ok) { v.removeAttribute('src'); mlog('共享摸鱼台窗口：拉流失败，回退窗口选择器'); return false; }
   const mst = v.captureStream().getVideoTracks()[0];
   if (!mst) { v.removeAttribute('src'); return false; }
   shareEl = v;
-  await publishShare(mst, '开台节目画面');
+  await publishShare(mst, '摸鱼台节目画面');
   return true;
 }
 async function publishShare(mst, label) {

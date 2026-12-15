@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>开台直播 · Tauri 2 迁移对等性审计</title>
+<title>摸鱼台 · Tauri 2 迁移对等性审计</title>
 <style>
   :root{
     --ink:#15181d; --ink2:#4a5260; --line:#e2e5ea; --bg:#fbfbfc; --card:#fff;
@@ -185,7 +185,7 @@ main.swift:859  win.setFrameAutosaveName("KaiTaiMainWindow")</div>
   我上一轮判断"少了窗口菜单 → ⌘M 失效"，于是补了一级「窗口」，还写进了测试判据：</p>
   <div class="ev">menu.rs:271   // 2026-12-13 补：整棵重排时把原版的「窗口」漏掉了（原版是 7 个）  ← 这句是错的
 menu.rs:18    // 顶层顺序（原版）：… / 关于 —— 完全一致                                 ← 与 271 行自相矛盾
-tauri-shell.sh  断言写死 "开台直播/播放/频道/显示/窗口/高级/关于"</div>
+tauri-shell.sh  断言写死 "摸鱼台/播放/频道/显示/窗口/高级/关于"</div>
   <div class="kv"><b>处理建议：</b>删掉这一级，恢复 6 项与原版一致。我加它的理由（"少了窗口菜单 → ⌘M 失效"）
   本身也没验证过：原版没有这一级，⌘M 到底响不响应<b>未实测</b>，不该拿未验证的推断去改已经对齐的结构。
   要保留就明确写成"新增"，别写成"补回"。</div>
@@ -397,7 +397,7 @@ GitHubRepo / NSApplicationDescription                        ← 更新与关于
 <div class="card p1">
   <h4>第一步：中继侧 A/B —— 两版等价，不是差异源</h4>
   <div class="kv"><b>怎么比：</b>同一个序列（三个<b>全新</b>频道，每次间隔 0.6 秒）直接打两个进程
-  各自的本地中继。原版 <code>/Applications/开台直播.app</code> 起来后监听 49911，本版 39107。
+  各自的本地中继。原版 <code>/Applications/摸鱼台.app</code> 起来后监听 49911，本版 39107。
   票池那道 1.5 秒全局间隔、200ms 轮询、6 秒上限，两版源码逐字相同，所以这一条不测就下结论是赌。</div>
   <table>
     <tr><th style="width:120px">序列</th><th>本版（Rust）</th><th>原版（Swift）</th><th style="width:150px">判断</th></tr>

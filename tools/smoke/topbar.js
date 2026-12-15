@@ -124,7 +124,7 @@ const ok = (cond, label, extra) => {
       railRight: rb ? Math.round(rb.right) : -1,
       railWidth: rb ? Math.round(rb.width) : -1,
       brandPadLeft: Math.round(parseFloat(getComputedStyle(h).paddingLeft) || 0),
-      // 2026-12-12 三改：左上角的台标与「开台直播」四个字被删掉，品牌区只剩抽屉开关。
+      // 2026-12-12 三改：左上角的台标与「摸鱼台」四个字被删掉，品牌区只剩抽屉开关。
       // 这里从「文案与台标都渲染出来了」反过来守 —— 少了这两样才是对的状态。
       brandGone: !document.querySelector('.brand-name') && !document.querySelector('.brand-mark'),
       /* 2026-12-12 五改：抽屉开关搬进侧栏（用户要求「放到边栏左侧」），
@@ -182,7 +182,7 @@ const ok = (cond, label, extra) => {
   ok(s.brandPadLeft === 18, '品牌区内边距 18（红绿灯改由侧栏上沿让开，不再挤顶栏）', '实际 ' + s.brandPadLeft);
   ok(s.labelLeft.length === 0, '一起看只剩图标（无文字标签）', s.labelLeft.join(',') || '无文字');
   ok(s.btnSizes === '36x36', '页脚的一起看键 36×36（十四改「边栏按钮大一点」）', s.btnSizes);
-  ok(s.brandGone, '左上角不再有台标与「开台直播」四个字（2026-12-12 三改）');
+  ok(s.brandGone, '左上角不再有台标与「摸鱼台」四个字（2026-12-12 三改）');
   /* 2026-12-12 五改：功能键一个都没删，只是**换了位置**。
      收起键跟着侧栏走（住在 .rail 里），顶栏这一格留给回程键（收起后才露出来）。 */
   ok(s.railToggleInRail, '抽屉开关搬进了侧栏（收起的键在 .rail 里）');

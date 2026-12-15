@@ -80,7 +80,7 @@ final class MeetingWindowController: NSObject, NSWindowDelegate {
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
-        win.title = "开台 · 一起看"
+        win.title = "摸鱼台 · 一起看"
         win.minSize = NSSize(width: 960, height: 600)   // 会议窗最小可用尺寸
         win.center()
         win.setFrameAutosaveName("KaiTaiMeetingWindow")
@@ -457,7 +457,7 @@ final class JSBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard let content = body["content"] as? String else { reply(nil, "missing content"); return }
             guard let win = NSApp.windows.first(where: { $0.isVisible }) else { reply(nil, "找不到主窗口"); return }
             let panel = NSSavePanel()
-            panel.nameFieldStringValue = "开台直播-配置.json"
+            panel.nameFieldStringValue = "摸鱼台-配置.json"
             panel.allowedContentTypes = [.json]
             panel.canCreateDirectories = true
             panel.message = "导出一份配置副本（设置 + 收藏 + 最近观看）"
@@ -840,7 +840,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         win.titlebarAppearsTransparent = true
         win.titleVisibility = .hidden
         win.isMovableByWindowBackground = true
-        win.title = "开台直播"
+        win.title = "摸鱼台"
         win.minSize = NSSize(width: 900, height: 600)
         // 关掉系统的「窗口状态恢复」：它会连全屏状态一起恢复，导致启动直接进全屏、
         // 或把窗口放回已拔掉的外接屏坐标。位置记忆交给下面的 frameAutosaveName。
@@ -1823,12 +1823,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        // 2026-12-02：「关于开台直播」「检查更新」挪进一级「关于」菜单（用户指定），
+        // 2026-12-02：「关于摸鱼台」「检查更新」挪进一级「关于」菜单（用户指定），
         // 应用菜单只留 设置 / 隐藏 / 退出
         appMenu.addItem(menuItem("设置…", action: "settings", key: ","))
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "隐藏开台直播", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "退出开台直播", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "隐藏摸鱼台", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "退出摸鱼台", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         mainMenu.addItem(appItem)
 
@@ -1952,7 +1952,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let abtItem = NSMenuItem()
         let abtMenu = NSMenu(title: "关于")
         let abtPanel = NSMenuItem(
-            title: "关于开台直播",
+            title: "关于摸鱼台",
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
         abtPanel.target = NSApp   // action 为 nil 时该项是灰的（点不动）
