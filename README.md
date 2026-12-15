@@ -1,10 +1,12 @@
-# 开台直播 · KaiTai Live
+# 摸鱼台 · MoYuTai
 
 ![version](https://img.shields.io/github/v/release/XiaoluD/KaiTai-Live) ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey) ![license](https://img.shields.io/badge/license-GPL--2.0-green)
 
 内置 libmpv 播放内核的网络电视直播客户端。点开频道就出画面——无广告、无依赖、关窗即释放资源。
 
-<p align="center"><img src="docs/shots/main.png" width="880" alt="开台直播主界面：侧栏频道列表 + 正在播放的画面"></p>
+> 2026-12 起更名为「摸鱼台」（原名「开台直播」）。设置、收藏、观看记录与自定义源原样沿用；仓库地址、应用内更新地址与包内标识（bundle id `top.wusi321.kaitai`）不变。
+
+<p align="center"><img src="docs/shots/main.png" width="880" alt="摸鱼台主界面：侧栏频道列表 + 正在播放的画面"></p>
 
 ## ✨ 特性
 
@@ -90,7 +92,7 @@
 > 证书），系统会提示「无法验证开发者」。处理方式任选其一，**做一次就够**：
 >
 > - 在「应用程序」里**右键点图标 → 打开 → 再点「打开」**；
-> - 或终端执行 `xattr -dr com.apple.quarantine "/Applications/开台直播.app"`。
+> - 或终端执行 `xattr -dr com.apple.quarantine "/Applications/摸鱼台.app"`。
 >
 > 这是签名问题，不是包坏了。签名与公证的接入点已经做好（配上证书与密钥即自动走 Developer ID +
 > 硬化运行时 + 公证，无需改代码），边界见 `docs/architecture.md`「构建与发布」一节。
@@ -99,10 +101,10 @@
 
 ```bash
 # 正常发版：打 tag 推送即触发 GitHub Actions 自动构建并发布 Release
-git tag v1.9.4 && git push origin v1.9.4                 # macOS → kaitai-full-arm64.zip
+git tag v1.9.4 && git push origin v1.9.4                 # macOS → moyutai-full-arm64.zip（另附同内容 kaitai-full-arm64.zip 兼容旧客户端）
 git tag windows-1.9.4 && git push origin windows-1.9.4   # Windows 用独立 tag
 
-# 本地构建（产出 mac-app/build/开台直播.app）
+# 本地构建（产出 mac-app/build/摸鱼台.app）
 ./mac-app/build.sh
 APP_VERSION=9.9.9 ./mac-app/build.sh   # 本地验证用：版本压过线上，防 App 自更新回滚旧包
 

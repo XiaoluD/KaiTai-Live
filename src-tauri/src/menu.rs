@@ -73,13 +73,13 @@ pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
     // 一级「关于」菜单里了（见 main.swift 的注释），迁移时却又塞回这里，是错的。
     let app_menu = Submenu::with_items(
         app,
-        "开台直播",
+        "摸鱼台",
         true,
         &[
             &MenuItem::with_id(app, "settings", "设置…", true, Some("CmdOrCtrl+,"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, Some("隐藏开台直播"))?,
-            &PredefinedMenuItem::quit(app, Some("退出开台直播"))?,
+            &PredefinedMenuItem::hide(app, Some("隐藏摸鱼台"))?,
+            &PredefinedMenuItem::quit(app, Some("退出摸鱼台"))?,
         ],
     )?;
 
@@ -297,7 +297,7 @@ pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
         true,
         &[
             // 用系统标准关于面板，不自己造窗口（Swift 也是 orderFrontStandardAboutPanel）
-            &PredefinedMenuItem::about(app, Some("关于开台直播"), None)?,
+            &PredefinedMenuItem::about(app, Some("关于摸鱼台"), None)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "checkupd", "检查更新", true, Some("CmdOrCtrl+U"))?,
         ],

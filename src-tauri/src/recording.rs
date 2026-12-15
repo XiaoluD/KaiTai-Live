@@ -611,7 +611,7 @@ pub fn request_permission(app: &AppHandle) -> bool {
 }
 
 pub fn send_test_notification(app: &AppHandle) {
-    notify(app, "开台直播", "通知链路正常，录制完成会这样提醒你");
+    notify(app, "摸鱼台", "通知链路正常，录制完成会这样提醒你");
 }
 
 fn notify(app: &AppHandle, title: &str, body: &str) {

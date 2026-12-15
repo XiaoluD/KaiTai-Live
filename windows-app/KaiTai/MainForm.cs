@@ -1,4 +1,4 @@
-// 开台直播 Windows 版主窗体：WebView2 显示界面 + libmpv 盖在 #screen 区域播放（与 mac-app 同构）
+// 摸鱼台 Windows 版主窗体：WebView2 显示界面 + libmpv 盖在 #screen 区域播放（与 mac-app 同构）
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -25,7 +25,7 @@ namespace KaiTai
 
         public MainForm()
         {
-            Text = "开台直播 · 网络电视";
+            Text = "摸鱼台 · 网络电视";
             Width = 1120;
             Height = 760;
             StartPosition = FormStartPosition.CenterScreen;
@@ -49,11 +49,11 @@ namespace KaiTai
                 try { url = server.Start(_webRoot); }
                 catch (Exception e)
                 {
-                    MessageBox.Show(e.Message, "开台直播");
+                    MessageBox.Show(e.Message, "摸鱼台");
                     Close();
                     return;
                 }
-                Text = "开台直播 · 网络电视";
+                Text = "摸鱼台 · 网络电视";
                 await _web.EnsureCoreWebView2Async();
                 // 层级翻转：WebView2 透明，露出下方 mpv 面板（配合网页 html.native 透明层）
                 _web.DefaultBackgroundColor = Color.FromArgb(0, 0, 0, 0);

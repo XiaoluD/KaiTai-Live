@@ -7,8 +7,8 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>KaiTai</AssemblyName>
-    <AssemblyTitle>开台直播</AssemblyTitle>
-    <Product>开台直播 · 网络电视</Product>
+    <AssemblyTitle>摸鱼台</AssemblyTitle>
+    <Product>摸鱼台 · 网络电视</Product>
     <Version>1.0.11</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <SelfContained>true</SelfContained>

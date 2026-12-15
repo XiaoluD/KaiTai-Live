@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! 开台直播 · Tauri 2 外壳。
+//! 摸鱼台 · Tauri 2 外壳。
 //!
 //! 启动顺序是有讲究的，别随手调换：
 //!
@@ -255,7 +255,7 @@ fn main() {
                 "main",
                 tauri::WebviewUrl::External(url.parse()?),
             )
-            .title("开台直播")
+            .title("摸鱼台")
             // 默认窗口 1440×900（2026-12-15 实测后从 1280×840 改上来）。
             //
             // 这个值**只在首次启动生效** —— 下面 `setFrameAutosaveName("KaiTaiMainWindow")`

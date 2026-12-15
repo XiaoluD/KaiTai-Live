@@ -1,6 +1,6 @@
 {
-  "name": "开台直播 · 网络电视",
-  "short_name": "开台直播",
+  "name": "摸鱼台 · 网络电视",
+  "short_name": "摸鱼台",
   "description": "内置 libmpv 的 IPTV 直播：AI 节目管家、定时录制、预约播放",
   "lang": "zh-CN",
   "start_url": "./index.html?view=channels",

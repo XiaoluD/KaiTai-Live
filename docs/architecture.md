@@ -1,4 +1,4 @@
-# 开台直播 · 架构总览
+# 摸鱼台 · 架构总览
 
 > 本文档是 AI 与人改代码前的必读入口。改动涉及任何一层，请先读对应章节的"坑位清单"。
 
@@ -71,18 +71,18 @@ NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
 两道防线：
 
 - `node tools/test/menu-wiring.js`：静态比对 `main.swift` 的 action 与 `cmds.on` 登记（当前 34 ↔ 34 一一对应）
-- `IPTV_MENU_ACT=1 ./mac-app/build/开台直播.app/Contents/MacOS/KaiTai`：真的按菜单路径触发音量+/收藏/设置，判定标准是**网页状态真的变了**
+- `IPTV_MENU_ACT=1 ./mac-app/build/摸鱼台.app/Contents/MacOS/KaiTai`：真的按菜单路径触发音量+/收藏/设置，判定标准是**网页状态真的变了**
 - `IPTV_HOTKEY_TEST=1 …`：整张 ⌘ 表逐条投递 + Esc 三态（没在输入 / 正在输入 / 焦点被抢走），自动判通过数（见 validation-map §2.4b）
 
 ## 四、构建与发布
 
-- `./mac-app/build.sh`：产物 `mac-app/build/开台直播.app`。版本号取 git describe（**只有打了 tag 版本号才对**）
+- `./mac-app/build.sh`：产物 `mac-app/build/摸鱼台.app`。版本号取 git describe（**只有打了 tag 版本号才对**）
 - **⚠️ 本地验证必须显式传 `APP_VERSION=9.9.9 ./mac-app/build.sh`（2026-12-07 踩了两小时，12-08 又踩一次）。**
   不传就取 `git describe`（当前 `v1.6.9-14-g7909805`），低于线上 release；App 启动 15–20 秒后
   静默调 `appupdate check`，`settings.autoInstall` 默认开着 → **自动下载并把整个 .app 换回 release 旧快照**。
   解压会保留原 mtime，所以「目录时间停在旧日期」是这个坑的特征，不是构建失败。
   症状极像「前端改动不生效」，别误判成 cp 嵌套或缓存。**构建后必做**：
-  `diff -r web mac-app/build/开台直播.app/Contents/Resources/web`。详见 validation-map.md §3。
+  `diff -r web mac-app/build/摸鱼台.app/Contents/Resources/web`。详见 validation-map.md §3。
 - **严禁 `build.sh | grep` 管道吞退出码**——grep 匹配到 error 也返回 0，会把旧包装上。验收标准：`ls -la mac-app/build/` 核对 bundle mtime
 - 干净重建的第一步是 `rm -rf "$APP"`（整个包 100 个文件）。在挂「批量删除闸门」的环境里
   （一轮 ≥50 个文件即中止，如 WorkBuddy agent 的 `safe-delete-bulk-guard`）构建会**一开始就停住**。

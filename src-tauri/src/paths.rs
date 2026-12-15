@@ -4,7 +4,7 @@
 //!   * **root（只读站点）**：打包后在 `Contents/Resources/web`，改不了。
 //!   * **overlay（可写覆盖层）**：`~/Library/Application Support/KaiTai/playlists`，
 //!     静态服务对 `/playlists/*` 先查这里 —— 更新下来的列表才有地方落。
-//!   * **recording（录制产物）**：用户可改，默认落在 Movies/KaiTai。
+//!   * **recording（录制产物）**：用户可改，默认落在 Movies/摸鱼台（老用户沿用 Movies/KaiTai）。
 
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
@@ -25,7 +25,7 @@ pub fn playlists_dir(app: &AppHandle) -> PathBuf {
     d
 }
 
-/// 录制根目录，默认 `~/Movies/KaiTai`；`rec-dir` 可以把偏好写到 prefs 里。
+/// 录制根目录，默认 `~/Movies/摸鱼台`；`rec-dir` 可以把偏好写到 prefs 里。
 pub fn recording_root(app: &AppHandle) -> PathBuf {
     let custom = crate::prefs::get(app, "recRootDir")
         .and_then(|v| v.as_str().map(|s| s.to_string()))
@@ -38,9 +38,19 @@ pub fn recording_root(app: &AppHandle) -> PathBuf {
     dir
 }
 
+/// 默认录制根目录：2.0.0 改名「摸鱼台」后是 `~/Movies/摸鱼台`。
+///
+/// 改名兼容：老版本默认目录 `~/Movies/KaiTai` 已经存在、而新目录还没建时继续沿用旧目录 ——
+/// 否则升级后设置里显示的保存位置一变，用户会以为以前录的东西「没了」。
+/// 新装的机器（旧目录不存在）直接用新名字。
 pub fn default_recording_root() -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    home.join("Movies").join("KaiTai")
+    let new = home.join("Movies").join("摸鱼台");
+    let old = home.join("Movies").join("KaiTai");
+    if !new.exists() && old.exists() {
+        return old;
+    }
+    new
 }
 
 /// 站点根目录。开发态是仓库里的 `web/`，打包后是 `Contents/Resources/web`。

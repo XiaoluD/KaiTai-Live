@@ -77,8 +77,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>开台直播</string>
-  <key>CFBundleDisplayName</key><string>开台直播</string>
+  <key>CFBundleName</key><string>摸鱼台</string>
+  <key>CFBundleDisplayName</key><string>摸鱼台</string>
   <key>CFBundleIdentifier</key><string>top.wusi321.kaitai.dev</string>
   <key>CFBundleExecutable</key><string>kaitai</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -167,8 +167,8 @@ done
 PID=$(pgrep -f "MacOS/kaitai" | head -1)
 [ -n "${PID}" ] && ok "进程在跑（pid ${PID}）" || bad "进程没起来"
 
-WINDOWS=$(swift tools/smoke/winlist.swift 开台 2>/dev/null | grep -c "layer=0" || true)
-[ "${WINDOWS:-0}" -ge 1 ] && ok "窗口已在屏幕上（L0 层，$(swift tools/smoke/winlist.swift 开台 2>/dev/null | head -1 | sed 's/.*size=/size=/')）" \
+WINDOWS=$(swift tools/smoke/winlist.swift 摸鱼台 2>/dev/null | grep -c "layer=0" || true)
+[ "${WINDOWS:-0}" -ge 1 ] && ok "窗口已在屏幕上（L0 层，$(swift tools/smoke/winlist.swift 摸鱼台 2>/dev/null | head -1 | sed 's/.*size=/size=/')）" \
   || bad "屏幕上找不到窗口（沙箱里直接跑二进制就会这样）"
 
 # ---------- 3. 壳内自检（tick.log） ----------
@@ -209,10 +209,10 @@ if [ -n "$MENU" ]; then
   # 两次都是同一个病因：拿"一般 macOS 应用该有什么"代替读源码。
   # 所以这里不做"个数"断言，只钉**完整序列**：6 个名字按顺序都在，才通过。
   case "$MENU" in
-    *开台直播/播放/频道/显示/高级/关于*)
+    *摸鱼台/播放/频道/显示/高级/关于*)
       ok "菜单顶层与原版一致：${MENU#\[menu\] 顶层=}" ;;
     *)
-      bad "菜单顶层与原版不一致（应为 开台直播/播放/频道/显示/高级/关于，6 组）：$MENU" ;;
+      bad "菜单顶层与原版不一致（应为 摸鱼台/播放/频道/显示/高级/关于，6 组）：$MENU" ;;
   esac
 else
   bad "没有菜单自述行（menu::install 可能没跑）"

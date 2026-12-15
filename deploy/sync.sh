@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 开台 IPTV 网页部署到服务器（标准入口）
+# 摸鱼台 IPTV 网页部署到服务器（标准入口）
 #
 # 主机地址与站点网址从环境变量读取，不写进仓库：
 #   KAITAI_HOST=user@host KAITAI_SITE=https://example.com ./deploy/sync.sh

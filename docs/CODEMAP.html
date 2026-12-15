@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>开台直播 · 代码说明与二次开发指南</title>
+<title>摸鱼台 · 代码说明与二次开发指南</title>
 <style>
 :root{
   --bg:#f6f7f9; --surface:#fff; --surface2:#f0f2f5; --line:#d8dce3; --line2:#b9bfc9;
@@ -80,7 +80,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <div class="layout">
 <nav>
   <div class="navtitle">代码说明 · CODEMAP</div>
-  <div class="navsub">开台直播 KaiTai Live · 2026-12-08</div>
+  <div class="navsub">摸鱼台 MoYuTai · 2026-12-08</div>
   <a href="#s0">0 · 一页速览</a>
   <a href="#s1">1 · 系统架构</a>
   <a href="#s1-1" class="lv2">1.1 全景图</a>
@@ -106,7 +106,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 
 <main>
 <header class="hero">
-  <h1>开台直播 · 代码说明与二次开发指南</h1>
+  <h1>摸鱼台 · 代码说明与二次开发指南</h1>
   <p class="lead">一份「总图 + 导航 + 批注索引」：把架构、功能、代码职责和改代码时的边界串起来。细则仍以 <code>docs/architecture.md</code> / <code>ui-contract.md</code> / <code>validation-map.md</code> 为准，本文负责指路和解释「为什么」。</p>
   <div class="badges">
     <span class="badge hi">零构建 · 经典 script</span>
@@ -148,7 +148,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 
 <h3 id="s1-1">1.1 全景图</h3>
 <figure>
-<svg viewBox="0 0 1000 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="开台直播四层架构图">
+<svg viewBox="0 0 1000 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="摸鱼台四层架构图">
   <defs>
     <marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#8b95a5"/></marker>
   </defs>
@@ -550,8 +550,8 @@ node tools/test/menu-wiring.js               # main.swift action ↔ cmds.on，3
 
 # 本地构建（务必显式版本号，否则自更新回滚）
 APP_VERSION=9.9.9 ./mac-app/build.sh
-diff -r web "mac-app/build/开台直播.app/Contents/Resources/web"   # 必做
-open "mac-app/build/开台直播.app"
+diff -r web "mac-app/build/摸鱼台.app/Contents/Resources/web"   # 必做
+open "mac-app/build/摸鱼台.app"
 
 # 真浏览器冒烟（App 在 39107 时）
 bash tools/smoke/run-all.sh                  # health + buttons(5) + layer(16) + drawer(13) + perf

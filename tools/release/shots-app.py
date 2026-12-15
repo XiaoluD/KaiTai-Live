@@ -27,7 +27,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-APP = os.path.join(ROOT, "mac-app", "build", "开台直播.app", "Contents", "MacOS", "KaiTai")
+APP = os.path.join(ROOT, "mac-app", "build", "摸鱼台.app", "Contents", "MacOS", "KaiTai")
 OUT = os.path.join(ROOT, "docs", "shots")
 SWIFT = os.path.join(ROOT, "tools", "release", "winbounds.swift")
 

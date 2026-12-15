@@ -351,7 +351,7 @@ enum AppUpdate {
         rollback() {
           /bin/rm -rf "$CUR"
           if [ -d "$BAK" ]; then /bin/mv "$BAK" "$CUR"; fi
-          /usr/bin/osascript -e 'display notification "'"$1"'" with title "开台直播"' >/dev/null 2>&1
+          /usr/bin/osascript -e 'display notification "'"$1"'" with title "摸鱼台"' >/dev/null 2>&1
           /usr/bin/open "$CUR"
           exit 1
         }

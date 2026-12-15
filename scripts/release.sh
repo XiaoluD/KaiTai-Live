@@ -6,7 +6,8 @@
 # scripts/package-macos.sh（Tauri 2 外壳 + 内置 libmpv），产物一致。
 #
 # 两个硬约束（改之前先看 scripts/package-macos.sh 文件头）：
-#   1. 资产名固定 kaitai-full-arm64.zip —— App 自更新按 variant 拼这个名字；
+#   1. 主资产名固定 moyutai-full-arm64.zip —— App 自更新按 variant 拼这个名字；
+#      同目录还会产一份同内容的 kaitai-full-arm64.zip（旧名兼容，给旧客户端）；
 #   2. 版本号必须与 Info.plist / tag 一致（还要与 tauri.conf.json、Cargo.toml 一致，脚本会校）。
 #
 # 用法:

@@ -198,7 +198,7 @@ async function watchShare(kind) {
     if (kind === 'app') {
       const ok = await watchShareAppCapture();
       if (ok) return;
-      toast('电视画面无法直接捕获，请在弹出的选择器里选开台直播的窗口');
+      toast('电视画面无法直接捕获，请在弹出的选择器里选摸鱼台的窗口');
     }
     const stream = await navigator.mediaDevices.getDisplayMedia({
       video: { displaySurface: kind === 'desk' ? 'monitor' : 'window' },
@@ -285,7 +285,7 @@ function watchCopyInvite() {
   // 邀请链接带密钥：打开免输入直接进房；key 也是链接可撤销的抓手
   const key = WATCH._key || '';
   const url = 'https://watch.wusi321.top/?watch=' + WATCH.code + (key ? '&key=' + key : '');
-  navigator.clipboard.writeText('【开台直播·一起看】房间码：' + WATCH.code
+  navigator.clipboard.writeText('【摸鱼台·一起看】房间码：' + WATCH.code
     + '\n网页直达（点开即进）：' + url
     + '\n（或用 App「一起看」输房间码加入）');
   toast('邀请已复制');

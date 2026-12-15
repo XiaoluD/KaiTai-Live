@@ -379,7 +379,7 @@ pub fn bridge(
             if content.is_empty() {
                 return Err("missing content".into());
             }
-            match app.dialog().file().set_file_name("开台直播-配置.json").blocking_save_file() {
+            match app.dialog().file().set_file_name("摸鱼台-配置.json").blocking_save_file() {
                 Some(p) => {
                     let path = p.to_string();
                     std::fs::write(&path, content).map_err(|e| e.to_string())?;
@@ -788,7 +788,7 @@ fn watch_win_open(app: &AppHandle, raw: &str) -> Result<Value, String> {
         WATCH_LABEL,
         tauri::WebviewUrl::External(url),
     )
-    .title("开台 · 一起看")
+    .title("摸鱼台 · 一起看")
     .inner_size(1280.0, 800.0)
     .min_inner_size(960.0, 600.0);
 

@@ -21,7 +21,7 @@ const FIXTURE = path.join(ROOT, 'tools', 'test', 'fixtures', 'topbar-style.json'
 const appIdx = process.argv.indexOf('--app');
 const APP = appIdx >= 0
   ? process.argv[appIdx + 1]
-  : path.join(ROOT, 'mac-app', 'build', '开台直播.app');
+  : path.join(ROOT, 'mac-app', 'build', '摸鱼台.app');
 const BIN = path.join(APP, 'Contents', 'MacOS', 'KaiTai');
 
 // 只比「主题驱动」的属性。布局/排版属性跨引擎本来就不可比，留给同引擎的 topbar-style.js。
