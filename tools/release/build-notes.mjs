@@ -27,15 +27,25 @@ for (const f of files) {
   notes.push({ file: f, ...meta, body: m[2].trim() });
 }
 
-const mine = notes.filter((n) => n.since === version);
+// skip: true 的笔记不进用户更新日志（纯调研记录、已撤回的试制、内部流程改动）。
+// 例子：player-resize-perception-not-perf.md（查完没改代码）、
+// player-resize-overscan-lag-frame.md（试制后被呈现同步取代）。文件仍留档在 .changes/。
+const mine = notes.filter((n) => n.since === version && n.skip !== 'true');
 if (!mine.length) { console.error(`没有 since: ${version} 的笔记`); process.exit(1); }
 
 // 兜底是 `${TYPE_TITLE[type] || type}`：不在表里的 type 会原样当标题（2026-12-12 就出现过
 // `### refactor` 夹在中文标题中间）。所以新 type 要往这两张表里同时加，否则风格会破。
-const TYPE_TITLE = { feature: '✨ 新功能', fix: '🛠 修复', perf: '⚡ 性能', refactor: '♻️ 重构', docs: '📄 文档' };
-const order = { feature: 0, fix: 1, perf: 2, refactor: 3, docs: 4 };
+// 2026-12-15 补 `feat`（= feature 的缩写，tauri2-shell.md 用了）与 `change`（行为/界面调整，
+// v1.9.11/v1.9.12 那批起了这个 type 但一直没进表，v2.0.0 汇总时才暴露）。
+const TYPE_TITLE = { feature: '✨ 新功能', feat: '✨ 新功能', fix: '🛠 修复', perf: '⚡ 性能', change: '🔧 调整', refactor: '♻️ 重构', docs: '📄 文档' };
+const order = { feature: 0, feat: 0, fix: 1, perf: 2, change: 3, refactor: 3, docs: 4 };
+// 别名先归并再分组：`feat` 与 `feature` 都是「新功能」，不归并就出两个同名 ### 标题。
+const TYPE_ALIAS = { feat: 'feature' };
 const grouped = {};
-for (const n of mine) (grouped[n.type] ||= []).push(n);
+for (const n of mine) {
+  const t = TYPE_ALIAS[n.type] || n.type;
+  (grouped[t] ||= []).push(n);
+}
 
 let section = `## ${version}\n\n`;
 for (const type of Object.keys(grouped).sort((a, b) => (order[a] ?? 9) - (order[b] ?? 9))) {

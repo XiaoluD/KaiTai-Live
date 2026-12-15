@@ -1,7 +1,7 @@
 ---
 area: ui
 type: change
-since: v1.9.12
+since: v2.0.0
 ---
 
 默认窗口 1280×840 → 1440×900。

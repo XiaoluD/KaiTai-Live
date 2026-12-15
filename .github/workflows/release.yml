@@ -1,7 +1,14 @@
 name: release
 
-# 推 tag（v*）自动构建内嵌版 macOS zip 并发 GitHub Release。
+# 推 tag（v*）自动构建 macOS 发行包（Tauri 2 外壳 + 内置 libmpv 内核）并发 GitHub Release。
 # runner 是原生 arm64 macOS，Homebrew 安装 mpv 走正常流程（无本机沙箱问题）。
+#
+# 打包的全部步骤都在 scripts/package-macos.sh 里（构建 → 收拢 libmpv 与依赖链 → 拷 web 资源
+# → 签名 → 公证/装订 → 自检 → dist/kaitai-full-arm64.zip + .sha256）。本地 scripts/release.sh
+# 调的也是它 —— 两条路同一份代码，别在这里内联打包逻辑。
+#
+# v2.0.0 起对外发版的壳是 **Tauri 2**（src-tauri/）；Swift 壳（mac-app/build.sh）不再随
+# Release 分发，只留作历史参考。
 #
 # 签名与公证是**条件启用**的：配了 secrets 就走 Developer ID + notarytool，
 # 没配则保持 adhoc（与历史行为一致，本地构建完全不受影响）。需要的 secrets：
@@ -25,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 单测放在最前面：秒级跑完，不通过就别浪费后面几分钟装 mpv、编 Swift。
+      # 单测放在最前面：秒级跑完，不通过就别浪费后面几分钟装 mpv、编 Rust。
       # 覆盖纯函数（EPG 匹配/清单解析/存储/总线）与分层契约（domain 不许碰界面）。
       - uses: actions/setup-node@v4
         with:
@@ -34,11 +41,22 @@ jobs:
       - name: 单测（node --test）
         run: bash tools/test/run.sh
 
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
       - name: 安装 libmpv 与工具
         run: brew install mpv dylibbundler
 
       - name: 装配 libmpv 本地前缀（版本对齐）
         run: python3 mac-app/setup-mpv-local.py
+
+      # 与本地 scripts/package-macos.sh 缺省用同一个版本：CLI 升大版本可能改 bundle 结构，
+      # 发版链路上不要「今天构建和昨天不一样」。
+      - name: 安装 tauri CLI
+        run: npm i -g @tauri-apps/cli@2.13.1
 
       # 在 step 里判断而不是用 `if: secrets.X != ''`：secrets 不能直接用于条件表达式，
       # 而"没配证书"必须是**正常路径**（fork、本地验证、还没买证书时都要能出包）。
@@ -76,61 +94,31 @@ jobs:
           echo "---- 可用签名身份 ----"
           security find-identity -v -p codesigning
 
-      - name: 构建内嵌版
+      # 公证只接受 zip / dmg / pkg。装订（staple）会把票据写进 .app，
+      # 所以脚本里的顺序是**先**公证、**再**装订、**最后**才打分发用的 zip ——
+      # 顺序错了用户拿到的包里没有票据，离线时 Gatekeeper 仍会拦。
+      - name: 构建 + 收拢 libmpv + 签名 + 公证 + 打包
         env:
           SIGN_IDENTITY: ${{ steps.sign.outputs.identity }}
-        run: APP_VERSION="${GITHUB_REF_NAME#v}" ./mac-app/build.sh
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: bash scripts/package-macos.sh "${GITHUB_REF_NAME#v}"
 
-      # 公证只接受 zip / dmg / pkg。装订（staple）会把票据写进 .app，
-      # 所以必须**先**公证、**再**装订、**最后**重新打包分发用的 zip —— 顺序错了，
-      # 用户拿到的包里没有票据，离线时 Gatekeeper 仍会拦。
-      - name: 打公证用的 zip
-        if: steps.sign.outputs.enabled == 'true'
-        run: ditto -c -k --keepParent "mac-app/build/开台直播.app" "$RUNNER_TEMP/notarize.zip"
-
-      - name: 提交公证（阻塞等结果）
-        if: steps.sign.outputs.enabled == 'true'
-        run: |
-          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --wait \
-            --apple-id "${{ secrets.NOTARY_APPLE_ID }}" \
-            --team-id "${{ secrets.NOTARY_TEAM_ID }}" \
-            --password "${{ secrets.NOTARY_PASSWORD }}"
-
-      - name: 装订票据并复核
-        if: steps.sign.outputs.enabled == 'true'
+      # 出厂自检：资产与 tag 对不上、校验清单非法，客户端要么 404 要么 fail-closed 拒装。
+      # 放在发布前跑，避免「构建成功、Release 也发了、所有客户端更新全部拒绝」这种回滚最贵的故障。
+      - name: 出厂自检（资产 + 版本号与 tag 一致）
         run: |
           set -euo pipefail
-          APP="mac-app/build/开台直播.app"
-          xcrun stapler staple "$APP"
-          xcrun stapler validate "$APP"
-          # 这是用户双击时 Gatekeeper 的真实判据：通过才叫"零摩擦"
-          spctl -a -vvv --type execute "$APP"
-
-      # 资产名必须 ASCII：GitHub 上传中文资产名会丢失前缀（v1.0.2 实测踩坑）
-      - name: 打包 zip
-        run: |
-          mkdir -p dist
-          ditto -c -k --keepParent "mac-app/build/开台直播.app" "dist/kaitai-full-arm64.zip"
-
-      # 校验清单与资产一一对应（<资产名>.sha256），不产单一大清单：
-      # macOS 与 Windows 两个 workflow 会往同一个 Release 追加资产，
-      # 共用 SHA256SUMS 时后跑的会静默覆盖先跑的，客户端只会看到「校验对不上」。
-      - name: 生成校验清单
-        run: |
-          cd dist
-          for z in *.zip; do
-            shasum -a 256 "$z" | awk '{print $1}' > "$z.sha256"
-            echo "$z  $(cat "$z.sha256")"
-          done
-
-      # 出厂自检：签名完整性是客户端更新时的第二道闸门，坏在这就等于用户装了也起不来。
-      # 放在发布前跑，避免「构建成功、Release 也发了、所有客户端更新全部拒绝」这种回滚最贵的故障。
-      - name: 出厂自检（签名完整性 + 校验清单非空）
-        run: |
-          codesign --verify --deep --strict "mac-app/build/开台直播.app"
-          test -s dist/kaitai-full-arm64.zip.sha256
-          wc -c dist/kaitai-full-arm64.zip.sha256
-          echo "签名身份：$(codesign -dv --verbose=2 "mac-app/build/开台直播.app" 2>&1 | grep -E '^(Authority|TeamIdentifier|Signature)' | tr '\n' ' ')"
+          ls -lh dist
+          VER="${GITHUB_REF_NAME#v}"
+          PL="src-tauri/target/release/bundle/macos/开台直播.app/Contents/Info.plist"
+          GOT=$(plutil -extract CFBundleShortVersionString raw "$PL")
+          [ "$GOT" = "$VER" ] || { echo "::error::Info.plist 版本 $GOT 与 tag v$VER 不一致"; exit 1; }
+          WANT=$(cat dist/kaitai-full-arm64.zip.sha256)
+          HAVE=$(shasum -a 256 dist/kaitai-full-arm64.zip | awk '{print $1}')
+          [ "$WANT" = "$HAVE" ] || { echo "::error::.sha256 与 zip 不一致"; exit 1; }
+          echo "资产与 tag 一致：v$VER · $(wc -c < dist/kaitai-full-arm64.zip) B · sha256 ${HAVE:0:16}…"
 
       - name: 发布 Release
         uses: softprops/action-gh-release@v2

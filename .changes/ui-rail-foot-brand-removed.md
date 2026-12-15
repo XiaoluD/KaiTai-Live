@@ -1,7 +1,7 @@
 ---
 area: ui
 type: change
-since: v1.9.12
+since: v2.0.0
 ---
 
 侧边栏页脚最左的 32px 品牌小图标删掉了，「显示 N / M 个频道」读数直接贴左。

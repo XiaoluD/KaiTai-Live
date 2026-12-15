@@ -1,7 +1,7 @@
 ---
 area: playback
 type: perf
-since: v1.9.12
+since: v2.0.0
 ---
 
 连着换台不再越换越慢。

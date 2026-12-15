@@ -1,7 +1,7 @@
 ---
 area: ui
 type: fix
-since: v1.9.11
+since: v2.0.0
 ---
 
 「一起看」会议窗和主窗现在是一套材质了。

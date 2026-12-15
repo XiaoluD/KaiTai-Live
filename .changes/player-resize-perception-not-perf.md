@@ -1,7 +1,8 @@
 ---
 area: player
 type: docs
-since: v1.9.12
+since: v2.0.0
+skip: true
 ---
 
 「放大窗口时画面比界面快、缩小时看不出」查完了：**不是性能问题，没有改代码**。

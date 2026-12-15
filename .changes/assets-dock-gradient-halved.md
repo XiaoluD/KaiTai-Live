@@ -1,7 +1,7 @@
 ---
 area: assets
 type: change
-since: v1.9.12
+since: v2.0.0
 ---
 
 Dock 上的暗色图标顶部那道高光渐变减半（7% → 3.5% 白）。
