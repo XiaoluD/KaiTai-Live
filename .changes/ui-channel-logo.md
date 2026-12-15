@@ -1,7 +1,7 @@
 ---
 area: ui
 type: feature
-since: v1.9.11
+since: v2.0.0
 ---
 
 画面右上角显示当前频道台标，像电视一样一眼认出在看哪个台。

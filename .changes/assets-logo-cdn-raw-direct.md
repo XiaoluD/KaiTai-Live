@@ -1,7 +1,7 @@
 ---
 area: assets
 type: fix
-since: v1.9.12
+since: v2.0.0
 ---
 
 远程台标基地址换成 `raw.githubusercontent.com` 直连（原来那个「镜像」只发 301）。

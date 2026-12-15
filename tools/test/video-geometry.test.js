@@ -52,7 +52,11 @@ test('原生自己收 overscan，不依赖网页 resize 回补', () => {
   );
   assert.match(rust, /const RESIZE_SETTLE_MS/, '缺少缩放停止 debounce 常量');
   assert.match(rust, /resize_seq/, '缺少 resize 序号，拖动中的旧线程没法作废');
-  assert.match(rust, /ApplyMode::Settled, "缩放停止"/, '缩放停止后没有 pad=0 精确落地');
+  // 2026-12-15 `9efba14`（呈现同步）把 `ApplyMode { Settled, Interactive }` 撤了：落地只剩
+  // `apply_geometry_with` 一条路，拖动/静止的区分改由 `web_stretch::presentation_size()` 决定。
+  // 旧断言写的 `ApplyMode::Settled, "缩放停止"` 因此永远匹配不上（#108 自那时起一直红）。
+  // 不变量没变：缩放停止后仍要由原生 debounce 触发一次精确收尾 —— 按现在的写法断言。
+  assert.match(rust, /apply_geometry_with\(&shared, "缩放停止"\)/, '缩放停止后没有原生 debounce 收尾落地');
 });
 
 test('几何模块只有一个观察器、一个跨桥出口，消息带 epoch', () => {

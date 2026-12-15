@@ -1,7 +1,8 @@
 ---
 area: player
 type: change
-since: v1.9.12
+since: v2.0.0
+skip: true
 ---
 
 【试制】窗口缩放时让视频视图「也慢一帧」+ overscan 盖边：关掉视频视图的 autoresizingMask，

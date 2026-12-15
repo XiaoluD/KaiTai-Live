@@ -1,7 +1,7 @@
 ---
 area: playback
 type: fix
-since: v1.9.12
+since: v2.0.0
 ---
 
 画质增强三档（关/标准/锐化）现在切了真的看得出来。

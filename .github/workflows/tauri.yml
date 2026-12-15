@@ -64,8 +64,9 @@ jobs:
   # 这些都不该等到发版那一次才发现。
   #
   # 只出 `--bundles app`，不出 dmg：dmg 依赖 hdiutil + AppleScript 排布窗口，
-  # 在无头 runner 上时好时坏（常见卡在 osascript 等窗口）。zip 与 dmg 的分发不在
-  # 这条流水线里 —— 对外发版仍走 release.yml 的 Swift 壳。
+  # 在无头 runner 上时好时坏（常见卡在 osascript 等窗口）。这里只做「空包也能打成」的回归；
+  # 对外发版走 release.yml（scripts/package-macos.sh：同一个 tauri build，再收拢 libmpv、
+  # 拷 web 资源、签名、出 zip —— v2.0.0 起就是这个 Tauri 壳，不再走 Swift 壳）。
   bundle:
     name: bundle（真实打包 + 产物断言）
     runs-on: macos-14

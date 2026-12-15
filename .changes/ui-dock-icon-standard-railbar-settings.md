@@ -1,7 +1,7 @@
 ---
 area: ui
 type: fix
-since: v1.9.12
+since: v2.0.0
 ---
 
 Dock 图标对齐 macOS 标准大小 + 影院图标轨「设置」上移（2026-12-15 五改）。

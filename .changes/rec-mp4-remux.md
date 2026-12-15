@@ -1,7 +1,7 @@
 ---
 area: rec
 type: fix
-since: v1.9.12
+since: v2.0.0
 ---
 
 录制选 mp4 现在真的得到 mp4 了（此前一直落成 .ts）。

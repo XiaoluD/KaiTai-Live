@@ -1,7 +1,7 @@
 ---
 area: playback
 type: feature
-since: v1.9.11
+since: v2.0.0
 ---
 
 内嵌播放版也有画中画了：小窗浮在最前，可拖动、双击回主窗。

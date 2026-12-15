@@ -307,12 +307,24 @@ PORT=39198 bash tools/smoke/run-web.sh
 bash tools/smoke/tauri-shell.sh
 KAITAI_OPEN_TEST=1 bash tools/smoke/tauri-shell.sh   # 额外真开一次外部播放器
 
-# 打包
+# 打包：开发用的空包（不含 libmpv / 不带 web 资源，只给真机调试）
 cargo tauri build          # 或 npx @tauri-apps/cli build
+
+# 发版打包（v2.0.0 起；CI 的 release.yml 与本地 scripts/release.sh 都调它）
+bash scripts/package-macos.sh 2.0.0
 ```
 
-产物里 libmpv 的落位：`开台直播.app/Contents/Frameworks/libmpv.dylib`。
-`ffi::candidates()` 会自己找，也可以用 `KAITAI_MPV=<路径>` 指定。
+**发版包与开发包的区别**（`scripts/package-macos.sh` 补齐，缺一样用户就起不来）：
+
+| 包内位置 | 开发包（`tauri build`） | 发版包（`package-macos.sh`） |
+|---|---|---|
+| `Contents/Frameworks/libmpv.2.dylib` | 无（回落 `~/.kaitai/mpv` 前缀） | 有，+ 49 个依赖，全部 `@executable_path/../Frameworks/…` |
+| `Contents/Resources/web/` | 无（回落编译期仓库路径） | 有（静态服务 `static_server.rs` 按目录起 HTTP，必须带） |
+| `Contents/Resources/LICENSE-GPL-2.0.txt` / `THIRD-PARTY.txt` | 无 | 有（libmpv 是 GPL 构建） |
+| 签名 | 仅链接期 adhoc（`codesign --verify --deep --strict` 不过） | 逐库 + 整个 .app 签过，verify 通过 |
+
+`ffi::candidates()` 会自己找：`Contents/Frameworks/libmpv.dylib` → `libmpv.2.dylib`；
+也可以用 `KAITAI_MPV=<路径>` 指定。
 
 四层测试的分工与判据设计见 `kaitai-native-test-4-layers.html`（交付在工作区）。
 

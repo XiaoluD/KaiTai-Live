@@ -1,7 +1,7 @@
 ---
 area: player
 type: fix
-since: v1.9.12
+since: v2.0.0
 ---
 
 切台时窗口「镂空」透出桌面：在 contentView 里给视频视图垫一层不透明底板。

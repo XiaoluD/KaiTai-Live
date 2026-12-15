@@ -1,7 +1,7 @@
 ---
 area: ui
 type: feature
-since: v1.9.12
+since: v2.0.0
 ---
 
 切到深色主题时，Dock 里的应用图标会一起变成深色版；切回浅色再变回来。

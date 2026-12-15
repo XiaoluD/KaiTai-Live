@@ -1,7 +1,7 @@
 ---
 area: playback
 type: fix
-since: v1.9.12
+since: v2.0.0
 ---
 
 换台恢复到原版的速度，不再"看着在连、其实一直在等"。
