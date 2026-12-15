@@ -108,13 +108,14 @@ export function localLogoForName(name) {
   return ''
 }
 
-/* 央视原版整幅（640×320，2:1，带下部频道名）判据 —— 2026-12-15 三改「央视的图标太大」：
- * 侧栏列表 / 网格里这类台标按 46 或 56 高显示时被拉成 84×42 / ~97×48，比方形卫视大近一倍；
+/* 央视长条判据 —— 2026-12-15 三改「央视的图标太大」、四改「CGTN 的图标还是很大，你调整下」：
+ * 侧栏列表 / 网格里这类台标按基准高显示时被拉得过宽（CCTV 2:1 → 84×42 / ~97×48；
+ * CGTN 3.74:1 被 max-width 收成 84×22.5 仍是全列最宽），比方形卫视抢眼；
  * ChanLogo.vue 用它给 <img> 绑 `.wide`，theme.css 对 `.chan img.wide` 单独缩到
- * 列表 60×30 / 紧凑 44×22 / 网格 68×34，卫视尺寸不动。
- * 名单 = 随包白名单里名字以 CCTV 开头的那 22 张（CCTV1..17 + CCTV5+ / CCTV4K + 3 个剧场），
- * 正好都是 640×320；CGTN（3.74:1，被 max-width 收住只有 22 高）、CETV1 / 国学频道（1.67:1）
- * 不在此列。tv/ 与 ink/ 两个目录都认（浅色走 ink 地址）。 */
+ * 列表盒 60×30 / 紧凑 44×22 / 网格盒 68×34，其余台标走 `.chan img` 的基准（四改后 40/30/48）。
+ * 名单 = 随包白名单里名字以 CCTV 开头的那 22 张（CCTV1..17 + CCTV5+ / CCTV4K + 3 个剧场，
+ * 正好都是 640×320）+ **CGTN**（512×137）共 23 张；CETV1 / 国学频道（1.67:1）不在此列。
+ * tv/ 与 ink/ 两个目录都认（浅色走 ink 地址）。 */
 export function isWideMark(url) {
   const s = String(url || '')
   const m = /\/logo\/(?:tv|ink)\/([^/]+)\.png$/i.exec(s)
@@ -125,7 +126,8 @@ export function isWideMark(url) {
     const t = tvName(s)
     base = t && t.base
   }
-  return !!base && BUNDLED.has(base) && base.startsWith('CCTV')
+  if (!base || !BUNDLED.has(base)) return false
+  return base.startsWith('CCTV') || base === 'CGTN'
 }
 
 /* 地址（远程或已本地化）→ 本地墨色版地址；不是这批台就返回空串。 */
