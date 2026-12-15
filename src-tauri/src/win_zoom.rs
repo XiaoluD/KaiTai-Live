@@ -209,30 +209,42 @@ fn start(app: &AppHandle) {
         ),
     );
 
+    // 帧数向上取整到 16ms 的整数倍：300 / 16 = 18.75 → 19 步（304ms）。
+    // 最后一步不走插值、直接吃 target（见循环里的 `if last`），避免浮点/取整留 0.1pt 尾巴。
     let app2 = app.clone();
     let ns_addr = ns as usize;
     let steps = (ANIM_MS / STEP_MS).round().max(1.0) as usize;
     std::thread::spawn(move || {
         let t0 = Instant::now();
         for i in 1..=steps {
-            // 绝对时刻表：不累积 sleep 的调度误差
+            // 绝对时刻表（i * STEP_MS 而非 sleep(STEP_MS) 累加）：不让每次
+            // run_on_main_thread 的调度抖动滚雪球，整段节奏才稳在 60fps。
             let due = Duration::from_millis((i as f64 * STEP_MS) as u64);
             let now = t0.elapsed();
             if due > now {
                 std::thread::sleep(due - now);
             }
-            // smoothstep：两端慢、中间快 —— 与实测系统 zoom 曲线同一族（ease-in-out）
+            // smoothstep：两端慢、中间快 —— 与实测系统 zoom 曲线同一族（ease-in-out）。
+            // 曲线取「位置比例」，宽高与原点同一条 e 走（线性插值），所以缩放过程中
+            // 窗口中心也是平滑移动的，不会出现先改尺寸再挪位置的两段感。
             let t = ((i as f64 * STEP_MS) / ANIM_MS).clamp(0.0, 1.0);
             let e = t * t * (3.0 - 2.0 * t);
             let r = Rect::lerp(cur, target, e);
             let last = i == steps;
+            // 改 frame 必须在主线程（AppKit）；后台线程只负责按节拍投递。
+            // 每步投递都是一次独立的小 resize → main.rs 的 Resized → 呈现同步。
             let a = app2.clone();
-            let _ = a.run_on_main_thread(move || {
+            let dispatched = a.run_on_main_thread(move || {
                 set_frame(ns_addr as *mut c_void, if last { target } else { r });
                 if last {
+                    // 动画收摊才放锁：期间再双击会被 start() 开头的 swap 忽略
                     ANIMATING.store(false, Ordering::SeqCst);
                 }
             });
+            // 最后一步投递失败（窗口已在销毁等）：别把 ANIMATING 永远锁死
+            if last && dispatched.is_err() {
+                ANIMATING.store(false, Ordering::SeqCst);
+            }
         }
     });
 }
