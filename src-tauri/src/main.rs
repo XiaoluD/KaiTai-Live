@@ -36,14 +36,6 @@ use tauri::Manager;
 /// 所以需要一份进程内的记忆（见那段注释：拖窗口边框会连续触发 Resized）。
 static FS_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// 拖动窗口期间视频视图的 overscan（单位：点，≈ CSS px）。
-///
-/// 视频视图关掉了 autoresizingMask，窗口 resize 的落地要排队到下一轮（故意慢一帧，
-/// 与 WebKit 远程图层同拍）。那一帧里视频旧的 frame 比新窗口小一圈，新露出来的
-/// 右边/上边靠这圈外扩盖住。16 是「一帧内拖得再快也追得上」的余量：按 1000pt/s
-/// 的拖动速度，一帧只走 16.7pt。
-const RESIZE_OVERSCAN: f64 = 16.0;
-
 fn main() {
     let mut builder = tauri::Builder::default();
 
@@ -136,7 +128,9 @@ fn main() {
                     let guard = st.player.lock();
                     if let Ok(g) = guard {
                         if let Some(p) = g.as_ref() {
-                            p.apply_rect_resizing("窗口缩放", RESIZE_OVERSCAN);
+                            // 【2026-12-15 模块化】不再传 pad 常量：overscan 归
+                            // mpv 几何模块自己管，这里只报告"窗口在缩放"这个事实。
+                            p.on_window_resized();
                         }
                     }
                 } else if window.label() == "pip" {

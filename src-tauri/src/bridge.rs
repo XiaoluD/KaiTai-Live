@@ -487,14 +487,20 @@ fn handle_mpv(app: &AppHandle, state: &State<'_, AppState>, msg: &Value) -> Resu
         // 为什么不由网页自己推断：GPU 上下文可能建不起来而静默回退软件渲染，
         // 「有内嵌内核 = 有 GPU」这条推断会错，错的方向还是「画质档看着生效其实没生效」。
         "render" => Ok(json!({ "ok": true, "gpu": player.is_gpu() })),
-        "rect" => {
-            // 2026-12-14 晚改：原来是绝对 x/y/w/h，现在是**四边内缩量**。
-            // 动因与换算见 `mpv/view.rs::apply_insets` 的长注释：内缩量在窗口
-            // 缩放时是不变量，拖窗口边框期间网页一条消息都不用发。
+        // 【2026-12-15 模块化】geometry = 单一契约入口（带 epoch 版本号）。
+        // 与旧 rect 的区别：epoch 让原生能丢弃乱序迟到的布局消息；且语义明确为
+        // 「布局形状变化时发布」，拖窗口缩放不再走这里（原生 Resized 自己跟手）。
+        "geometry" | "rect" => {
             let (l, t, r, b) = (f(msg, "l"), f(msg, "t"), f(msg, "r"), f(msg, "b"));
             // 网页视口尺寸，仅作兜底（真正落地的尺寸永远由原生现量宿主 bounds）
             let (vw, vh) = (f(msg, "vw"), f(msg, "vh"));
-            player.set_rect(l, t, r, b, vw, vh);
+            if msg.get("epoch").is_some() {
+                let epoch = f(msg, "epoch") as u64;
+                player.publish(l, t, r, b, vw, vh, epoch);
+            } else {
+                // 旧网页没发 epoch：兼容路径，当作新契约发布。
+                player.set_rect(l, t, r, b, vw, vh);
+            }
             Ok(json!({ "ok": true }))
         }
         "pause" => {

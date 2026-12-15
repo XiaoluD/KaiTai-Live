@@ -418,8 +418,16 @@ pub fn lower_traffic_lights(_ns_window: *mut c_void, _dy: f64) -> String {
 
 
 pub struct MpvView {
+    /// 视频视图（mpv 帧上屏的地方）。
     #[cfg(target_os = "macos")]
     raw: *mut c_void,
+    /// 不透明底板（切台镂空兜底，防止透出桌面）。
+    ///
+    /// 【2026-12-15 模块化】以前它是 attach 里的局部变量、靠 autoresizingMask 跟手，
+    /// 视频却关了 mask 走 apply——两层跟随策略不一致，这就是"黑块先放大"的根源。
+    /// 现在由 MpvView 持有，和视频一起由 `apply_geometry` 在同一次提交里落地。
+    #[cfg(target_os = "macos")]
+    plate: *mut c_void,
     #[cfg(not(target_os = "macos"))]
     _priv: (),
 }
@@ -560,12 +568,15 @@ impl MpvView {
                     msg_obj(pl, "setBackgroundColor:", dark);
                     CGColorRelease(dark);
                 }
-                // 和视频视图同一套：左右上下边距固定，中间宽高吸收
-                msg_void_usize(plate, "setAutoresizingMask:", 2 | 16);
+                // 【2026-12-15 模块化】底板不再靠 autoresizingMask 跟手。
+                // 以前底板 mask=2|16（AppKit 当帧排位）而视频 mask=0（走 apply），
+                // 放大窗口时底板先到、视频慢一帧 → 用户看到黑块先长大。
+                // 现在两层 mask 都关，统一由 apply_geometry 落地（同帧、同参数）。
+                msg_void_usize(plate, "setAutoresizingMask:", 0);
                 msg_insert(host, "addSubview:positioned:relativeTo:", plate, -1, view);
             }
 
-            Some(MpvView { raw: view })
+            Some(MpvView { raw: view, plate })
         }
     }
 
@@ -632,7 +643,17 @@ impl MpvView {
     /// 为什么只扩右和上：AppKit 未翻转坐标系里视图锚在原点上，窗口变大时
     /// 旧 frame 缺的是右边一条与上边一条（左/下两条不动）。外扩只在拖动期间
     /// 生效，静止时 pad=0，画面构图与之前逐像素一致。
-    pub fn apply_insets(
+    /// 【2026-12-15 模块化 · 单一契约的原生落地】
+    ///
+    /// 一次算出**底板与视频两层**的 frame，包在同一个 CATransaction 里提交 —— 这是
+    /// "两层同帧"的关键：底板铺满整个宿主（防止任何时刻透出桌面），视频按四边内缩量
+    /// 落在内容区。以前底板靠 autoresizingMask、视频靠 apply，两套机制各走各的，
+    /// 放大窗口就出现"黑块先长大、画面后到"。现在只有这一个出口。
+    ///
+    /// `pad` = 拖动窗口期间的 overscan（右/上外扩），`settled` 模式传 0。
+    /// 返回是否真的动了 frame（供日志判断）。
+    #[cfg(target_os = "macos")]
+    pub fn apply_geometry(
         &self,
         l: f64,
         t: f64,
@@ -645,13 +666,10 @@ impl MpvView {
         use sys::*;
         unsafe {
             let host = msg_0(self.raw, "superview");
-            // 宿主尺寸与坐标系方向：两项都现量（isFlipped 为真是自上而下）
             let (host_w, host_h, flipped) = if !host.is_null() {
                 let bd = msg_rect_get(host, "bounds");
                 (bd.size.width, bd.size.height, msg_bool_get(host, "isFlipped"))
             } else {
-                // 还没插进视图树。退回到调用方给的估计值；给不出就先别动，
-                // 免得把视图摆到一个更离谱的位置上（等下一次 rect 再来）。
                 (fallback_host_w, fallback_host_h, false)
             };
             if host_w <= 0.0 || host_h <= 0.0 {
@@ -664,13 +682,37 @@ impl MpvView {
             }
             let w = w0 + pad;
             let h = h0 + pad;
-            // 向上长：未翻转坐标系 y 不动、高度加 pad 即顶边抬 pad；翻转向下坐标
-            // 要把 y 减 pad。横向同理只抬右边（x 不动、宽加 pad）。
             let mut y = flip_y(host_h, t, h0, flipped);
             if flipped {
                 y -= pad;
             }
-            self.set_frame_pts(l, y, w, h)
+
+            // 一个事务包住两层：AppKit 在同一个 render 树更新里提交，不会一先一后。
+            let ct = class("CATransaction");
+            if !ct.is_null() {
+                msg_void(ct, "begin");
+                msg_void_bool(ct, "setDisableActions:", true);
+            }
+            // 底板：始终铺满宿主（0,0,host_w,host_h），与内缩量无关。
+            let plate_moved = if self.plate.is_null() {
+                false
+            } else {
+                let old = msg_rect_get(self.plate, "frame");
+                let moved = (old.size.width - host_w).abs() > 0.5
+                    || (old.size.height - host_h).abs() > 0.5
+                    || old.origin.x.abs() > 0.5
+                    || old.origin.y.abs() > 0.5;
+                if moved {
+                    msg_rect(self.plate, "setFrame:", CGRect::new(0.0, 0.0, host_w, host_h));
+                }
+                moved
+            };
+            // 视频：按内缩量 + pad，走原有去重（0.5pt 阈值）。
+            let video_moved = self.set_frame_pts_inner(l, y, w, h);
+            if !ct.is_null() {
+                msg_void(ct, "commit");
+            }
+            plate_moved || video_moved
         }
     }
 
@@ -699,11 +741,31 @@ impl MpvView {
     /// 已经是 AppKit 坐标的绝对 frame：比对 + 落地。
     ///
     /// 阈值从 1.0 降到 0.5（2026-12-14 晚）：原来丢掉亚像素变化，是为了压日志噪声
-    /// （`>1.0` 判 moved，一动就落一行）。现在去重判据在 **JS 侧**（`mpvLastRect`，
-    /// 按整数内缩量比对），这里的日志量早就不是问题了，再丢亚像素只会让描边在
-    /// 连续缩放里抖一下。
+    /// （`>1.0` 判 moved，一动就落一行）。现在去重判据在 **JS 侧**
+    /// （`10a-video-geometry.js` 按整数内缩量比对，跨桥消息带 epoch），这里的日志量
+    /// 早就不是问题了，再丢亚像素只会让描边在连续缩放里抖一下。
     #[cfg(target_os = "macos")]
     fn set_frame_pts(&self, x: f64, fy: f64, w: f64, h: f64) -> bool {
+        // 单独落地（fit_host / reattach 用）：自己开一个事务关隐式动画。
+        use sys::*;
+        unsafe {
+            let ct = class("CATransaction");
+            if !ct.is_null() {
+                msg_void(ct, "begin");
+                msg_void_bool(ct, "setDisableActions:", true);
+            }
+            let moved = self.set_frame_pts_inner(x, fy, w, h);
+            if !ct.is_null() {
+                msg_void(ct, "commit");
+            }
+            moved
+        }
+    }
+
+    /// 只做「比对 + setFrame:」，**不**开 CATransaction。
+    /// 供 apply_geometry 在它自己那个事务里调用（两层共用一个事务）。
+    #[cfg(target_os = "macos")]
+    fn set_frame_pts_inner(&self, x: f64, fy: f64, w: f64, h: f64) -> bool {
         use sys::*;
         unsafe {
             let old = msg_rect_get(self.raw, "frame");
@@ -711,40 +773,11 @@ impl MpvView {
                 || (old.origin.y - fy).abs() > 0.5
                 || (old.size.width - w).abs() > 0.5
                 || (old.size.height - h).abs() > 0.5;
-            if !moved {
-                return false;
+            if moved {
+                msg_rect(self.raw, "setFrame:", CGRect::new(x, fy, w, h));
             }
-            // 关掉隐式动画（CATransaction 是 QuartzCore 的类方法）。
-            // 视图是 layer-backed 的，`setFrame:` 走的是 layer 的 bounds/position ——
-            // 从「事件回调之外」的上下文改它，CA 可能按默认 0.25s 隐式动画过渡。
-            // 那正好是「画面慢半拍、又滑又飘」的观感，和窗口本身硬切完全不搭。
-            // 取不到 CATransaction（QuartzCore 没加载）就跳过，不影响正确性。
-            let ct = class("CATransaction");
-            if !ct.is_null() {
-                msg_void(ct, "begin");
-                msg_void_bool(ct, "setDisableActions:", true);
-            }
-            msg_rect(self.raw, "setFrame:", CGRect::new(x, fy, w, h));
-            if !ct.is_null() {
-                msg_void(ct, "commit");
-            }
-            true
+            moved
         }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[allow(clippy::too_many_arguments)]
-    pub fn apply_insets(
-        &self,
-        _l: f64,
-        _t: f64,
-        _right: f64,
-        _b: f64,
-        _fallback_host_w: f64,
-        _fallback_host_h: f64,
-        _pad: f64,
-    ) -> bool {
-        false
     }
 
     #[cfg(target_os = "macos")]
