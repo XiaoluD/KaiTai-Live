@@ -262,12 +262,13 @@ data-skin  = default | graphite | paper  ← 配色（中性灰 / 冷灰 / 米�
   （`.foot-btns #watchBtn`）、`watchLeftOfSettings`、`footOrder === 'aiBtn,watchBtn,settingsBtn'`。
   页脚这一排**不能加 `v-once`**：bundle 排在 `js/` 之前，首帧 `icon()` 还不存在，
   `v-once` 会把空字符串固化，按钮变成点得到的空方块（不报错）。
-- ⚠️ **页脚装不下会顶掉频道列表的高度**：236 宽的窄侧栏里 `.foot-row` 一行要
-  26(logo)+8+128(读数)+8+66(两键) = 236，可用只有 211（236 − 24 内衬 − 1 边框）。
+- ⚠️ **页脚装不下会顶掉频道列表的高度**：`.foot-row` 一行是「读数 + 工具键」，
   折行会把 `.foot-row` 从 32 撑到 39，整条 `.chans` 跟着矮 7px（`responsive` 的
   `.chans` 锚点就是这么红的）。所以 `.count` 写死 `white-space:nowrap`（宁可截断，
-  截断不改别的面的几何；截断只会切尾巴「个频道」，两个数字在前面），
-  并在 `≤960` 把品牌 logo 让出去。
+  截断不改别的面的几何；截断只会切尾巴「个频道」，两个数字在前面）。
+  **2026-12-15 起最左那颗品牌图标 `.brand-logo` 已删**（用户：「侧边栏最左端最靠左那个
+  图标删掉吧，文字内容往左移」）：`#count` 是 `.foot-row` 第一个子元素、直接贴左，
+  236 宽窄侧栏比原先多出 40px，不再需要 `≤960` 隐藏谁的规则。
 - **`.count` 的内衬是 2px，不是 6px**（2026-12-12 十三改实测，十四改保留）：页脚三颗键时
   默认 300 宽在 **App 里**多一颗可见的 AI 键（网页端 `aiBtn` 是 hidden），页脚盒只剩
   `275 − 26 − 100 − 16 = 133`，而「显示 40 / 623 个频道」量出来 123.26 —— 内衬 6 时内容盒
@@ -522,7 +523,7 @@ body.rail-collapsed .rail { display:none }
 | `.rail-title-sub` | 「频道」文字 + `#updSourcesBtn` + `#updStatus` | 更新键 24×24，紧跟在文字后面 |
 | `.rail-search-row` | `.rail-search`（`#q`）+ `#aiBtn` | 搜索框 + **右侧的 AI 节目管家**（十四改从页脚搬来） |
 | `.cat-bar`（分类区） | 收藏 / 最近观看 + 分类下拉 + 视图切换 + `.qbtn[data-guide]` | 节目指南的入口之一（十三改从顶栏搬来） |
-| `.foot-row` | 品牌 logo + `#count` 读数 + `.foot-btns` | 页脚第一行 |
+| `.foot-row` | `#count` 读数 + `.foot-btns`（2026-12-15 删了最左的 `.brand-logo` 品牌图标） | 页脚第一行 |
 | `.foot-btns` | `#watchBtn` + `#settingsBtn` | 两颗 **36×36** 应用级工具键，贴右下角 |
 
 - **页脚只剩两颗：`watchBtn,settingsBtn`**（十四改把 AI 键搬去了搜索框右边）：

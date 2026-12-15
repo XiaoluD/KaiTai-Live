@@ -37,6 +37,11 @@ const settings = Object.assign(
     chanView: 'list',
     // 侧栏宽度与收起（2026-12-12 四改）：桌面侧栏到顶后可以横向拉、可以整个收起来。
     // railWidth 只记「用户拖到多宽」，实际落地走 14-shell-mobile 的 applyRailState()。
+    // appIcon：应用（Dock）图标组（2026-12-15 自选，设置→外观）：'g0'|'g1'|'g2'|'g3'。
+    // 每组都有浅/深两张，跟着明暗走（见 17-settings-ui.js 的 pushDockTheme → dock.rs 的 SETS）。
+    // 默认 'g1' 满屏大鱼：浅色 20 浅水气泡 + 左上柔光 / 深色 03 松石墨绿 + 左上柔光（用户指定）。
+    // 只是 macOS Dock 的运行期图标；.icns/.ico 仍是打包期单张。
+    appIcon: 'g1',
     railWidth: 300, railCollapsed: false },
   store.json(SET_KEY, {})
 );
@@ -61,6 +66,11 @@ if (SKINS.indexOf(settings.skin) < 0) settings.skin = 'default';
    CSS 那 250 行已整体挪进 patches/glass.removed.css，要恢复照文件头的说明贴回。 */
 const LAYOUTS = ['classic', 'cinema'];
 if (LAYOUTS.indexOf(settings.layout) < 0) settings.layout = 'classic';
+
+/* 应用图标组（2026-12-15）：顺序 = dock.rs 的 SETS 下标（g0..g3），不要重排 ——
+ * 改了顺序等于把用户的旧选择换成另一张图。非法值（旧配置没有这个键 / 手改）落回默认 g1。 */
+const APP_ICONS = ['g0', 'g1', 'g2', 'g3'];
+if (APP_ICONS.indexOf(settings.appIcon) < 0) settings.appIcon = 'g1';
 
 const HQ_LEVELS = ['off', 'std', 'sharp'];
 

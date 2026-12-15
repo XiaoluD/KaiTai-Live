@@ -30,20 +30,23 @@
   · 陕西：白字与图形白边粘成一个连通域；北京卫视：红底块 + 白字整块一个连通域
     → 按列切（RECT 表）。
   · 广西卫视：台名文字带彩色（彩色筛选失效）→ 只保留最大连通域（图形）。
-  · CCTV 系列（CCTV1..17 / CCTV4K / CCTV5+）：截掉下半行频道名（「综合」「中文国际」
-    「体育」… 从 y≈190 起），保留上方 CCTV n 标识。
-  · CGTN / CETV1：单行标识，整幅收 bbox。
+  · 卫视：按连通域筛选（见上）；吉林/山西/陕西/北京/广西走专用规则（见 RECT / KEEP_LARGEST）。
+  · 央视频（CCTV1..17 / CCTV4K / CCTV5+ / CGTN / CETV1）+ 2026-12-15 补齐的 3 个剧场台与
+    国学频道：**保持官方原版整幅** —— 不裁切、不缩放，带下部频道名标识（用户 2026-12-15 二改：
+    「cctv图标…你做了裁剪，图标没有下标识。保持原版即可」）。上一版对 CCTV 做过 y<185 行切
+    去「综合/体育」那行字，结果把标识也切没了，已撤销。
 
 ## 画布
 
   · 卫视：图形 bbox 等比缩到最长边 224 → 居中放进 256×256 透明画布（四周留白 16）。
-  · 央视：bbox 等比缩到宽 480，高度随比例（CCTV ≈124、CGTN ≈128、CETV1 ≈102）。
-    长宽比是台标本身的（CCTV ≈3.9:1），CSS 里 contain 约束，不要在这里改比例。
+  · 央视频 / 3 剧场 / 国学频道：**原图尺寸原样**（640×320 / 512×137 / 300×180），不缩不放。
+    CSS 里 `.chan img` 用 contain + height 约束，比例由台标自己决定，不要在这里改比例。
 
 用法：python3 tools/make-mark-logos.py [--check]
   --check 只打印每台保留/丢弃了哪些连通域，不写文件（改规则后复核用）
 """
 import os
+import shutil
 import sys
 from collections import deque
 
@@ -67,13 +70,13 @@ RECT = {
 # 只留最大连通域（文字带彩色，彩色筛选无效）
 KEEP_LARGEST = {'广西卫视'}
 
-# 只有央视图标有「下一行频道名」：y≥185 的白色小字全部不要
+# 官方原版整幅（不裁切、不缩放）：央视频 21 个 + 3 个剧场台 + 国学频道。
+# 判定按前缀/名单，与 ink.js 的 BUNDLED 是同一批（卫视走下面的图形规则）。
 CCTV_PREFIX = 'CCTV'
-CCTV_CUT_Y = 185
+ORIGINAL_EXTRA = {'CGTN', 'CETV1', '国学频道'}
 
 SQ_CANVAS = 256
 SQ_CONTENT = 224
-WIDE_W = 480
 
 
 def label(mask, colored):
@@ -170,9 +173,19 @@ def keep_mask_components(im, name, check=False):
     return out
 
 
+def is_original(name):
+    """官方原版整幅：央视频组（CCTV* / CGTN / CETV1）+ 国学频道。"""
+    return name.startswith(CCTV_PREFIX) or name in ORIGINAL_EXTRA
+
+
 def extract(im, name, check=False):
     """把名字对应的图形像素取出来（同尺寸 RGBA，未裁 bbox）。"""
     w, h = im.size
+    if is_original(name):
+        # 原版整幅：不做任何裁切（带下部频道名标识）
+        if check:
+            print('    [原版整幅]')
+        return im.copy()
     if name in RECT:
         x0, x1, y0, y1 = RECT[name]
         box = (x0 if x0 is not None else 0,
@@ -182,14 +195,6 @@ def extract(im, name, check=False):
         if check:
             print(f'    [rect] {box}')
         return im.crop(box)
-    if name.startswith(CCTV_PREFIX):
-        # 截掉下半行频道名
-        crop = im.crop((0, 0, w, min(h, CCTV_CUT_Y)))
-        if check:
-            print(f'    [cctv 行切 y<{CCTV_CUT_Y}]')
-        return crop
-    if name in ('CGTN', 'CETV1'):
-        return im.copy()
     return keep_mask_components(im, name, check)
 
 
@@ -210,14 +215,6 @@ def fit_square(im):
     canvas = Image.new('RGBA', (SQ_CANVAS, SQ_CANVAS), (0, 0, 0, 0))
     canvas.paste(r, ((SQ_CANVAS - nw) // 2, (SQ_CANVAS - nh) // 2))
     return canvas
-
-
-def fit_wide(im):
-    """央视图标：等比缩到宽 480，高度随比例。"""
-    w, h = im.size
-    nw = WIDE_W
-    nh = max(1, round(h * WIDE_W / w))
-    return im.resize((nw, nh), Image.Resampling.LANCZOS)
 
 
 # 保留中心白的台（2026-12-15 二改）：图形是彩色外圈 + 白内心，ink 不能把中心白转黑
@@ -303,10 +300,19 @@ def main():
         im = Image.open(os.path.join(SRC, name + '.png')).convert('RGBA')
         if check:
             print(f'== {name} {im.size}')
-        art = extract(im, name, check)
-        art = trim_alpha(art)
-        is_wide = name.startswith(CCTV_PREFIX) or name in ('CGTN', 'CETV1')
-        out = fit_wide(art) if is_wide else fit_square(art)
+        if is_original(name):
+            # 原版整幅：**原文件逐字节拷过去**（尺寸/构图/配色一律不动；CCTV 640×320、
+            # CGTN 512×137、CETV1 300×180、国学频道 300×180），只做浅色版：
+            # 白 → 墨、品牌色（红/橙…）保留。这样 tv/ 下的文件 md5 与 logo-src 官方原图一致。
+            ink = to_color_ink(im)
+            if check:
+                print(f'    [原版整幅] -> {im.size}')
+            else:
+                shutil.copyfile(os.path.join(SRC, name + '.png'), os.path.join(OUT_TV, name + '.png'))
+                ink.save(os.path.join(OUT_INK, name + '.png'), optimize=True)
+            continue
+        art = trim_alpha(extract(im, name, check))
+        out = fit_square(art)
         if name in WHITE_KEEP:
             ink = to_color_ink_keep(out, brand_of(out))
         else:

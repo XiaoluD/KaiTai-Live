@@ -152,16 +152,19 @@ pub fn bridge(
         // 但为它阻塞命令线程会拖慢主题切换。
         "theme" => {
             let dark = b(&msg, "dark");
+            // 应用图标组（2026-12-15 自选）：网页设置 appIcon（g0..g3）→ 0..3 随主题一起下发。
+            // 缺省/越界由 dock::apply 兜回默认组 g1（用户指定的 20 浅水气泡 / 03 松石墨绿）。
+            let pick = msg.get("pick").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
             #[cfg(target_os = "macos")]
             {
-                // 闭包只捕获 dark（bool 是 Copy，天然 'static），不需要把 app 带进去。
-                let _ = app.run_on_main_thread(move || crate::dock::apply(dark));
+                // 闭包只捕获 dark + pick（都 Copy，天然 'static），不需要把 app 带进去。
+                let _ = app.run_on_main_thread(move || crate::dock::apply(dark, pick));
             }
             #[cfg(not(target_os = "macos"))]
             {
-                let _ = dark;
+                let _ = (dark, pick);
             }
-            Ok(json!({ "ok": true, "dark": dark }))
+            Ok(json!({ "ok": true, "dark": dark, "pick": pick }))
         }
 
         // [~] 设置快照。Swift 存一份给菜单勾选；这里同样落内存 + 刷新菜单。

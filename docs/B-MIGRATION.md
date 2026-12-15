@@ -109,6 +109,8 @@ cd web-next && npm run build:lib
 
 另一个坑：`<img src="./icons/icon-192.png">` 会被 `@vitejs/plugin-vue` 的 transformAssetUrls
 当模块解析，lib 构建直接 `Module not found`。改成 `:src="brandIcon"` 绑运行期字符串。
+（2026-12-15 补：那颗页脚品牌图标已按用户要求删除，`brandIcon` 一并移除；这条坑仍是
+「Vue 模板里别写静态资源 src」的原始出处，设置面板的图标缩略图改成了 `data-icon` + JS 填 src。）
 
 ## P2 记录（侧栏，2026-12-09）
 
