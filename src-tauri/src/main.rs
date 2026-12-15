@@ -27,6 +27,9 @@ mod remux;
 mod relay;
 mod static_server;
 mod updater;
+// 窗口 live resize 的网页层呈现补偿（只在 macOS 有；见其头注释）
+#[cfg(target_os = "macos")]
+mod web_stretch;
 
 use bridge::AppState;
 use std::sync::Arc;
@@ -132,6 +135,18 @@ fn main() {
                             // mpv 几何模块自己管，这里只报告"窗口在缩放"这个事实。
                             p.on_window_resized();
                         }
+                    }
+                    // 网页层呈现补偿（2026-12-15）：拖边框时 WebKit 的已提交页面图层
+                    // 仍停在旧尺寸，新露出的边只能看到底下的视频/底板（用户报的
+                    // 「黑框先于界面变大」）。这里在同一主线程回调里把已提交页面层
+                    // 等比拉到窗口新尺寸，等 WebKit 新图层树提交到达后复位。
+                    // 几何契约（视频/底板）不归它管 —— 两件事正交，互不依赖。
+                    #[cfg(target_os = "macos")]
+                    if let Ok(ns) = window.ns_window() {
+                        crate::web_stretch::on_window_resized(
+                            window.app_handle(),
+                            ns as *mut std::ffi::c_void,
+                        );
                     }
                 } else if window.label() == "pip" {
                     let st = window.app_handle().state::<crate::bridge::AppState>();

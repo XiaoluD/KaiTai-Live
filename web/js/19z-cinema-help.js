@@ -21,11 +21,17 @@
 
 const KT_HELP_KEY = 'kt.cinema.helpSeen';   // 首启提示已读标记（"别再提示"写 'never'）
 
+/* ⚠️ 类名不能用 kbd-help：设置抽屉的 `.row-label.kbd-help`（theme.css）是
+ * `display:flex` 的行内键位提示 —— 同名会压过 UA 的 `dialog:not([open]){
+ * display:none }`，close() 之后弹窗仍挂在屏幕上（2026-12-15 用户反馈
+ * 「弹出框根本无法删除」的根因）。现在独立成 kt-help-dlg。 */
+const KT_HELP_CLASS = 'kt-help-dlg';
+
 function ktHelpBuildDialog() {
   if ($('kbdHelpDlg')) return $('kbdHelpDlg');
   const dlg = document.createElement('dialog');
   dlg.id = 'kbdHelpDlg';
-  dlg.className = 'kbd-help';
+  dlg.className = KT_HELP_CLASS;
   dlg.setAttribute('aria-label', '快捷键');
 
   const head = document.createElement('div');
@@ -33,7 +39,7 @@ function ktHelpBuildDialog() {
   const h = document.createElement('h2');
   h.textContent = '快捷键';
   const sub = document.createElement('span');
-  sub.textContent = 'Esc 关闭';
+  sub.textContent = '再按 ? 或 Esc 关闭';
   head.append(h, sub);
 
   const cols = document.createElement('div');
@@ -63,22 +69,41 @@ function ktHelpBuildDialog() {
   const close = document.createElement('button');
   close.type = 'button';
   close.textContent = '关闭';
-  close.addEventListener('click', () => dlg.close());
+  close.addEventListener('click', () => ktHelpClose());
   foot.append(tip, close);
 
   dlg.append(head, cols, foot);
-  // 点遮罩空白处关闭（dialog 本身：点到内容区外的 backdrop 时 e.target === dlg）
-  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
   document.body.append(dlg);
   return dlg;
 }
 
-function ktHelpOpen() {
-  const dlg = ktHelpBuildDialog();
-  if (dlg.open) { dlg.close(); return; }
-  if (typeof dlg.showModal === 'function') dlg.showModal();
-  else dlg.setAttribute('open', '');   // 老 WebKit 兜底
+/* 非模态浮层（2026-12-15 用户要求：出现在右下角 + 再次点 ? 可关闭）。
+ *
+ * 为什么从 showModal() 改成 show()：模态 dialog 会把文档其余部分置为 inert，
+ * 点击底栏那颗 ? 按钮的 click 根本到不了按钮上 —— 「再点一次关闭」在模态下
+ * 做不到。改成非模态 + fixed 定位（CSS 固定右下角、无 backdrop），
+ * 开着时整页仍然可点，? 按钮/键自然就是同一个 toggle。
+ * 关闭路径：? 键 / ? 按钮 / Esc / 点弹窗外面 / 「关闭」按钮。 */
+function ktHelpClose() {
+  const dlg = $('kbdHelpDlg');
+  if (!dlg) return;
+  if (typeof dlg.close === 'function' && dlg.open) dlg.close();
+  else dlg.removeAttribute('open');
+  const btn = $('kbdHelpBtn');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
 }
+
+function ktHelpToggle() {
+  const dlg = ktHelpBuildDialog();
+  if (dlg.open) { ktHelpClose(); return; }
+  if (typeof dlg.show === 'function') dlg.show();
+  else dlg.setAttribute('open', '');   // 老 WebKit 兜底
+  const btn = $('kbdHelpBtn');
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+}
+
+/* 旧名保留：其它脚本/自检若还在调 ktHelpOpen 不至于断，语义就是 toggle。 */
+function ktHelpOpen() { ktHelpToggle(); }
 
 /* ② 控件 tooltip：给已有按钮补 title 里的键名，并做一枚自绘提示（原生 title
  * 在 macOS 要等 ~1.5s，观感太慢）。键名映射与 KT_SHORTCUTS 一致，集中在这里。 */
@@ -193,19 +218,43 @@ function ktHelpBind() {
   btn.title = '快捷键（?）';
   btn.setAttribute('aria-label', '快捷键');
   btn.setAttribute('data-kt-key', '?');
+  btn.setAttribute('aria-expanded', 'false');
   btn.innerHTML = '<span class="qm">?</span>';
-  btn.addEventListener('click', (e) => { e.stopPropagation(); ktHelpOpen(); });
+  btn.addEventListener('click', (e) => { e.stopPropagation(); ktHelpToggle(); });
   if (bar) bar.append(btn);
 
+  /* 捕获阶段处理 ? 与 Esc：
+   *  - ? 在全页任意位置（含弹窗内）都是同一个开关：开着按一次关、关着按一次开；
+   *  - Esc 只在弹窗开着时截走，避免冒泡到 50-bindings 的 Esc 把全屏/抽屉一起关了；
+   *  - stopImmediatePropagation 是必须的：50-bindings 也挂在 document 的冒泡阶段，
+   *    只 preventDefault 拦不住它。只在真正处理了键时才拦。 */
   document.addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-    if (normKey(e) !== '?') return;
-    // 浮层开着时 ? 再按一次 = 关闭（与按钮 toggle 同义）
-    e.preventDefault();
-    ktHelpOpen();
-  });
+    const k = normKey(e);
+    const dlg = $('kbdHelpDlg');
+    if (k === '?') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      ktHelpToggle();
+    } else if (k === 'Escape' && dlg && dlg.open) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      ktHelpClose();
+    }
+  }, true);
+
+  /* 非模态浮层没有 backdrop，点外面自己关。排除 ? 按钮：它的 click 本身要 toggle，
+   * 若 pointerdown 先把框关了，click 又会把它开回来 —— 变成关不掉。 */
+  document.addEventListener('pointerdown', (e) => {
+    const dlg = $('kbdHelpDlg');
+    if (!dlg || !dlg.open) return;
+    const t = e.target;
+    if (dlg.contains(t)) return;
+    if (t && t.closest && t.closest('#kbdHelpBtn')) return;
+    ktHelpClose();
+  }, true);
 }
 
 /* 启动：绑按钮/快捷键、补 title、装 tooltip、装首启提示。

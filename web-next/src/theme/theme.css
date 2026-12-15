@@ -2514,15 +2514,33 @@ body.touch .btn:active { transform: scale(.96); }
 }
 .ov-keys-hint { margin-top: 10px; font-size: 11px; color: rgba(255,255,255,.45); }
 
-/* 方案①：底栏 ? 按钮 + 快捷键浮层（原生 dialog，自带 Esc / 遮罩 / 焦点圈禁） */
+/* 方案①：底栏 ? 按钮 + 快捷键浮层
+ *
+ * 2026-12-15 二改（用户反馈「弹出窗根本无法删除」「出现在右下角」）：
+ *   · 类名从 kbd-help 改为独立的 kt-help-dlg —— 设置抽屉里的 `.row-label.kbd-help`
+ *     是 display:flex 的行内键位提示，同名把 dialog 的 UA `display:none` 压掉了，
+ *     close() 之后还一直挂在屏幕上（就是「关不掉」的根因）；
+ *   · 从模态 showModal() 改成非模态 show()：模态会把文档其余部分置为 inert，
+ *     底栏那颗 ? 按不过去，「再点一次 ? 关闭」无从实现；非模态 + fixed 定位到
+ *     右下角（控制带上方，不遮 `?` 按钮本身），页面其余部分照常可点。 */
 .kbd-help-btn .qm { font-size: 15px; font-weight: 600; line-height: 1; }
-dialog.kbd-help {
+dialog.kt-help-dlg {
+  position: fixed;
+  inset: auto;
+  right: 16px;
+  bottom: calc(var(--ub-h, 48px) + 14px);
+  margin: 0;
+  z-index: 30;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 110px);
+  overflow: auto;
   border: 1px solid rgba(255,255,255,.16); border-radius: var(--radius-card);
   background: var(--color-surface); color: var(--color-ink);
-  padding: 20px 22px 16px; min-width: 340px; max-width: min(520px, 92vw);
+  padding: 18px 20px 14px;
   box-shadow: 0 30px 80px -20px rgba(0,0,0,.85);
 }
-dialog.kbd-help::backdrop { background: rgba(0,0,0,.5); }
+/* 同 .ctl[hidden] 的坑：上面的定位/样式不该让「没开」的 dialog 显示出来 */
+dialog.kt-help-dlg:not([open]) { display: none; }
 .kh-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
 .kh-head h2 { margin: 0; font-size: 18px; font-weight: 600; }
 .kh-head span { font-size: 11px; color: var(--color-ink-3); }
@@ -2545,19 +2563,27 @@ dialog.kbd-help::backdrop { background: rgba(0,0,0,.5); }
 .kt-tip kbd { margin-right: 6px; }
 .kt-tip[hidden] { display: none; }
 
-/* 方案③：首启一次性提示（影院布局内浮卡） */
-.kt-first { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%);
-  width: min(420px, 80%); padding: 13px 16px; z-index: 14;
+/* 方案③：首启一次性提示（影院布局内浮卡）
+ * 2026-12-15 二改（用户反馈「提醒框可以大一点，字也可以大一点，并在视频播放框内居中」）：
+ * 从「底部 76px 的窄条」改成在 #screen（视频播放框）正中央的卡片：
+ * 宽 600、标题 22（--text-title 档）、正文 15（--text-now 档）、键帽 13、按钮 14。
+ * 位置用 left/top 50% + translate(-50%,-50%)：卡片挂在 #screen 内，
+ * 所以「居中」就是相对视频播放框居中，与底栏/侧栏无关。 */
+.kt-first { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(600px, 84%); padding: 24px 28px 20px; z-index: 14; text-align: center;
   background: var(--color-surface); border: 1px solid rgba(255,255,255,.16);
   border-radius: var(--radius-card); box-shadow: 0 20px 50px -18px rgba(0,0,0,.85);
-  font-size: 12px; color: var(--color-ink-2); }
-.kt-first b { display: block; font-size: 13px; color: var(--color-ink); margin-bottom: 8px; }
-.kt-first-x { position: absolute; right: 10px; top: 9px; cursor: pointer; color: var(--color-ink-3); }
-.kt-first-x svg { width: 14px; height: 14px; display: block; }
-.kt-first-keys { display: flex; gap: 12px; flex-wrap: wrap; }
-.kt-first-keys > span { display: inline-flex; align-items: center; gap: 5px; }
-.kt-first-mini { display: flex; gap: 8px; margin-top: 10px; }
-.kt-first-mini button { font-size: 12px; padding: 5px 12px; border-radius: var(--radius-btn); cursor: pointer; }
+  font-size: 15px; color: var(--color-ink-2); }
+.kt-first b { display: block; font-size: 22px; color: var(--color-ink); margin-bottom: 14px; }
+.kt-first-x { position: absolute; right: 14px; top: 12px; cursor: pointer; color: var(--color-ink-3); }
+.kt-first-x svg { width: 18px; height: 18px; display: block; }
+.kt-first-keys { display: flex; gap: 14px 22px; flex-wrap: wrap; justify-content: center; }
+.kt-first-keys > span { display: inline-flex; align-items: center; gap: 7px; }
+/* 键帽比公共那档（11）大一档；必须写在上面 `.ov-keys kbd, … .kt-first-keys kbd`
+ * 的合并规则之后才压得住它的 font 简写（同特异性、后者胜）。 */
+.kt-first-keys kbd { font-size: 13px; padding: 4px 8px; }
+.kt-first-mini { display: flex; gap: 10px; margin-top: 18px; justify-content: center; }
+.kt-first-mini button { font-size: 14px; padding: 8px 18px; border-radius: var(--radius-btn); cursor: pointer; }
 .kt-first-mini .ok { border: 1px solid var(--color-brand); background: var(--color-brand); color: var(--color-ink-inv); }
 .kt-first-mini .ghost { border: 1px solid rgba(255,255,255,.16); background: transparent; color: var(--color-ink-2); }
 

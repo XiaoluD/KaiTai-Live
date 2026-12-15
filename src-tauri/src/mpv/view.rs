@@ -39,9 +39,47 @@ impl CGRect {
     }
 }
 
+/// 与 ObjC 通信的最小助手集。
+///
+/// `pub(crate)` 是给 `web_stretch`（窗口 live resize 的网页层呈现补偿）复用 ——
+/// 那边同样只需十来条消息，没必要再手写一份 objc_msgSend 封装。
 #[cfg(target_os = "macos")]
-mod sys {
+pub(crate) mod sys {
     use super::*;
+
+    /// `CATransform3D`（Core Animation 的 4×4 仿射矩阵，128 字节，列主序）。
+    /// 只用到缩放分量（m11/m22），其余保持单位阵。
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct CATransform3D {
+        pub m11: f64, pub m12: f64, pub m13: f64, pub m14: f64,
+        pub m21: f64, pub m22: f64, pub m23: f64, pub m24: f64,
+        pub m31: f64, pub m32: f64, pub m33: f64, pub m34: f64,
+        pub m41: f64, pub m42: f64, pub m43: f64, pub m44: f64,
+    }
+
+    impl CATransform3D {
+        pub fn identity() -> Self {
+            Self { m11: 1.0, m12: 0.0, m13: 0.0, m14: 0.0,
+                   m21: 0.0, m22: 1.0, m23: 0.0, m24: 0.0,
+                   m31: 0.0, m32: 0.0, m33: 1.0, m34: 0.0,
+                   m41: 0.0, m42: 0.0, m43: 0.0, m44: 1.0 }
+        }
+        pub fn scale(sx: f64, sy: f64) -> Self {
+            let mut t = Self::identity();
+            t.m11 = sx;
+            t.m22 = sy;
+            t
+        }
+    }
+
+    /// `-setTransform:`（CALayer）。参数 128 字节按值传 —— 与 CGRect（32 字节）
+    /// 同属「>16 字节走引用」的 ABI 类别，transmute 成 C 函数指针即可。
+    pub unsafe fn msg_transform(obj: *mut c_void, s: &str, t: CATransform3D) {
+        let f: extern "C" fn(*mut c_void, *mut c_void, CATransform3D) =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel(s), t)
+    }
 
     #[link(name = "objc")]
     extern "C" {
