@@ -982,7 +982,7 @@
    "id": "",
    "cls": "row-label",
    "hidden": false,
-   "text": "应用图标"
+   "text": "应用图标 · 浅色"
   },
   {
    "depth": 8,
@@ -990,12 +990,140 @@
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "Dock 图标按明暗换图；这里选风格（默认「满屏大鱼」：浅色 20 浅水气泡 / 深色 03 松石墨绿）"
+   "text": "浅色界面下 Dock 显示的图标（默认「满屏大鱼」：20 浅水气泡 + 左上柔光）"
   },
   {
    "depth": 7,
    "tag": "div",
-   "id": "setAppIcon",
+   "id": "setAppIconLight",
+   "cls": "seg icon-seg",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "经典"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "on",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "满屏大鱼"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "像素小丑鱼"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "06×13 夜空"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row-label",
+   "hidden": false,
+   "text": "应用图标 · 深色"
+  },
+  {
+   "depth": 8,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "深色界面下 Dock 显示的图标（默认「满屏大鱼」：03 松石墨绿 + 左上柔光）"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "setAppIconDark",
    "cls": "seg icon-seg",
    "hidden": false,
    "text": ""

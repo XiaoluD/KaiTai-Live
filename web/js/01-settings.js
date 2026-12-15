@@ -20,6 +20,9 @@
  * 真正应用（改主题、重设画质、回推原生菜单勾选）由 20-pwa-boot.js 订阅后做。
  * 总线是同步派发，所以调用方拿到的时序与原先「存完立即 applySettings」完全一致。 */
 const SET_KEY = STORE_KEYS.settings;
+// 原始存档单独留一份：旧键迁移（appIcon → appIconLight/appIconDark）要判断
+// 「用户到底存没存过新键」，而 settings 是 defaults 与存档合并后的结果，分不出来。
+const storedSettings = store.json(SET_KEY, {});
 const settings = Object.assign(
   { theme: 'light', density: 'normal', resume: true, hwdec: true, hq: 'off',
     hotkeys: true, autoCheck: true, autoInstall: true, favOnly: false,
@@ -37,13 +40,17 @@ const settings = Object.assign(
     chanView: 'list',
     // 侧栏宽度与收起（2026-12-12 四改）：桌面侧栏到顶后可以横向拉、可以整个收起来。
     // railWidth 只记「用户拖到多宽」，实际落地走 14-shell-mobile 的 applyRailState()。
-    // appIcon：应用（Dock）图标组（2026-12-15 自选，设置→外观）：'g0'|'g1'|'g2'|'g3'。
-    // 每组都有浅/深两张，跟着明暗走（见 17-settings-ui.js 的 pushDockTheme → dock.rs 的 SETS）。
-    // 默认 'g1' 满屏大鱼：浅色 20 浅水气泡 + 左上柔光 / 深色 03 松石墨绿 + 左上柔光（用户指定）。
-    // 只是 macOS Dock 的运行期图标；.icns/.ico 仍是打包期单张。
-    appIcon: 'g1',
+    // appIconLight / appIconDark：应用（Dock）图标组（2026-12-15 自选 → 同日三改拆分），
+    // 设置→外观：「g0」经典 |「g1」满屏大鱼 |「g2」像素小丑鱼 |「g3」06×13 夜空。
+    // 三改（用户：「应用图标的选择其实是可以同时设置的，没必要在浅色和深色之间去做切换」）：
+    // 原来只有一个 appIcon（浅/深共用一组、缩略图跟着主题换），现在拆成两个**独立**键，
+    // 面板里浅色 4 格 + 深色 4 格同屏展示、各选各的；下发见 17-settings-ui.js 的 pushDockTheme。
+    // 默认都是 'g1' 满屏大鱼：浅色 20 浅水气泡 + 左上柔光 / 深色 03 松石墨绿 + 左上柔光（用户指定）。
+    // 只是 macOS Dock 的运行期图标；.icns/.ico 仍是打包期单张。顺序 = dock.rs 的 SETS 下标，不要重排。
+    appIconLight: 'g1',
+    appIconDark: 'g1',
     railWidth: 300, railCollapsed: false },
-  store.json(SET_KEY, {})
+  storedSettings
 );
 // hq 早期是布尔开关（true=标准、false=关），归一成三档的字符串，兼容已存的旧值
 if (settings.hq === true) settings.hq = 'std';
@@ -67,10 +74,18 @@ if (SKINS.indexOf(settings.skin) < 0) settings.skin = 'default';
 const LAYOUTS = ['classic', 'cinema'];
 if (LAYOUTS.indexOf(settings.layout) < 0) settings.layout = 'classic';
 
-/* 应用图标组（2026-12-15）：顺序 = dock.rs 的 SETS 下标（g0..g3），不要重排 ——
- * 改了顺序等于把用户的旧选择换成另一张图。非法值（旧配置没有这个键 / 手改）落回默认 g1。 */
+/* 应用图标组（2026-12-15；同日三改拆成浅/深两个独立键）：APP_ICONS 的顺序 = dock.rs 的
+ * SETS 下标（g0..g3），不要重排 —— 改了顺序等于把用户的旧选择换成另一张图。
+ * 非法值（手改 / 缺键）落回默认 g1。
+ * 旧配置迁移：前一版只存过 `appIcon`（浅深共用一组）→ 两键都没存过时都继承它；
+ * 迁完删掉旧键，下次保存写回就不再带着。 */
 const APP_ICONS = ['g0', 'g1', 'g2', 'g3'];
-if (APP_ICONS.indexOf(settings.appIcon) < 0) settings.appIcon = 'g1';
+const legacyAppIcon = APP_ICONS.indexOf(storedSettings.appIcon) >= 0 ? storedSettings.appIcon : null;
+if (storedSettings.appIconLight == null && legacyAppIcon) settings.appIconLight = legacyAppIcon;
+if (storedSettings.appIconDark == null && legacyAppIcon) settings.appIconDark = legacyAppIcon;
+if (APP_ICONS.indexOf(settings.appIconLight) < 0) settings.appIconLight = 'g1';
+if (APP_ICONS.indexOf(settings.appIconDark) < 0) settings.appIconDark = 'g1';
+delete settings.appIcon;
 
 const HQ_LEVELS = ['off', 'std', 'sharp'];
 

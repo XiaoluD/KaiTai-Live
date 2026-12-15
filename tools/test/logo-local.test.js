@@ -25,7 +25,7 @@ function loadInk() {
   let src = fs.readFileSync(path.join(ROOT, 'web-next', 'src', 'lib', 'ink.js'), 'utf8');
   src = src.replace(/^import\s+\{[^}]*\}\s+from\s+['"]\.\/theme\.js['"];?\s*$/m, 'const isDark = { value: false };');
   src = src.replace(/\bexport\s+function\s+/g, 'function ');
-  src += '\nreturn { localLogo, inkFor, logoSrc, localLogoForName, BUNDLED };';
+  src += '\nreturn { localLogo, inkFor, logoSrc, localLogoForName, isWideMark, BUNDLED };';
   // eslint-disable-next-line no-new-func
   return new Function('window', src)(undefined);
 }
@@ -125,6 +125,30 @@ test('按频道名兜底：卫视全列 + 4K/高清后缀归一；白名单外�
   const custom = 'https://example.com/logos/自定义台.png';
   assert.strictEqual(ink.localLogo(custom), '');
   assert.strictEqual(ink.logoSrc(custom), custom);
+});
+
+test('央视长条判据 isWideMark：只认随包 CCTV*（22 张 2:1 原版），卫视/CGTN/CETV1/国学/远程都不算', () => {
+  // 22 = CCTV1..17 + CCTV5+ / CCTV4K + 3 个剧场，全部 640×320
+  const wide = [...ink.BUNDLED].filter((n) => n.startsWith('CCTV'));
+  assert.strictEqual(wide.length, 22, '随包 CCTV* 必须是 22 张');
+  for (const n of wide) {
+    const enc = encodeURIComponent(n);
+    assert.strictEqual(ink.isWideMark('./logo/tv/' + enc + '.png'), true, `${n} tv 必须命中`);
+    assert.strictEqual(ink.isWideMark('./logo/ink/' + enc + '.png'), true, `${n} ink 必须命中`);
+  }
+  for (const n of ['湖南卫视', '浙江卫视', 'CGTN', 'CETV1', '国学频道']) {
+    assert.strictEqual(ink.isWideMark('./logo/tv/' + encodeURIComponent(n) + '.png'), false, `${n} 不该被缩`);
+  }
+  // 白名单外 / 远程未知地址不瞎猜
+  assert.strictEqual(ink.isWideMark('https://example.com/tv/CCTV99.png'), false);
+  assert.strictEqual(ink.isWideMark(''), false);
+  // 接线：组件按 isWideMark 绑 .wide，CSS 对 .chan img.wide 有列表 / 紧凑 / 网格三条尺寸
+  const vue = fs.readFileSync(path.join(ROOT, 'web-next', 'src', 'components', 'ChanLogo.vue'), 'utf8');
+  assert.ok(vue.includes('isWideMark'), 'ChanLogo.vue 需用 isWideMark 绑 .wide');
+  const css = fs.readFileSync(path.join(ROOT, 'web', 'vendor', 'b-theme.css'), 'utf8');
+  assert.ok(css.includes('.chan img.wide'), 'b-theme.css 需重新构建（缺 .chan img.wide）');
+  assert.ok(css.includes('body.compact .chan img.wide'), '缺紧凑档的 .wide 尺寸');
+  assert.ok(css.includes('.chans.grid-mode .chan img.wide'), '缺网格档的 .wide 尺寸');
 });
 
 test('接线：侧栏产物要挂出按名映射，聚合层要调用它', () => {
