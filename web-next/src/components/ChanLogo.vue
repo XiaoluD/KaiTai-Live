@@ -15,9 +15,9 @@
  * 只有侧栏这一处换成墨色版。映射关系与白名单都在 lib/ink.js —— App.vue 的网格
  * 视图也用同一份，否则会出现「列表好了、切成网格又是一片小红点」。
  */
-import { ref, watch } from 'vue'
+import { ref, watch, computed } from 'vue'
 import { isDark } from '../lib/theme.js'
-import { logoSrc } from '../lib/ink.js'
+import { logoSrc, isWideMark } from '../lib/ink.js'
 
 const props = defineProps({
   logo: { type: String, default: '' },
@@ -58,6 +58,10 @@ watch(isDark, () => {
   ready.value = false
 })
 
+/* 央视原版整幅（2:1）→ 绑 `.wide`，theme.css 单独缩（2026-12-15 三改「央视的图标太大」）。
+ * 两个地址都看：props.logo 是内置/归一名（主判据），src 兜住回退阶段换上的远程地址。 */
+const wide = computed(() => isWideMark(props.logo) || isWideMark(src.value))
+
 function onLoad() { ready.value = true }
 function onError() {
   // 先退一步：当前显示的是墨色版、而远程原图还在 → 换回远程原图，
@@ -82,6 +86,7 @@ function onError() {
 <template>
   <img
     alt=""
+    :class="{ wide }"
     loading="lazy"
     referrerpolicy="no-referrer"
     :src="src || null"

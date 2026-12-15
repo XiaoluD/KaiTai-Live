@@ -887,6 +887,15 @@ body.compact .chan { padding: 4px 10px; }
      真遇到了按台标补，不要整体把框加回来。 */
 }
 body.compact .chan img { height: 34px; max-width: 64px; }
+/* 2026-12-15 三改：央视台标（官方原版整幅 640×320，2:1 带下部频道名）单独缩小。
+ * 用户原话「央视的图标太大」—— 原版整幅按 46 高显示被 max-width 84 卡成 84×42，
+ * 比方形卫视（46×46）在高度上几乎一样、宽度却是它 1.8 倍，一列看下去央视一组明显压过卫视。
+ * 判据走 ChanLogo.vue 绑的 `.wide` 类（lib/ink.js isWideMark：随包白名单里 CCTV* 那 22 张，
+ * 即 17 个 CCTV + CCTV5+ / CCTV4K + 3 个剧场；CGTN(3.74:1) / CETV1 / 国学频道(1.67:1)
+ * 本来就不到 46 高也不宽，不在此列）。尺寸：列表 60×30、紧凑 44×22、网格 68×34；
+ * 列表 / 紧凑用上下 margin 把占位补回 46 / 34，行高不随台标种类跳（一列频道卡高度统一）。 */
+.chan img.wide { width: 60px; height: 30px; margin: 8px 0; }
+body.compact .chan img.wide { width: 44px; height: 22px; margin: 6px 0; }
 .chan .nm {
   flex: 1;
   min-width: 0;
@@ -1068,6 +1077,9 @@ body.compact .fav { top: 16px; bottom: 0; right: 5px; width: 16px; height: 16px;
   object-fit: contain;
   object-position: left center;
 }
+/* 网格里的央视长条（2026-12-15 三改，同列表「央视的图标太大」）：原版 2:1 之前被卡宽撑到
+   约 97×48，比卫视 56×56 还抢眼；钉 68×34（高度减 4 成、宽度收 3 成），卫视 56 不动。 */
+.chans.grid-mode .chan img.wide { width: 68px; height: 34px; margin: 0; }
 .chans.grid-mode .chan .col {
   flex: 0 0 auto;
   width: 100%;
@@ -1585,9 +1597,10 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   font-weight: 600;
   box-shadow: var(--shadow-card);
 }
-/* 带缩略图的 .seg —— 应用图标组（2026-12-15 自选，#setAppIcon）。每格「图标 + 名字」竖排；
-   值匹配仍走 `seg(id,key)` 的 button[data-v]（17-settings-ui.js），这里只换长相：
-   常态 26px 高的胶囊装不下 34px 的图，所以这一种把高度放开。 */
+/* 带缩略图的 .seg —— 应用图标组（2026-12-15 自选，#setAppIconLight / #setAppIconDark 两行同屏）。
+   每格「图标 + 名字」竖排；值匹配仍走 `seg(id,key)` 的 button[data-v]（17-settings-ui.js），
+   这里只换长相：常态 26px 高的胶囊装不下 34px 的图，所以这一种把高度放开。
+   三改：浅/深各一行（各 4 格），不再跟主题换图；样式共用这条，无需按主题分支。 */
 .seg.icon-seg { padding: 3px; gap: 4px; }
 .seg.icon-seg button {
   height: auto;

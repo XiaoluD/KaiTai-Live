@@ -419,6 +419,13 @@ body.compact .fav       { top:16; bottom:0; right:5; width:16; height:16; margin
   → 用户说「那个框框去掉」，于是**背景与描边都归零**，台标直接落在侧栏底上。
   ⚠️ 别再往 `.chan img` 上加 background / border：`chan-card.js` 有一条断言守着
   「无垫底、无描边」。真遇到「白底白字」的台标，按那一个台标补，不要整体加回框。
+- **央视台标单独缩一档（2026-12-15 三改，用户「央视的图标太大」）**：CCTV 原版整幅是
+  640×320（2:1，带下部频道名），按 46 / 56 高显示会被拉成 84×42 / ~97×48，比方形的卫视
+  （46×46 / 56×56）大近一倍。`ChanLogo.vue` 用 `lib/ink.js:isWideMark`（随包白名单里
+  `CCTV*` 那 22 张）给 `<img>` 绑 `.wide`，`theme.css` 对 `.chan img.wide` 单独缩：
+  **列表 60×30（上下 margin 8 补回 46 占位，行高不变）/ 紧凑 44×22（margin 6）/ 网格 68×34**。
+  卫视、CGTN（3.74:1 被 max-width 收住）、CETV1、国学频道（1.67:1）不在此列、尺寸不动。
+  `tools/test/logo-local.test.js` 钉死了 22 张名单与三条 CSS 规则。
 - **列表密度只剩「设置 → 外观」一个入口**（2026-12-12 十四改，用户「去掉宽松和紧凑列表图标」）：
   `settings.density`（`normal` / `compact`）由 `17-settings-ui.js:30` 翻译成 `body.compact`，
   卡高 53 → 45。**能力没删，只删了行头那组按钮**——`chan-card.js` 现在守的是两件相反的事：

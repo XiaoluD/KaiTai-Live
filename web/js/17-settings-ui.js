@@ -28,9 +28,11 @@ const sysDark = window.matchMedia('(prefers-color-scheme: dark)');
 // 「只看收藏」上一次生效值：用于判断这次是否真的变了，只在变化时重渲染列表
 let favOnlyApplied = null;
 /* Dock 图标跟明暗主题 + 图标组（2026-12-14 夜立，2026-12-15 加自选）：记上一次**真正下发**的值，
- * 形如 'l1' / 'd1'（明暗 + 组下标）。声明必须在这里、在 applySettings 之前 ——
- * 写成 `let` 放在后面的函数旁边，一旦 applySettings 在文件求值完成前被调用，就是 TDZ 报错
- * （Cannot access 'dockThemeApplied' before initialization），而且只在特定启动顺序下复现。 */
+ * 形如 'l1' / 'd1'（明暗 + 组下标）。浅、深两组各存各的（settings.appIconLight / appIconDark），
+ * 当前明暗只决定「这次下发哪一个」—— 切明暗或换当前明暗那一组，键就变。声明必须在这里、在
+ * applySettings 之前 —— 写成 `let` 放在后面的函数旁边，一旦 applySettings 在文件求值完成前
+ * 被调用，就是 TDZ 报错（Cannot access 'dockThemeApplied' before initialization），
+ * 而且只在特定启动顺序下复现。 */
 let dockThemeApplied = null;
 function applySettings() {
   const t = settings.theme === 'system'
@@ -52,10 +54,11 @@ function applySettings() {
   const darkOnly = layout === 'cinema';
   document.documentElement.dataset.layout = layout;
   document.documentElement.dataset.theme = darkOnly ? 'dark' : t;
-  /* Dock 图标跟明暗走 + 图标组（2026-12-14 夜，2026-12-15 自选）：明暗选浅/深那张，
-     settings.appIcon（g0..g3）选组。放在这里而不是 syncSettingsUI，是因为 dataset.theme
-     是本文件**唯一**的落点 —— 影院布局强制暗色（darkOnly）也走同一条线，图标不会跟界面不一致。
-     紧跟着的 syncAppIconThumbs 把设置面板里的 4 张缩略图也换成当前明暗那一版。 */
+  /* Dock 图标跟明暗走 + 图标组（2026-12-14 夜，2026-12-15 自选 → 三改浅/深各存各的）：
+     明暗决定这次取 appIconLight 还是 appIconDark（g0..g3 在 APP_ICONS 里的下标）。
+     放在这里而不是 syncSettingsUI，是因为 dataset.theme 是本文件**唯一**的落点 ——
+     影院布局强制暗色（darkOnly）也走同一条线，图标不会跟界面不一致。
+     紧跟着的 syncAppIconThumbs 给设置面板两行的 8 张缩略图填 src（与明暗无关，静态一次即可）。 */
   pushDockTheme();
   syncAppIconThumbs();
   /* 配色皮肤（2026-12-13 十五改）：与明暗**分开写**，两条轴各管一摊 ——
@@ -89,11 +92,13 @@ function applySettings() {
 }
 
 /* Dock 图标跟明暗主题 + 图标组（2026-12-14 夜；2026-12-15 用户要求「设置——外观加一个选项，
- * 自定义选择应用图标」）。
+ * 自定义选择应用图标」；同日三改「应用图标的选择其实是可以同时设置的，没必要在浅色和深色
+ * 之间去做切换」→ settings 拆成 appIconLight / appIconDark 两个独立键）。
  *
  * 一次下发两个量：
  *   dark —— 当前明暗（dataset.theme 读，影院强制暗色也走这条线）
- *   pick —— settings.appIcon 在 APP_ICONS 里的下标（0..3 = dock.rs 的 SETS 下标）
+ *   pick —— 当前明暗那一组（浅色读 appIconLight、深色读 appIconDark）在 APP_ICONS 里的
+ *           下标（0..3 = dock.rs 的 SETS 下标）
  * 原生侧 `apply(dark, pick)` 取 SETS[pick] 的浅/深那张调 setApplicationIconImage:。
  * 换组也走这个 action（不另开 "icon"）：Dock 图标本来就只有「哪组 × 明暗」一个状态，
  * 拆两条路径会出现「换了组没跟上明暗」的半截状态。
@@ -101,6 +106,8 @@ function applySettings() {
  * ⚠️ 必须去重：applySettings 不只是切主题时调用 —— 改画质、改密度、改收藏过滤
  * 都会走一遍。不去重就是每点一下设置都往原生发一次 setApplicationIconImage，
  * Dock 会跟着重画。记上一次真正下发的键（'l'/'d' + 下标），只有变了才发。
+ * 另：非当前明暗那一栏改了不算变（比如浅色下改深色图标）—— 键没变不发，等切到
+ * 深色时再下发；设置照存不误。
  *
  * 状态变量在 applySettings 上方（那里有为什么不能放这儿的说明）。
  * 初值 null 而不是 'l1'：冷启动即使就是默认组 + 浅色也必须发一次（否则图标停在
@@ -108,7 +115,7 @@ function applySettings() {
 function pushDockTheme() {
   const dark = document.documentElement.dataset.theme === 'dark';
   const icons = typeof APP_ICONS !== 'undefined' ? APP_ICONS : ['g0', 'g1', 'g2', 'g3'];
-  const idx = icons.indexOf(settings.appIcon);
+  const idx = icons.indexOf(dark ? settings.appIconDark : settings.appIconLight);
   const pick = idx < 0 ? 1 : idx;          // 兜底同 01-settings 的归一：默认 g1 = 1
   const key = (dark ? 'd' : 'l') + pick;
   if (dockThemeApplied === key) return;
@@ -120,18 +127,23 @@ function pushDockTheme() {
   } catch (e) {}
 }
 
-/* 设置→外观「应用图标」那 4 张缩略图（#setAppIcon 里 <img data-icon="gX">）按当前明暗填 src。
+/* 设置→外观「应用图标」两行（#setAppIconLight / #setAppIconDark）的 8 张缩略图：
+ * <img data-icon="gX-light|gX-dark"> → ./icons/dock/<data-icon>.png。
  * 缩略图是 128px 的 web/icons/dock/gX-{light,dark}.png，与原生 1024 PNG 同源
  * （工作区 moyutai-icons-final/），所以选的时候看到的就是 Dock 上会出现的那张。
+ * 三改后**不再跟主题换图**：浅色行始终是浅色 4 张、深色行始终是深色 4 张（8 张同屏），
+ * 同一张图只填一次，data-icon 已写全文件名，函数是幂等的。
  * 模板里不写静态 src：Vite 会把静态资源路径当模块解析（Sidebar 以前 brandIcon 踩过）。 */
 function syncAppIconThumbs() {
-  const seg = $('setAppIcon');
-  if (!seg) return;
-  const dark = document.documentElement.dataset.theme === 'dark';
-  seg.querySelectorAll('img[data-icon]').forEach((im) => {
-    const g = im.getAttribute('data-icon');
-    const src = './icons/dock/' + g + (dark ? '-dark' : '-light') + '.png';
-    if (im.getAttribute('src') !== src) im.setAttribute('src', src);
+  const box = $('setAppIconLight');
+  const box2 = $('setAppIconDark');
+  [box, box2].forEach((seg) => {
+    if (!seg) return;
+    seg.querySelectorAll('img[data-icon]').forEach((im) => {
+      const stem = im.getAttribute('data-icon');
+      const src = './icons/dock/' + stem + '.png';
+      if (im.getAttribute('src') !== src) im.setAttribute('src', src);
+    });
   });
 }
 
@@ -397,9 +409,12 @@ function bindSettingsUI() {
   // 面板打开时也重算一次可用态：窗口可能是在面板关着的时候被拖窄/拖宽的
   syncers.push(updateThemeAvailability);
   seg('setDensity', 'density');
-  // 应用图标组（2026-12-15 自选）：值 g0..g3 → settings.appIcon → applySettings →
-  // pushDockTheme 带 pick 下发原生换 Dock 图标。缩略图 src 归 syncAppIconThumbs（进 syncers 兜面板打开时重刷）
-  seg('setAppIcon', 'appIcon');
+  // 应用图标（2026-12-15 自选，同日三改拆两行）：浅色行 #setAppIconLight → settings.appIconLight、
+  // 深色行 #setAppIconDark → settings.appIconDark，值都是 g0..g3；两个键互相独立，同一屏里各选各的。
+  // applySettings 末尾的 pushDockTheme 按当前明暗取对应的那个键带 pick 下发原生换 Dock 图标。
+  // 8 张缩略图 src 归 syncAppIconThumbs（进 syncers 兜面板打开时重刷；与明暗无关）。
+  seg('setAppIconLight', 'appIconLight');
+  seg('setAppIconDark', 'appIconDark');
   syncers.push(syncAppIconThumbs);
 
   const sw = (id, key) => {
