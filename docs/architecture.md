@@ -83,7 +83,7 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 - **打包必做四件事**（漏一件就是白屏或起不来）：libmpv 与依赖链收进 `Contents/Frameworks`（dlopen 运行时加载）；`web/` 拷进 `Contents/Resources/web`（静态服务按文件系统起）；Resources 放 GPL 许可；逐库 + 整包 `codesign` 并 `codesign --verify --deep --strict` 自检
 - **本地调试 / 真机冒烟**：`bash tools/smoke/tauri-shell.sh`（构建 debug 二进制 `src-tauri/target/debug/kaitai` 并包成 `/tmp/KaiTaiDev.app` 上屏；可加 `--hotkey-test` / `--fs-probe` / `--rec-probe` / `--play-probe` / `--keep` / `--no-build`）
 - **历史遗留**：`mac-app/build.sh`（Swift 壳 + `APP_VERSION=9.9.9` 压版本防自更新回滚）自 v2.0.0 起不再随 Release 分发，仅作迁移对照；Tauri 版本地构建版本与线上相同（2.0.0），`is_newer` 判定不会触发自更新
-- **Windows**：独立 tag `windows-<ver>` 触发 `windows-build.yml`，共享同一套 `web/`；WebView2 麦克风权限未实现
+- **Windows**：原 C# WebView2 壳（`windows-app/`，431 行）与 `windows-build.yml` 已于 2026-12-16 移除；Windows 端改由 Tauri 2 壳承载（Tauri 原生支持 WebView2），mpv 视图与打包迁移待完成（见 `tauri2-migration.md`）
 - **条件启用的签名/公证**：`SIGN_IDENTITY` 未设时仍 adhoc（`codesign --force --sign -`）；设了则逐库 `--options runtime --timestamp` 重签 → 用 `mac-app/entitlements.plist`（五条 key：allow-jit / allow-unsigned-executable-memory / disable-library-validation / device.audio-input / device.camera）签 app → `notarytool submit --wait` → `stapler staple` → `spctl -a -vvv --type execute`。CI secrets：`MAC_CERT_P12_BASE64`、`MAC_CERT_PASSWORD`、`MAC_SIGN_IDENTITY`、`NOTARY_APPLE_ID`、`NOTARY_TEAM_ID`、`NOTARY_PASSWORD`；缺任意一个静默回落到 adhoc
 
 ### 自更新链路（`src-tauri/src/updater.rs`）
