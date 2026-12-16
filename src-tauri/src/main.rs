@@ -165,24 +165,32 @@ fn main() {
                     // 只有「窗口被外部销毁」才需要兜底 —— 那种情况视图会永久丢失。
                     if !crate::bridge::pip_take_exiting() {
                         let app = window.app_handle().clone();
-                        let st = app.state::<crate::bridge::AppState>();
-                        let g = st.player.lock().unwrap();
-                        if let Some(p) = g.as_ref() {
-                            if let Some(main) = app.get_webview_window("main") {
-                                if let Ok(ns) = main.ns_window() {
-                                    let (host, webview) =
-                                        crate::mpv::view::MpvView::split_host_and_webview(
-                                            ns as *mut std::ffi::c_void,
-                                        );
-                                    if !host.is_null() {
-                                        p.reattach_view(host as usize, webview as usize);
+                        // 视图挂回主窗口只在 macOS 成立（`ns_window()` 是 macOS 专有 API，
+                        // 其它平台没有原生 mpv 视图可挂）。
+                        #[cfg(target_os = "macos")]
+                        {
+                            let st = app.state::<crate::bridge::AppState>();
+                            let g = st.player.lock().unwrap();
+                            if let Some(p) = g.as_ref() {
+                                if let Some(main) = app.get_webview_window("main") {
+                                    if let Ok(ns) = main.ns_window() {
+                                        let (host, webview) =
+                                            crate::mpv::view::MpvView::split_host_and_webview(
+                                                ns as *mut std::ffi::c_void,
+                                            );
+                                        if !host.is_null() {
+                                            p.reattach_view(host as usize, webview as usize);
+                                        }
                                     }
                                 }
                             }
+                            drop(g);
+                            crate::bridge::append_line(
+                                &app,
+                                "[pip] 窗口被外部关闭，视图已挂回主窗口",
+                            );
                         }
-                        drop(g);
                         let _ = app.emit("pip", false);
-                        crate::bridge::append_line(&app, "[pip] 窗口被外部关闭，视图已挂回主窗口");
                     }
                 }
 

@@ -476,7 +476,18 @@ fn remux_async(app: AppHandle, id: String, ts: PathBuf, mp4: PathBuf, compress: 
         .name(format!("kaitai.remux.{id}"))
         .spawn(move || {
             let t0 = std::time::Instant::now();
+            // 转封装实现只有 macOS 有（remux.rs 整文件 cfg(macos)，走 AVFoundation）。
+            // 非 macOS 保留同一收口路径但如实报错（任务仍标 done、.ts 原样保留），
+            // 与 view.rs 里那批 `#[cfg(not(target_os = "macos"))]` 桩保持同一口径：
+            // 官方已不支持 Windows（2026-12-16 04558ec），这里只为不让 `crate::remux`
+            // 变成无条件引用 mac-only 模块的硬缺口。
+            #[cfg(target_os = "macos")]
             let r = crate::remux::to_mp4(&ts, &mp4, compress, &|s| append(&app, s));
+            #[cfg(not(target_os = "macos"))]
+            let r: Result<&'static str, String> = {
+                let _ = (&ts, &mp4, compress);
+                Err("当前平台不支持 mp4 转封装（仅 macOS 走 AVFoundation）".into())
+            };
             let cost = t0.elapsed().as_secs_f32();
             let note = match r {
                 Ok(mode) => {

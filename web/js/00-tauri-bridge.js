@@ -61,8 +61,8 @@
         // 原生命令那边已经挪到线程池（`#[tauri::command(async)]`），这里只是把
         // 这一条 action 改投过去 —— **业务侧一行都不用改**，拿到的仍是同一个 Promise。
         //
-        // 为什么不顺手把别的 action 也拆出去：其余 24 条都是本地操作（几十微秒级），
-        // 拆了只是把一次 IPC 变成两次，没有任何收益。
+        // 为什么不顺手把别的 action 也拆出去：其余 28 条（清单见 docs/bridge-actions.json，
+        // 顶层共 29 条）都是本地操作（几十微秒级），拆了只是把一次 IPC 变成两次，没有任何收益。
         if (msg && msg.action === 'appupdate' && msg.op === 'check') {
           return invoke('app_update_check');
         }

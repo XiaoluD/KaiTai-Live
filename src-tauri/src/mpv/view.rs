@@ -795,6 +795,21 @@ impl MpvView {
         false
     }
 
+    /// 非 macOS：没有原生视图可摆（`set_pixels` 也是空操作），几何同步恒为「没动」。
+    #[cfg(not(target_os = "macos"))]
+    pub fn apply_geometry(
+        &self,
+        _l: f64,
+        _t: f64,
+        _right: f64,
+        _b: f64,
+        _fallback_host_w: f64,
+        _fallback_host_h: f64,
+        _presentation: Option<(f64, f64)>,
+    ) -> bool {
+        false
+    }
+
     /// 已经是 AppKit 坐标的绝对 frame：比对 + 落地。
     ///
     /// 阈值从 1.0 降到 0.5（2026-12-14 晚）：原来丢掉亚像素变化，是为了压日志噪声
@@ -1148,6 +1163,12 @@ impl MpvView {
             };
             (content, webview)
         }
+    }
+
+    /// 非 macOS：没有 contentView / webview 视图树可拆，恒返回空指针对。
+    #[cfg(not(target_os = "macos"))]
+    pub fn split_host_and_webview(_ns_window: *mut c_void) -> (*mut c_void, *mut c_void) {
+        (std::ptr::null_mut(), std::ptr::null_mut())
     }
 
 }
