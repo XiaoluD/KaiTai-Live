@@ -1,6 +1,7 @@
 # 摸鱼台 · UI 契约（网页层）
 
 > 改 UI 前必读。规则分"必须"与"禁止"，违反的典型症状附在每条后面。
+> **2026-12-16 校订（v2.0.0）**：外壳已换 Tauri 2；下文提及的「原生 / Swift 壳 / DragStripView / Updater.swift」是历史沿革或 Swift 时期命名，当前实现位置在 `src-tauri/src/`。
 
 ## 1. 抽屉同构（Drawer Pattern）
 
@@ -242,12 +243,12 @@ data-skin  = default | graphite | paper  ← 配色（中性灰 / 冷灰 / 米�
 
 ## 3. 顶栏与穿透（headerrects）
 
-- `<header class="topbar">` 高 52px，处于原生 DragStripView 覆盖区（x≥80）
+- `<header class="topbar">` 高 52px；Swift 壳时期处于原生 DragStripView 覆盖区（x≥80），Tauri 2 改为 `data-tauri-drag-region`（垫片 `00-tauri-bridge.js` 自动补属性），下方约束仍成立
 - 顶栏内**所有**可交互元素（button/input/select/[role=button]/.volwrap）会被 `sendHeaderControls` 收集上报——新加控件无需登记，但**必须**是可见状态（hidden/offsetParent=null 的元素不上报）
 - 隐藏类切换（全屏 fs-mode/fs-idle）由 body class MutationObserver 自动重发；**如果**你新增了其他方式动态显隐顶栏控件，必须在显隐后调 `sendHeaderControlsSoon()`
 - **顶栏只剩一段：左「回程键 + 品牌」**（2026-12-12 十三改）：`.top-tools`（一起看）与
   `.stage-top`（节目指南）整组删掉，`<header class="topbar">` 现只有一个兄弟节点 `.brand`，
-  右侧永远是空的。**不要再往顶栏加工具键**——顶栏在 DragStripView 覆盖区里，每加一颗就多一处
+  右侧永远是空的。**不要再往顶栏加工具键**——顶栏是原生的窗口拖动区，每加一颗就多一处
   「点了没反应」的风险，而侧栏页脚与分类区已经装得下这些入口。
   判据在 `topbar.js`：`kids.length === 1`、`.topbar` 内可见控件 **0 个**、
   `sendHeaderControls` 上报 **3**（= 侧栏头顶的收起 / 外观 / 提醒）。
@@ -674,7 +675,7 @@ web/js/00-core.js
   | `swap` | `swap` | 三步全 done、无 cur | 同上 |
   | `__updErr` | `error` | 保持原样 | 不画条；标题「更新失败」+ 原因 + 重试 / 关闭 |
 
-- **不放「取消」**。`Updater.swift` 每次 `install` 都先删掉半包重下，原生根本没有中止入口。
+- **不放「取消」**。`src-tauri/src/updater.rs`（Swift 壳时期为 `Updater.swift`）的 `install` 每次先删掉半包重下，原生没有中止入口。
   摆一颗按不动的键比没有更糟；收起按钮是「在后台继续」，不是取消。
 - **不给解压造百分比**。`unzip` 没有逐块回调；条按「下载已完成」填满 + 文字说明，
   百分比降色。造一条来回滚的确定百分比，比不确定态更像卡住。
@@ -693,7 +694,7 @@ web/js/00-core.js
   `#checkupd` 只是**隐藏的状态载体**（菜单 / 命令 / 自检都转发到它），所以任何文案都要
   同时写 `#setCheckUpdate`（唯一入口 `setUpdateText()`，别再各写各的）。
 - **顶栏条不进顶栏**。`topbar.js` 断言 `<header class="topbar">` 只有一个子节点（`.brand`），
-  原生 `DragStripView` 又按顶栏矩形算命中区。所以 `#updStrip` 是 `position:fixed` 的独立节点
+  `data-tauri-drag-region` 拖动区又贴着顶栏。所以 `#updStrip` 是 `position:fixed` 的独立节点
   （`top:52px`）：不占布局、不属顶栏、任何面的几何基线都不动。
 - **`#updDlg` 的 display 只能挂在 `:not([hidden])` 上**。裸 id 的 (1,0,0) 压过 `[hidden]` 的
   (0,1,0)，就是 v1.9.5 修的「属性变了、画面没变」。它已进 `drawer-hidden.js` 的名单，
