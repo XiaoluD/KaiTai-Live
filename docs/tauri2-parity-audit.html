@@ -55,7 +55,7 @@
 <h1>Tauri 2 迁移对等性审计</h1>
 <div class="sub">基准：<code>mac-app/</code>（Swift 原版，5,533 行）· 受检：<code>src-tauri/</code>（11,076 行）· 2026-12-13 · 逐条给证据，不做"已迁移"的口头结论</div>
 <div style="margin:14px 0;padding:12px 16px;border:1px solid #e0b252;background:#fff7e0;border-radius:8px;font-size:14px;line-height:1.6">
-  <b>2026-12-16 校订：</b>本页是 2026-12-13 的审计快照。表中 12 行问题项（3×P0 / 5×P1 / 4×P2）其后已陆续落地：画中画、一起看会议窗、键盘兜底、台标、窗口记忆、红绿灯下移、录制 ts→mp4 转封装、Info.plist 隐私声明、⌘V 粘贴转发均已闭环；当前仅余「应用内更新缺 codesign 签名校验」这一项代码差异（详见 <code>docs/kaitai-live-legacy-audit.md</code>）。
+  <b>2026-12-16 校订：</b>本页是 2026-12-13 的审计快照。表中 12 行问题项（3×P0 / 5×P1 / 4×P2）其后已陆续落地：画中画、一起看会议窗、键盘兜底、台标、窗口记忆、红绿灯下移、录制 ts→mp4 转封装、Info.plist 隐私声明、⌘V 粘贴转发均已闭环；原仅余「应用内更新缺 codesign 签名校验」一项代码差异，已于 2026-12-16 补进 <code>updater.rs::verify_signature</code>（与 Swift 同参）；当前代码层无未闭环实质遗留（详见 <code>docs/kaitai-live-legacy-audit.md</code>）。
 </div>
 
 <div class="verdict">

@@ -9,10 +9,10 @@
 | 结论 | 说明 |
 |---|---|
 | macOS 壳功能对等**基本闭环** | 2026-12-13 对等审计的 12 行问题（3×P0 / 5×P1 / 4×P2）逐条核验均有落地实现（换台慢按原审计自述已修，本轮未回归）；`tauri2-migration.md` §8 原 2 项中「红绿灯下移」12-14 已做（文档滞后，本轮已校订），只剩「Windows 端 Tauri 壳 mpv 视图」 |
-| 真正的代码遗留只有 **1 条实质项** | `src-tauri/src/updater.rs` 比 Swift 版少一道 `codesign --verify` 签名完整性闸门（P2，防御纵深） |
+| 代码层实质遗留 **已清零** | 原先唯一实质项（`updater.rs` 比 Swift 版少一道 `codesign --verify` 签名完整性闸门）已于 12-16 补上 `verify_signature`（与 Swift 同参，解包后换包前执行，失败清临时目录并拒装）。其余只剩测试资产类（R3–R7）与平台边界（R2） |
 | 平台边界（已从「待决策」变为「已决定」） | 原 `windows-app/`（C# WinForms 壳）与 `windows-build.yml` 已于 12-16 整目录移除（`de692ac`），Windows 包自 v1.9.7 停发；Tauri 壳本身仍 macOS-only（大量 `cfg(target_os = "macos")`），Windows 端待 Tauri 壳迁移（mpv 视图 + 打包）后恢复 |
 | 契约漂移这一类**已被闸门锁死** | 12-16 远端 7 个提交把三处长期靠人记的契约变成静态测试：桥 action（`docs/bridge-actions.json` 三方比对）、`state` 写入口（`stateW`）、localStorage 键（`STORE_KEYS`） |
-| 测试资产有 **3 处过期/脆弱**（非产品 bug） | ① 5 项视觉快照基线停在 12-12/13（CI 用 `SMOKE_VISUAL=0` 跳过）② `stage.js` 4 条断言没跟上界面改版 ③ `rail-manage.js` 固定 `sleep(1600ms)` 等启动页，当前启动约 3s，拖拽事件打在 `#boot` 上。**②③ 已导致 CI `smoke-web` 连续两次 failure**（见 R4/R5） |
+| 测试资产 3 处过期/脆弱（非产品 bug）**均已处置** | ① `stage.js` 4 条断言没跟上界面改版（R4）→ 已改，`STAGE: OK` ② `rail-manage.js` 固定 `sleep(1600ms)` 打 `#boot`（R5）→ 改轮询 `#boot` 摘除，`RAIL-MANAGE: OK` ③ 5 项视觉快照基线停在 12-12/13（R3）→ 已重采，4 面通过；`drawers` 面在重采窗口内（13:39–13:40）工作区出现了**非本轮**的未提交改动「主设置界面原型」（`web/js/17-settings-ui.js` / `theme.css` / `b-theme.css`，设置由模态改为视图），导致该面再次失配，待该改动落库后需重采 |
 | 注释/文档漂移 | 源码过时注释 5 处（§4，未动代码）；文档若干处（本轮已修，见 §5） |
 
 **不要重做的清单**（已闭环，见 §2）：画中画、一起看会议窗、键盘兜底、台标叠加、画质档位/GPU 渲染、窗口记忆、红绿灯、菜单结构、录制 mp4 转封装、Info.plist 隐私声明、⌘V 粘贴、全屏走 `window-fs`、`rec-cancel` 分支、旧壳桥动作清理、桥/state/存储三条契约测试。
@@ -28,7 +28,7 @@
 | `watch-win` / `appupdate` 子操作 | — | 各 **2**（`watchWinOps` / `appupdateOps`） | `appupdate.check` 由垫片拦截改走 `app_update_check` 命令 |
 | 菜单 | `buildMenu()` 顶层 6 组 | `menu.rs` 顶层 6 组（摸鱼台/播放/频道/显示/高级/关于） | 逐项对齐；「编辑」组按用户要求 12-13 删除，⌘C/V/X/A 由 `hotkeys.rs` 转发 |
 | ⌘ 快捷键 | `cmdKeys` 19 条 | `hotkeys.rs` `CMD_KEYS` 19 条 + 裸键 19 条 | 逐字照搬，注释自述一致 |
-| 自更新闸门 | 版本比较 → `.sha256` → `ditto` → **`codesign --verify`** → swap | 版本比较 → `.sha256` → `ditto` → swap | **少一道签名校验**（见 §3 R1） |
+| 自更新闸门 | 版本比较 → `.sha256` → `ditto` → **`codesign --verify`** → swap | 版本比较 → `.sha256` → `ditto` → **`verify_signature`（`codesign --verify --deep --strict`）** → swap | ✅ 已对齐（12-16 补） |
 | 渲染 | GPU（OpenGL 离屏 FBO） | `mpv/gl.rs`（296 行，12-14 落地）+ 软件回退（`sws-scaler` + `lavfi`） | 已闭环 |
 | 平台 | macOS | macOS-only（Tauri 壳）；Windows 壳已删 | 见 §3 R2 |
 
@@ -57,19 +57,13 @@
 | 15 | 裸 `localStorage` 键散在业务文件 | `1ec3895` 归位 `STORE_KEYS` + `storage-contract.test.js` 静态闸门 | ✅ |
 | 16 | `state` 字段声明不全、跨层直写 | `55a299c` 补齐字段声明并清直写，`stateW` 成真闸门（`state-contract.test.js`） | ✅ |
 | 17 | 桥 action 清单无单一真值、加删易漂移 | `cd87750` 建 `docs/bridge-actions.json` + `bridge-contract.test.js` 三方比对（清单 ↔ `bridge.rs` ↔ JS 调用点） | ✅ |
+| 18 | `updater.rs` 缺 `codesign --verify` 签名闸门（原 §3 R1） | `updater.rs::verify_signature`：解包后、换包前跑 `/usr/bin/codesign --verify --deep --strict <new.app>`，失败取 stderr 末行拼进错误、`remove_dir_all` 临时目录后拒装；`cargo check` 通过、`cargo test updater` 5/5 | ✅ |
 
 ---
 
 ## 3. 仍未闭环（按优先级）
 
-### R1 · P2 · 防御纵深：`updater.rs` 缺签名完整性校验
-
-| 项 | 内容 |
-|---|---|
-| 证据 | `src-tauri/src/updater.rs::install`：`is_newer` → 下载 `.sha256`（缺失即拒）→ `sha256_of` 比对 → `ditto -x -k` → `swap.sh`。全流程无 `codesign` / `spctl`。Swift 版 `mac-app/Updater.swift:371 verifySignature()` 在解包之后、换包之前执行 `codesign --verify --deep --strict`，失败即抛错中止 |
-| 影响 | 少一道「解包后包体自洽」检查（Swift 注释已说明：adhoc 签名下只证包内自洽，挡不住「Release 被整体替换」）。Tauri 版现有哈希闸门挡传输污染，但解包后/落盘后被改的包不会再验 |
-| 建议改动 | `ditto` 后、调用 `swap.sh` 前，macOS 分支执行 `/usr/bin/codesign --verify --deep --strict <new.app>`，非 0 退出则返回错误并清理临时目录（约 10–15 行 Rust，与 Swift 同参即可） |
-| 不做的理由 | 若判定 adhoc 下收益有限，也可以明确保持现状（文档已如实写） |
+*（R1 已于 12-16 闭环：见 §2 #18，不再列为未闭环项。）*
 
 ### R2 · 平台边界：Windows 已停发，Tauri 壳仍 macOS-only（已决策，非缺陷）
 
@@ -80,32 +74,32 @@
 | 影响 | 无代码缺陷；剩余是「未来工作」：Windows 端 mpv 视图需走 HWND 子窗口（不能照搬 NSView），且 5 个 macOS-only 模块要拆平台分支 |
 | 备注 | `tauri2-migration.md` §8 的「Windows 端 mpv 视图」即指此，不阻塞 v2.0.0 |
 
-### R3 · P2 · 测试资产：视觉基线过期（5 项 `face-style` 全红）
+### R3 · P2 · 测试资产：视觉基线过期（已重采 4/5，drawers 待并发改动落库后再采）
 
 | 项 | 内容 |
 |---|---|
 | 证据 | `tools/test/fixtures/face-style-*.json` 停在 12-12/13（`rail` 12-12 00:43、`now` 12-13 01:53、`stage` 12-13 01:45、`drawers` 12-12 21:47、`chrome` 12-12 00:43），而界面在 12-13～12-15 持续改版（改名、Dock 图标、图标格、台标规格、外观等） |
 | 实测 | `bash tools/smoke/run-web.sh` → 7 项 FAIL：`face-style --face rail/now/drawers/stage/chrome`（如 `button.chan` 高 53→58、`img`→`img.wide`、`playbar` 结构变化）+ `stage.js`（见 R4）+ `rail-manage.js`（见 R5） |
 | 影响 | 本地默认命令必红；CI `smoke-web.yml` 用 `SMOKE_VISUAL=0` 跳过 5 项视觉快照，不阻塞 CI，但基线已失去回归价值 |
-| 建议改动 | 确认当前界面即基线后，逐面重采：`node tools/smoke/face-style.js --face <rail|now|drawers|stage|chrome> --write`（需先起静态服务，或按脚本内说明）；也可先行接受现状，但要在 `run-web.sh --list` 输出中如实标注 |
+| 本轮处置 | 13:34 对 5 面执行 `--write` 重采并逐面比对通过；随后 `run-web.sh` 中 `drawers` 失配——查明 13:39–13:40 工作区出现未提交的「主设置界面」改动（`17-settings-ui.js` 加 `body.settings-view`，设置从模态改为右侧视图）。该改动非本轮所写、未提交，故 `drawers` 基线目前对应 HEAD 界面；**待该改动落库后再执行一次 `--face drawers --write`** |
 
-### R4 · P2 · 测试资产：`tools/smoke/stage.js` 断言落后于界面（**已导致 CI 红**）
+### R4 · P2 · 测试资产：`tools/smoke/stage.js` 断言落后于界面（✅ 已修）
 
 | 项 | 内容 |
 |---|---|
 | 失败 4 条 | ① 画面区子节点数：断言 10 个，实际 11（新增 `muteBadge`）② 子节点顺序断言未含新增项 ③ 首屏浮层断言「三块齐全（ico/title/sub）」，实际多出 `ov-keys` / `ov-keys-hint`（快捷键提示，`web-next/src/components/Screen.vue`）④ 控制条按钮断言 36×36，实际 40×40（`theme.css` 的尺寸调整） |
 | 性质 | 界面有意改版 → 测试未同步；**不是产品 bug** |
 | CI 证据 | run `49717314648`（c729fee，12-16 12:19）`STAGE: FAIL`；run `49717003390`（a4dbe74）同样 FAIL；`smoke-web` 末行 `RUN-WEB: FAIL（2 项）`（即 stage.js + rail-manage.js） |
-| 建议改动 | 更新 `stage.js` 的 4 条断言/期望列表（子节点 10→11 且补 `muteBadge` 位置、浮层补 `ov-keys/ov-keys-hint`、控制条 36→40） |
+| 本轮处置 | 更新 4 条断言：子节点 11 + 顺序末尾补 `muteBadge`；浮层 5 块 `['ov-ico','ov-title','ov-sub','ov-keys','ov-keys-hint']`；控制条点击区 40×40（图标 24）。实测 `STAGE: OK` |
 
-### R5 · P2 · 测试资产：`tools/smoke/rail-manage.js` 等待启动遮罩的方式脆弱（**已导致 CI 红**）
+### R5 · P2 · 测试资产：`tools/smoke/rail-manage.js` 等待启动遮罩的方式脆弱（✅ 已修）
 
 | 项 | 内容 |
 |---|---|
 | 证据 | 脚本打开页面后固定 `await sleep(1600)`，随后按 `document.elementFromPoint(...)` 的坐标拖拽 `.rail-resizer`。实测（headless Chrome，带 `kaitai-auth-ok` cookie）：1600ms 时 `#boot` 仍为 `display:flex; opacity:1` 且遮住热区（`elementFromPoint` 返回 `#boot`），约 3s 后才露出 `railResizer`；拖拽事件全打在 `#boot` 上 → 5 条拖拽断言失败（宽度不变/存储 `undefined`） |
 | 性质 | 测试脆弱（硬编码 sleep），**不是拖拽功能回归**：在 3.4s 后同一拖拽可正常改宽（临时复现脚本已验证；本机实测；未写入仓库） |
 | CI 证据 | run `49717314648`：`RAIL-MANAGE: FAIL（5 条）`（同 R4，CI 机器上也复现） |
-| 建议改动 | 用轮询等 `#boot` 消失/`display:none`（或 `waitForFunction`）再开跑；`sleep(1600)` 改为上限 5s 的等待 |
+| 本轮处置 | 新增 `waitBootGone(page)`：`page.waitForFunction(() => !document.getElementById('boot'))` 上限 5s + 120ms 落定；`goto` 与 `reload` 两处 `sleep(1600)` 均替换。实测 `RAIL-MANAGE: OK` |
 
 ### R6 · P3 · 测试资产：`tools/smoke/topbar-style-app.js` 仍指向已退役的 Swift 壳
 
@@ -149,6 +143,12 @@
 | `docs/kaitai-live-test-cases.md` | 单测 110→124、verify PASS 26→27（D3 已转 PASS）、`.changes` 131→132；TC-REL-08 由「Windows 工作流」改为「Windows 停发状态核对」；回归注意第 8 条改「Windows 无新包属预期」 |
 | `docs/verify-kaitai-live.mjs` | C6 断言跟随 `1ec3895`：由检查 `const ENDPOINT_STORE` 改为检查 `STORE_KEYS.endpointStore`（`00-store.js` 定义 + `00-config.js` 使用）——修复远端重构后 C6 假红 |
 | `docs/kaitai-live-legacy-audit.md` | 本文件 |
+| `src-tauri/src/updater.rs` | 新增 `verify_signature`（macOS `codesign --verify --deep --strict`，非 macOS 空操作）；`install` 在解包后、换包前调用，失败清临时目录并拒装 |
+| `README.md` / `docs/architecture.md` / `docs/tauri2-migration.md` / `docs/tauri2-parity-audit.html` / `docs/kaitai-live-user-manual.md` | 应用内更新闸门描述由「无签名校验」改为「哈希 → 解包 → `codesign --verify --deep --strict`（12-16 补 `verify_signature`）」 |
+| `tools/smoke/stage.js` | R4：4 条断言跟上 12-15 界面（11 子节点含 `muteBadge`、浮层 5 块、控制条 40×40） |
+| `tools/smoke/rail-manage.js` | R5：`sleep(1600)` → `waitBootGone(page)` 轮询 `#boot` 摘除（上限 5s） |
+| `tools/test/fixtures/face-style-*.json` | R3：5 面重采（`rail` / `now` / `drawers` / `stage` / `chrome`）；`drawers` 需在主设置界面改动落库后再采 |
+| `.gitignore` | 加 `node_modules/`（`npm i --no-save playwright-core` 的 L1 临时依赖，仓库自身零 npm 依赖） |
 
 > 远端 `a4dbe74` 已先行提交 `architecture.md` / `ui-contract.md` / `validation-map.md` / `HANDBOOK.html` / `CODEMAP.html` / `README.md` 的校订（本轮沿用其结论，不重复改）。
 
@@ -160,9 +160,12 @@
 |---|---|
 | `node docs/verify-kaitai-live.mjs` | **PASS 27 · FAIL 0 · SKIP 0**（修 C6 后；装 `playwright-core` 后 D3 由 SKIP 转 PASS） |
 | `bash tools/test/run.sh` | **124 例通过 / 0 失败** + 耦合/菜单/图标/桥·state·存储契约闸门全过 |
-| `bash tools/smoke/run-web.sh` | **22/29 通过，7 项失败**：`stage.js`（R4）、`rail-manage.js`（R5）、5 项 `face-style` 视觉快照（R3）。全部归因于测试资产过期/脆弱，未见产品功能回归证据 |
+| `bash tools/smoke/run-web.sh`（修 R4/R5 前） | 22/29 通过，7 项失败：`stage.js`（R4）、`rail-manage.js`（R5）、5 项 `face-style`（R3） |
+| `bash tools/smoke/run-web.sh`（修 R4/R5 + 重采基线后） | **28/29 通过**：`STAGE: OK`、`RAIL-MANAGE: OK`、`rail/now/stage/chrome` 四面 `FACE-STYLE: OK`；`drawers` 因 13:39–13:40 并发的「主设置界面」未提交改动而 FAIL（非本轮改动所致，待其落库后重采） |
+| `cargo check --manifest-path src-tauri/Cargo.toml` | 通过（40.5s，改动 `updater.rs` 后） |
+| `cargo test --manifest-path src-tauri/Cargo.toml updater` | **5 passed / 0 failed**（75 filtered out） |
 | GitHub Actions `smoke-web` | `49717314648`（c729fee）failure：`STAGE: FAIL` + `RAIL-MANAGE: FAIL（5 条）` → `RUN-WEB: FAIL（2 项）`；`49717003390`（a4dbe74）同样 failure。即 CI 红 = R4 + R5，非产品 bug |
-| `cargo check` / `cargo test` | 未跑（本机 PATH 无 cargo；`test` 侧由 `tools/test` 与 CI `tauri.yml` 覆盖） |
 
 ### 附：工作区临时状态说明
-- 为跑 L1 在仓库根执行了 `npm i --no-save playwright-core` → 产生未跟踪目录 `node_modules/`（仓库 `.gitignore` 未包含它）。是否保留由你定；删掉即回到 SKIP：「`rm -rf node_modules`」。若想长期保留这层能力，建议在 `.gitignore` 加一行 `node_modules/`。
+- `node_modules/`（`playwright-core`，14MB）保留，`.gitignore` 已加 `node_modules/`；删除后 `D3` 回到 SKIP（`rm -rf node_modules`）。
+- **并发改动提醒**：13:39–13:40 `web/js/17-settings-ui.js`、`web-next/src/theme/theme.css`、`web/vendor/b-theme.css` 出现未提交的「主设置界面」原型改动（`body.settings-view`，把设置从模态改为右侧视图），非本轮所写、未纳入本次提交；它改变了 settings 抽屉的计算样式，故 `face-style-drawers.json` 需在其落库后重采。
