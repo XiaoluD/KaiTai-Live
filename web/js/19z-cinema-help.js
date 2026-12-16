@@ -19,7 +19,7 @@
  * 所有键经真机自检 21 条全绿（tools/cinema-prototype-1to4.html 附录）。
  */
 
-const KT_HELP_KEY = 'kt.cinema.helpSeen';   // 首启提示已读标记（"别再提示"写 'never'）
+/* 首启提示已读标记（"别再提示"写 'never'）存 STORE_KEYS.cinemaHelpSeen（00-store.js）。 */
 
 /* ⚠️ 类名不能用 kbd-help：设置抽屉的 `.row-label.kbd-help`（theme.css）是
  * `display:flex` 的行内键位提示 —— 同名会压过 UA 的 `dialog:not([open]){
@@ -169,8 +169,7 @@ function ktHelpFirstRun() {
     if (shown) return;
     const cinema = document.documentElement.getAttribute('data-layout') === 'cinema';
     if (!cinema) return;
-    let seen = null;
-    try { seen = localStorage.getItem(KT_HELP_KEY); } catch (e) {}
+    const seen = store.raw(STORE_KEYS.cinemaHelpSeen);
     if (seen) { shown = true; return; }
 
     const card = document.createElement('div');
@@ -193,7 +192,7 @@ function ktHelpFirstRun() {
     shown = true;
 
     const close = (mode) => {
-      try { localStorage.setItem(KT_HELP_KEY, mode); } catch (e) {}
+      store.set(STORE_KEYS.cinemaHelpSeen, mode);
       card.remove();
     };
     card.querySelector('.kt-first-x').addEventListener('click', () => close('seen'));

@@ -6,6 +6,10 @@
    全部静默失败，与原先每处 try/catch 的行为一致——Safari 无痕模式拒写时
    功能降级而不是抛错。 */
 const STORE_KEYS = {
+  endpointStore: 'kaitai-endpoints',
+  cinemaHelpSeen: 'kt.cinema.helpSeen',
+  meetingCurrent: '__kaitai_current',
+  watchDuckPct: 'watch_duck_pct',
   sourcesLocal: 'kaitai-sources-local-v1',
   playlistOverrides: 'kaitai-playlist-overrides-v2',
   settings: 'kaitai-settings',

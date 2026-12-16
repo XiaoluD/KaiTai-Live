@@ -1,8 +1,10 @@
 'use strict';
 /* 端点配置层（web/js/00-config.js）契约测试
  *
- * 这一层只依赖 window / localStorage，所以不套 harness 的全量沙箱，
+ * 这一层只碰 window 与 00-store.js 的安全封装，所以不套 harness 的全量沙箱，
  * 直接跑真源码 —— 测的就是 App 装载的那份，不是另抄一份实现。
+ * 2026-12-16 起键名归位到 STORE_KEYS（index.html 里 00-store 排在 00-config 之前），
+ * 沙箱也按真实加载顺序先跑 00-store.js。
  *
  * 重点在「说清楚值从哪来」：
  *   用户显式设置 > 部署注入 > 空。这一条 2026-12-08 才定下来（原来是注入优先），
@@ -16,8 +18,10 @@ const vm = require('vm');
 
 const SRC = fs.readFileSync(
   path.join(__dirname, '..', '..', 'web', 'js', '00-config.js'), 'utf8');
+const STORE_SRC = fs.readFileSync(
+  path.join(__dirname, '..', '..', 'web', 'js', '00-store.js'), 'utf8');
 
-/** 造一个只含 00-config.js 的最小上下文：想精确控制存储与注入时用这个 */
+/** 造一个只含 00-store + 00-config 的最小上下文：想精确控制存储与注入时用这个 */
 function boot(opts) {
   const o = opts || {};
   const store = new Map(Object.entries(o.store || {}));
@@ -38,6 +42,8 @@ function boot(opts) {
   if (o.injected) sandbox.KAITAI_ENDPOINTS = o.injected;
   sandbox.window = sandbox;          // 源码用 window.xxx 取值
   vm.createContext(sandbox);
+  // 与 web/index.html 同序：00-store 先于 00-config（STORE_KEYS / store 是后者的依赖）
+  vm.runInContext(STORE_SRC, sandbox, { filename: '00-store.js' });
   vm.runInContext(SRC, sandbox, { filename: '00-config.js' });
   return { get: (n) => vm.runInContext(n, sandbox), store };
 }
