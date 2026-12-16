@@ -26,19 +26,11 @@
   },
   {
    "depth": 3,
-   "tag": "span",
-   "id": "",
-   "cls": "settings-title",
-   "hidden": false,
-   "text": "设置"
-  },
-  {
-   "depth": 3,
    "tag": "button",
    "id": "settingsClose",
-   "cls": "iconbtn",
+   "cls": "btn settings-back",
    "hidden": false,
-   "text": ""
+   "text": "返回播放"
   },
   {
    "depth": 4,
@@ -55,6 +47,22 @@
    "cls": "",
    "hidden": false,
    "text": ""
+  },
+  {
+   "depth": 3,
+   "tag": "span",
+   "id": "",
+   "cls": "settings-title",
+   "hidden": false,
+   "text": "设置"
+  },
+  {
+   "depth": 3,
+   "tag": "span",
+   "id": "",
+   "cls": "settings-view-hint",
+   "hidden": false,
+   "text": "点齿轮或按 ⌘, 进来，Esc 回播放 · 改动即时生效并保存"
   },
   {
    "depth": 2,
@@ -95,14 +103,6 @@
    "cls": "",
    "hidden": false,
    "text": "播放"
-  },
-  {
-   "depth": 4,
-   "tag": "button",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "预约"
   },
   {
    "depth": 4,
@@ -185,6 +185,14 @@
    "text": "记得「上一次播的是哪个台」，下次打开直接续播"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：主界面播放区"
+  },
+  {
    "depth": 7,
    "tag": "button",
    "id": "setResume",
@@ -223,6 +231,14 @@
    "cls": "",
    "hidden": false,
    "text": "开启后所有分类都只显示已收藏的台"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：左侧频道栏"
   },
   {
    "depth": 7,
@@ -265,6 +281,14 @@
    "text": "默认保持清单原始顺序；开启后列表按频道名排序方便查找"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：左侧频道栏"
+  },
+  {
    "depth": 7,
    "tag": "button",
    "id": "setNameSort",
@@ -303,6 +327,14 @@
    "cls": "",
    "hidden": false,
    "text": "输入框聚焦时不生效，不影响打字和搜索"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：整个应用"
   },
   {
    "depth": 7,
@@ -633,6 +665,14 @@
    "text": "⌘-"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：整个应用"
+  },
+  {
    "depth": 5,
    "tag": "div",
    "id": "",
@@ -671,6 +711,14 @@
    "cls": "",
    "hidden": false,
    "text": "设置与收藏都存在这里，更新应用不会覆盖"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：应用配置"
   },
   {
    "depth": 7,
@@ -769,6 +817,14 @@
    "text": "窗口宽度需 ≥ 961px 才生效；当前窗口自动按「原生」显示"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：整个应用"
+  },
+  {
    "depth": 7,
    "tag": "div",
    "id": "setLayout",
@@ -815,6 +871,14 @@
    "cls": "",
    "hidden": false,
    "text": "默认＝中性灰；石墨＝冷灰、层次更硬；宣纸＝米黄纸感、赭红点缀；青瓷＝青绿冷调；靛蓝＝深蓝紫，夜里不刺眼"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：整个应用"
   },
   {
    "depth": 7,
@@ -889,6 +953,14 @@
    "text": "浅色为默认，可选跟随系统"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：整个应用"
+  },
+  {
    "depth": 7,
    "tag": "div",
    "id": "setTheme",
@@ -945,6 +1017,14 @@
    "text": "紧凑时行高更小，一屏能多看几行"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：左侧频道栏"
+  },
+  {
    "depth": 7,
    "tag": "div",
    "id": "setDensity",
@@ -991,6 +1071,14 @@
    "cls": "",
    "hidden": false,
    "text": "浅色界面下 Dock 显示的图标（默认「满屏大鱼」：20 浅水气泡 + 左上柔光）"
+  },
+  {
+   "depth": 8,
+   "tag": "small",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：Dock 图标"
   },
   {
    "depth": 7,
@@ -1087,6 +1175,14 @@
    "cls": "",
    "hidden": false,
    "text": "深色界面下 Dock 显示的图标（默认「满屏大鱼」：03 松石墨绿 + 左上柔光）"
+  },
+  {
+   "depth": 8,
+   "tag": "small",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：Dock 图标"
   },
   {
    "depth": 7,
@@ -1209,6 +1305,14 @@
    "text": "VideoToolbox，关掉可规避个别源的解码崩溃"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：播放画面"
+  },
+  {
    "depth": 7,
    "tag": "button",
    "id": "setHwdec",
@@ -1247,6 +1351,14 @@
    "cls": "",
    "hidden": false,
    "text": "标准＝高质量缩放＋去色带；锐化＝再加边缘锐化，更利落但低码率下可能放大块效应"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：播放画面"
   },
   {
    "depth": 7,
@@ -1401,6 +1513,14 @@
    "text": "粘贴 m3u 链接即可，分类按清单里的 group-title 走，排序靠前"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：左侧频道栏 · 播放源"
+  },
+  {
    "depth": 7,
    "tag": "button",
    "id": "srcAddToggle",
@@ -1489,212 +1609,20 @@
    "text": "重新拉取频道清单并实测，剔除播不了的频道。侧栏「频道」行头那颗键是同一个动作，状态共用一份"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：左侧频道栏 · 播放源"
+  },
+  {
    "depth": 7,
    "tag": "button",
    "id": "setUpdateSources",
    "cls": "btn",
    "hidden": false,
    "text": "立即更新"
-  },
-  {
-   "depth": 4,
-   "tag": "div",
-   "id": "",
-   "cls": "spane",
-   "hidden": true,
-   "text": ""
-  },
-  {
-   "depth": 5,
-   "tag": "div",
-   "id": "",
-   "cls": "settings-section",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "section-label",
-   "hidden": false,
-   "text": "预约设置"
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "row",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "row-label",
-   "hidden": false,
-   "text": "预约清单"
-  },
-  {
-   "depth": 8,
-   "tag": "em",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "在侧栏顶部的「提醒」里（到点自动切台；已播放/已跳过/已错过的条目 4 小时后自动清理）"
-  },
-  {
-   "depth": 7,
-   "tag": "button",
-   "id": "bookOpenList",
-   "cls": "btn",
-   "hidden": false,
-   "text": "打开提醒"
-  },
-  {
-   "depth": 5,
-   "tag": "div",
-   "id": "",
-   "cls": "settings-section",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "section-label",
-   "hidden": false,
-   "text": "添加预约"
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "set-form",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "rec-rule-add",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "select",
-   "id": "bookChannel",
-   "cls": "src-input",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "select",
-   "id": "bookDays",
-   "cls": "src-input",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 9,
-   "tag": "option",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "仅一次"
-  },
-  {
-   "depth": 9,
-   "tag": "option",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "每天"
-  },
-  {
-   "depth": 9,
-   "tag": "option",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "仅工作日"
-  },
-  {
-   "depth": 9,
-   "tag": "option",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "仅周末"
-  },
-  {
-   "depth": 8,
-   "tag": "input",
-   "id": "bookTime",
-   "cls": "src-input",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "button",
-   "id": "bookAddBtn",
-   "cls": "btn",
-   "hidden": false,
-   "text": "添加"
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "bookEpg",
-   "cls": "rule-epg",
-   "hidden": true,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "ai-test-status",
-   "hidden": false,
-   "text": "点节目行自动填开播时间（含节目名与时长）。同时段可并存多条预约，到点播「最新添加」的那条，其余标记已跳过，可一键切过去。"
-  },
-  {
-   "depth": 5,
-   "tag": "div",
-   "id": "",
-   "cls": "settings-section",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "section-label",
-   "hidden": false,
-   "text": "预约时间线"
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "set-form",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "bookGantt",
-   "cls": "book-gantt",
-   "hidden": true,
-   "text": ""
   },
   {
    "depth": 4,
@@ -1745,6 +1673,14 @@
    "text": "mp4 无损转封装；ts 原样流拷贝，零 CPU"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：录制文件"
+  },
+  {
    "depth": 7,
    "tag": "div",
    "id": "recFormat",
@@ -1791,6 +1727,14 @@
    "cls": "",
    "hidden": false,
    "text": "~/Downloads/Movies/摸鱼录制/按频道分目录"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：录制文件"
   },
   {
    "depth": 7,
@@ -1841,6 +1785,14 @@
    "text": "HEVC 1080p 硬件转码，体积约减半；需等转码完成，画质略有折损"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：录制文件"
+  },
+  {
    "depth": 7,
    "tag": "button",
    "id": "recCompress",
@@ -1860,31 +1812,7 @@
    "depth": 6,
    "tag": "div",
    "id": "",
-   "cls": "set-note",
-   "hidden": false,
-   "text": "任务清单在侧栏顶部的「提醒」里（有任务时图标带红标）。这里只管「什么时候录、录成什么、存哪儿」。"
-  },
-  {
-   "depth": 5,
-   "tag": "div",
-   "id": "",
-   "cls": "settings-section",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "section-label",
-   "hidden": false,
-   "text": "立即录制"
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "set-form",
+   "cls": "row",
    "hidden": false,
    "text": ""
   },
@@ -1892,233 +1820,161 @@
    "depth": 7,
    "tag": "div",
    "id": "",
-   "cls": "rec-quick",
+   "cls": "row-label",
    "hidden": false,
-   "text": ""
+   "text": "默认录制时长"
   },
   {
    "depth": 8,
-   "tag": "input",
-   "id": "recDurRange",
+   "tag": "em",
+   "id": "",
    "cls": "",
    "hidden": false,
+   "text": "立即录制、新建定时录制时的初始档位"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：新建录制"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "setRecDur",
+   "cls": "seg",
+   "hidden": false,
    "text": ""
   },
   {
    "depth": 8,
-   "tag": "div",
-   "id": "",
-   "cls": "rec-dur-row",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "recDurLabel",
-   "cls": "rec-dur-label",
-   "hidden": false,
-   "text": "当前台 · 不限时长（点「停止」结束）"
-  },
-  {
-   "depth": 9,
    "tag": "button",
-   "id": "recDurGo",
-   "cls": "btn ok",
-   "hidden": false,
-   "text": "开始录制"
-  },
-  {
-   "depth": 8,
-   "tag": "div",
    "id": "",
-   "cls": "rec-dur-scale",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "",
+   "cls": "on",
    "hidden": false,
    "text": "不限"
   },
   {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "30分"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "1时"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "2时"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "4时"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "8时"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "12时"
-  },
-  {
-   "depth": 5,
-   "tag": "div",
-   "id": "",
-   "cls": "settings-section",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "section-label",
-   "hidden": false,
-   "text": "定时录制（按节目单）"
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "set-form",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "rec-rule-add",
-   "hidden": false,
-   "text": ""
-  },
-  {
    "depth": 8,
-   "tag": "select",
-   "id": "ruleChannel",
-   "cls": "src-input",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "select",
-   "id": "ruleDays",
-   "cls": "src-input",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 9,
-   "tag": "option",
+   "tag": "button",
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "仅一次"
-  },
-  {
-   "depth": 9,
-   "tag": "option",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "每天"
-  },
-  {
-   "depth": 9,
-   "tag": "option",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "仅工作日"
-  },
-  {
-   "depth": 9,
-   "tag": "option",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "仅周末"
-  },
-  {
-   "depth": 8,
-   "tag": "input",
-   "id": "ruleTime",
-   "cls": "src-input",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "input",
-   "id": "ruleDur",
-   "cls": "src-input",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "rec-rule-unit",
-   "hidden": false,
-   "text": "分钟"
+   "text": "30 分"
   },
   {
    "depth": 8,
    "tag": "button",
-   "id": "ruleAddBtn",
-   "cls": "btn",
+   "id": "",
+   "cls": "",
    "hidden": false,
-   "text": "添加"
+   "text": "1 时"
   },
   {
-   "depth": 7,
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "2 时"
+  },
+  {
+   "depth": 6,
    "tag": "div",
-   "id": "ruleEpg",
-   "cls": "rule-epg",
-   "hidden": true,
+   "id": "",
+   "cls": "row",
+   "hidden": false,
    "text": ""
   },
   {
    "depth": 7,
    "tag": "div",
    "id": "",
-   "cls": "ai-test-status",
+   "cls": "row-label",
    "hidden": false,
-   "text": "点节目行自动填开播时间；每天到点对齐节目单（±2 分钟掐头去尾）。需 App 开播前处于运行状态。"
+   "text": "开播前提醒"
+  },
+  {
+   "depth": 8,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "预约节目开播前多久提示；不提醒时到点直接自动切台"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：预约提示"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "setBookRemind",
+   "cls": "seg",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "不提醒"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "on",
+   "hidden": false,
+   "text": "3 分钟"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "5 分钟"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "rec-task-note",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "rec-task-title",
+   "hidden": false,
+   "text": "任务清单去哪了"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "rec-task-desc",
+   "hidden": false,
+   "text": "待播预约与录制任务的清单和操作（新建 / 取消 / 停止）都在侧栏铃铛的「我的任务」面板里；节目指南的节目行上也能直接预约。"
+  },
+  {
+   "depth": 7,
+   "tag": "button",
+   "id": "recOpenTasks",
+   "cls": "btn",
+   "hidden": false,
+   "text": "打开我的任务 →"
   },
   {
    "depth": 4,
@@ -2169,6 +2025,14 @@
    "text": "选中自动填地址和默认模型，可再手改"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：AI 节目管家"
+  },
+  {
    "depth": 7,
    "tag": "div",
    "id": "aiPresets",
@@ -2201,6 +2065,14 @@
    "text": "OpenAI 兼容接口，如 https://api.example.com/v1"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：AI 节目管家"
+  },
+  {
    "depth": 7,
    "tag": "input",
    "id": "aiUrl",
@@ -2223,6 +2095,14 @@
    "cls": "row-label",
    "hidden": false,
    "text": "API Key"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：AI 节目管家"
   },
   {
    "depth": 7,
@@ -2257,6 +2137,14 @@
    "text": "会结合全量节目单回答，并可一键创建录制任务"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：AI 节目管家"
+  },
+  {
    "depth": 7,
    "tag": "input",
    "id": "aiModel",
@@ -2287,6 +2175,14 @@
    "cls": "",
    "hidden": false,
    "text": "发一条测试消息验证地址/Key/模型是否可用"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：AI 节目管家"
   },
   {
    "depth": 7,
@@ -2359,6 +2255,14 @@
    "cls": "",
    "hidden": false,
    "text": "token 签发 / 房间服务地址；可填自建 watch-svc（http://host:7882）或 LiveKit Cloud 的 Worker（https://…workers.dev）。留空＝该功能停用"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：一起看"
   },
   {
    "depth": 6,
@@ -2449,6 +2353,14 @@
    "text": "启动时自动检查更新"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：应用更新"
+  },
+  {
    "depth": 7,
    "tag": "button",
    "id": "setAutoCheck",
@@ -2487,6 +2399,14 @@
    "cls": "",
    "hidden": false,
    "text": "下载完成后自动换包重启，无需手动确认"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：应用更新"
   },
   {
    "depth": 7,
@@ -2545,6 +2465,14 @@
    "text": "全格式直播播放（libmpv 硬解） · AI 节目管家（对话式推荐，一句话创建录制/预约任务） · 按节目单定时录制（零转码） · 预约播放（到点自动切台，甘特时间线） · 频道与节目搜索"
   },
   {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：—"
+  },
+  {
    "depth": 6,
    "tag": "div",
    "id": "",
@@ -2559,6 +2487,14 @@
    "cls": "row-label",
    "hidden": false,
    "text": "当前版本"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：应用更新"
   },
   {
    "depth": 7,
@@ -2591,6 +2527,14 @@
    "cls": "",
    "hidden": false,
    "text": "—"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-tag",
+   "hidden": false,
+   "text": "影响：—"
   }
  ],
  "notifyScrim": [
@@ -2624,7 +2568,7 @@
    "id": "",
    "cls": "settings-title",
    "hidden": false,
-   "text": "提醒"
+   "text": "我的任务"
   },
   {
    "depth": 3,
@@ -2684,6 +2628,118 @@
   },
   {
    "depth": 4,
+   "tag": "details",
+   "id": "bookNewBox",
+   "cls": "nt-new",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "summary",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "＋ 新建预约"
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "set-form",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "rec-rule-add",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "select",
+   "id": "bookChannel",
+   "cls": "src-input",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "select",
+   "id": "bookDays",
+   "cls": "src-input",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "option",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "仅一次"
+  },
+  {
+   "depth": 8,
+   "tag": "option",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "每天"
+  },
+  {
+   "depth": 8,
+   "tag": "option",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "仅工作日"
+  },
+  {
+   "depth": 8,
+   "tag": "option",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "仅周末"
+  },
+  {
+   "depth": 7,
+   "tag": "input",
+   "id": "bookTime",
+   "cls": "src-input",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "button",
+   "id": "bookAddBtn",
+   "cls": "btn",
+   "hidden": false,
+   "text": "添加"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "bookEpg",
+   "cls": "rule-epg",
+   "hidden": true,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "nt-tip",
+   "hidden": false,
+   "text": "点节目行自动填开播时间（含节目名与时长）。同时段可并存多条预约，到点播「最新添加」的那条。"
+  },
+  {
+   "depth": 4,
    "tag": "div",
    "id": "bookList",
    "cls": "rec-list",
@@ -2736,7 +2792,7 @@
    "id": "",
    "cls": "empty-desc",
    "hidden": false,
-   "text": "在设置 → 预约里添加，或在节目单里点节目行预约。"
+   "text": "点上方「＋ 新建预约」添加，或在节目指南里点节目行「预约」。"
   },
   {
    "depth": 6,
@@ -2777,6 +2833,254 @@
    "cls": "rec-empty",
    "hidden": true,
    "text": ""
+  },
+  {
+   "depth": 4,
+   "tag": "details",
+   "id": "recNewBox",
+   "cls": "nt-new",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "summary",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "＋ 新建录制"
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "set-form",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "nt-new-sub",
+   "hidden": false,
+   "text": "立即录制当前台"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "rec-quick",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "input",
+   "id": "recDurRange",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "rec-dur-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "recDurLabel",
+   "cls": "rec-dur-label",
+   "hidden": false,
+   "text": "当前台 · 不限时长（点「停止」结束）"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "recDurGo",
+   "cls": "btn ok",
+   "hidden": false,
+   "text": "开始录制"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "rec-dur-scale",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "不限"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "30分"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "1时"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "2时"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "4时"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "8时"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "12时"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "nt-new-sub",
+   "hidden": false,
+   "text": "定时录制（按节目单）"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "rec-rule-add",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "select",
+   "id": "ruleChannel",
+   "cls": "src-input",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "select",
+   "id": "ruleDays",
+   "cls": "src-input",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "option",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "仅一次"
+  },
+  {
+   "depth": 8,
+   "tag": "option",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "每天"
+  },
+  {
+   "depth": 8,
+   "tag": "option",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "仅工作日"
+  },
+  {
+   "depth": 8,
+   "tag": "option",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "仅周末"
+  },
+  {
+   "depth": 7,
+   "tag": "input",
+   "id": "ruleTime",
+   "cls": "src-input",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "input",
+   "id": "ruleDur",
+   "cls": "src-input",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "rec-rule-unit",
+   "hidden": false,
+   "text": "分钟"
+  },
+  {
+   "depth": 7,
+   "tag": "button",
+   "id": "ruleAddBtn",
+   "cls": "btn",
+   "hidden": false,
+   "text": "添加"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "ruleEpg",
+   "cls": "rule-epg",
+   "hidden": true,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "nt-tip",
+   "hidden": false,
+   "text": "点节目行自动填开播时间；每天到点对齐节目单（±2 分钟掐头去尾）。"
   },
   {
    "depth": 4,
@@ -2840,7 +3144,7 @@
    "id": "",
    "cls": "empty-desc",
    "hidden": false,
-   "text": "在设置 → 录制里立即录制，或在节目单里点「录」。"
+   "text": "点上方「＋ 新建录制」立即录，或在节目指南里点「录」。"
   },
   {
    "depth": 6,

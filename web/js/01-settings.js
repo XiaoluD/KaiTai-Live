@@ -49,6 +49,11 @@ const settings = Object.assign(
     // 只是 macOS Dock 的运行期图标；.icns/.ico 仍是打包期单张。顺序 = dock.rs 的 SETS 下标，不要重排。
     appIconLight: 'g1',
     appIconDark: 'g1',
+    // SET-VIEW（2026-12-16，原型 ④ 录制页配置）：
+    // recDur = 默认录制时长（分钟，0=不限 / 30 / 60 / 120）：立即录制滑杆初值 + 定时录制时长默认值；
+    // bookRemind = 预约节目开播前提醒（分钟，0=不提醒 / 3 / 5）：62-book.js 的 bookTick 读它。
+    // 默认 3 分钟：旧版写死开播前 2 分钟提醒，默认必须保留「会提醒」的行为（可关成 0）。
+    recDur: 0, bookRemind: 3,
     railWidth: 300, railCollapsed: false,
     // guideAI / guideAiCol：节目指南工作区（GUIDE-AI，2026-12-16）。
     // guideAI=false 退回旧版独立抽屉 + 旧 AI 对话抽屉（回退开关，见 02-架构 §6）；
@@ -90,6 +95,14 @@ if (storedSettings.appIconDark == null && legacyAppIcon) settings.appIconDark = 
 if (APP_ICONS.indexOf(settings.appIconLight) < 0) settings.appIconLight = 'g1';
 if (APP_ICONS.indexOf(settings.appIconDark) < 0) settings.appIconDark = 'g1';
 delete settings.appIcon;
+
+/* SET-VIEW 新增两键的归一：只认白名单，非法落回默认 0（理由同 hq/skin：写一个没有
+   对应按钮/没有消费分支的值 = 「点了没反应」）。类型统一成 number：seg 控件回传的是
+   dataset 字符串，加载时归一一次，消费方按数字比较（60-rec 的 recDurDefault / 62-book 的 bookTick）。 */
+const REC_DUR_VALUES = [0, 30, 60, 120];
+const BOOK_REMIND_VALUES = [0, 3, 5];
+settings.recDur = REC_DUR_VALUES.indexOf(Number(settings.recDur)) >= 0 ? Number(settings.recDur) : 0;
+settings.bookRemind = BOOK_REMIND_VALUES.indexOf(Number(settings.bookRemind)) >= 0 ? Number(settings.bookRemind) : 3;
 
 const HQ_LEVELS = ['off', 'std', 'sharp'];
 

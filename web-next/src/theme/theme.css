@@ -2534,11 +2534,21 @@ body.touch .btn:active { transform: scale(.96); }
  * 只放"找台+重试"4 个核心键，字号走 12px（--text-meta），键帽用 rgba 不写裸 hex。 */
 .ov-keys { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
 .ov-keys > span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(255,255,255,.7); }
-.ov-keys kbd, .kh-row kbd, .kt-tip kbd, .kt-first-keys kbd {
+/* 键帽分两档底色来源（2026-12-16 浅色修复，用户反馈「快捷键因为是白色，看不到；类似的提示框也是白色」）：
+ *   · .ov-keys 的键帽压在**视频画面**上（底色永远是深色）→ 保留 rgba 白半透明 + 白字；
+ *   · .kh-row / .kt-tip / .kt-first-keys 的键帽住在 --color-surface 底的卡片里 → 浅色下
+ *     底是 #fff，原先的白字 + 白描边就是「白底白字」。改用主题令牌：surface-2 底 / line-strong 描边 / ink 字。 */
+.ov-keys kbd {
   font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
   background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16);
   border-bottom-width: 2px; border-radius: var(--radius-btn); padding: 3px 6px;
   color: var(--color-ink-inv); white-space: nowrap;
+}
+.kh-row kbd, .kt-tip kbd, .kt-first-keys kbd {
+  font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--color-surface-2); border: 1px solid var(--color-line-strong);
+  border-bottom-width: 2px; border-radius: var(--radius-btn); padding: 3px 6px;
+  color: var(--color-ink); white-space: nowrap;
 }
 .ov-keys-hint { margin-top: 10px; font-size: 11px; color: rgba(255,255,255,.45); }
 
@@ -2562,10 +2572,10 @@ dialog.kt-help-dlg {
   width: min(420px, calc(100vw - 32px));
   max-height: calc(100vh - 110px);
   overflow: auto;
-  border: 1px solid rgba(255,255,255,.16); border-radius: var(--radius-card);
+  border: 1px solid var(--color-line-strong); border-radius: var(--radius-card);
   background: var(--color-surface); color: var(--color-ink);
   padding: 18px 20px 14px;
-  box-shadow: 0 30px 80px -20px rgba(0,0,0,.85);
+  box-shadow: var(--shadow-overlay);
 }
 /* 同 .ctl[hidden] 的坑：上面的定位/样式不该让「没开」的 dialog 显示出来 */
 dialog.kt-help-dlg:not([open]) { display: none; }
@@ -2577,17 +2587,17 @@ dialog.kt-help-dlg:not([open]) { display: none; }
 .kh-row { display: flex; justify-content: space-between; align-items: center; gap: 12px;
   font-size: 12px; color: var(--color-ink-2); padding: 3px 0; }
 .kh-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 16px;
-  padding-top: 12px; border-top: 1px solid rgba(255,255,255,.09); }
+  padding-top: 12px; border-top: 1px solid var(--color-line); }
 .kh-foot span { font-size: 11px; color: var(--color-ink-3); }
 .kh-foot button { font-size: 12px; padding: 5px 14px; border-radius: var(--radius-btn);
-  border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.06); color: var(--color-ink); cursor: pointer; }
+  border: 1px solid var(--color-line-strong); background: var(--color-surface-2); color: var(--color-ink); cursor: pointer; }
 .kh-foot button:hover { border-color: var(--color-brand); }
 
 /* 方案②：命令式 tooltip（自绘，避免原生 title 等 1.5s） */
 .kt-tip { position: fixed; transform: translate(-50%, -100%);
-  background: var(--color-surface); border: 1px solid rgba(255,255,255,.16);
+  background: var(--color-surface); border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-btn); padding: 6px 10px; font-size: 12px; color: var(--color-ink);
-  z-index: 60; pointer-events: none; box-shadow: 0 10px 30px -12px rgba(0,0,0,.8); white-space: nowrap; }
+  z-index: 60; pointer-events: none; box-shadow: var(--shadow-overlay); white-space: nowrap; }
 .kt-tip kbd { margin-right: 6px; }
 .kt-tip[hidden] { display: none; }
 
@@ -2599,8 +2609,8 @@ dialog.kt-help-dlg:not([open]) { display: none; }
  * 所以「居中」就是相对视频播放框居中，与底栏/侧栏无关。 */
 .kt-first { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: min(600px, 84%); padding: 24px 28px 20px; z-index: 14; text-align: center;
-  background: var(--color-surface); border: 1px solid rgba(255,255,255,.16);
-  border-radius: var(--radius-card); box-shadow: 0 20px 50px -18px rgba(0,0,0,.85);
+  background: var(--color-surface); border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-card); box-shadow: var(--shadow-overlay);
   font-size: 15px; color: var(--color-ink-2); }
 .kt-first b { display: block; font-size: 22px; color: var(--color-ink); margin-bottom: 14px; }
 .kt-first-x { position: absolute; right: 14px; top: 12px; cursor: pointer; color: var(--color-ink-3); }
@@ -2613,7 +2623,7 @@ dialog.kt-help-dlg:not([open]) { display: none; }
 .kt-first-mini { display: flex; gap: 10px; margin-top: 18px; justify-content: center; }
 .kt-first-mini button { font-size: 14px; padding: 8px 18px; border-radius: var(--radius-btn); cursor: pointer; }
 .kt-first-mini .ok { border: 1px solid var(--color-brand); background: var(--color-brand); color: var(--color-ink-inv); }
-.kt-first-mini .ghost { border: 1px solid rgba(255,255,255,.16); background: transparent; color: var(--color-ink-2); }
+.kt-first-mini .ghost { border: 1px solid var(--color-line-strong); background: transparent; color: var(--color-ink-2); }
 
 /* 暂停/播放状态指示：画面中央圆形徽标 */
 .play-state {
@@ -4588,7 +4598,7 @@ html[data-layout=cinema] body:not(.fs-mode):not(.rail-collapsed) .playbar {
   .boot.gone { transition: none; }
 }
 
-/* ==========================================================================
+/* ===================================================================
    GUIDE-AI：节目指南工作区 + AI 管家栏 + 预约节目表（2026-12-16）
    所有选择器限定在 #guideRoot / .g-bookpanel 之内，前缀 g- / guide- / gap- / gs- / bt-；
    不改动既有 .eg-* / .tl-* / 抽屉词汇。字号只用 11/12/13/14/15/17/18/22 档，
@@ -4975,4 +4985,167 @@ html[data-theme='dark'] #guideRoot { background: var(--color-surface); border: 1
   #guideRoot .guide-tools { margin-left: 0; flex-wrap: wrap; }
   #guideRoot .guide-ai { flex-basis: 280px; width: 280px; }
   #guideRoot .g-bookpanel { max-height: 40vh; }
+}
+
+/* ============================================================
+   主设置界面 SET-VIEW（2026-12-16）
+   规则 1：设置是视图，不是窗口 —— body.settings-view 时 #settingsScrim 从全屏遮罩
+   变成停靠在顶栏下、频道栏右侧的内容区；没有遮罩、顶栏与频道栏原地不动。
+   规则 3：每行「影响：…」标签 + 变更后就地高亮「已生效：…」。
+   规则 4：≥1100 并排；641–1099 频道栏让位；≤640 全屏；影院布局让开图标轨与浮层侧栏。
+   ⚠️ 视图规则一律挂在 `:not([hidden])` 上：id 选择器的 display 若不带条件，会压过
+   `.settings-scrim[hidden]{display:none}`，设置关闭后仍显示（同 #notifyScrim 的坑）。
+   ============================================================ */
+body.settings-view #settingsScrim:not([hidden]) {
+  position: fixed;
+  top: 52px;
+  left: var(--rail-w);
+  right: 0;
+  bottom: 0;
+  display: block;
+  place-items: normal;
+  background: var(--color-bg);
+  z-index: 60;
+}
+body.settings-view #settingsScrim .settings-tabbed {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+html[data-theme='dark'] body.settings-view #settingsScrim .settings-tabbed { border: none; }
+body.settings-view #settingsBtn { background: var(--color-brand-soft); color: var(--color-brand); }
+body.settings-view .settings-head {
+  flex: 0 0 auto;
+  height: 50px;
+  padding: 0 20px;
+  justify-content: flex-start;
+  gap: 12px;
+  border-bottom: 1px solid var(--color-line);
+}
+.settings-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.settings-view-hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--color-ink-3);
+  white-space: nowrap;
+}
+/* 作用域标签：每行一句「影响：…」 */
+.scope-tag {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-surface-2);
+  color: var(--color-ink-3);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+/* 已生效：只在刚改过的那一行出现（JS 写入，默认 hidden） */
+.scope-live {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-ok) 12%, transparent);
+  color: var(--color-ok);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.scope-live[hidden] { display: none; }
+.row-label.has-live .scope-tag { display: none; }
+.row { transition: background var(--dur-slow) var(--ease-out), box-shadow var(--dur-slow) var(--ease-out); }
+.row.just-changed {
+  background: color-mix(in srgb, var(--color-ok) 6%, transparent);
+  box-shadow: inset 3px 0 0 var(--color-ok);
+}
+/* 侧栏页脚回声 */
+.rail-live {
+  font-size: 11px;
+  color: var(--color-ok);
+  padding: 0 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rail-live[hidden] { display: none; }
+/* 录制页尾「任务清单去哪了」 */
+.rec-task-note {
+  margin: 4px 16px 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--color-surface-2);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.rec-task-title { font-size: 13px; font-weight: 600; color: var(--color-ink); }
+.rec-task-desc { font-size: 12px; line-height: 1.6; color: var(--color-ink-2); }
+/* 我的任务：折叠新建表单 */
+details.nt-new {
+  margin: 0 16px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: var(--color-surface-2);
+}
+details.nt-new > summary {
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-ink-2);
+  cursor: pointer;
+  list-style: none;
+}
+details.nt-new > summary::-webkit-details-marker { display: none; }
+details.nt-new[open] > summary {
+  color: var(--color-brand);
+  border-bottom: 1px solid var(--color-line);
+}
+details.nt-new .set-form { padding: 10px 12px 12px; }
+.nt-tip { font-size: 11px; line-height: 1.6; color: var(--color-ink-3); }
+.nt-new-sub { font-size: 12px; font-weight: 600; color: var(--color-ink-2); }
+.settings-notify .rec-rule-add { flex-wrap: wrap; }
+
+/* 影院布局：设置让开 64px 图标轨 + 浮层侧栏；收起时退到 64px */
+html[data-layout="cinema"] body.settings-view #settingsScrim:not([hidden]) {
+  top: 0;
+  left: calc(72px + clamp(260px, var(--rail-w), 392px));
+}
+html[data-layout="cinema"] body.rail-collapsed.settings-view #settingsScrim:not([hidden]) { left: 64px; }
+
+/* 规则 4：641–1099 —— 频道栏自动让位，设置独占 */
+@media (max-width: 1099px) {
+  body.settings-view { --rail-w: 0px; }
+  body.settings-view .rail { display: none; }
+  body.settings-view .settings-view-hint { display: none; }
+  html[data-layout="cinema"] body.settings-view #settingsScrim:not([hidden]) { left: 64px; }
+}
+@media (max-width: 640px) {
+  body.settings-view #settingsScrim:not([hidden]) { top: 0; left: 0; }
+}
+
+/* 节目指南「已预约」态（SET-VIEW 2026-12-16）：详情条按钮变浅品牌底 + 已预约 ✓，块图标挂 .on */
+.ec-btn.book.on {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  box-shadow: inset 0 0 0 1px var(--color-brand);
+}
+.eg-ic[data-act='book'].on {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
 }
