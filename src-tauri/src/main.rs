@@ -1,5 +1,3 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 //! 摸鱼台 · Tauri 2 外壳。
 //!
 //! 启动顺序是有讲究的，别随手调换：

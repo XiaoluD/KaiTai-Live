@@ -1,7 +1,7 @@
 # 摸鱼台（KaiTai-Live）· 完整用户手册
 
 > **适用版本**：v2.0.0（2026-12-15，commit `602b660`，tag `v2.0.0`）
-> **覆盖范围**：macOS 桌面版（Tauri 2 外壳 + 内嵌 libmpv）、网页层全部功能；Windows 包自 v1.9.7 起停发（见 §2.3）
+> **覆盖范围**：macOS 桌面版（Tauri 2 外壳 + 内嵌 libmpv）、网页层全部功能；Windows 已停止支持，最后版本 v1.9.7（见 §2.3）
 > **口径**：以仓库当前代码与文档为准（`README.md` / `src-tauri/tauri.conf.json` / `web-next/src/components/drawers/SettingsDrawer.vue` / `src-tauri/src/hotkeys.rs` / `src-tauri/src/paths.rs`），核对日期 2026-12-16
 > **项目地址**：github.com/XiaoluD/KaiTai-Live · GPL-2.0
 
@@ -34,7 +34,7 @@
 | 平台 | 主资产（v2.0.0 起新名） | 兼容旧名副本 | 校验文件 |
 |---|---|---|---|
 | macOS（Apple Silicon，arm64） | `moyutai-full-arm64.zip` | `kaitai-full-arm64.zip`（同内容） | 各自 `.sha256` |
-| Windows（x64） | v1.9.7 及以前：`moyutai-windows-x64.zip` / `kaitai-windows-x64.zip` | ⚠️ v2.0.0 起**停发**（见 §2.3） | 各自 `.sha256`（历史版本） |
+| Windows（x64） | v1.9.7 及以前：`moyutai-windows-x64.zip` / `kaitai-windows-x64.zip` | ❌ **已停止支持**，最后版本 v1.9.7（见 §2.3） | 各自 `.sha256`（历史版本） |
 
 - 新旧名压缩包逐字节同内容；应用内标识仍为 `top.wusi321.kaitai`，仓库地址与更新地址不变。
 - 解压即用（绿色版）；应用内「设置 › 关于」支持检查更新与静默升级。
@@ -48,9 +48,8 @@
 
 ### 2.3 Windows
 
-- ⚠️ **v2.0.0 起不提供 Windows 版**：原 Windows 原生壳（`windows-app/`，C# + WebView2）已于 2026-12-16 移除，Windows 包自 v1.9.7 后停发，Release 的 v2.0.0 资产只有 macOS 版。
-- 继续使用 Windows 端只能停在 v1.9.7 旧包；后续计划由 Tauri 2 壳承载 Windows（WebView2），mpv 视图与打包迁移完成后恢复发版（见 `docs/tauri2-migration.md` §8）。
-- 统一以 macOS 版为准；v1.9.7 旧包缺少的功能（录制、AI 管家、一起看会议窗、配置导入导出等）不代表当前功能边界。
+- ❌ **Windows 版已停止支持**：原 Windows 原生壳（`windows-app/`，C# + WebView2）已于 2026-12-16 移除，同日决定不再支持 Windows，Windows 专属代码与构建配置一并清除；Release 只提供 macOS 版。
+- 仍想使用只能停在 v1.9.7 旧包，不再有更新与新功能；当前功能以 macOS 版为准（v1.9.7 旧包缺少录制、AI 管家、一起看会议窗、配置导入导出等）。
 
 ### 2.4 冷启动
 
@@ -359,7 +358,7 @@
 | 平台 | 数据根目录 | 说明 |
 |---|---|---|
 | macOS | `~/Library/Application Support/top.wusi321.kaitai/` | Tauri 应用数据目录（`app_data_dir`） |
-| Windows（仅 v1.9.7 及以前） | `%APPDATA%\top.wusi321.kaitai\` | 同上相对结构；v2.0.0 起停发 |
+| Windows（仅 v1.9.7 及以前） | `%APPDATA%\top.wusi321.kaitai\` | 同上相对结构；Windows 已停止支持 |
 
 | 文件 / 目录 | 内容 |
 |---|---|
@@ -398,14 +397,14 @@
 | 11 | 换了应用图标没变 | 浅 / 深两行各选各的，改的是非当前明暗那行 | 在当前明暗对应的那一行选择即时生效；另一行切到对应明暗才生效 |
 | 12 | 配置丢了 / 换机想恢复 | — | 从 `设置 › 通用 › 导出…` 的 JSON 导入；或直接把 `user-prefs.json` 拷回 `playlists/` 后重启 |
 | 13 | 更新后仍是旧界面 | 本地构建未压过线上版本，被自动更新换回旧包 | 本地验证构建加 `APP_VERSION=9.9.9`；正式发版走 tag |
-| 14 | 一起看别人听不到我 | 未授权麦克风；没戴耳机回声；用的是 v1.9.7 旧 Windows 包 | 系统设置授权麦克风；戴耳机；用面板「测试麦克风」看电平；Windows 端请改用 macOS 版 |
+| 14 | 一起看别人听不到我 | 未授权麦克风；没戴耳机回声 | 系统设置授权麦克风；戴耳机；用面板「测试麦克风」看电平；Windows 已停止支持，请改用 macOS 版 |
 
 ---
 
 ## 16. 已知限制与合规
 
 - 频道可播性依赖上游，失效属 IPTV 固有属性；「更新播放源」可重新拉取清单。
-- Windows 版自 v2.0.0 停发：原 C# WebView2 壳（`windows-app/`）已于 2026-12-16 移除，Windows 端待 Tauri 2 壳迁移（mpv 视图 + 打包）后恢复；现有 Windows 用户只能停留在 v1.9.7 旧包。
+- Windows 版已停止支持：原 C# WebView2 壳（`windows-app/`）与 Windows 专属代码、CI 已于 2026-12-16 清除，不再恢复；现有 Windows 用户只能停留在 v1.9.7 旧包。
 - macOS 公开发行包为 adhoc 签名，首次打开需手动放行一次；Developer ID + 公证待证书接入（代码已就绪）。
 - 一起看依赖你自行部署的服务端点（Worker 或 ECS），仓库不含默认地址。
 - 节目单与台标来自公开 EPG / 图床，受其可用性影响。

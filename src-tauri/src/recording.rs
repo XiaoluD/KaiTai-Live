@@ -568,19 +568,12 @@ pub fn reveal(_app: &AppHandle, id: &str) -> Result<(), String> {
         .find(|t| t.id == id)
         .map(|t| t.file.clone())
         .ok_or("任务不存在")?;
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .args(["-R"])
-            .arg(&file)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        return Ok(());
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        open_path(&file)
-    }
+    std::process::Command::new("open")
+        .args(["-R"])
+        .arg(&file)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 pub fn open_root(app: &AppHandle) -> Result<(), String> {
@@ -588,15 +581,8 @@ pub fn open_root(app: &AppHandle) -> Result<(), String> {
 }
 
 fn open_path(p: &str) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    let cmd = ("open", vec![p.to_string()]);
-    #[cfg(windows)]
-    let cmd = ("explorer", vec![p.to_string()]);
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let cmd = ("xdg-open", vec![p.to_string()]);
-
-    let (prog, args) = cmd;
-    std::process::Command::new(prog).args(args).spawn().map_err(|e| e.to_string())?;
+    // 仅 macOS 发版（2026-12-16 起 Windows 不再支持，explorer / xdg-open 分支已删）
+    std::process::Command::new("open").arg(p).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 

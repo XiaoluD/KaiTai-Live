@@ -22,12 +22,10 @@ concurrency:
 
 jobs:
   check:
-    name: cargo check + test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-14, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # 2026-12-16 起 Windows 端不再支持：windows-latest 从矩阵移除（此前它的作用只是
+    # 「非 macOS 也能 cargo check」，该路线已放弃）
+    name: cargo check + test (macos-14)
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
 
@@ -54,13 +52,13 @@ jobs:
   #
   # 为什么要这一步：上面的 check/test 只证明「代码能编、纯函数对」。打包链路上的东西
   # 一个都没碰到 —— 而打包恰好是本项目最容易静默坏掉的一段：
-  #   · `bundle.icon` 指的 5 个文件，少一个就直接 bundle 失败；
+  #   · `bundle.icon` 指的 4 个文件（Windows 的 icon.ico 已随 Windows 支持一起删除），少一个就直接 bundle 失败；
   #   · `src-tauri/Info.plist` 是要与 tauri 自动生成的那份**合并**的，摄像头/麦克风
   #     用途描述写丢了不会报错，要到用户点「一起看」时被系统 kill 才发现；
   #   · `frontendDist: ../web` 是全部前端的唯一来源，少打包一个 js 也不会报错，
   #     表现是界面上少一个功能；
-  #   · `version` 要和 App 内「检查更新」比对（release.yml 出的 zip 与 windows 包
-  #     同属一个 Release），错一位就变成"永远有新版"。
+  #   · `version` 要和 App 内「检查更新」比对（release.yml 出的 zip），错一位就变成"永远有新版"。
+
   # 这些都不该等到发版那一次才发现。
   #
   # 只出 `--bundles app`，不出 dmg：dmg 依赖 hdiutil + AppleScript 排布窗口，

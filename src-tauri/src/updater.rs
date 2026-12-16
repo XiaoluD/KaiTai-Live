@@ -277,18 +277,10 @@ fn verify_signature(_app: &Path) -> Result<(), String> {
 }
 
 fn sha256_of(path: &Path) -> Result<String, String> {
-    // 不引 sha2 crate：macOS/Linux 都有 shasum，Windows 退到 certutil。
-    #[cfg(unix)]
+    // 不引 sha2 crate：直接用系统 shasum（仅 macOS 发版，2026-12-16 删 Windows certutil 分支）。
     let out = std::process::Command::new("shasum")
         .args(["-a", "256"])
         .arg(path)
-        .output()
-        .map_err(|e| e.to_string())?;
-    #[cfg(windows)]
-    let out = std::process::Command::new("certutil")
-        .args(["-hashfile"])
-        .arg(path)
-        .arg("SHA256")
         .output()
         .map_err(|e| e.to_string())?;
 
@@ -298,7 +290,7 @@ fn sha256_of(path: &Path) -> Result<String, String> {
         .filter(|c| c.is_ascii_hexdigit())
         .collect();
     if hex.len() < 64 {
-        return Err("无法计算校验值（找不到 shasum / certutil）".into());
+        return Err("无法计算校验值（找不到 shasum）".into());
     }
     Ok(hex[hex.len() - 64..].to_string())
 }
