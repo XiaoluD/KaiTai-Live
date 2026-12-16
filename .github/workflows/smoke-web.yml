@@ -14,7 +14,6 @@ on:
       - 'web-next/**'
       - 'tools/smoke/**'
       - 'tools/test/**'
-      - 'mac-app/**'
       - 'docs/ui-contract.md'
       - '.github/workflows/smoke-web.yml'
   pull_request:

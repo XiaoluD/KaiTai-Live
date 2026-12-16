@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- 摸鱼台 应用图标（2026-12-14 晚换稿）
-       用户从 60 个变体里选定 A12「三条 + 在播点」，并要求圆点加粗一档（r 26 → 34）。
-       A12 说的是"一条正在播的频道"：三根竖条是频道表，第三条顶端那盏点是"在播"。
-       约束没变：1024 画布 / 主体 824×824 居中 / 圆角 185（22.4%）；只用暖白 + 品牌橙三阶。
-       与 src-tauri/icons/source.svg 是同一份矢量，改一处必须同步另一处。 -->
-<rect x="100" y="100" width="824" height="824" rx="185" fill="#FFFDF8"/><rect x="288.0" y="300" width="120" height="424" rx="60.0" fill="#8E2E05"/><rect x="452.0" y="300" width="120" height="424" rx="60.0" fill="#B8400A"/><rect x="616.0" y="300" width="120" height="424" rx="60.0" fill="#C94E14"/><circle cx="676" cy="246" r="34" fill="#B8400A"/><rect x="288" y="770" width="448" height="26" rx="13.0" fill="#B8400A" opacity="0.28"/>
-</svg>

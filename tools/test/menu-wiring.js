@@ -1,33 +1,31 @@
 'use strict';
-/* 菜单接线校验：main.swift 的 buildMenu 里每个 menuItem(action: "X")，
-   网页侧必须有一个 cmds.on('X', …)。
+/* 菜单接线校验：menu.rs 里每个菜单项（MenuItem/CheckMenuItem::with_id(app, "X", …)），
+   网页侧必须有一个 cmds.on('X', …)，或者由 Rust 的 handle_native 自己处理。
 
    这是「三步法」里最容易漏的一步，漏掉的症状是菜单能点但什么都不发生，
-   而且 sendAction 返回 true、evaluateJavaScript 不报错 —— 只能靠静态比对发现。 */
+   而且原生侧不报错 —— 只能靠静态比对发现。
+
+   2026-12-16：旧 Swift 壳 mac-app/ 已移除，这里不再扫描 main.swift，
+   菜单动作的唯一来源是 Tauri 2 壳的 src-tauri/src/menu.rs。 */
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '../..');
 const JS_DIR = path.join(ROOT, 'web/js');
-const MAIN_SWIFT = path.join(ROOT, 'mac-app/main.swift');
-// Tauri 2 壳的菜单（2026-12-13 迁移）：action id 从 Rust 侧出，
-// 同一份「菜单能点、网页没登记」的风险一模一样，所以一起扫。
 const MENU_RUST = path.join(ROOT, 'src-tauri/src/menu.rs');
 
-const swift = fs.readFileSync(MAIN_SWIFT, 'utf8');
-// menuItem("标题", action: "名字") / menuItem("标题", action: "名字", key: …)
-const actions = new Set();
-for (const m of swift.matchAll(/menuItem\([^)]*?action:\s*"([^"]+)"/gs)) actions.add(m[1]);
-// sendAction 走的菜单动作也可能直接写成字符串（自检里出现的）
-for (const m of swift.matchAll(/sendAction\("([^"]+)"\)/g)) actions.add(m[1]);
-
 // Rust 侧：MenuItem::with_id(app, "id", …) / CheckMenuItem::with_id(app, "id", …)
+const actions = new Set();
 let rust = '';
 if (fs.existsSync(MENU_RUST)) {
   rust = fs.readFileSync(MENU_RUST, 'utf8');
   for (const m of rust.matchAll(/(?:Menu|CheckMenu)Item::with_id\(\s*app,\s*"([^"]+)"/g)) {
     actions.add(m[1]);
   }
+}
+if (!rust) {
+  console.log('❌ 找不到 src-tauri/src/menu.rs —— 菜单动作来源缺失');
+  process.exit(1);
 }
 
 /* Rust 自己处理、**不进网页命令表**的那批（menu.rs 的 `handle_native`）。
@@ -86,7 +84,7 @@ const missing = [...actions].filter((a) => !registered.has(a) && !nativeHandled.
 // 否则这些原生项会在下面被当成"多余的网页命令"再报一次，等于换个地方误报。
 const unused = [...registered.keys()].filter((a) => !actions.has(a) && !nativeHandled.has(a)).sort();
 
-console.log('main.swift + menu.rs 菜单动作 ' + actions.size + ' 个，网页登记命令 ' + registered.size + ' 个');
+console.log('menu.rs 菜单动作 ' + actions.size + ' 个，网页登记命令 ' + registered.size + ' 个');
 if (nativeHandled.size) {
   console.log('Rust 自己处理（不进网页命令表，无需 cmds.on）：' + [...nativeHandled].sort().join(' / '));
 }

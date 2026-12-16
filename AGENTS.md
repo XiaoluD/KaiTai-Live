@@ -3,7 +3,7 @@
 > 任何 AI（或新会话的你）在这个仓库动手前，先按下面的顺序读文档、跑验证。
 > 本文件是"岗前培训包"的索引；细节都在 docs/ 里，不要凭通用经验改这个仓库。
 >
-> **2026-12-16 校订（v2.0.0）**：外壳已是 Tauri 2（`src-tauri/`，Rust），旧 Swift 壳 `mac-app/` 自 v2.0.0 起不再随 Release 分发，仅作迁移对照；`windows-app/`（C# WinForms 壳）已于 2026-12-16 整目录移除。
+> **2026-12-16 校订（v2.0.0）**：外壳已是 Tauri 2（`src-tauri/`，Rust）。旧 Swift 壳 `mac-app/` 与旧 Windows C# 壳 `windows-app/` 均已整目录移除（2026-12-16，Swift 壳自 v2.0.0 起本就不再随 Release 分发）；签名用的 entitlements 已迁到 `src-tauri/entitlements.plist`，libmpv 装配脚本已迁到 `scripts/setup-mpv-local.py`。
 
 ## 改动前必读（按改动类型路由）
 
@@ -13,7 +13,6 @@
 | `src-tauri/`（Rust / Tauri 2 外壳） | `docs/architecture.md` | 快捷键三步法缺一静默失效（`menu.rs` + `cmds.on` + `hotkeys.rs` 的 `CMD_KEYS`）；新桥 action 必登记 `docs/bridge-actions.json` + `bridge.rs`（`tools/test/run.sh` 三方比对）；动 `mpv/` / 渲染必真机看画面 |
 | 一起看 / 桥消息 | `docs/architecture.md` §二 | mpv 视图垫在网页层**下方**，抽屉/弹层天然压住画面（旧 `mpvCall('overlay')` 已整体退役，别再加回来）；`watch-win` 走 bridge 内层 op |
 | 构建与发版 | `docs/validation-map.md`、`docs/architecture.md` §四 | 禁止任何构建命令 `| grep` 吞退出码；版本号三处一致（tag = `tauri.conf.json` = `Cargo.toml`），macOS 发版唯一入口 `scripts/package-macos.sh <ver>` |
-| `mac-app/`（Swift 旧壳，仅历史对照） | `docs/tauri2-migration.md` | 不再分发、不再当现状基准；改动是否要同步到 `src-tauri/` 先问人 |
 
 ## 改动后必跑
 
@@ -47,10 +46,11 @@ node tools/smoke/watch-pair.js         # 动了 watch / 桥消息时追加
 
 - `web/`：全部 UI（经典 script 非 module，顶层 const/function 跨文件共享全局词法作用域；42 个脚本，加载顺序见 `web/index.html`）
 - `src-tauri/`：Tauri 2 外壳（Rust）：`static_server.rs`（127.0.0.1:39107）、透明网页层 + 下垫 mpv 视图（`mpv/`，`gl.rs` GPU 优先 + SW 回退）、`bridge.rs`、`menu.rs` / `hotkeys.rs`、`recording.rs` / `remux.rs`、`updater.rs`、`paths.rs`
-- `web-next/`：Vue 组件与主题源（顶栏 / 侧栏 / 舞台 / 抽屉 / theme.css），构建产物落 `web/vendor/b-*.js` 与 `b-theme.css`
-- `mac-app/`：Swift 旧壳（WKWebView + libmpv），v2.0.0 起仅作迁移对照；`mac-app/entitlements.plist` 与 `setup-mac-local.py` 仍被 `scripts/package-macos.sh` 引用，勿整删
+- `web-next/`：Vue 组件与主题源（顶栏 / 侧栏 / 舞台 / 抽屉 / theme.css），构建产物落 `web/vendor/b-*.js` 与 `b-theme.css`。**只作 vendor 源**：线上运行零依赖 `web-next/`（只加载提交进仓库的 `web/vendor/*` 产物），改源码必须 `npm run build:all` 并一起提交产物（`theme-wiring.test.js` 守产物新鲜）
+- 旧原生壳已退场：Swift 壳 `mac-app/`（WKWebView + libmpv）与 C# 壳 `windows-app/` 均已移除（2026-12-16）；当前唯一原生层是 `src-tauri/`
 - `docs/bridge-actions.json`：桥 action 清单唯一真值（`bridge.rs` 与 `web/js` 调用点三方比对，改桥必改这里）
-- `scripts/`：`package-macos.sh`（macOS 发版唯一路径，CI `release.yml` 与 `release.sh` 都调它）
+- `scripts/`：`package-macos.sh`（macOS 发版唯一路径，CI `release.yml` 与 `release.sh` 都调它）、`setup-mpv-local.py`（装配 libmpv 本地前缀）、`release.sh`
+- `src-tauri/entitlements.plist`：Developer ID 签名用的 Hardened Runtime 授权（`package-macos.sh` 条件签名时使用）
 - `deploy/`：ECS 静态 / 中转部署脚本与 nginx 配置；`server/livekit-token/`：一起看 token 签发 Worker
 - `tools/test/`：`node --test` 单测 + 静态闸门（耦合 / 菜单接线 / lint / 桥·state·存储契约）；`tools/smoke/`：页面冒烟与真机探针（`pw-launch.js` 说明为何用系统 Chrome）
 - `tools/release/build-notes.mjs`：发版笔记 → CHANGELOG + Release 正文

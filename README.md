@@ -106,7 +106,7 @@
 
 ## 🛠 构建与发版
 
-macOS 2.0.0 起由 Tauri 2 外壳（`src-tauri/`）打包，发版脚本统一为 `scripts/package-macos.sh`；`mac-app/` 的 Swift 壳不再随 Release 分发。
+macOS 2.0.0 起由 Tauri 2 外壳（`src-tauri/`）打包，发版脚本统一为 `scripts/package-macos.sh`；旧 Swift 壳 `mac-app/` 已于 2026-12-16 随 Windows C# 壳一并移除（见 `scripts/setup-mpv-local.py`、`src-tauri/entitlements.plist` 承接其仍被构建链使用的两项资产）。
 
 ```bash
 # 正常发版：推 tag → GitHub Actions 自动构建并发布 Release
