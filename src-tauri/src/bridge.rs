@@ -241,6 +241,9 @@ pub fn bridge(
         }
 
         "rec-stop" => recording::stop(&app, &s(&msg, "id")).map(|_| json!({ "ok": true })),
+        // 取消排队中的任务（还没开始录，只改状态）。JS 列表里排队条目的「取消」
+        // 按钮发这条；2026-12-16 之前 Rust/Swift 都没有这个分支，点了报 unknown action。
+        "rec-cancel" => recording::cancel(&app, &s(&msg, "id")).map(|_| json!({ "ok": true })),
         "rec-remove" => {
             recording::remove(&app, &s(&msg, "id"), b(&msg, "deleteFile")).map(|_| json!({ "ok": true }))
         }

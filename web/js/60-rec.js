@@ -430,7 +430,14 @@ function renderRecList(taskList) {
       if (op === 'rcancel') { editingRuleId = ''; bus.emit(EV.recTasksChanged); return; }
       if (op === 'rsave') { el.disabled = true; await saveRuleEdit(id, el.closest('.rec-item')); return; }
       el.disabled = true;
-      const r = await recCall('rec-' + op, { id, deleteFile: op === 'remove' });
+      // 显式列出四个 action（原先写 'rec-' + op）：动态拼接静态扫描看不见，
+      // 取消排队任务那条 `rec-cancel` 因此长期没人接也没被测出来
+      // （2026-12-16 补 Rust 分支，见 tools/test/bridge-contract.test.js）。
+      const r = op === 'stop' ? await recCall('rec-stop', { id })
+        : op === 'cancel' ? await recCall('rec-cancel', { id })
+        : op === 'reveal' ? await recCall('rec-reveal', { id })
+        : op === 'remove' ? await recCall('rec-remove', { id, deleteFile: true })
+        : null;
       if (r && r.__error) toast('操作失败：' + r.__error);
       updateRecBadge();
       bus.emit(EV.recTasksChanged);
