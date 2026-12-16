@@ -127,7 +127,7 @@ function compare(label, a, b) {
     const out = {
       note: '由 tools/smoke/topbar-style.js --write 生成；比对口径见该文件头部注释',
       at: new Date().toISOString().slice(0, 10),
-      // 属性顺序也存下来：真机复核工具（topbar-style-app.js）要按名字定位列
+      // 属性顺序也存下来：后续真机复核工具（已随旧 Swift 壳一并删除）曾按名字定位列
       __props: [...STRICT, ...LOOSE],
     };
     for (const theme of ['light', 'dark']) out[theme] = await grab(browser, BASE, theme);

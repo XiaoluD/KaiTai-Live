@@ -348,7 +348,7 @@ test('加载顺序满足硬约束：谁在顶层用了总线，就必须排在�
   assert.strictEqual(at('99-boot.js'), INDEX_FILES.length - 1, '99-boot 必须是最后一个脚本');
 });
 
-test('全量加载后命令登记数与 main.swift 菜单动作一致（运行期口径）', () => {
+test('全量加载后命令登记数与 menu.rs 菜单动作一致（运行期口径）', () => {
   // 这条与 menu-wiring.js 的静态比对互补：静态比的是源码文本，
   // 这里比的是「真的都执行到了」——某文件加载失败会让它的命令整体缺失。
   const cmdNames = g('cmds').names();

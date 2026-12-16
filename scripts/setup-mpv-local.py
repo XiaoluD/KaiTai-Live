@@ -18,8 +18,8 @@ sandbox-exec，这一步在当前环境被系统拒掉（sandbox_apply: Operatio
      版本，差一个补丁号就直接退出。所以缓存里有 bottle 的一律用解出来的那份。
 
 用法:
-    python3 mac-app/setup-mpv-local.py                  # 装/补齐
-    python3 mac-app/setup-mpv-local.py --clean          # 删掉整个前缀
+    python3 scripts/setup-mpv-local.py                  # 装/补齐
+    python3 scripts/setup-mpv-local.py --clean          # 删掉整个前缀
     KAITAI_MPV_PREFIX=/path python3 ...                 # 换前缀位置
 
 默认前缀 ~/.kaitai/mpv。整条链（含 ffmpeg 全家桶）约 330 MB。

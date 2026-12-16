@@ -52,7 +52,7 @@ diff -r web src-tauri/target/release/bundle/macos/摸鱼台.app/Contents/Resourc
 | 应用自更新 / 进度显示（2026-12-13 十八改，2026-12-12 二十改换对话框） | **§2.6t**（`app-update.js` 26 条 + `update-dialog.js` 31 条）+ 构建（Rust 编译即验 `cargo check --manifest-path src-tauri/Cargo.toml`） | 状态必须写在可见节点（`#setCheckUpdate`）上，`#checkupd` 只是 hidden 载体；主载体是 `#updDlg`，`#updStrip` 只在收起后出现、不许进 `.topbar`；改 `Updater.swift` 后真机手验一轮真实下载 |
 | 界面文案 / 图标（任何面向用户的字符串） | §2.5 `icons.lint.js` + `tokens.lint.js` | 字符不许当图标用（★ ✕ 🎙 …），注释不计；要保留的键位/方向/序号字符得进白名单并写理由。新增图标加进 `ICON_PATHS`（`00-core.js`）或模板内联 `<svg class="ico">`，描边 1.8 |
 | 拆文件 / 挪函数（再平衡） | §2.5 全部 + `coupling.js` + `fn-coupling.js` | 文件级要 0 对；函数级环要在白名单里且写明原因 |
-| src-tauri/src/*.rs（Swift 壳时期为 mac-app/*.swift） | `cargo check --manifest-path src-tauri/Cargo.toml`（编译即验证）+ §2.2 + `bash tools/smoke/tauri-shell.sh` + 相关功能手检 | 编译错误 cargo 会报，看 exit code |
+| src-tauri/src/*.rs | `cargo check --manifest-path src-tauri/Cargo.toml`（编译即验证）+ §2.2 + `bash tools/smoke/tauri-shell.sh` + 相关功能手检 | 编译错误 cargo 会报，看 exit code |
 | 发版前 | §2.9 冒烟全量 + 双 tag + release 资产核对 | |
 
 ## 2. 冒烟脚本（tools/smoke/）
@@ -220,7 +220,7 @@ node tools/test/fn-coupling.js   # 函数级：找 2~6 节点的调用环（白�
 两个工具都只报告、不做判定，闸门在 `layers.test.js`——CLI 若按「环数 > 0」退出非零，
 白名单里的已知环会让 CI 永远红。
 
-菜单接线单独跑（静态比对 `src-tauri/src/menu.rs`（兼扫历史 `main.swift`）与 `cmds.on` 登记）：
+菜单接线单独跑（静态比对 `src-tauri/src/menu.rs` 与 `cmds.on` 登记）：
 
 ```bash
 node tools/test/menu-wiring.js
@@ -332,15 +332,10 @@ node tools/smoke/drawers-shape.js --write                  # 改造前重新采�
 node tools/smoke/topbar-style.js                            # 与基线比对（浅色 + 深色各一轮）
 node tools/smoke/topbar-style.js --write                    # 故意改视觉后重采基线（慎用）
 node tools/smoke/topbar-style.js --against http://127.0.0.1:39117   # 与另一份代码 A/B 比，不碰基线
-
-node tools/smoke/topbar-style-app.js                        # 真机（WKWebView）复核，需先构建 App
 ```
 
-⚠️ **真机那份的取样前提**：WebKit 在 `document.visibilityState === 'hidden'`（App 刚启动、
-没抢到前台）时**不推进 CSS 过渡**，带 `transition` 的属性（`.screen-btn` 的 `.12s`、
-`.iconbtn` 的 `.15s`）读到的永远是过渡起点——表现是「深色下几个按钮报成浅色」，
-很像主题没生效。脚本已改成注入 `*{transition:none!important}` 再读、读完撤掉。
-以后再遇到「真机某个颜色不对、Chrome 对」，先看 `visibilityState`，别急着怀疑 token。
+> 2026-12-16：旧 Swift 壳 `mac-app/` 已移除，原真机（WKWebView）复核工具 `tools/smoke/topbar-style-app.js` 随之删除
+> （删除前实测 452 项同值 0 差异）；当前真机验证统一走 `bash tools/smoke/tauri-shell.sh`。
 
 顶栏**不改标记**、只把外观从 `web/styles.css` 换成 `theme.css` 里的 `--color-*` token，
 所以抽屉那套结构快照看不见这类风险。判据只能是「每个元素的计算样式与换之前逐字相等」。
@@ -355,26 +350,7 @@ node tools/smoke/topbar-style-app.js                        # 真机（WKWebView
 基线 `tools/test/fixtures/topbar-style.json` 是用**改造前**的代码（`af73bb9`）采的，
 所以它证明的是「P5a 前后零变化」，不是「我觉得现在这样挺好」。
 
-**真机那一环为什么要单独跑**：Chrome 过了不等于 App 里过——`web/` 在 App 里跑的是 WKWebView，
-两边对 `@layer` / `@property` / flex 子项 blockify 的处理不一样。`topbar-style-app.js` 借 App 自带的
-调试通道（`IPTV_BRIDGE_TEST=1` + `IPTV_EVAL`）在真实 webview 里取同一批计算样式，再与 Chrome 基线比：
-
-| 断言 | 当前结果 |
-|---|---|
-| 样式表顺序 | `b-theme.css,styles.css` |
-| 浅色 / 深色 token 在 WKWebView 里解析 | `#fff / #1d1d1f`、`#171b22 / #e9ecf0`（与 A 版一致） |
-| 与 Chrome 基线逐项比对 | 同值 452 项、差异 0 项 |
-
-排除项（每条都有理由，不许空放）：flex 子项 blockify 导致的 `inline-flex`↔`flex`、
-`display:none` 按钮与内联 SVG 图标继承到的 UA 默认字号、`.stage-top` 在「有原生桥」时显示而
-无头 Chrome 里隐藏（既有行为）。
-
-⚠️ **读数前必须等过渡结束**：`.screen-btn` 上有 `transition: all 120ms`，切完主题立刻读会拿到
-**过渡起点**的值——深色下三个按钮报成白色，看着像「主题没生效」。工具里等了 320ms。
-
-真踩到的坑：品牌名字号按 token 名字近义选了 `--text-brand`（17px），而 A 版那里是字面 14px
-（`--fs-brand` 是设置面板标题用的）——第一次比对报 18 处差异，`brand` 宽 86.56 → 98.69。
-**token 名字像不等于语义相同，逐元素比对是唯一能发现它的办法。**
+<!-- 2026-12-16：旧 Swift 壳移除，原真机 WKWebView 复核表（topbar-style-app.js）为历史记录，已删；真机验证走 tools/smoke/tauri-shell.sh -->
 
 ### 2.6f 逐面计算样式快照（B 版 P5b 起）
 

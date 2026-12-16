@@ -77,7 +77,7 @@ if (submenuBlock('edit')) {
 // 2) 「窗口」组必须**不存在**（原版 buildMenu() 只有 6 组：应用/播放/频道/显示/高级/关于）
 const win = submenuBlock('win_menu');
 if (win) {
-  problems.push('menu.rs 里又出现了「窗口」子菜单 —— 原版没有这一组（读 main.swift 的 buildMenu() 数的）'
+  problems.push('menu.rs 里又出现了「窗口」子菜单 —— 原版没有这一组（对照历史 Swift 版 buildMenu() 的组数）'
     + '；⌘M 在原版同样不生效，所以这不是"退步"而是"对齐"');
 }
 

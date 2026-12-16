@@ -282,7 +282,7 @@ CPU 近乎为零 —— 这是「5 路并发 + 观看互不干扰」的基石。
 ## 9. 构建与验证
 
 ```bash
-# 开发运行（需要本机 libmpv：python3 mac-app/setup-mpv-local.py）
+# 开发运行（需要本机 libmpv：python3 scripts/setup-mpv-local.py）
 cd src-tauri && cargo run
 
 # 只做类型检查（无 libmpv 也能过）

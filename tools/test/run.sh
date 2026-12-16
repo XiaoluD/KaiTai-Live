@@ -17,7 +17,7 @@ export TZ=Asia/Shanghai
 #    其中 livekit-token.test.js 会动态 import server 侧的 ESM（worker.mjs）跑签发契约
 node --test tools/test/*.test.js || FAIL=1
 
-# 2) 菜单接线：main.swift 的每个菜单动作都要有 cmds.on 登记。
+# 2) 菜单接线：menu.rs 的每个菜单动作都要有 cmds.on 登记（或由 handle_native 处理）。
 #    漏了不会报错，只会「菜单能点、什么都不发生」，只能靠静态比对发现。
 echo
 echo "== 文件级耦合（双向依赖应为 0 对）"
@@ -26,7 +26,7 @@ echo
 echo "== 函数级调用环（只允许白名单）"
 node tools/test/fn-coupling.js || FAIL=1
 echo
-echo "== 菜单接线（main.swift ↔ web/js 命令登记）"
+echo "== 菜单接线（menu.rs ↔ web/js 命令登记）"
 node tools/test/menu-wiring.js || FAIL=1
 echo
 echo "== 原生编辑菜单（macOS ⌘C/⌘V/⌘X/⌘A 走菜单栏动作，缺了输入框粘不进去）"

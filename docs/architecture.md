@@ -17,7 +17,7 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 └─ dock.rs / web_stretch.rs / win_zoom.rs   Dock 图标、live resize 补偿、双击顶栏缩放动画
 ```
 
-> 历史对照：v1.x 的外壳是 `mac-app/` 下的 Swift（WKWebView + NSWindow + DragStripView）；
+> 历史对照：v1.x 的外壳是 `mac-app/` 下的 Swift（WKWebView + NSWindow + DragStripView，2026-12-16 已移除）；
 > Tauri 2 迁移记录见 `docs/tauri2-migration.md`，能力边界见 `docs/tauri2-capability-map.md`。
 
 **关键事实（都是踩过的坑）：**
@@ -33,7 +33,7 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 
 ## 二、JS ↔ 原生桥（action 清单唯一真值：`docs/bridge-actions.json`）
 
-当前发行壳是 Tauri 2（`src-tauri/src/bridge.rs`）；Swift 壳已停发（`mac-app/` 仅留档）。
+当前唯一原生壳是 Tauri 2（`src-tauri/src/bridge.rs`）；旧 Swift 壳 `mac-app/` 已于 2026-12-16 移除（`docs/tauri2-migration.md` 保留迁移记录）。
 完整 action 与子操作（mpv / watch-win / appupdate）**以 `docs/bridge-actions.json` 为准**，
 本表只是分组摘要，不再手抄全量。每条带分组、`callers`（`js` / `native` / `none` / `legacy`）与说明。
 
@@ -75,7 +75,7 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 
 漏掉第 2 步的症状：菜单能点但什么都不发生。两道防线：
 
-- `node tools/test/menu-wiring.js`：静态比对 `menu.rs`（同时兼容扫描历史 `mac-app/main.swift`）的 action 与 `cmds.on` 登记，当前一一对应
+- `node tools/test/menu-wiring.js`：静态比对 `menu.rs` 的 action 与 `cmds.on` 登记（Rust `handle_native` 自处理项除外），当前一一对应
 - `bash tools/smoke/tauri-shell.sh --hotkey-test`：debug 二进制包成 `/tmp/KaiTaiDev.app` 上屏后，把整张 ⌘ 表逐条投递 + Esc 三态（没在输入 / 正在输入 / 焦点被抢走），环境变量 `KAITAI_SMOKE_HOTKEY=1`，自动判通过数
 - `tauri-shell.sh` 同时核对菜单自述行（顶层 6 组：摸鱼台 / 播放 / 频道 / 显示 / 高级 / 关于），菜单结构写错会直接报红
 
@@ -86,9 +86,8 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 - **产物**：`dist/moyutai-full-arm64.zip` + 同名 `.sha256`；同一 Release 另放逐字节相同的 `kaitai-full-arm64.zip` + `.sha256` 兼容旧客户端（改名后资产名固定 ASCII，updater 按 variant 拼 `moyutai-{full|lite}-arm64.zip`）
 - **打包必做四件事**（漏一件就是白屏或起不来）：libmpv 与依赖链收进 `Contents/Frameworks`（dlopen 运行时加载）；`web/` 拷进 `Contents/Resources/web`（静态服务按文件系统起）；Resources 放 GPL 许可；逐库 + 整包 `codesign` 并 `codesign --verify --deep --strict` 自检
 - **本地调试 / 真机冒烟**：`bash tools/smoke/tauri-shell.sh`（构建 debug 二进制 `src-tauri/target/debug/kaitai` 并包成 `/tmp/KaiTaiDev.app` 上屏；可加 `--hotkey-test` / `--fs-probe` / `--rec-probe` / `--play-probe` / `--keep` / `--no-build`）
-- **历史遗留**：`mac-app/build.sh`（Swift 壳 + `APP_VERSION=9.9.9` 压版本防自更新回滚）自 v2.0.0 起不再随 Release 分发，仅作迁移对照；Tauri 版本地构建版本与线上相同（2.0.0），`is_newer` 判定不会触发自更新
 - **Windows**：原 C# WebView2 壳（`windows-app/`，431 行）与 `windows-build.yml` 已于 2026-12-16 移除；Windows 端改由 Tauri 2 壳承载（Tauri 原生支持 WebView2），mpv 视图与打包迁移待完成（见 `tauri2-migration.md`）
-- **条件启用的签名/公证**：`SIGN_IDENTITY` 未设时仍 adhoc（`codesign --force --sign -`）；设了则逐库 `--options runtime --timestamp` 重签 → 用 `mac-app/entitlements.plist`（五条 key：allow-jit / allow-unsigned-executable-memory / disable-library-validation / device.audio-input / device.camera）签 app → `notarytool submit --wait` → `stapler staple` → `spctl -a -vvv --type execute`。CI secrets：`MAC_CERT_P12_BASE64`、`MAC_CERT_PASSWORD`、`MAC_SIGN_IDENTITY`、`NOTARY_APPLE_ID`、`NOTARY_TEAM_ID`、`NOTARY_PASSWORD`；缺任意一个静默回落到 adhoc
+- **条件启用的签名/公证**：`SIGN_IDENTITY` 未设时仍 adhoc（`codesign --force --sign -`）；设了则逐库 `--options runtime --timestamp` 重签 → 用 `src-tauri/entitlements.plist`（五条 key：allow-jit / allow-unsigned-executable-memory / disable-library-validation / device.audio-input / device.camera）签 app → `notarytool submit --wait` → `stapler staple` → `spctl -a -vvv --type execute`。CI secrets：`MAC_CERT_P12_BASE64`、`MAC_CERT_PASSWORD`、`MAC_SIGN_IDENTITY`、`NOTARY_APPLE_ID`、`NOTARY_TEAM_ID`、`NOTARY_PASSWORD`；缺任意一个静默回落到 adhoc
 
 ### 自更新链路（`src-tauri/src/updater.rs`）
 

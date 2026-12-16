@@ -88,7 +88,7 @@ if [ -z "$MPV_PREFIX" ]; then
   elif [ -f "/opt/homebrew/opt/mpv/lib/libmpv.2.dylib" ]; then
     MPV_PREFIX="/opt/homebrew/opt/mpv"
   else
-    echo "找不到 libmpv：先跑 python3 mac-app/setup-mpv-local.py，或用 MPV_PREFIX= 指定" >&2
+    echo "找不到 libmpv：先跑 python3 scripts/setup-mpv-local.py，或用 MPV_PREFIX= 指定" >&2
     exit 3
   fi
 fi
@@ -173,7 +173,7 @@ NOTICE
 echo "== 4/6 签名"
 SIGN_IDENTITY="${SIGN_IDENTITY:-}"
 if [ -n "$SIGN_IDENTITY" ]; then
-  ENT="$ROOT/mac-app/entitlements.plist"
+  ENT="$ROOT/src-tauri/entitlements.plist"
   [ -f "$ENT" ] || { echo "找不到 $ENT" >&2; exit 5; }
   echo "   Developer ID：$SIGN_IDENTITY"
   xattr -cr "$APP" 2>/dev/null || true
