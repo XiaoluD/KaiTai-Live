@@ -48,7 +48,7 @@ diff -r web src-tauri/target/release/bundle/macos/摸鱼台.app/Contents/Resourc
 | 新增/改菜单项 | §2.5 `menu-wiring.js` + `tauri-shell.sh` 菜单自述行核对 + 手点一次 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
 | 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 闸门是「双向依赖 = 0 对」，出现任何一对都会红 |
 | 抽屉开关 / 录制规则 tick / 预约写盘 | §2.5 `drawer-probe.js` + 手检：开抽屉时画面层收起、关抽屉恢复 | 浏览器下无原生桥，覆盖层恢复要手检 |
-| 视觉 / 主题层（`web-next/src/theme/theme.css`，全站**唯一**手写 CSS，P7 起含 reset/布局/响应式） | §2.5 `theme-wiring.test.js` + `tokens.lint.js` + §2.6e 顶栏快照 + §2.6f 五面快照（rail / now / drawers / stage / chrome） + **§2.6g 对比度审计** + **§2.6h 响应式几何** + **§2.6j 视觉体检** + **§2.6k 设计四维（字体/图标/动效/空态）** + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用；重建 `web/styles.css` 会被「不许复活」断言拦下（样式只有一份源）；改色后不跑对比度审计 = 没验；改字号/间距/对齐必须重跑体检，**并且** `--inject sabotage.css` 确认闸门还红 |
+| 视觉 / 主题层（`web-next/src/theme/theme.css`，全站**唯一**手写 CSS，P7 起含 reset/布局/响应式） | §2.5 `theme-wiring.test.js` + `tokens.lint.js` + §2.5 `b-vendor-fresh.test.js` + §2.6e 顶栏快照 + §2.6f 五面快照（rail / now / drawers / stage / chrome） + **§2.6g 对比度审计** + **§2.6h 响应式几何** + **§2.6j 视觉体检** + **§2.6k 设计四维（字体/图标/动效/空态）** + 构建 | 改了 `web-next/` 任何源（含 `.vue`）必须 `cd web-next && npm run build:all`，忘了会被 `b-vendor-fresh.test.js` 的 sha256 清单拦下（只改 `theme.css` 时 `npm run build:theme` 即可）；`--write` 重采基线只在**故意改视觉**时用；重建 `web/styles.css` 会被「不许复活」断言拦下（样式只有一份源）；改色后不跑对比度审计 = 没验；改字号/间距/对齐必须重跑体检，**并且** `--inject sabotage.css` 确认闸门还红 |
 | 应用自更新 / 进度显示（2026-12-13 十八改，2026-12-12 二十改换对话框） | **§2.6t**（`app-update.js` 26 条 + `update-dialog.js` 31 条）+ 构建（Rust 编译即验 `cargo check --manifest-path src-tauri/Cargo.toml`） | 状态必须写在可见节点（`#setCheckUpdate`）上，`#checkupd` 只是 hidden 载体；主载体是 `#updDlg`，`#updStrip` 只在收起后出现、不许进 `.topbar`；改 `Updater.swift` 后真机手验一轮真实下载 |
 | 界面文案 / 图标（任何面向用户的字符串） | §2.5 `icons.lint.js` + `tokens.lint.js` | 字符不许当图标用（★ ✕ 🎙 …），注释不计；要保留的键位/方向/序号字符得进白名单并写理由。新增图标加进 `ICON_PATHS`（`00-core.js`）或模板内联 `<svg class="ico">`，描边 1.8 |
 | 拆文件 / 挪函数（再平衡） | §2.5 全部 + `coupling.js` + `fn-coupling.js` | 文件级要 0 对；函数级环要在白名单里且写明原因 |
@@ -236,6 +236,21 @@ node tools/test/menu-wiring.js
 | `styles.css` 不再定义顶栏外观（只允许待在 `@media` 里做布局覆盖） | 防止外观规则「回流」成两处真相 |
 | 产物新鲜：`b-theme.css` 的值与 `theme.css` 同步 | 改了源忘 `npm run build:theme`（Tailwind 会把没人引用的 token 摇掉，所以只验「引用过的必须一致」） |
 | 产物里没有 `box-sizing:border-box` | 防 preflight 混进来和 `styles.css` 自家 reset 打架 |
+
+B 版 vendor 产物新鲜度（`tools/test/b-vendor-fresh.test.js`，4 例，2026-12-16 解耦收尾起）：
+`theme-wiring.test.js` 只比 `b-theme.css` 的 token 值，管不到 4 个 `b-*.js`，也管不到非 token 的 CSS 变化。
+这里改用**指纹清单** `web/vendor/b-manifest.json`（由 `web-next` 构建末尾的 `scripts/stamp-manifest.mjs` 写出并入库）：
+每个产物记 `sha256` + 构建实际读到的输入文件（Vite `chunk.modules` 归一 + 配置/锁文件；`b-theme.css` 因 Tailwind 扫描整个 `src` 而覆盖全部 `web-next/src` 与根配置）。
+单测只读仓库文件 + node 内置 `crypto`，**CI 无 `node_modules` 同样判定，无 skip 分支**。
+
+| 断言 | 防的是什么 |
+|---|---|
+| 清单恰好登记 5 个产物，`web/vendor/b-*` 没有清单外文件 | 新增面忘了接入闸门，或产物被删/改名 |
+| 磁盘产物 `sha256` / 字节数 == 清单 | 绕过构建直接手改 `web/vendor/b-*`（生成物改了等于白改） |
+| 清单里每个输入文件的 `sha256` 仍一致，且不含 `node_modules` | 改了 `web-next` 源码忘了 `npm run build:all`（含只改了 `.vue` 的情况） |
+| 输入清单覆盖 `web-next/src` 全部文件 + `index.html` / `package.json` / `package-lock.json` / 两个 vite 配置 | 构建插件漏采输入，导致某类源文件改了闸门不红 |
+
+变异自检（2026-12-16 实测）：给 `TopBar.vue` 追加一行注释不重建 → 第 3 例红（点名 `b-topbar.js` 与 `b-theme.css`）；手改 `b-topbar.js` → 第 2 例红；还原并 `npm run build:all` 后 4 例全绿。
 
 ### 2.6 分层事件链路（domain emit → UI 重画）
 
