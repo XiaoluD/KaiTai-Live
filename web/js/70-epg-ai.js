@@ -467,7 +467,8 @@ async function loadAiModels(manual) {
   }
 }
 
-/* AI 入口分发（GUIDE-AI，2026-12-16）：#aiBtn 与菜单命令 'ai' 都走这里。
+/* AI 入口分发（GUIDE-AI，2026-12-16）：菜单命令 'ai' / ⇧⌘A 走这里
+   （侧栏搜索框右侧的 #aiBtn 已按用户 2026-12-16 要求删除）。
    guideAI 开启（默认）→ 88 的 openGuide({ai:true,focus:true})（工作区 + AI 常驻栏）；
    关闭/88 未加载 → 退回下面的旧对话抽屉 openAiDrawer（与 85 的 egEntry 同款分发）。 */
 function aiEntry() {
@@ -498,14 +499,13 @@ function closeAiDrawer() {
 function setupAI() {
   if (!aiSupport()) return;
   try {
-    $('aiBtn').hidden = false;          // 控制条 AI 管家入口（浏览器/无支持时保持隐藏）
     $('setAiSection').hidden = false;   // 设置面板露出 AI 配置（此前漏了这行，配置区一直藏着）
     const cfg = loadAiCfg();
     const iu = $('aiUrl'), ik = $('aiKey'), im = $('aiModel');
     iu.value = cfg.url || ''; ik.value = cfg.key || ''; im.value = cfg.model || '';
     const persist = () => saveAiCfg({ url: iu.value.trim(), key: ik.value.trim(), model: im.value.trim() });
 
-    $('aiBtn').addEventListener('click', aiEntry);
+    // 侧栏 AI 键已删除（2026-12-16）：AI 入口只剩菜单 / 快捷键 'ai'（cmds.on('ai', aiEntry)）。
     $('aiClose').addEventListener('click', closeAiDrawer);
     $('aiScrim').addEventListener('click', (e) => { if (e.target === $('aiScrim')) closeAiDrawer(); });
 

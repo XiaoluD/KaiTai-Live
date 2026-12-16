@@ -84,6 +84,9 @@ function guideBuild() {
       '</div>' +
     '</header>' +
     '<div class="guide-body">' +
+      '<button class="guide-ai-reopen" id="gAiReopen" type="button" title="展开 AI 管家栏" aria-label="展开 AI 管家栏">' +
+        '<span class="g-air-ico">' + icon('ai', 15) + '</span><span class="g-air-txt">AI 管家</span>' +
+      '</button>' +
       '<aside class="guide-ai" id="guideAiCol" aria-label="AI 节目管家"></aside>' +
       '<div class="guide-resizer" id="guideResizer" role="separator" aria-orientation="vertical" aria-label="拖拽调整 AI 管家栏宽度" title="拖拽调整宽度 · 双击折叠 AI 栏" tabindex="0"></div>' +
       '<section class="guide-main">' +
@@ -108,6 +111,7 @@ function guideBuild() {
     const off = guideRootEl.classList.contains('ai-col-off');
     guideApplyAiCol(off, true);
   });
+  on('gAiReopen', () => guideApplyAiCol(true, true));
   guideBindResizer(root.querySelector('#guideResizer'));
   const cat = root.querySelector('#gCategory');
   if (cat) {
@@ -167,6 +171,8 @@ function guideApplyAiCol(on, persist) {
     btn.classList.toggle('on', !!on);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
+  const reopen = $('gAiReopen');
+  if (reopen) reopen.setAttribute('aria-expanded', on ? 'true' : 'false');
   if (persist && settings.guideAiCol !== !!on) saveSettings({ guideAiCol: !!on });
   if (on && typeof gapRefresh === 'function') gapRefresh();
 }

@@ -434,7 +434,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await new Promise((r) => setTimeout(r, 120));
   });
 
-  // ---------- 5d. AI 栏头部：原设置齿轮去掉，换成折叠按钮 ----------
+  // ---------- 5d. AI 栏头部：原设置齿轮去掉，换成折叠按钮；折叠后左侧展开竖条可点开 ----------
   const headFold = await page.evaluate(async () => {
     const gear = document.getElementById('gapSetBtn') || document.querySelector('#guideRoot .gap-set');
     const fb = document.getElementById('gapFoldBtn');
@@ -444,17 +444,35 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     out.off = document.getElementById('guideRoot').classList.contains('ai-col-off');
     out.stored = JSON.parse(localStorage.getItem('kaitai-settings') || '{}').guideAiCol;
     out.resizerHidden = getComputedStyle(document.getElementById('guideResizer')).display === 'none';
-    document.getElementById('gAiToggle').click();
+    const rb = document.getElementById('gAiReopen');
+    out.reopenDisplay = rb ? getComputedStyle(rb).display : 'missing';
+    out.reopenW = rb ? Math.round(rb.getBoundingClientRect().width) : 0;
+    out.reopenTxt = rb ? rb.textContent.trim() : '';
+    out.reopenExpanded = rb ? rb.getAttribute('aria-expanded') : '';
+    if (rb) rb.click();
     await new Promise((r) => setTimeout(r, 80));
-    out.back = !document.getElementById('guideRoot').classList.contains('ai-col-off');
+    out.reopenBack = !document.getElementById('guideRoot').classList.contains('ai-col-off');
     out.storedBack = JSON.parse(localStorage.getItem('kaitai-settings') || '{}').guideAiCol;
+    out.reopenBackExpanded = rb ? rb.getAttribute('aria-expanded') : '';
+    // 头部「AI 栏」键仍可折叠/展开（双入口同步）
+    document.getElementById('gAiToggle').click();
+    await new Promise((r) => setTimeout(r, 60));
+    out.headerOff = document.getElementById('guideRoot').classList.contains('ai-col-off');
+    document.getElementById('gAiToggle').click();
+    await new Promise((r) => setTimeout(r, 60));
+    out.headerBack = !document.getElementById('guideRoot').classList.contains('ai-col-off');
     return out;
   });
   ok(headFold.gear === false && headFold.fold === true && headFold.icon === true,
     'AI 栏头部不再有设置齿轮，换成折叠按钮（gapFoldBtn + collapse 图标）');
-  ok(headFold.off === true && headFold.stored === false && headFold.resizerHidden === true &&
-     headFold.back === true && headFold.storedBack === true,
-    '点折叠按钮：AI 栏收起、拖拽把手一起隐藏并写回 settings.guideAiCol=false；点「AI 栏」恢复');
+  ok(headFold.off === true && headFold.stored === false && headFold.resizerHidden === true && headFold.reopenBack === true,
+    '点折叠按钮：AI 栏收起、拖拽把手隐藏并写回 settings.guideAiCol=false；点左侧展开竖条恢复', JSON.stringify({ stored: headFold.stored, reopen: headFold.reopenBack }));
+  ok(headFold.reopenDisplay === 'flex' && headFold.reopenW === 30 && /AI 管家/.test(headFold.reopenTxt) &&
+     headFold.reopenExpanded === 'false' && headFold.reopenBackExpanded === 'true' && headFold.storedBack === true,
+    '折叠后出现 30px 宽「AI 管家」展开竖条（点击展开并写回 guideAiCol=true）',
+    `display=${headFold.reopenDisplay} w=${headFold.reopenW} txt=${headFold.reopenTxt}`);
+  ok(headFold.headerOff === true && headFold.headerBack === true,
+    '头部「AI 栏」键与展开竖条双入口同步折叠/展开');
 
   // ---------- 6. AI 栏折叠：显式操作写回 settings.guideAiCol（不新建存储键） ----------
   const fold = await page.evaluate(async () => {

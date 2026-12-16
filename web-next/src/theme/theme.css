@@ -4663,6 +4663,40 @@ html[data-theme='dark'] #guideRoot { background: var(--color-surface); border: 1
   background: var(--color-surface);
 }
 #guideRoot.ai-col-off .guide-ai { display: none; }
+/* 折叠后的主动展开入口（2026-12-16）：AI 栏收起时在内容区左缘留一条 30px 竖条，
+   星芒图标 + 竖排「AI 管家」，点一下按上次宽度重新展开（写回 settings.guideAiCol=true）。
+   之前收起后只剩头部右上角那颗不显眼的「AI 栏」文字键，用户找不到展开入口。 */
+#guideRoot .guide-ai-reopen {
+  display: none;
+  flex: none;
+  width: 30px;
+  padding: 10px 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-right: 1px solid var(--color-line);
+  background: var(--color-surface);
+  color: var(--color-ink-2);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+#guideRoot.ai-col-off .guide-ai-reopen { display: flex; }
+#guideRoot .guide-ai-reopen:hover,
+#guideRoot .guide-ai-reopen:focus-visible {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+#guideRoot .g-air-ico { flex: none; display: inline-flex; }
+#guideRoot .g-air-txt {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
 /* 拖拽把手（2026-12-16）：贴在 AI 栏右缘，6px 命中区 + 2px 指示线；拖拽中禁用文本选中 */
 #guideRoot .guide-resizer {
   flex: none;

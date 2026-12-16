@@ -182,22 +182,25 @@ const ok = (cond, label, extra) => {
 
   // ---------- 3. 信息条控件 + hidden 初值 ----------
   const nb = await page.evaluate(() => {
-    const ids = ['aiBtn', 'watchBtn', 'epgBtn', 'openVlc', 'openInfuse', 'player'];
+    // 侧栏 #aiBtn 已于 2026-12-16 删除，不再在名单里
+    const ids = ['watchBtn', 'epgBtn', 'openVlc', 'openInfuse', 'player'];
     const count = ids.map((id) => [id, document.querySelectorAll('#' + id).length]);
     const hiddenOf = (id) => { const el = document.getElementById(id); return !!(el && el.hidden); };
     return {
       dup: count.filter(([, n]) => n !== 1).map(([id]) => id),
-      hidden: { aiBtn: hiddenOf('aiBtn'), openVlc: hiddenOf('openVlc'),
+      hidden: { openVlc: hiddenOf('openVlc'),
         openInfuse: hiddenOf('openInfuse'), player: hiddenOf('player'),
         watchBtn: hiddenOf('watchBtn'), epgBtn: hiddenOf('epgBtn') },
+      aiBtnGone: !document.getElementById('aiBtn'),
       nowText: document.getElementById('now').textContent,
     };
   });
   ok(nb.dup.length === 0,
-    '6 个播放 / 信息条控件 id 各只有 1 个节点（aiBtn/watchBtn 已搬去顶栏，id 不变）',
+    '5 个播放 / 信息条控件 id 各只有 1 个节点',
     nb.dup.join(',') || '无重复');
-  ok(nb.hidden.aiBtn && nb.hidden.openVlc && nb.hidden.openInfuse && nb.hidden.player,
-    '4 个条件按钮初始隐藏（与非 iOS / 未探测状态一致）');
+  ok(nb.hidden.openVlc && nb.hidden.openInfuse && nb.hidden.player,
+    '3 个条件按钮初始隐藏（与非 iOS / 未探测状态一致）');
+  ok(nb.aiBtnGone, '侧栏 AI 管家键已删除（2026-12-16）');
   ok(!nb.hidden.watchBtn && !nb.hidden.epgBtn, '一起看 / 节目单按钮初始可见');
   ok(nb.nowText === '未播放', '首屏台名仍是「未播放」', nb.nowText);
 
@@ -608,8 +611,7 @@ const ok = (cond, label, extra) => {
         box: Math.round(favBox.width),
       },
       player: { kids: pb.children.length, hasSvg: !!pb.querySelector('svg'), text: pb.textContent.trim() },
-      hqPath: (document.querySelector('#hqBtn svg') || {}).innerHTML || '',
-      aiPath: (document.querySelector('#aiBtn svg') || {}).innerHTML || '' };
+      hqPath: (document.querySelector('#hqBtn svg') || {}).innerHTML || '' };
   });
 
   // 走马灯：装得下就静止（第二份副本不参与排版），装不下才滚，时长 = 距离 / 40px/s
@@ -638,14 +640,8 @@ const ok = (cond, label, extra) => {
   ok(meta.player.hasSvg && meta.player.kids === 1, '外部播放器按钮里只有一个 svg（图标键）', 'kids=' + meta.player.kids);
   ok(meta.player.text === '', '外部播放器按钮没有文字（名字改走 title / aria-label）', meta.player.text);
 
-  /* AI 管家 vs 画质：两枚图标必须是不同的几何（上一版两处都是同一段 sparkle，同屏分不清）。
-     2026-12-12 十改后 AI 管家搬到了侧栏底部，这条变成**跨面**比对（侧栏 vs 控制条）——
-     仍然有意义：同形图标出现在两个不同功能上，用户第一眼就会认错。
-     ⚠️ 这条现在还能顺带守住一个坑：侧栏 `.foot-btns` 曾经带 v-once，导致 icon() 晚到
-     时那两颗键永远渲染成空方块（aiPath 会是空串）。 */
-  ok(meta.aiPath && meta.hqPath && meta.aiPath !== meta.hqPath,
-    'AI 管家（侧栏）与画质（控制条）的图标不是同一段路径（防止撞形）',
-    meta.aiPath ? '' : 'aiBtn 里没有 svg');
+  /* AI 管家键已从侧栏删除（2026-12-16），这里只保留画质键图标仍在的约束。 */
+  ok(!!meta.hqPath, '画质键仍有 svg 图标');
 
   ok(errors.length === 0, 'pageerror 为 0', errors.length ? errors.join(' | ') : '0');
 

@@ -434,27 +434,15 @@ onUpdated(() => {
        取不到会在第一行抛错、boot() 整个不执行（页面空白）。
        ⚠️ 自带焦点态（不是品牌焦点环）：focus-ring.js 的 SELF_STYLED 里点了它，
        输入框要显自己的边框高亮，套 2px 品牌环会像个按钮。 -->
+  <!-- 搜索行（2026-12-16 用户要求）：原搜索框右侧的 AI 节目管家按钮已删除；AI 管家只在
+       节目指南工作区左侧常驻栏里（入口：节目指南键 / 菜单 / ⇧⌘A）。#q 的 id 与整行 36px
+       高度保持原样，删掉按键后搜索框自然占满整行。 -->
   <div class="rail-search-row">
     <div class="rail-search" role="search">
       <span class="rs-ico" v-html="ico('search', 15)"></span>
       <input id="q" aria-label="搜索频道或节目" class="rail-search-input" type="search"
              placeholder="搜索频道或节目" autocomplete="off">
     </div>
-    <!-- AI 节目管家（2026-12-12 十四改：从页脚搬到搜索框右侧；2026-12-13 十七改：图标换成星芒）。
-         ① 为什么跟着搜索框：它是「找台」的第二种方式 —— 搜是精确匹配，AI 是「说一句要什么」，
-            两个入口讲的是同一件事，挨着放比埋在页脚角落好找；
-         ② 图标：先是机器人、再是「AI」两个字母、现在是双星（用户从 50 个变体里挑的 07 号）。
-            字母可说清语义，但塞进 36px 方键后横向被拉满、笔画粗细不均，与其他描边图标不同族；
-            星芒是现在最通行的 AI/生成标记。路径在 00-core 的 ICON_PATHS.ai，注释里有半径上限。
-         ③ hidden 初值必须留 —— 70-epg-ai 的 setupAI 在 AI_SUPPORT 为真时摘掉它，
-            否则浏览器端会露出一个点不动的死键。 -->
-    <button
-      id="aiBtn"
-      class="iconbtn rs-ai"
-      hidden
-      title="AI 节目管家：对话推荐 + 一句话建录制"
-      aria-label="AI 节目管家"
-    ><span class="ri" v-html="ico('ai', 18)"></span></button>
   </div>
 
   <div class="chans" id="list" :class="{ 'grid-mode': view === 'grid' }">
