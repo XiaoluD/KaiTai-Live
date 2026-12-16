@@ -2,7 +2,7 @@
 
 > **被测版本**：v2.0.0（commit `602b660`，tag `v2.0.0`）
 > **编写日期**：2026-12-16
-> **配套自检**：`verify-kaitai-live.mjs`（静态契约 + 项目单测层，27 项检查：26 通过 + 1 条件跳过，约 2 秒）
+> **配套自检**：`docs/verify-kaitai-live.mjs`（静态契约 + 项目单测层，27 项检查：26 通过 + 1 条件跳过，约 2 秒）
 > **用途**：改动后按本表逐层验收；AI 助手每次改 `web/`、`src-tauri/`、`web-next/`、构建脚本后，至少跑完 **L0 + L1 自动化层**，涉及原生 / 真机能力再补 L2。
 
 ---
@@ -11,7 +11,7 @@
 
 | 层 | 名称 | 怎么跑 | 依赖 | 耗时 |
 |---|---|---|---|---|
-| **L0a** | 仓库契约静态自检 | `node verify-kaitai-live.mjs` | Node ≥18 | ~2 秒 |
+| **L0a** | 仓库契约静态自检 | `node docs/verify-kaitai-live.mjs` | Node ≥18 | ~2 秒 |
 | **L0b** | 单测 + 分层耦合闸门 | `bash tools/test/run.sh` | Node（固定 TZ=Asia/Shanghai） | ~1 秒 |
 | **L1** | 浏览器页面契约冒烟 | `npm i --no-save playwright-core` → `bash tools/smoke/run-web.sh` | 系统 Chrome / Chromium；**必须在 macOS** | ~4 分钟 |
 | **L2** | 真机壳冒烟 | `bash tools/smoke/tauri-shell.sh [--hotkey-test] [--rec-probe] [--fs-probe] [--play-probe]` | Rust + tauri CLI + mpv 依赖；macOS | 数分钟 |
@@ -19,7 +19,7 @@
 
 **用例优先级**：`P0` 阻断级（核心路径 / 发版必验）· `P1` 主要功能 · `P2` 边界与体验。
 **执行状态**：`PASS` / `FAIL` / `SKIP`（环境或依赖不具备）/ `BLOCKED`（前置未满足）。
-**编号规则**：`TC-<模块>-<序号>`。**自动化**列中 `自检 A1` 等指 `verify-kaitai-live.mjs` 的检查项，`run-web.sh — xxx` 指项目自带冒烟脚本，`人工` 表示 L3 手工执行。
+**编号规则**：`TC-<模块>-<序号>`。**自动化**列中 `自检 A1` 等指 `docs/verify-kaitai-live.mjs` 的检查项，`run-web.sh — xxx` 指项目自带冒烟脚本，`人工` 表示 L3 手工执行。
 
 > ⚠️ 通用前置
 > 1. 所有命令从仓库根目录执行；L1 不依赖原生壳（`03-bridge.js` 有浏览器分支）。
@@ -269,7 +269,7 @@
 | TC-REL-03 | P0 | 扫描仓库凭据与跟踪文件 | 源码无 `sk-...`/私钥；`.dev.vars`、`web/config.js`、`src-tauri/target/` 未被 git 跟踪 | 自检 E1、E2 |
 | TC-REL-04 | P0 | 文档齐全性 | README / DESIGN / AGENTS / CHANGELOG / docs 五件套 / tauri2-migration 均存在且非空；CHANGELOG 顶层 = 当前版本 v2.0.0；README 含改名声明、Gatekeeper、测试命令 | 自检 E3–E5 |
 | TC-REL-05 | P0 | 跑 `bash tools/test/run.sh` | 110 例全通过、`fail 0`、退出码 0 | 自检 D1 |
-| TC-REL-06 | P1 | 跑 `node verify-kaitai-live.mjs` | PASS 26 / FAIL 0；唯一 SKIP 为 D3（未装 playwright-core，环境相关） | 本次实测 |
+| TC-REL-06 | P1 | 跑 `node docs/verify-kaitai-live.mjs` | PASS 26 / FAIL 0；唯一 SKIP 为 D3（未装 playwright-core，环境相关） | 本次实测 |
 | TC-REL-07 | P2 | 每个用户可见改动有 `.changes/<area>-<slug>.md` 记录 | 存在对应变更记录（当前 131 份） | 自检 E6 |
 | TC-REL-08 | P2 | Windows tag `windows-<ver>` 触发 `windows-build.yml` | 并入同一 `v<ver>` Release；产 `moyutai-windows-x64.zip` + 旧名副本 + 各自 `.sha256` | 人工（工作流核对） |
 
@@ -297,7 +297,7 @@
 | **合计** | **141** | **52** | **60** | **29** |
 
 **准出标准**：
-- **日常改动**：D1 单测 0 失败 + `verify-kaitai-live.mjs` 0 失败；改网页层追加 L1 全绿（至少 `health` + 相关脚本）；改原生 / 打包追加 L2 对应脚本。
+- **日常改动**：D1 单测 0 失败 + `docs/verify-kaitai-live.mjs` 0 失败；改网页层追加 L1 全绿（至少 `health` + 相关脚本）；改原生 / 打包追加 L2 对应脚本。
 - **发版前**：L0 + L1（`SMOKE_VISUAL=0` 与全量分别跑）+ L2 全项 + 上表全部 P0 用例 PASS 或明确豁免（豁免需写明原因与影响面）。
 - **阻断项**：任何 P0 FAIL、单测任何 fail、对比度 / 焦点环失败、发版哈希或版本自检失败。
 
@@ -318,4 +318,4 @@
 
 ---
 
-*配套文档：`kaitai-live-user-manual.md`（功能口径与操作路径）；`verify-kaitai-live.mjs`（L0a 自动化实现）。*
+*配套文档：`kaitai-live-user-manual.md`（功能口径与操作路径）；`docs/verify-kaitai-live.mjs`（L0a 自动化实现）。*
