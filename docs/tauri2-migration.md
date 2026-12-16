@@ -5,7 +5,7 @@
 >
 > 状态：四块硬骨头（央视频中继 `/ysp`、画中画、一起看会议窗、GPU 渲染路径）
 > **均已落地**（2026-12-14 会议窗补完，此前中继/画中画/渲染路径已到位）。
-> 逐项状态见文末矩阵；仍标 ❌ 的只余视觉细节与 Windows 端，见 §8。
+> 逐项状态见文末矩阵（**2026-12-16 校订**到 v2.0.0 现状）；仍待办的只余 Windows 端 Tauri 壳的 mpv 视图，见 §8。
 
 ---
 
@@ -179,20 +179,20 @@ if (!wk) { /* 只在真缺时 defineProperty，且要 catch */ }
 |---|---|---|
 | `probe` | ✅ | 外部播放器探测（IINA/VLC/Infuse）+ `embedded` + 版本号 |
 | `mpv` (play/stop/media/rect/pause/volume/setopt) | ✅ | 逐条对齐；`media` 仍是「不去重的一次快照」 |
-| `mpv` (fullscreen/pip/logo) | ❌ | 全屏交网页 `requestFullscreen`；画中画与台标叠加依赖独立 NSPanel/NSImageView |
+| `mpv` (fullscreen/pip/logo) | ✅ / 已退役 | 全屏改走 `window-fs`（`fullscreen` op 保留为明确报错）；画中画 2026-12-14 落地（第二个 WebviewWindow，`pip_set`）；台标改由网页层叠加（`web/js/11-overlay.js`），`logo` op 保留为明确报错 |
 | `editing` / `headerrects` | ⚠️ | 保留接口但只做记录：Tauri 走 `data-tauri-drag-region`，不再需要 hitTest 穿透 |
 | `uistate` | ✅ | 落内存 + 触发菜单重建 |
 | `jslog` | ✅ | stderr + `tick.log` |
 | `watch-win` | ✅ | 一起看会议窗（2026-12-14）。**不是**搬视图，而是加载 `meeting.html` 的普通第二窗口：`open` 幂等判重 + 几何记忆（`prefs.watchWinRect`，物理像素）、`close` 幂等。Swift 的 `MediaPermissionUIDelegate` 不需要写 —— wry 未设权限处理器时默认 `Grant`；`mediaTypesRequiringUserActionForPlayback=[]` 在 Tauri 2 无对应 API（wry 有 `with_autoplay`，Tauri 未透传），网页侧已有「点一下本面板恢复声音」兜底 |
-| `rec-list/create/stop/remove/reveal/open/folder/notif-*/dir/pickdir` | ✅ | 见 §6；`pickdir` 改走 dialog 插件 |
+| `rec-list/create/stop/cancel/remove/reveal/notif-*/dir/pickdir` | ✅ | 见 §6；`pickdir` 改走 dialog 插件；旧壳遗留的 `rec-open` / `rec-folder` 已随 `c729fee` 清理 |
 | `ai` / `ai-models` | ✅ | ureq 同步请求，错误文案照抄（`HTTP <code> <正文前 500 字>`） |
 | `open` | ✅ | `open -a IINA/VLC/Infuse` |
 | `download` / `save` | ✅ | `save` 仍只允许写进 playlists 目录且禁路径分隔符 |
 | `config-export/import/reveal` | ✅ | 改走 dialog 插件（同样非阻塞） |
 | `appupdate` check/install | ✅（校验逻辑照搬）/ ⚠️ | 换包脚本未在真机验证 |
 
-口径：网页会发过来的**操作共 37 个**（27 个顶层 action + `mpv` 的 10 个子操作）。
-其中 **31 个已迁移、2 个保留接口但语义不同、4 个明确未迁移**。
+口径：以 `docs/bridge-actions.json`（2026-12-16 起的唯一真值，`tools/test/run.sh` 三方比对）为准：**29 个顶层 action**、`mpv` 13 个子操作、`watch-win` 2 个、`appupdate` 2 个。迁移文档撰写时（12-13）的旧统计是「37 个操作 = 27 顶层 + 10 mpv 子操作」。
+2026-12-16 复核：**全部落地**；其中 2 个保留接口但语义不同（`editing` / `headerrects` 仅记录），`mpv fullscreen` 与 `mpv logo` 按设计明确报错（分别改用 `window-fs` 与网页层叠加），`appupdate` 的检查改走独立命令 `app_update_check`；`rec-open` / `rec-folder` / `mpv fullscreen` 已从桥分支与清单移除。
 
 ---
 
@@ -218,7 +218,7 @@ Tauri 2 侧一一对应：
 | `backdrop`（黑底幕） | 并进 mpv 视图自身：`layer.backgroundColor = black` | 少一个视图，等价 |
 | `DragStripView` | `data-tauri-drag-region`（垫片给 `#topbar` 加属性） | 子元素仍可点，等于免费得到 hitTest 穿透 |
 | `titlebarAppearsTransparent` + `.fullSizeContentView` + `titleVisibility = .hidden` | `.title_bar_style(Overlay)` + `.hidden_title(true)` | 一行顶三行 |
-| 红绿灯下移 `lowerTrafficLights` | **未做** | Overlay 模式下系统位置可接受，若要精确对齐得再用一层 ObjC |
+| 红绿灯下移 `lowerTrafficLights` | `view.rs::lower_traffic_lights(ns, 12.0)`（2026-12-14） | 改标准窗口按钮的父视图 frame；全屏中不碰、退出全屏后重摆 |
 
 `MpvView::split_host_and_webview` 取 `contentView.subviews.lastObject` 当 webview：
 比按类名找稳，因为 wry 给 webview 外面还包了一层容器。
@@ -232,10 +232,7 @@ Tauri 2 侧一一对应：
 1. **不链接期依赖 libmpv**，改 `dlopen`。好处：没有 libmpv 的机器上 `cargo build` 照样过，
    应用退化成「网页 + 外部播放器」形态（与 Swift 的 `VARIANT=lite` 同义），
    `cargo test` 在没有 300 MB 前缀的 CI 上也能跑。
-2. **先只迁软件渲染**（`MPV_RENDER_API_TYPE_SW`）。画质增强（scale/deband/sharpen）
-   全是 GPU renderer 选项，软件渲染器不读——所以「画质档位按钮无效」。
-   GPU 路径要重写 NSOpenGLContext + FBO + VAO + glReadPixels，约 300 行，
-   而且**必须在真机上看画面**才能验证，列进 §8 而不是半吊子塞进来。
+2. ~~先只迁软件渲染~~ → **2026-12-14 GPU 路径已落地**（`mpv/gl.rs`，296 行：渲染线程内建 OpenGL 3.2 core 离屏上下文 + FBO，末尾 `glReadPixels` 读回；创建失败自动回退软件渲染 `MPV_RENDER_API_TYPE_SW`，回退时画质档位改走 `sws-scaler` + `lavfi=[deband,…,unsharp]` 等效实现）。`mpv/mod.rs` 头注释仍保留「GPU 先不迁」的旧说明，属未同步的注释。
 3. **每帧新建 CGImage**（`CFDataCreate` 复制字节）。CALayer 按图像对象身份缓存纹理，
    复用同一块内存原地改写会让画面冻在上一任频道的帧上（Swift 版实测）。
    多一次 8 MB 拷贝换正确性。
@@ -257,7 +254,7 @@ CPU 近乎为零 —— 这是「5 路并发 + 观看互不干扰」的基石。
 （Swift 版表现为「文件 0 字节」）。
 
 差异两条：
-- ts→mp4 转封装：Swift 用 AVFoundation passthrough，这里**没做**，选 mp4 时先录成 `.ts`。
+- ts→mp4 转封装：2026-12-14 补（`remux.rs`，AVFoundation 导出）；`stream-record` 仍恒落 `.ts`，录完按 `format` 决定是否转封装。
 - 通知：走 `tauri-plugin-notification`，未授权时静默跳过。
 
 **自更新**：三条原本就正确的逻辑原样保留 ——
@@ -268,17 +265,17 @@ CPU 近乎为零 —— 这是「5 路并发 + 观看互不干扰」的基石。
 
 ---
 
-## 8. 未迁移清单（按优先级）
+## 8. 未迁移清单（2026-12-16 校订）
 
-| # | 项 | Swift 规模 | 影响 | 备注 |
-|---|---|---|---|---|
-| 1 | 红绿灯下移 | ~50 行 | 视觉细节（三枚按钮仍贴标题栏默认位置） | Swift 是把整条 `NSTitlebarView` 下移 12px；Tauri 侧未暴露该接口，要走 objc 直接改 frame |
-| 2 | Windows 端 mpv 视图 | — | Windows 版目前无内嵌内核 | 要走 HWND 子窗口，不能照搬 NSView |
+| # | 项 | 影响 | 备注 |
+|---|---|---|---|
+| 1 | Windows 端（Tauri 壳）mpv 视图 | Windows 包自 v1.9.7 后停发；原 C# WinForms 壳（`windows-app/`，自带 libmpv，wid 模式）已于 2026-12-16 移除，Windows 端改由 Tauri 2 壳承载（WebView2），迁移完成前无 Windows 包 | 要走 HWND 子窗口，不能照搬 NSView；`hotkeys.rs` / `gl.rs` / `dock.rs` / `remux.rs` / `win_zoom.rs` 均为 `cfg(target_os = "macos")`，CI 的 windows-latest 只做 `cargo check`/`test` |
 
-> 已关闭（原 §8 第 1–5 项，2026-12-14 前陆续落地）：央视频中继、画中画、
-> 一起看会议窗、GPU 渲染路径、台标叠加。对应实现分别在 `src/relay/`、
-> `bridge.rs::pip_set`、`bridge.rs::watch_win`、`mpv/`（`[hq]` 档位下发）、
-> `web/js/11-overlay.js`。
+> 已关闭：央视频中继（`src/relay/`）、画中画（`bridge.rs::pip_set`，12-14）、
+> 一起看会议窗（`bridge.rs::watch_win`，12-14）、GPU 渲染路径（`mpv/gl.rs`，12-14）、
+> 台标叠加（改网页层 `web/js/11-overlay.js`，原生 `logo` op 退役）、
+> 红绿灯下移（`view.rs::lower_traffic_lights`，12-14）、ts→mp4 转封装（`remux.rs`，12-14）、
+> 键盘兜底（`hotkeys.rs`，12-13）、窗口位置记忆（`setFrameAutosaveName`）。
 
 ---
 
@@ -300,7 +297,7 @@ KAITAI_TEST_VIDEO=/tmp/kt720.mp4 cargo test -- --ignored --nocapture
 # 网页层全量（单测 + 7 项静态闸门）
 bash tools/test/run.sh
 
-# 浏览器层冒烟（无头 Chrome，28 项）
+# 浏览器层冒烟（无头 Chrome，29 项含 5 项视觉快照；跨机器加 SMOKE_VISUAL=0）
 PORT=39198 bash tools/smoke/run-web.sh
 
 # 真机壳冒烟：构建 → 打包 .app → 上屏 → 判据（端口 / tick.log / 中继 / 窗口）

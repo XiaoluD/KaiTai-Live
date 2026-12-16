@@ -36,7 +36,7 @@
 | `自检 A1–A4` | 产品身份 / 版本与 tag / GPL / 发版资产口径 | TC-ENV-01、TC-REL-01、TC-REL-02 |
 | `自检 B1–B5` | 脚本清单一一对应、JS 语法、挂载锚点、静态资源、Vue 产物 | TC-UI-01、TC-BOOT-03 |
 | `自检 C1–C8` | 设置 7 页签、⌘ 键表 19 条、AI 预设、EPG 三源/63 台、默认值、端点不硬编码、内置源、录制默认目录 | TC-SET-01、TC-HK-03、TC-AI-01、TC-EPG-01、TC-SET-02、TC-WATCH-01、TC-CH-01、TC-REC-06 |
-| `自检 D1–D4` | 单测 110 例、冒烟清单 29 项、依赖探测、CI 平台 | TC-REL-05、TC-REL-06 |
+| `自检 D1–D4` | 单测 124 例、冒烟清单 29 项、依赖探测、CI 平台 | TC-REL-05、TC-REL-06 |
 | `自检 E1–E6` | 无凭据泄漏、敏感文件未跟踪、文档齐全、CHANGELOG 顶层、README 关键说明、交付记录 | TC-REL-03、TC-REL-04 |
 | `run-web.sh` 29 项 | 见 §2 清单（health / buttons / topbar / sidebar / stage / drawers / chan-card / ai-protocol / book-tick / playback-failover / rec-bridge / stream-info / rail-manage / responsive / contrast / focus-ring / 5 面视觉快照） | 各模块自动列已标注 |
 | `tools/smoke/tauri-shell.sh` | L2 真机构建上屏、端口、tick.log、`--hotkey-test`、`--rec-probe` 等 | TC-BOOT、TC-HK、TC-REC-05/07 |
@@ -268,10 +268,10 @@
 | TC-REL-02 | P0 | 打包脚本核对 `scripts/package-macos.sh` | Info.plist 版本 == tag；逐库签名 + 整包签名 + `codesign --verify`；带 GPL 许可证与 web 资源、libmpv 依赖链 | 人工（代码核对） |
 | TC-REL-03 | P0 | 扫描仓库凭据与跟踪文件 | 源码无 `sk-...`/私钥；`.dev.vars`、`web/config.js`、`src-tauri/target/` 未被 git 跟踪 | 自检 E1、E2 |
 | TC-REL-04 | P0 | 文档齐全性 | README / DESIGN / AGENTS / CHANGELOG / docs 五件套 / tauri2-migration 均存在且非空；CHANGELOG 顶层 = 当前版本 v2.0.0；README 含改名声明、Gatekeeper、测试命令 | 自检 E3–E5 |
-| TC-REL-05 | P0 | 跑 `bash tools/test/run.sh` | 110 例全通过、`fail 0`、退出码 0 | 自检 D1 |
-| TC-REL-06 | P1 | 跑 `node docs/verify-kaitai-live.mjs` | PASS 26 / FAIL 0；唯一 SKIP 为 D3（未装 playwright-core，环境相关） | 本次实测 |
-| TC-REL-07 | P2 | 每个用户可见改动有 `.changes/<area>-<slug>.md` 记录 | 存在对应变更记录（当前 131 份） | 自检 E6 |
-| TC-REL-08 | P2 | Windows tag `windows-<ver>` 触发 `windows-build.yml` | 并入同一 `v<ver>` Release；产 `moyutai-windows-x64.zip` + 旧名副本 + 各自 `.sha256` | 人工（工作流核对） |
+| TC-REL-05 | P0 | 跑 `bash tools/test/run.sh` | 124 例全通过、`fail 0`、退出码 0 | 自检 D1 |
+| TC-REL-06 | P1 | 跑 `node docs/verify-kaitai-live.mjs` | PASS 27 / FAIL 0 / SKIP 0（装 playwright-core 后 D3 转 PASS） | 本次实测 |
+| TC-REL-07 | P2 | 每个用户可见改动有 `.changes/<area>-<slug>.md` 记录 | 存在对应变更记录（当前 132 份） | 自检 E6 |
+| TC-REL-08 | P2 | Windows 包停发状态核对 | v2.0.0 起无 Windows 资产：`windows-app/` 与 `windows-build.yml` 已于 2026-12-16 移除，Release 仅 macOS 包；README 已声明停发 | 人工（Release 核对） |
 
 ---
 
@@ -312,7 +312,7 @@
 5. 未配置一起看端点时点「一起看」**不会**打开空抽屉——这是设计，不是坏掉。
 6. 输入框聚焦时单键快捷键不生效是设计；⌘ 系列走原生拦截不受输入框影响。
 7. 本地构建版本号低于线上时，启动 15–20 秒后会被自动更新换回线上包——看起来像「构建了但改动不生效」。
-8. Windows 版连麦麦克风权限未开放：一起看语音在 Windows 上无声属已知限制，不是回归。
+8. Windows 包自 v2.0.0 停发（`windows-app/` 已移除）：Windows 端无新包属预期，不是回归。
 9. `web/vendor/*` 是构建产物（`web-next` 构建而来），不要手改；改了 `web-next/src` 必须重建对应产物并重跑 L1。
 10. 无头浏览器验证不了 mpv 画面层 / 焦点 / 通知 / 真实下载安装——这些归 L2 / L3，不要用 L1 全绿代替真机验收。
 
