@@ -2,7 +2,7 @@
 
 ![version](https://img.shields.io/github/v/release/XiaoluD/KaiTai-Live) ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey) ![license](https://img.shields.io/badge/license-GPL--2.0-green)
 
-内置 libmpv 播放内核的网络电视直播客户端。点开频道就出画面——无广告、无依赖、关窗即释放资源。
+内置 libmpv 播放内核的网络电视直播客户端。点开频道就出画面——无广告、无依赖、关窗即释放资源。2.0 起外壳为 Tauri 2（Rust + 系统 WebView），并新增启动页、画面右上角台标与画中画浮窗。
 
 > 2026-12 起更名为「摸鱼台」（原名「开台直播」）。设置、收藏、观看记录与自定义源原样沿用；仓库地址、应用内更新地址与包内标识（bundle id `top.wusi321.kaitai`）不变。
 
@@ -19,13 +19,20 @@
 | 🔍 **节目搜索** | 同时搜频道名与节目名，命中标注「正在播 / 即将播」 |
 | 🖥 **一起看** | 房间码邀请好友同看：跟随切台（房主换台全员自动跟上）、视频通话与连麦、屏幕共享（桌面 / 窗口 / 应用），可弹出独立会议窗；多线路频道成员可自选线路 |
 | 📊 **流信息面板** | 画面右上角一枚图标，点开看这一路流的封装协议、播放内核、分辨率 / 编码 / 位深 / 帧率 / 码率、已播与缓冲时长、是否经中继，以及可复制的完整播放地址 |
-| 🎨 **三档配色 × 明暗** | 默认 / 石墨 / 宣纸三套皮肤，与浅色 / 深色 / 跟随系统**正交**组合；深浅两套各自校准对比度 |
+| 🎨 **五档配色 × 明暗 × 主题** | 默认 / 石墨 / 宣纸 / 青瓷 / 靛蓝五套皮肤，与浅色 / 深色 / 跟随系统**正交**组合；另有「原生 / 影院」两档主题（影院画面铺满整窗、固定暗色）；深浅两套各自校准对比度。应用图标浅色 / 深色各 4 组自选，Dock 图标随明暗切换 |
 | ⬆️ **更新进度可见** | 检查更新、下载、解压、替换全程有反馈：窗口顶部一条进度条 +「下载中 42% · 44.0 MB / 104.0 MB · 3.2 MB/s」，失败说明原因并复原按钮；安装包先校验哈希与签名再替换，换包失败自动回滚到原版本 |
 | 🚀 **播放体验** | 画面内控制条（暂停 / 音量 / 重试 / 画质 / 画中画 / 全屏，自动淡出）、双击全屏、同名线路聚合一键换线、央视台号自然排序、收藏置顶、画质增强；央视频线路瞬时故障自动换票重连，失败时透出中继真实原因 |
 
 ## 🎨 外观
 
-「浅色 / 深色 / 跟随系统」决定明暗，「默认 / 石墨 / 宣纸」决定色相——两组开关独立组合，选宣纸 + 跟随系统时系统切深色会自动换成宣纸的深色版，皮肤不用重选。选择写进配置文件，重开应用还在。
+外观有四条互相独立的轴：
+
+- **主题**：`原生` / `影院`（影院把画面铺满整窗、侧栏浮在画面上，窗口宽度 ≥ 961px 才生效，固定暗色）。
+- **配色**：`默认` / `石墨` / `宣纸` / `青瓷` / `靛蓝`。
+- **明暗**：`浅色` / `深色` / `跟随系统`；选「跟随系统」时系统切深色会自动换成所选配色对应的深色版，皮肤不用重选。
+- **应用图标**：浅色、深色两行各 4 组，分别选择，Dock 图标随当前明暗切换。
+
+选择写进配置文件，重开应用还在。
 
 | 默认 · 浅色 | 默认 · 深色 |
 |---|---|
@@ -72,7 +79,7 @@
 
 七页分类：通用 / 外观 / 播放 / 预约 / 录制 / 连接 / 关于。面板定高（照内容最长的那页量的），翻页底边不跳。设置、收藏、最近观看写在同一份 `user-prefs.json` 里，可以导出备份、换机导入；升级只替换程序本身，不碰这份配置。
 
-<p align="center"><img src="docs/shots/settings-appearance.png" width="860" alt="设置 · 外观（明暗 + 三档配色入口）"></p>
+<p align="center"><img src="docs/shots/settings-appearance.png" width="860" alt="设置 · 外观（主题 / 五档配色 / 明暗 / 应用图标）"></p>
 
 ## ⬆️ 应用内更新
 
@@ -82,7 +89,7 @@
 
 ## ⌨️ 快捷键
 
-`空格` 暂停 · `↑↓` 切台 · `←→` 音量 · `M` 静音 · `F` 全屏（或双击画面）· `R` 重试 · `Esc` 关抽屉/退全屏 · `⇧⌘B` 预约 · `⇧⌘T` 录制 · `⇧⌘G` 节目指南 · `⇧⌘A` AI 管家 · `⌘,` 设置
+`空格` 暂停 · `↑↓` 切台 · `←→` 音量 · `M` 静音 · `F` 全屏（或双击画面）· `R` 重试 · `E` 节目单 · `Esc` 关抽屉/退全屏 · `⇧⌘B` 预约 · `⇧⌘T` 录制 · `⇧⌘G` 节目指南 · `⇧⌘A` AI 管家 · `⇧⌘D` 收藏 · `⇧⌘P` 画中画 · `⇧⌘W` 一起看 · `⌘,` 设置
 
 ## 📦 安装
 
@@ -99,23 +106,29 @@
 
 ## 🛠 构建与发版
 
+macOS 2.0.0 起由 Tauri 2 外壳（`src-tauri/`）打包，发版脚本统一为 `scripts/package-macos.sh`；`mac-app/` 的 Swift 壳不再随 Release 分发。
+
 ```bash
-# 正常发版：打 tag 推送即触发 GitHub Actions 自动构建并发布 Release
-git tag v1.9.4 && git push origin v1.9.4                 # macOS → moyutai-full-arm64.zip（另附同内容 kaitai-full-arm64.zip 兼容旧客户端）
-git tag windows-1.9.4 && git push origin windows-1.9.4   # Windows 用独立 tag
+# 正常发版：推 tag → GitHub Actions 自动构建并发布 Release
+git tag v2.0.1 && git push origin v2.0.1                 # macOS → dist/moyutai-full-arm64.zip + 同名 .sha256（另附同内容 kaitai-full-arm64.zip 兼容旧客户端）
+git tag windows-2.0.0 && git push origin windows-2.0.0   # Windows 用独立 tag（windows-build.yml）
 
-# 本地构建（产出 mac-app/build/摸鱼台.app）
-./mac-app/build.sh
-APP_VERSION=9.9.9 ./mac-app/build.sh   # 本地验证用：版本压过线上，防 App 自更新回滚旧包
+# 本地出包（版本号 = tag = tauri.conf.json = Cargo.toml，脚本会校验）
+bash scripts/package-macos.sh 2.0.0                      # 构建 → 收拢 libmpv → 签名 → 打包，产物在 dist/
+./scripts/release.sh                                     # 版本号取 tauri.conf.json，等价于上一行
 
-# 离线手工出包（CI 不可用时备用）：./scripts/release.sh
+# 可选：有 Developer ID 证书时自动硬化运行时 + 公证
+SIGN_IDENTITY="Developer ID Application: …" NOTARY_APPLE_ID=… NOTARY_TEAM_ID=… NOTARY_PASSWORD=… \
+  bash scripts/package-macos.sh 2.0.0
 ```
 
 测试（三层闸门：单测 → 页面冒烟 → 视觉体检）：
 
 ```bash
 bash tools/test/run.sh                       # 单测 + 分层耦合闸门（已固定 TZ=Asia/Shanghai）
-bash tools/smoke/run-all.sh                  # 冒烟：health / buttons / 六面计算样式 / 对比度 / 响应式
+npm i --no-save playwright-core              # 仅首次（页面冒烟依赖）
+bash tools/smoke/run-web.sh                  # 纯前端契约冒烟（无需真机，CI 同款）
+bash tools/smoke/run-all.sh                  # 需先启动 App（127.0.0.1:39107）：health / buttons / 六面计算样式 / 对比度 / 响应式
 node tools/audit/visual-metrics.js --deep    # 六项视觉指标 → docs/audit/visual-metrics.html
 ```
 
@@ -132,7 +145,7 @@ node tools/audit/visual-metrics.js --deep    # 六项视觉指标 → docs/audit
 
 ## 🗂 数据与更新
 
-- 用户数据：macOS `~/Library/Application Support/IPTVWeb/playlists/`，Windows 在程序目录 `web/playlists/`；收藏 / 最近观看 / 设置 / 上次观看存 `user-prefs.json`，升级不受影响
+- 用户数据：macOS `~/Library/Application Support/top.wusi321.kaitai/playlists/`（首次启动自动沿用旧目录 `~/Library/Application Support/IPTVWeb/playlists/` 里已有的收藏、设置与记录），Windows 在程序目录 `web/playlists/`；收藏 / 最近观看 / 设置 / 上次观看存 `user-prefs.json`，升级不受影响
 - 频道清单走服务端静默同步（启动或菜单「更新播放源」按频道集合 diff 落盘）
 - 「一起看」服务地址在 设置 › 连接 填写（源码零硬编码，留空则该功能停用；也支持部署时注入）
 
