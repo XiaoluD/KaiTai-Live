@@ -70,7 +70,7 @@
 | TC-ENV-07 | P1 | 首次启动后检查 `~/Library/Application Support/top.wusi321.kaitai/` 与 `playlists/` | 目录自动创建；含 `user-prefs.json`（或首次写入后生成）、`tick.log` 等；不出现要求用户手动建目录 | 人工（L3） |
 | TC-ENV-08 | P2 | 准备旧版数据 `~/Library/Application Support/IPTVWeb/playlists/user-prefs.json`，清空新目录后首次启动新版 | 新目录 `playlists/` 出现复制过来的旧数据 + `.legacy-adopted` 标记；收藏/设置保留 | 人工（L3） |
 | TC-ENV-09 | P2 | 新目录已有数据时再启动（旧目录同时存在旧配置） | 不覆盖新目录；`.legacy-adopted` 记录 skipped | 人工（L3） |
-| TC-BOOT-01 | P0 | `web/index.html` 与 `web/js/*.js` 对照 | 42 个脚本全部被 `index.html` 引用、无重复、无缺失；42 个 `node --check` 通过 | 自检 B1、B2 |
+| TC-BOOT-01 | P0 | `web/index.html` 与 `web/js/*.js` 对照 | 45 个脚本全部被 `index.html` 引用、无重复、无缺失；45 个 `node --check` 通过 | 自检 B1、B2 |
 | TC-BOOT-02 | P0 | 检查 `index.html` 挂载锚点与遮罩 | `topbar/rail/screen/nowbar/updStrip/updDlg/settingsScrim/notifyScrim/aiScrim/epgGridScrim/watchScrim/watchBar` 12 个 id 均在；54 个本地静态引用全部存在 | 自检 B3、B4 |
 | TC-BOOT-03 | P1 | 检查 `web/vendor/` 五份 Vue 产物 | `b-drawers.js`（≈35KB）、`b-sidebar.js`、`b-stage.js`、`b-topbar.js`、`b-theme.css` 均存在且非空 | 自检 B5 |
 | TC-BOOT-04 | P0 | 启动后无 JS pageerror、标题正确、频道列表已出现 | `run-web.sh — health` 全绿（浏览器层） | L1 `health` |

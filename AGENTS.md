@@ -17,7 +17,7 @@
 ## 改动后必跑
 
 ```bash
-for f in web/js/*.js; do node --check "$f" || break; done   # JS 语法（1 秒；42 个经典脚本）
+for f in web/js/*.js; do node --check "$f" || break; done   # JS 语法（1 秒；45 个经典脚本）
 bash tools/test/run.sh                 # 单测 + 耦合闸门 + 菜单接线 + 桥/state/存储契约（约 1 秒；node ≥ 22，零 npm 依赖）
 bash tools/smoke/run-web.sh            # 页面契约冒烟 29 项（需 playwright-core；约 4 分钟；CI 用 SMOKE_VISUAL=0）
 bash tools/smoke/tauri-shell.sh        # 动了 src-tauri：debug 构建 + 包 .app 上屏 + 探针（--hotkey-test / --fs-probe / --rec-probe / --play-probe）
@@ -45,7 +45,7 @@ node tools/smoke/watch-pair.js         # 动了 watch / 桥消息时追加
 
 ## 仓库速览
 
-- `web/`：全部 UI（经典 script 非 module，顶层 const/function 跨文件共享全局词法作用域；42 个脚本，加载顺序见 `web/index.html`）
+- `web/`：全部 UI（经典 script 非 module，顶层 const/function 跨文件共享全局词法作用域；45 个脚本，加载顺序见 `web/index.html`）
 - `src-tauri/`：Tauri 2 外壳（Rust）：`static_server.rs`（127.0.0.1:39107）、透明网页层 + 下垫 mpv 视图（`mpv/`，`gl.rs` GPU 优先 + SW 回退）、`bridge.rs`、`menu.rs` / `hotkeys.rs`、`recording.rs` / `remux.rs`、`updater.rs`、`paths.rs`
 - `web-next/`：Vue 组件与主题源（顶栏 / 侧栏 / 舞台 / 抽屉 / theme.css），构建产物落 `web/vendor/b-*.js` 与 `b-theme.css`。**只作 vendor 源**：线上运行零依赖 `web-next/`（只加载提交进仓库的 `web/vendor/*` 产物），改源码必须 `npm run build:all` 并一起提交产物 + `web/vendor/b-manifest.json`（`tools/test/b-vendor-fresh.test.js` 按 sha256 清单守 5 个产物与输入源，零 npm 依赖，CI 可判）
 - 旧原生壳已退场：Swift 壳 `mac-app/`（WKWebView + libmpv）与 C# 壳 `windows-app/` 均已移除（2026-12-16）；当前唯一原生层是 `src-tauri/`。**Windows 端不再支持**：Rust/脚本/CI 的 Windows 专属分支、`windows-latest` runner、`icon.ico` 等 Windows 图标资产已于 2026-12-16 删除，只面向 macOS 构建与发版

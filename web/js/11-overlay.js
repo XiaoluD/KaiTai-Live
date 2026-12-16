@@ -51,7 +51,7 @@ function ovScreen() {
 /* 节点按需创建，不写进 Screen.vue 模板。理由：
  * #screen 的子节点由 Vue 挂载一次、之后永不 patch（Screen.vue 头注释），
  * 而这份叠加层是纯命令式的。走模板就要动 Vue 源码 + 重建 b-stage.js 产物，
- * 收益为零、风险是一次构建差异。50-bindings 往里 append OSD 也是这么做的。 */
+ * 收益为零、风险是一次构建差异。51-keys 的 chanOsdShow 往里 append OSD 也是这么做的。 */
 function ovEnsureMute() {
   let el = $('muteBadge');
   if (el) return el;

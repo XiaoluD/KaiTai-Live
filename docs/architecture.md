@@ -7,7 +7,7 @@
 ```
 kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 ├─ static_server.rs   本地静态服务 127.0.0.1:39107（被占退回随机端口）
-│    ├─ web/          站点根（42 个经典 script，非 module；顺序见 web/index.html）
+│    ├─ web/          站点根（45 个经典 script，非 module；顺序见 web/index.html）
 │    └─ playlists/    overlay 用户数据（user-prefs / 自定义源 / 录制任务）
 ├─ WebviewWindow("main")   URL = http://127.0.0.1:<port>/index.html
 │    ├─ WebView       网页层（透明，盖在画面上方）；postMessage 由 00-tauri-bridge.js 垫片映射到 invoke('bridge')
@@ -191,6 +191,18 @@ domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，
 
 现在它只声明，全部绑定收进末尾的 `bindAll()`，由 `99-boot.js` 在 `boot()` 之前调用一次。
 
+2026-12-16 它按职责拆成四片（只挪不改名，函数名与引用点零改动；加载顺序 50 → 51 → 52 → 53）：
+
+| 文件 | 行 | 职责 |
+|---|---|---|
+| `50-bindings.js` | 297 | `bindAll()` 编排、`cmds.on` 菜单命令登记、搜索节流 `onSearchInput`/`focusSearch`、`favCurrent`、`setSleep` |
+| `51-keys.js` | 146 | `normKey` → `handleShortcut`、数字台号缓冲与 OSD（`chanBuf*`/`chanOsd*`）、`stepChannel`/`playNth`、`toggleMute` |
+| `52-fs.js` | 120 | 窗口全屏（`applyFsMode`/`enterFsMode`/`exitFsMode`/`toggleFullscreen`、`window.__kaitaiWinFs`）与空闲淡出（`fsWake`/`pbWake`） |
+| `53-streaminfo.js` | 180 | 流信息浮层（`streamInfoRows`/`mediaText`/`renderStreamInfo`/`setStreamInfo`）与图标 5s 淡出（`siWake`） |
+
+拆分口径：`bindAll` 编排者引用各片，各片不反向引用 50（否则 50 ↔ 51 双向依赖会被闸门拦下）；
+`toggleMute` 因此归 `51-keys.js`（`handleShortcut` 的 `'m'` 键与音量的静音图标共用）。
+
 一条边界要守住：**`cmds.on` 不进 `bindAll`**。它是「声明本模块支持哪些命令」，
 注册瞬间不求值、不碰 DOM，加载时登记才是对的；混进去会让菜单接线测试（运行期口径）
 误判成「命令没登记」。
@@ -205,7 +217,7 @@ domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，
 | `channel:switched` | 31-sources-ui、20-pwa-boot、40-playback | `renderEpg()`、锁屏信息/窄屏收抽屉、`renderSrcSwitch()` |
 | `play:requested` | 40-playback | 源域恢复上次频道时请求开播 |
 | `playback:failed` | 40-playback | 内嵌内核解码失败后的补救（换线路/提示） |
-| `play:firstframe` | 10-mpv-pip → 50-bindings | 原生首帧渲染完成 → 画面内控制条开始 2.6s 淡出倒计时（`pbWake`） |
+| `play:firstframe` | 10-mpv-pip → 50-bindings（`bindAll` 订阅 `pbWake`，52-fs） | 原生首帧渲染完成 → 画面内控制条开始 2.6s 淡出倒计时 |
 | `ui:toast` | 31-sources-ui | `toast(text)`（下层要提示用户时用，不直接调 UI 函数） |
 | `ui:drawerClosed` | 10-mpv-pip | （订阅已退役）原「抽屉收起后恢复画面覆盖层」；层级翻转后 `closeDrawer` 仍 emit，暂无订阅者 |
 | `rec:tasksChanged` | 60-rec | `refreshRecDrawer()`（规则增删改后重画录制列表） |

@@ -15,7 +15,7 @@
  *   本模块挂载一次、此后不改 DOM 结构，天然满足"节点不变"。
  *
  * 键位数据来自 core 的 KT_SHORTCUTS（单一数据源），与 handleShortcut 的
- * switch 是同一套真值；改键位只需改 core 的表 + 50-bindings 的 switch。
+ * switch 是同一套真值；改键位只需改 core 的表 + 51-keys 的 handleShortcut switch。
  * 所有键经真机自检 21 条全绿（tools/cinema-prototype-1to4.html 附录）。
  */
 
@@ -225,7 +225,7 @@ function ktHelpBind() {
   /* 捕获阶段处理 ? 与 Esc：
    *  - ? 在全页任意位置（含弹窗内）都是同一个开关：开着按一次关、关着按一次开；
    *  - Esc 只在弹窗开着时截走，避免冒泡到 50-bindings 的 Esc 把全屏/抽屉一起关了；
-   *  - stopImmediatePropagation 是必须的：50-bindings 也挂在 document 的冒泡阶段，
+   *  - stopImmediatePropagation 是必须的：50-bindings 的 bindAll 也挂在 document 的冒泡阶段，
    *    只 preventDefault 拦不住它。只在真正处理了键时才拦。 */
   document.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
