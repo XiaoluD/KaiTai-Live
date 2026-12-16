@@ -61,29 +61,16 @@ const ok = (cond, label, extra) => {
       controls: [...document.querySelectorAll(sel)].filter((el) => !el.hidden && el.offsetParent !== null).length,
       controlsRaw: document.querySelectorAll(sel).length,
       dupIds: ['railToggle', 'themeToggle', 'notifyBtn', 'notifyBadge', 'railExpand', 'q',
-        'aiBtn', 'watchBtn', 'settingsBtn']
+        'watchBtn', 'settingsBtn']
         .filter((id) => document.querySelectorAll('#' + id).length !== 1),
       topRight: Math.round(hb.right),
       // 一起看 / 节目指南 的「搬家」判据：住哪儿才算数，光有 id 不行。
       watchInFoot: !!document.querySelector('.foot-btns #watchBtn'),
       watchLeftOfSettings: !!(wb && sb && wb.right <= sb.left),
       footOrder: foot.map((b) => b.id).join(','),
-      /* 2026-12-12 十四改：AI 节目管家从页脚搬到搜索框右边（用户要求「换成 AI 图标、
-         放在搜索框后面」）。判据是**住哪儿 + 顺序**：住在 .rail-search-row 里，
-         且排在 .rail-search 之后。不做几何比较——网页端 AI_SUPPORT 为假时这颗键
-         是 `hidden`（宽 0），量左右关系只会量到一个 0×0 的点。 */
-      aiInSearchRow: !!document.querySelector('.rail-search-row #aiBtn'),
-      aiAfterSearch: (() => {
-        const row = document.querySelector('.rail-search-row');
-        const ai = document.getElementById('aiBtn');
-        if (!row || !ai) return false;
-        const kids = [...row.children];
-        return kids.indexOf(ai) > kids.findIndex((k) => k.classList.contains('rail-search'));
-      })(),
-      aiHiddenOnWeb: (() => {
-        const ai = document.getElementById('aiBtn');
-        return !!(ai && ai.hidden);
-      })(),
+      /* 2026-12-16 用户要求：侧栏搜索框右侧的 AI 管家键已删除。AI 管家只在节目指南
+         工作区左侧常驻栏里（入口：节目指南键 / 菜单 / ⇧⌘A）。 */
+      aiBtnGone: !document.getElementById('aiBtn') && !document.querySelector('.rail-search-row button'),
       gridBtnGone: !document.getElementById('gridBtn'),
       stageTopGone: !document.querySelector('.stage-top') && !document.getElementById('stageTop'),
       // 顶栏里还有没有可见的可交互控件（十三改后应当为 0；回程键收起时才显示）
@@ -158,17 +145,14 @@ const ok = (cond, label, extra) => {
      少报就是「真机点不动、网页端一切正常」的那种死键。加键时这里要跟着改。 */
   ok(s.controls === 3, 'sendHeaderControls 上报 3 个可见控件（侧栏头顶三键）',
     `实际 ${s.controls}（含隐藏命中 ${s.controlsRaw} 个）`);
-  ok(s.dupIds.length === 0, '9 个控件 id 各只有 1 个节点', s.dupIds.join(',') || '无重复');
+  ok(s.dupIds.length === 0, '8 个控件 id 各只有 1 个节点', s.dupIds.join(',') || '无重复');
   /* 「一起看搬去侧栏」的判据是**住在哪儿**，光有 id 不算：
      id 还在顶栏里时这一条会假绿，而用户要的正是位置。 */
   ok(s.watchInFoot, '一起看住在侧栏页脚（.foot-btns 里）');
   /* 2026-12-12 十四改：AI 键搬走，页脚只剩一起看 + 设置两颗。 */
   ok(s.watchLeftOfSettings && s.footOrder === 'watchBtn,settingsBtn',
     '页脚顺序：一起看 → 设置（页脚只剩两颗键）', s.footOrder);
-  ok(s.aiInSearchRow && s.aiAfterSearch,
-    'AI 节目管家住在搜索行、排在搜索框右边（十四改搬家判据）',
-    `inRow ${s.aiInSearchRow} / after ${s.aiAfterSearch}`);
-  ok(s.aiHiddenOnWeb, '网页端 AI 键仍按 AI_SUPPORT 隐藏（无桥时不该出现）');
+  ok(s.aiBtnGone, '侧栏搜索行不再有 AI 管家键（2026-12-16 用户要求删除）');
   ok(s.countClipped === false, '页脚读数「显示 N / M 个频道」没被省略号截断', s.countText);
   ok(s.footRowH > 0 && s.footRowH <= s.footBtnH,
     '页脚是一行（折行会顶掉频道列表一截高度）',

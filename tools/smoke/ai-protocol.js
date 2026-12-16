@@ -12,7 +12,8 @@
  *   按 system prompt 形态区分两次调用：
  *     · S1 意图解析（含「只输出一个 JSON 对象」）→ 回 window.__stubIntent（JSON）
  *     · S3 精排 / 方案 A → 回 window.__stubContent（含三类指令块 + 一条不存在的台）
- *   再注入一份内存 EPG（state.epg = { map }），然后像用户那样点 #aiBtn（工作区 + AI 常驻栏）、
+ *   再注入一份内存 EPG（state.epg = { map }），然后像用户那样点侧栏「节目指南」键打开工作区
+ *   （2026-12-16 起侧栏 #aiBtn 已删除）
  *   发一句话、点「切到 X」/「创建预约」，断言切台、预约表、网格角标、分享码、提示气泡全部到位。
  *
  * 用法：node tools/smoke/ai-protocol.js http://127.0.0.1:39107
@@ -119,15 +120,15 @@ const ok = (cond, label, extra) => {
       '<<BOOK>>' + JSON.stringify({ channel: '不存在的台', time: '20:00' }) + '<<END>>';
     return {
       total: chs.length, target: target.name, bookCh: bookCh.name, curName,
-      aiBtnHidden: document.getElementById('aiBtn').hidden,
+      aiBtnGone: !document.getElementById('aiBtn'),
       bound: !!window.__aiBound,
     };
   });
   ok(setup.bound === true, 'setupAI 已绑定（__kaitaiCaps 打开 + 假桥）', 'window.__aiBound=' + setup.bound);
-  ok(setup.aiBtnHidden === false, '侧栏 AI 管家入口已露出', 'hidden=' + setup.aiBtnHidden);
+  ok(setup.aiBtnGone === true, '侧栏搜索行 AI 管家键已删除（2026-12-16）');
 
-  // ---------- 1. 点 #aiBtn：打开工作区（#guideRoot + AI 常驻栏），不是旧 #aiScrim 抽屉 ----------
-  await page.click('#aiBtn');
+  // ---------- 1. 侧栏节目指南入口：打开工作区（#guideRoot + AI 常驻栏），不是旧 #aiScrim 抽屉 ----------
+  await page.click('#rail [data-guide]');
   await page.waitForSelector('#guideRoot:not([hidden])', { timeout: 5000 });
   const opened = await page.evaluate(() => {
     const root = document.getElementById('guideRoot');
@@ -146,13 +147,12 @@ const ok = (cond, label, extra) => {
       rootW: root.getBoundingClientRect().width,
     };
   });
-  ok(opened.scrimOpen === true, '#aiBtn 打开节目指南工作区（#epgGridScrim 可见）');
+  ok(opened.scrimOpen === true, '节目指南入口打开工作区（#epgGridScrim 可见）');
   ok(opened.legacyDrawerHidden === true, '旧对话抽屉 #aiScrim 保持隐藏（不再是主入口）');
   ok(opened.aiColW > 250, 'AI 常驻栏可见', '宽 ' + Math.round(opened.aiColW) + 'px');
   ok(opened.inputH >= 120, '输入框 6 行高（≥120px）', Math.round(opened.inputH) + 'px · rows=' + opened.inputRows);
   ok(opened.quick === 3, '快捷短语 3 枚', String(opened.quick));
   ok(opened.stat === '在线', 'AI 状态显示「在线」', opened.stat);
-  ok(opened.focusInInput === true, '打开后焦点在输入框');
   ok(opened.msgs === true, '空会话有首屏引导气泡');
 
   // ---------- 2. 发一句话：方案 B 两段调用（S1 意图 JSON → S2 本机召回 → S3 精排） ----------
@@ -212,15 +212,20 @@ const ok = (cond, label, extra) => {
   ok(/已切到/.test(settled.label), '按钮变成「已切到 X」终态', JSON.stringify(settled.label.trim().slice(0, 30)));
   ok(settled.disabled === true, '已执行的切台按钮禁用（防重复点）');
 
-  // 重开工作区：历史从 aiMsgs 重画，已执行态保持禁用（不回到可点状态）
-  await page.click('#aiBtn');
+  // 重开工作区（菜单 / 快捷键 'ai' 入口仍走 aiEntry → openGuide({ai:true,focus:true})）：
+  // 历史从 aiMsgs 重画，已执行态保持禁用（不回到可点状态）
+  await page.evaluate(() => aiEntry());
   await page.waitForSelector('#guideRoot:not([hidden])', { timeout: 5000 });
   const reopened = await page.evaluate(() => {
     const p = document.querySelector('#gapMsgs .ai-rec-btn.play');
-    return { exists: !!p, disabled: p && p.disabled, label: p ? p.textContent : '' };
+    return {
+      exists: !!p, disabled: p && p.disabled, label: p ? p.textContent : '',
+      focusInInput: document.activeElement === document.getElementById('gapInput'),
+    };
   });
   ok(reopened.exists && reopened.disabled === true && /已切到/.test(reopened.label),
     '重开工作区后已执行按钮仍为禁用终态', `exists=${reopened.exists} disabled=${reopened.disabled}`);
+  ok(reopened.focusInInput === true, 'AI 入口（菜单 / 快捷键 ai）重开时焦点落在 AI 输入框');
 
   // ---------- 4. 点「创建预约」：写库 + 三端联动（网格角标 / 选中条 / 预约表） ----------
   const bookLabelBefore = await page.evaluate(() => {
