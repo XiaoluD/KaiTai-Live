@@ -26,3 +26,6 @@ server/livekit-token/.wrangler/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/mpv/
+
+# L1 页面冒烟的临时依赖（npm i --no-save playwright-core），本仓库自身零 npm 依赖
+node_modules/

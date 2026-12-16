@@ -77,13 +77,14 @@ const ok = (cond, label, extra) => {
 
   ok(dom.hasScreen && dom.hasNowbar, 'screen / nowbar 两个挂载点都渲染了');
   /* 2026-12-12：右上角加了「流信息」按钮 + 面板，8 → 10 个子节点。
-     新节点**追加在末尾**而不是插在中间 —— 上面的 8 个顺序断言是「A 版结构没被改乱」的证据，
+     2026-12-15：静音角标 `muteBadge`（`web/js/11-overlay.js::ovEnsureMute` 按需 append）→ 11 个。
+     新节点一律**追加在末尾**而不是插在中间 —— 前面的顺序断言是「A 版结构没被改乱」的证据，
      插进去会让它失去意义（也会让所有按下标比对的快照整体位移）。 */
-  ok(dom.kidIds && dom.kidIds.length === 10, '画面区 10 个子节点', dom.kidIds && dom.kidIds.join(','));
+  ok(dom.kidIds && dom.kidIds.length === 11, '画面区 11 个子节点', dom.kidIds && dom.kidIds.join(','));
   ok(JSON.stringify(dom.kidIds) === JSON.stringify(['video', 'watchFloat', 'watchShareVideo',
     'watchShareTag', 'playState', 'overlay', 'screenChip', 'playbar',
-    'streamInfoBtn', 'streamInfoPop']),
-    '画面区子节点顺序与 A 版一致（流信息追加在末尾）', dom.kidIds && dom.kidIds.join(','));
+    'streamInfoBtn', 'streamInfoPop', 'muteBadge']),
+    '画面区子节点顺序与 A 版一致（流信息 / 静音角标追加在末尾）', dom.kidIds && dom.kidIds.join(','));
   ok(Object.values(dom.ids).every(Boolean), '画面区 10 个关键 id 全在');
   // 「在不在」不等于「唯一」：Vue 挂载 + 旧代码重造内部，任何一个 id 出现两份都会让
   // getElementById 拿到错的那个（静默、不报错）。10 个 id 每个都必须只有 1 个节点。
@@ -100,9 +101,10 @@ const ok = (cond, label, extra) => {
      所以「控件区只剩 3 个」也是这一轮的事实。 */
   ok(JSON.stringify(dom.nowbarKids) === JSON.stringify(['now-main', 'now-prog', 'src-switch', 'controls']),
     '信息条四块（台名+星 / 节目单+走马灯 / 源切换 / 控件）', dom.nowbarKids && dom.nowbarKids.join(','));
-  // 首屏空状态：overlay 里应有 ico + title + sub 三块（A 版是静态标记，P3 之后由 Vue 渲染）
-  ok(dom.overlayKids && dom.overlayKids.length === 3, '首屏浮层三块齐全（ico/title/sub）',
-    dom.overlayKids && dom.overlayKids.join(','));
+  // 首屏空状态：overlay 里 ico + title + sub 三块 + 快捷键提示两块（ov-keys / ov-keys-hint，Screen.vue 12-13 加）
+  ok(dom.overlayKids && JSON.stringify(dom.overlayKids) === JSON.stringify(
+    ['ov-ico', 'ov-title', 'ov-sub', 'ov-keys', 'ov-keys-hint']),
+    '首屏浮层五块齐全（ico/title/sub/keys/hint）', dom.overlayKids && dom.overlayKids.join(','));
 
   // ---------- 2. 控制条 ----------
   const bar = await page.evaluate(() => {
@@ -162,8 +164,10 @@ const ok = (cond, label, extra) => {
   ok(visKeys.every((k) => k.ico >= 18 && k.ico === visKeys[0].ico),
     '控制条图标放大到同一尺寸（≥18px）',
     bar.keys.map((k) => k.id + ' ' + k.ico + 'px').join(' / '));
-  ok(visKeys.every((k) => k.box === '36x36'),
-    '控制条可见键都是 36×36 的点击区（图标 20 + 四周 8）',
+  /* 2026-12-15 七改：图标 20 → 24px，按钮 36 → 40px 同步抬（否则 24 的图形在 36 圆里只剩 6px 边距）。
+     `.playbar .ctl` 在 `web-next/src/theme/theme.css`。 */
+  ok(visKeys.every((k) => k.box === '40x40'),
+    '控制条可见键都是 40×40 的点击区（图标 24 + 四周 8）',
     bar.keys.map((k) => k.id + ' ' + k.box).join(' / '));
   /* 「还加了个框，更丑了」的可执行判据：边框 0、底色透明、没有阴影。
      这三样是 `.ctl` 在浅色面板上的默认外观，画面上必须全部抵消。

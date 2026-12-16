@@ -97,11 +97,12 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 | ① 版本比较 | `is_newer`（数字段逐位，仅远端更高才更新） | 降级安装、本地自建版本被线上覆盖 |
 | ② 包体哈希 | `<zip>.sha256` 必须存在且一致（`sha256_of`，**fail-closed**） | 下载截断、代理/CDN 返回错误内容；删掉 `.sha256` 资产不能成为绕过开关 |
 | ③ 解包 | macOS 用 `ditto -x -k`（其它平台退 `unzip`） | 保留符号链接/权限位；`unzip` 会解出 AppleDouble `._*` 伴随文件，破坏签名 |
+| ③′ 签名 | 解包后、换包前 `codesign --verify --deep --strict <new.app>`（`verify_signature`，12-16 补，与 Swift 版同参） | 挡「解包后 / 落盘后被改」的包；失败即拒装并 `remove_dir_all` 临时目录，错误文案带 codesign 末行原文 |
 | ④ 换包 | `swap.sh`：等进程退出 → `mv` 备份 → `cp -R` 新包 → 失败回滚 | 换包失败导致应用目录半毁；成功后 `xattr -dr com.apple.quarantine` 再 `open` |
 
 **运维约束：`.sha256` 缺失时客户端 fail-closed（拒绝安装）。** `release.yml` 生成校验清单与客户端读取校验清单**必须同版本发布**；CI 里已有「校验清单非空 + 哈希与 zip 一致」的出厂自检。
 
-**与 Swift 壳时期的差异（须知）**：Swift 版 `AppUpdate.install` 在解包后还有一道 `codesign --verify --deep --strict` 签名完整性闸门；Tauri 版 `updater.rs` 目前**没有**这道校验（仅打包脚本自检签名）。另外查版本改走 HEAD `releases/latest` 重定向抠 tag（避开 api.github.com 匿名 60 次/小时限流），失败才回退 API。哈希与 zip 同源，挡的是传输/落盘污染，挡不了「Release 被整体替换」；对抗它需 Developer ID + 公证（已条件启用）或内置离线公钥。
+**与 Swift 壳时期的差异**：`codesign --verify --deep --strict` 签名闸门已于 2026-12-16 补进 `updater.rs`（`verify_signature`，与 Swift `verifySignature` 同参），此前 Tauri 版只有哈希一道。另：查版本改走 HEAD `releases/latest` 重定向抠 tag（避开 api.github.com 匿名 60 次/小时限流），失败才回退 API。哈希与 zip 同源，挡的是传输/落盘污染，挡不了「Release 被整体替换」；对抗它需 Developer ID + 公证（已条件启用）或内置离线公钥。
 
 ## 五、前端分层（P2，2026-12-07）
 

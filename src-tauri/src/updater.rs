@@ -243,6 +243,39 @@ pub fn check(local_version: &str) -> Result<Option<serde_json::Value>, String> {
     Ok(Some(json!({ "tag": tag, "zipURL": zip_url, "version": tag.trim_start_matches('v') })))
 }
 
+/// `codesign --verify --deep --strict <app>`（与 Swift 版 `Updater.swift::verifySignature` 同参）。
+///
+/// 为什么哈希之外还要这一道：`.sha256` 挡的是**传输**污染，挡不住解包后 / 落盘后被改的包。
+/// adhoc 签名下它只证「包内自洽」（Swift 版注释已说明），但「解包出来的东西不是当初签名的那份」
+/// 正是在这一步暴露。失败时把 codesign 的末行原文带出来——它通常直接指出是哪个文件不匹配。
+#[cfg(target_os = "macos")]
+fn verify_signature(app: &Path) -> Result<(), String> {
+    let out = std::process::Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(app)
+        .output()
+        .map_err(|_| "无法调用 codesign，已中止安装。".to_string())?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let detail = stderr
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .map(|l| l.trim().to_string())
+        .unwrap_or_else(|| format!("codesign 退出码 {}", out.status.code().unwrap_or(-1)));
+    Err(format!(
+        "安装包签名校验未通过，已中止安装（{detail}）。请到 Releases 页面手动下载安装包"
+    ))
+}
+
+/// 非 macOS：没有 codesign，签名为空操作（当前只有 macOS 发版）。
+#[cfg(not(target_os = "macos"))]
+fn verify_signature(_app: &Path) -> Result<(), String> {
+    Ok(())
+}
+
 fn sha256_of(path: &Path) -> Result<String, String> {
     // 不引 sha2 crate：macOS/Linux 都有 shasum，Windows 退到 certutil。
     #[cfg(unix)]
@@ -352,6 +385,12 @@ pub fn install(
     status.map_err(|e| e.to_string())?.success().then_some(()).ok_or("解包失败")?;
 
     let new_app = find_app_bundle(&tmp).ok_or("解包后找不到 .app")?;
+    // 解包后、换包前：包体自洽校验（Swift 版在同一步做 codesign --verify）。
+    // 失败清掉临时目录——别把未通过校验的解包产物留在盘上。
+    if let Err(e) = verify_signature(&new_app) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(e);
+    }
     let cur = current_app_bundle().ok_or("不在 .app 里运行，无法自更新")?;
 
     on_progress("swap", 0, -1);

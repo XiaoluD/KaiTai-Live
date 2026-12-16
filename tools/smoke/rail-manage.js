@@ -22,6 +22,17 @@ const { chromium, executablePath } = require('./pw-launch.js');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:39107';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* 等启动遮罩 #boot 真正摘除再往下走（2026-12-16）。
+   遮罩由 99-boot.js 摘：首帧 / video playing / 2.6s 超时兜底 → 加 .gone → transitionend 或 400ms 后 remove。
+   原先写死 sleep(1600)，但本机与 CI 上启动普遍 ~3s，拖拽事件打在 #boot 上（elementFromPoint 返回它），
+   五条拖拽断言全红 —— 不是功能回归。改成轮询「节点不在了」，上限 5s。 */
+const waitBootGone = async (page) => {
+  try {
+    await page.waitForFunction(() => !document.getElementById('boot'), null, { timeout: 5000 });
+  } catch (_) { /* 超时也继续：后续断言会如实报失败，不在这里吞掉 */ }
+  await sleep(120);
+};
 let fail = 0;
 const ok = (cond, label, extra) => {
   if (!cond) fail++;
@@ -81,7 +92,7 @@ const probe = () => {
   page.on('pageerror', (e) => errs.push(String(e).slice(0, 160)));
 
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-  await sleep(1600);
+  await waitBootGone(page);
 
   // ── 1. 默认态：到顶 / 同色 / 300 / 三处左缘对齐 ──────────────────────────
   const s0 = await page.evaluate(probe);
@@ -226,7 +237,7 @@ const probe = () => {
     `railToggle ${c.toggleVis} / railExpand ${c.expandVis}`);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await sleep(1600);
+  await waitBootGone(page);
   const re = await page.evaluate(probe);
   ok(re.collapsed && re.topLeft === 0, '刷新后仍然是收起（记忆生效）', `collapsed ${re.collapsed} / topbar ${re.topLeft}`);
   ok(re.saved.railWidth === 300, '收起不会把宽度清掉（宽度与收起是两个状态）', `存储宽度 ${re.saved.railWidth}`);
