@@ -9,8 +9,9 @@
  *   evaluateJavaScript("window.__mpv(..)")   emit('mpv', [kind, text])
  *   DragStripView.hitTest 穿透               [data-tauri-drag-region]
  *
- * 为什么不在 03-bridge.js 里改判据：那会让 `nativeBridge` 变成「三选一」，
- * 而 Swift 版、Windows WebView2 版、浏览器版三条分支都会跟着动。
+ * 为什么不在 03-bridge.js 里改判据：那会让 `nativeBridge` 的判据跟着动，
+ * 而 Swift 版、浏览器版两条分支都会受影响。
+ * （旧 Windows C# 壳的 WebView2 分支已于 2026-12-16 连同壳一起移除。）
  * 垫片只做「让老契约在新壳上成立」，因此 `nativeBridge` 的判据一个字都不用改。
  *
  * ⚠️ 加载顺序：必须早于 js/03-bridge.js（它在**加载期**就把 nativeBridge 定下来了）。

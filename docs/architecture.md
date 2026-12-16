@@ -125,7 +125,7 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 | `00-core.js` | 115 | `state`/`stateW` + UI 原语（`$`/`escapeHtml`/`esc`/`toast`/`setOverlay`/`closeDrawer`/`hideAllDrawers`） | 无（只认 `document`） |
 | `01-settings.js` | 49 | `settings` + `HQ_LEVELS` + `saveSettings` | `00-core`、`00-store`、`05-bus` |
 | `02-channels.js` | 206 | 清单解析 `parseM3U`/`parseInfo`、分类 `classifyChannel`/`qualTag`、`normName`、时间格式化 `pad2`/`hm`/`stamp` | 无 |
-| `03-bridge.js` | 102 | 原生桥 `nativeBridge`/`winPost`、外部播放器、平台检测 `IS_MAC`/`IS_TOUCH` | `00-core`、`05-bus` |
+| `03-bridge.js` | 93 | 原生桥 `nativeBridge`（旧 Windows WebView2 桥已移除）、外部播放器、平台检测 `IS_MAC`/`IS_TOUCH` | `00-core`、`05-bus` |
 | `04-playurl.js` | 90 | 台标 `premiumLogo`、默认线路 `pickDefaultItem`、`resolvePlayUrl`/`chanPlayUrl` | `03-bridge` |
 | `06-sources.js` | 162 | 源加载：内置源 / 本地源 / 跨源聚合 `loadAllSources` | `00-core`、`02-channels`、`03-bridge`、`04-playurl` |
 
