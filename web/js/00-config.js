@@ -22,8 +22,8 @@
    index.html 里 00-store 必须排在 00-config 之前）。 */
 
 /* 本文件只提供「机制」，不认识任何具体端点的业务含义：
- * 键名、显示名都由调用方传进来。这样它没有任何出边 ——
- * 一旦在这里写 `watchApi` 这个裸标识符（哪怕只是对象键），
+ * 键名、显示名都由调用方传进来。除 00-store 的 STORE_KEYS/store 外，
+ * 对业务模块没有任何出边 —— 一旦在这里写 `watchApi` 这个裸标识符（哪怕只是对象键），
  * 耦合扫描会把它算成对 80-watch.js 的引用，立刻形成
  * 00-config ↔ 80-watch 的双向环（2026-12-08 踩过，见 validation-map）。 */
 const ENDPOINTS = (function () {
