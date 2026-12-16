@@ -46,7 +46,7 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 | 播放内核 | `mpv`（子操作 play / stop / media / render / geometry / pause / volume / setopt / getopt / pip） |
 | 窗口 | `window-fs` `theme` `uistate` `headerrects` `editing` |
 | 一起看 | `watch-win`（子操作 open / close） |
-| 录制 | `rec-list` `rec-create` `rec-stop` `rec-cancel` `rec-remove` `rec-reveal` `rec-notif-status` `rec-notif-test` `rec-dir` `rec-pickdir`；`rec-open` / `rec-folder` 当前无调用点 |
+| 录制 | `rec-list` `rec-create` `rec-stop` `rec-cancel` `rec-remove` `rec-reveal` `rec-notif-status` `rec-notif-test` `rec-dir` `rec-pickdir` |
 | AI | `ai` `ai-models` |
 | 文件与外链 | `open` `openurl`（仅原生菜单/快捷键发起）`download` `save` |
 | 配置 | `config-export` `config-import` `config-reveal` |

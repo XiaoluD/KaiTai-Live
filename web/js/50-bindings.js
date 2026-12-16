@@ -188,7 +188,9 @@ function pbWake() {
  *   · 原生壳（Tauri）→ 只发请求 `{action:'window-fs', on:true/false}`，**不自己加类名**。
  *     窗口真进出全屏后，原生 emit `winfs`（main.rs 的 on_window_event），
  *     由 applyFsMode() 统一改类名。网页自己加就又回到"半套全屏"的老路上；
- *   · Swift 壳 / 网页壳 → 维持原样（Swift 的 mpv 有全屏实现；网页走 Fullscreen API）。
+ *   · 网页壳 → 走浏览器 Fullscreen API（iOS 走 video 元素原生全屏）。
+ *     （Swift 旧壳的 `mpv fullscreen` 分支已于 2026-12-16 随该壳停发删除；
+ *       Tauri 壳从未实现该 op，见 bridge.rs 的 `"fullscreen" => Err(..)` 墓碑。）
  */
 function isTauriShell() {
   // 优先用垫片打的标（js/00-tauri-bridge.js 末尾 `window.__kaitaiShell = 'tauri2'`），
@@ -229,9 +231,7 @@ function enterFsMode() {
   document.body.classList.add('fs-mode');
   fsWake();
   pbWake();
-  if (mpvOn) {
-    mpvCall('fullscreen');   // Swift 壳：系统全屏 + UI 隐藏后 #screen 铺满窗口 → 画面真全屏
-  } else if (IS_IOS && $('video').webkitEnterFullscreen) {
+  if (IS_IOS && $('video').webkitEnterFullscreen) {
     // iOS Safari/PWA 只支持 video 元素的原生全屏（自带旋转与系统控制条）
     $('video').webkitEnterFullscreen();
     document.body.classList.remove('fs-mode', 'fs-idle');
@@ -247,9 +247,7 @@ function exitFsMode() {
   }
   document.body.classList.remove('fs-mode', 'fs-idle');
   clearTimeout(fsIdleTimer);
-  if (mpvOn) {
-    mpvCall('fullscreen');
-  } else if (IS_IOS && $('video').webkitExitFullscreen) {
+  if (IS_IOS && $('video').webkitExitFullscreen) {
     $('video').webkitExitFullscreen();
   } else if (document.fullscreenElement) {
     document.exitFullscreen();
