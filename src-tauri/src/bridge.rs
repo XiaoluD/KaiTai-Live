@@ -416,7 +416,9 @@ pub fn bridge(
         // ---------------- 应用自更新 ----------------
         "appupdate" => match s(&msg, "op").as_str() {
             "install" => {
-                let info = msg.get("info").cloned().ok_or("missing info")?;
+                // 载荷归一：网页发的是扁平 { tag, url }（Swift 栈时代契约），
+                // 这里也兼容嵌套 { info: { tag, zipURL } }。见 normalize_update_info。
+                let info = normalize_update_info(&msg)?;
                 let win = window.clone();
                 std::thread::spawn(move || {
                     let r = updater::install(&info, |stage, done, total| {
@@ -1116,6 +1118,30 @@ fn update_payload(current: &str, found: Option<Value>) -> Value {
     }
 }
 
+/// `appupdate install` 的载荷归一：网页 `18-app-update.js` 从 Swift 栈时代起发的是
+/// 扁平字段 `{op:'install', tag, url}`；Tauri 端口曾写成只读嵌套 `info.{tag,zipURL}`，
+/// 于是点「升级到 vX」立刻报 `missing info` 回弹 —— 检查更新能发现新版本却永远装不上。
+/// 两种形状都认（嵌套优先），统一产出 `{tag, zipURL}` 交给 `updater::install`。
+fn normalize_update_info(msg: &Value) -> Result<Value, String> {
+    let nested = msg.get("info").filter(|v| v.is_object());
+    let pick = |a: Option<&Value>, b: Option<&Value>| -> String {
+        a.or(b)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string()
+    };
+    let tag = pick(nested.and_then(|i| i.get("tag")), msg.get("tag"));
+    let zip_url = pick(
+        nested.and_then(|i| i.get("zipURL")),
+        msg.get("url").or_else(|| msg.get("zipURL")),
+    );
+    if tag.is_empty() || zip_url.is_empty() {
+        return Err("缺少升级信息（tag/url）".into());
+    }
+    Ok(json!({ "tag": tag, "zipURL": zip_url }))
+}
+
 #[tauri::command(async)]
 pub fn app_update_check(app: AppHandle) -> Result<Value, String> {
     let current = app_version(&app);
@@ -1238,6 +1264,37 @@ mod tests {
         assert_eq!(miss["hasUpdate"], json!(false));
         assert_eq!(miss["current"], json!("1.9.11"));
         assert!(miss.get("tag").is_none(), "没有版本时不该给出 tag");
+    }
+
+    /// 点「升级到 vX」发的载荷是扁平的 `{tag, url}`，必须能被归一成 updater 要的
+    /// `{tag, zipURL}`。这条盯的是 2026-12-16 的线上故障：侧栏 About 页能查出 v2.0.1，
+    /// 点升级却立刻报 `missing info` 回弹。
+    #[test]
+    fn appupdate_install_accepts_flat_and_nested_payload() {
+        let flat = json!({
+            "action": "appupdate",
+            "op": "install",
+            "tag": "v2.0.1",
+            "url": "https://example.com/moyutai-full-arm64.zip",
+        });
+        let info = normalize_update_info(&flat).expect("扁平字段必须被接受");
+        assert_eq!(info["tag"], json!("v2.0.1"));
+        assert_eq!(
+            info["zipURL"],
+            json!("https://example.com/moyutai-full-arm64.zip")
+        );
+
+        let nested = json!({
+            "op": "install",
+            "info": { "tag": "v2.0.2", "zipURL": "https://example.com/x.zip" },
+        });
+        let n = normalize_update_info(&nested).expect("嵌套形状继续兼容");
+        assert_eq!(n["tag"], json!("v2.0.2"));
+        assert_eq!(n["zipURL"], json!("https://example.com/x.zip"));
+
+        assert!(normalize_update_info(&json!({ "op": "install" })).is_err());
+        assert!(normalize_update_info(&json!({ "tag": "v2.0.1" })).is_err());
+        assert!(normalize_update_info(&json!({ "url": "https://example.com/x.zip" })).is_err());
     }
 
     /// 央视频、以及所有相对清单地址，都必须在进 `open` 之前被拦下。
