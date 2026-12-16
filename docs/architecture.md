@@ -86,7 +86,7 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 - **产物**：`dist/moyutai-full-arm64.zip` + 同名 `.sha256`；同一 Release 另放逐字节相同的 `kaitai-full-arm64.zip` + `.sha256` 兼容旧客户端（改名后资产名固定 ASCII，updater 按 variant 拼 `moyutai-{full|lite}-arm64.zip`）
 - **打包必做四件事**（漏一件就是白屏或起不来）：libmpv 与依赖链收进 `Contents/Frameworks`（dlopen 运行时加载）；`web/` 拷进 `Contents/Resources/web`（静态服务按文件系统起）；Resources 放 GPL 许可；逐库 + 整包 `codesign` 并 `codesign --verify --deep --strict` 自检
 - **本地调试 / 真机冒烟**：`bash tools/smoke/tauri-shell.sh`（构建 debug 二进制 `src-tauri/target/debug/kaitai` 并包成 `/tmp/KaiTaiDev.app` 上屏；可加 `--hotkey-test` / `--fs-probe` / `--rec-probe` / `--play-probe` / `--keep` / `--no-build`）
-- **Windows**：原 C# WebView2 壳（`windows-app/`，431 行）与 `windows-build.yml` 已于 2026-12-16 移除；Windows 端改由 Tauri 2 壳承载（Tauri 原生支持 WebView2），mpv 视图与打包迁移待完成（见 `tauri2-migration.md`）
+- **Windows**：**不再支持**（2026-12-16 决定）。原 C# WebView2 壳（`windows-app/`，431 行）与 `windows-build.yml` 已删除；Rust/脚本/CI 里的 Windows 专属代码同日清除：`recording.rs` 的 `explorer` 与 `updater.rs` 的 `certutil` 分支、`main.rs` 的 `windows_subsystem`、`tauri.yml` 的 `windows-latest` runner、`icon.ico` / `Square*Logo.png` / `StoreLogo.png`、`pw-launch.js` 的 win32 Chrome 路径。CI 与发版只面向 macOS；最后 Windows 版本 v1.9.7
 - **条件启用的签名/公证**：`SIGN_IDENTITY` 未设时仍 adhoc（`codesign --force --sign -`）；设了则逐库 `--options runtime --timestamp` 重签 → 用 `src-tauri/entitlements.plist`（五条 key：allow-jit / allow-unsigned-executable-memory / disable-library-validation / device.audio-input / device.camera）签 app → `notarytool submit --wait` → `stapler staple` → `spctl -a -vvv --type execute`。CI secrets：`MAC_CERT_P12_BASE64`、`MAC_CERT_PASSWORD`、`MAC_SIGN_IDENTITY`、`NOTARY_APPLE_ID`、`NOTARY_TEAM_ID`、`NOTARY_PASSWORD`；缺任意一个静默回落到 adhoc
 
 ### 自更新链路（`src-tauri/src/updater.rs`）

@@ -271,7 +271,7 @@
 | TC-REL-05 | P0 | 跑 `bash tools/test/run.sh` | 128 例全通过、`fail 0`、退出码 0 | 自检 D1 |
 | TC-REL-06 | P1 | 跑 `node docs/verify-kaitai-live.mjs` | PASS 27 / FAIL 0 / SKIP 0（装 playwright-core 后 D3 转 PASS） | 本次实测 |
 | TC-REL-07 | P2 | 每个用户可见改动有 `.changes/<area>-<slug>.md` 记录 | 存在对应变更记录（当前 132 份） | 自检 E6 |
-| TC-REL-08 | P2 | Windows 包停发状态核对 | v2.0.0 起无 Windows 资产：`windows-app/` 与 `windows-build.yml` 已于 2026-12-16 移除，Release 仅 macOS 包；README 已声明停发 | 人工（Release 核对） |
+| TC-REL-08 | P2 | Windows 支持已移除状态核对 | 无 Windows 资产与构建：`windows-app/`、`windows-build.yml`、`windows-latest` CI runner、`cfg(windows)` 分支、`icon.ico` 等均已删除；Release 仅 macOS 包；README / 手册已声明不再支持（最后版本 v1.9.7） | 人工（Release 核对 + `git grep`） |
 
 ---
 
@@ -312,7 +312,7 @@
 5. 未配置一起看端点时点「一起看」**不会**打开空抽屉——这是设计，不是坏掉。
 6. 输入框聚焦时单键快捷键不生效是设计；⌘ 系列走原生拦截不受输入框影响。
 7. 本地构建版本号低于线上时，启动 15–20 秒后会被自动更新换回线上包——看起来像「构建了但改动不生效」。
-8. Windows 包自 v2.0.0 停发（`windows-app/` 已移除）：Windows 端无新包属预期，不是回归。
+8. Windows 已停止支持（2026-12-16 决定；`windows-app/` 与 Windows 专属代码、CI 均已移除）：v1.9.7 是最后 Windows 版本，之后无 Windows 包属预期，不是回归。
 9. `web/vendor/*` 是构建产物（`web-next` 构建而来），不要手改；改了 `web-next/src` 必须重建对应产物并重跑 L1。
 10. 无头浏览器验证不了 mpv 画面层 / 焦点 / 通知 / 真实下载安装——这些归 L2 / L3，不要用 L1 全绿代替真机验收。
 

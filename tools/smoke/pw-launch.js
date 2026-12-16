@@ -78,11 +78,6 @@ function chromeCandidates() {
       '/Applications/Chromium.app/Contents/MacOS/Chromium',
       '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
     );
-  } else if (process.platform === 'win32') {
-    list.push(
-      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    );
   } else {
     list.push(
       '/usr/bin/google-chrome',

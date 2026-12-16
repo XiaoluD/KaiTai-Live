@@ -5,7 +5,7 @@
 >
 > 状态：四块硬骨头（央视频中继 `/ysp`、画中画、一起看会议窗、GPU 渲染路径）
 > **均已落地**（2026-12-14 会议窗补完，此前中继/画中画/渲染路径已到位）。
-> 逐项状态见文末矩阵（**2026-12-16 校订**到 v2.0.0 现状）；仍待办的只余 Windows 端 Tauri 壳的 mpv 视图，见 §8。
+> 逐项状态见文末矩阵（**2026-12-16 校订**到 v2.0.0 现状）。原待办的 Windows 端 Tauri 壳 mpv 视图已于 2026-12-16 **取消**（决定不再支持 Windows，Windows 专属代码与 CI 一并删除，见 §8）。
 
 ---
 
@@ -265,11 +265,11 @@ CPU 近乎为零 —— 这是「5 路并发 + 观看互不干扰」的基石。
 
 ---
 
-## 8. 未迁移清单（2026-12-16 校订）
+## 8. 未迁移清单（2026-12-16 校订；Windows 项已取消，当前无未迁移项）
 
 | # | 项 | 影响 | 备注 |
 |---|---|---|---|
-| 1 | Windows 端（Tauri 壳）mpv 视图 | Windows 包自 v1.9.7 后停发；原 C# WinForms 壳（`windows-app/`，自带 libmpv，wid 模式）已于 2026-12-16 移除，Windows 端改由 Tauri 2 壳承载（WebView2），迁移完成前无 Windows 包 | 要走 HWND 子窗口，不能照搬 NSView；`hotkeys.rs` / `gl.rs` / `dock.rs` / `remux.rs` / `win_zoom.rs` 均为 `cfg(target_os = "macos")`，CI 的 windows-latest 只做 `cargo check`/`test` |
+| 1 | ~~Windows 端（Tauri 壳）mpv 视图~~ **已取消（2026-12-16）** | 不再支持 Windows：原 C# WinForms 壳、Windows 专属代码分支（`explorer` / `certutil` / `windows_subsystem`）、`windows-latest` CI runner、`icon.ico` 等图标资产当日一并删除；最后 Windows 版本为 v1.9.7 | 不做 HWND 子窗口迁移；CI 只跑 macOS |
 
 > 已关闭：央视频中继（`src/relay/`）、画中画（`bridge.rs::pip_set`，12-14）、
 > 一起看会议窗（`bridge.rs::watch_win`，12-14）、GPU 渲染路径（`mpv/gl.rs`，12-14）、
