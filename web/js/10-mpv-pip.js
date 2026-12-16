@@ -225,7 +225,7 @@ window.__mpv = function (kind, text) {
     if (/SSL|TLS|证书|握手/.test(text || '') && /^https:\/\//i.test(relayUrl)
         && state.tlsDowngrade !== relayUrl) {
       const httpUrl = relayUrl.replace(/^https:/i, 'http:');
-      state.tlsDowngrade = relayUrl;
+      stateW.tlsDowngrade(relayUrl);
       toast('这条线路的 https 握手失败，已改用 http 重试');
       mpvPlay(httpUrl);
       return;
@@ -442,7 +442,7 @@ async function applyVideoQuality() {
 const healFail = (detail) => bus.emit(EV.playbackFailed, { detail });
 let yspHealRetryMs = 20000;
 function yspRelayHeal(relayUrl, failText) {
-  state.yspRetried = relayUrl;
+  stateW.yspRetried(relayUrl);
   setOverlay('央视频中继开小差了，自动重连…', '', false);
   const stillHere = () => state.current && resolvePlayUrl(state.current.url) === relayUrl;
   fetch(relayUrl, { cache: 'no-store' })

@@ -390,6 +390,8 @@ const state = {
   activeCat: '央视频',        // 写归属：源域（分类切换）；进入程序默认央视频组
   current: null,             // 写归属：播放域（playChannel）；其余模块只读
   prevVol: 100,              // 写归属：音量域（静音前音量）
+  tlsDowngrade: null,        // 写归属：播放域（10-mpv-pip：HTTPS 握手失败后记下原地址，防来回跳）
+  yspRetried: null,          // 写归属：播放域（每次播放动作给中继线路一次自动重连额度）
   // 清单头元数据（EPG 地址、回看模板）
   playlistMeta: { tvgUrl: '', catchup: '', catchupSource: '' },   // 写归属：源域
   epgUrls: [],      // 所有启用源清单头的 x-tvg-url 去重集合（loadEpg 合并全部）
