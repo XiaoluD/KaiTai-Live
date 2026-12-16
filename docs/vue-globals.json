@@ -113,6 +113,13 @@
       "users": [
         "web-next/src/components/Sidebar.vue"
       ]
+    },
+    {
+      "name": "openGuide",
+      "definedIn": "web/js/88-guide-shell.js",
+      "users": [
+        "web-next/src/components/Sidebar.vue"
+      ]
     }
   ]
 }

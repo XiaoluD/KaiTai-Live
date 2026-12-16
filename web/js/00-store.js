@@ -28,6 +28,7 @@ const STORE_KEYS = {
   bookList: 'kaitai-book-list',
   aiCfg: 'kaitai-ai-cfg',
   aiChat: 'kaitai-ai-chat',
+  guideShare: 'kaitai-guide-share',
 };
 
 const store = {

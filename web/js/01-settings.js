@@ -49,7 +49,11 @@ const settings = Object.assign(
     // 只是 macOS Dock 的运行期图标；.icns/.ico 仍是打包期单张。顺序 = dock.rs 的 SETS 下标，不要重排。
     appIconLight: 'g1',
     appIconDark: 'g1',
-    railWidth: 300, railCollapsed: false },
+    railWidth: 300, railCollapsed: false,
+    // guideAI / guideAiCol：节目指南工作区（GUIDE-AI，2026-12-16）。
+    // guideAI=false 退回旧版独立抽屉 + 旧 AI 对话抽屉（回退开关，见 02-架构 §6）；
+    // guideAiCol 记 AI 常驻栏是否展开（FR-1.3：折叠态进 settings，不新建存储键）。
+    guideAI: true, guideAiCol: true },
   storedSettings
 );
 // hq 早期是布尔开关（true=标准、false=关），归一成三档的字符串，兼容已存的旧值

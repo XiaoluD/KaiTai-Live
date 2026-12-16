@@ -14,7 +14,7 @@ const AI_PRESETS = [
   { id: 'deepseek', name: 'DeepSeek', url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   { id: 'qwen', name: '通义千问', url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
   { id: 'kimi', name: 'Kimi', url: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
-  { id: 'glm', name: '智谱GLM', url: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
+  { id: 'glm', name: '智谱GLM', url: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.7-flash' },
   { id: 'openai', name: 'OpenAI', url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
   { id: 'custom', name: '自定义', url: '', model: '' },
 ];
@@ -143,6 +143,10 @@ function aiChatRender(msgs) {
     if (m.bad) {
       html += '<div class="ai-msg bot dim">有 ' + m.bad + ' 条指令格式不对，没能变成按钮 —— 可以再问一次</div>';
     }
+    // 方案 B 校验丢弃的指令：逐条说明原因（不静默吞掉，也不变成按钮）
+    (m.notes || []).forEach((n) => {
+      html += '<div class="ai-msg bot dim gap-note">' + escapeHtml(n) + '</div>';
+    });
     return html;
   }).join('');
   $('aiMsgs').querySelectorAll('.ai-rec-btn').forEach((el) => {
@@ -170,7 +174,9 @@ function aiChatRender(msgs) {
         const days = ['all', 'weekday', 'weekend'].includes(b.days) ? b.days : 'once';
         const timeHM = /^\d{1,2}:\d{2}$/.test(b.time || '') ? b.time : '20:00';
         let startTs = Date.now();
-        if (/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) {
+        if (typeof b.startTs === 'number' && Number.isFinite(b.startTs)) {
+          startTs = b.startTs;          // 方案 B 校验过的指令带精确开播毫秒
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) {
           const d = new Date(b.date + 'T' + timeHM.padStart(5, '0') + ':00');
           if (!isNaN(d)) startTs = d.getTime();
         } else {
@@ -195,7 +201,7 @@ function aiChatRender(msgs) {
           created: Date.now(), days, timeHM,
         };
         list.push(entry);
-        saveBook(list);
+        saveBook(list, { source: 'guide-ai', act: 'add' });
         el.innerHTML = icon('check', 13) + ' 已创建预约任务';
         renderBookList();
         updateRecBadge();
@@ -233,122 +239,207 @@ function loadAiChat() {
   } catch (e) { return []; }
 }
 
+/* ---------- 会话渲染适配器（70 只定义契约；87 在挂载 AI 常驻栏时把 aiAdapter 指过去） ----------
+ * aiOpenHook：工作区入口（88 顶层赋值）—— #aiBtn / 菜单 'ai' 走 openAiDrawer，后者在
+ *   guideAI 打开时委托给它；guideAI=false 时 openAiDrawer 仍是旧抽屉（回退开关）。 */
+let aiOpenHook = null;
+let aiAdapter = null;
+const aiLegacyUi = {
+  render() { aiChatRender(aiMsgs); },
+  setHint(html) { const h = $('aiHint'); if (h) h.innerHTML = html == null ? '' : String(html); },
+  setSendDisabled(b) { const s = $('aiSend'); if (s) s.disabled = !!b; },
+  clearInput() { const i = $('aiInput'); if (i) i.value = ''; },
+  restoreInput(v) { const i = $('aiInput'); if (i && !i.value) i.value = v; },
+  focusInput() { const i = $('aiInput'); if (i && i.focus) i.focus(); },
+  msgsEl() { return $('aiMsgs'); },
+  scrollBottom() { const m = $('aiMsgs'); if (m) m.scrollTop = m.scrollHeight; },
+};
+function aiUi() { return (settings.guideAI && aiAdapter) ? aiAdapter : aiLegacyUi; }
+
+/* 系统提示词（方案 A 全文；方案 B 的 S3 在它后面追加候选与硬约束） */
+const AI_SYS_BASE = '你是 IPTV 应用的「AI 节目管家」。根据节目表回答用户问题、推荐节目。' +
+  '介绍节目时：节目表里的信息（频道/时间/片名）必须与给出的节目表一致；' +
+  '剧情、演员等背景知识可以用你自己的知识补充，但没把握就明说「我不确定」，绝不编造。' +
+  '节目表里没有的深度资料（剧情简介等），如实说明拿不到，再用自己的知识尽力介绍。\n' +
+  '你有三种任务能力，按用户意图选用：\n' +
+  '① 录制（用户说录/录制/记下来，想存成视频文件）：输出录制指令，格式严格为：\n' +
+  '<<REC>>{"channel":"频道名","title":"节目名","url":"上面给的url原样","startAt":毫秒时间戳,"durMin":分钟数,"time":"HH:MM"}<<END>>\n' +
+  '录制规则：startAt = 节目开播时间减 2 分钟；durMin = 节目时长加 4 分钟；录制指令只基于节目表给出的 url；' +
+  'url 为空的频道不支持录制——此时若用户主要是想看该节目，改建议预约播放。\n' +
+  '② 预约播放（用户说预约/预约任务/到点自动切台/想看，不想存文件）：输出预约指令，格式严格为：\n' +
+  '<<BOOK>>{"channel":"频道名","title":"节目名","date":"YYYY-MM-DD","time":"HH:MM","durMin":分钟数,"days":"once或all或weekday或weekend"}<<END>>\n' +
+  '预约规则：date 用当前时间推算（今天=今天的日期）；days 缺省 once（每天/工作日/周末用 all/weekday/weekend）；' +
+  'durMin = 节目时长（拿不准就 30）；预约不需要 url，任何频道都能约。\n' +
+  '③ 立即切台（用户说切到/换到/放到/打开/现在就看 XX 台 —— 要的是**马上**看到，不是定时）：输出切台指令，格式严格为：\n' +
+  '<<PLAY>>{"channel":"频道名"}<<END>>\n' +
+  '切台规则：channel 必须是频道清单里**原样存在**的名字（不要改写、不要补「高清/HD」后缀、不要造名字）；' +
+  '名字对不上任何一个频道时不要猜，先反问用户是哪一台。切台不需要节目在播，也不需要 url。\n' +
+  '硬约束（三种指令共用，违反即为欺骗用户）：**只有真的输出了对应指令块，才可以声称「已切到 / 已创建」**。' +
+  '没有输出指令就绝对不能说你已经执行了，必须如实说做不到，并给替代方案（例如「我没法直接切台，要我帮你约到点自动切吗」）。\n' +
+  '三种指令都只基于节目表/频道清单里真实存在的内容，不编造；同一类任务可一次输出多条指令块。\n' +
+  '回复用简体中文，简洁口语。';
+
+/* 单次对话请求：返回模型正文（content / reasoning_content 兜底）；失败一律抛 Error */
+async function aiCallChat(cfg, sysText, history, timeoutMs) {
+  const payload = {
+    model: cfg.model,
+    messages: [
+      { role: 'system', content: sysText },
+      ...(history || []).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.text })),
+    ],
+    temperature: 0.5,
+  };
+  // 60s：非流式对话里推理模型（GLM/DeepSeek-R1 一类）首包常常 20~40s，
+  // 沿用默认 30s 会把「正常但慢」误判成超时；超过 60s 基本可判定链路已断。
+  const r = await recCall('ai', { url: cfg.url, apiKey: cfg.key || '', payload }, timeoutMs || 60000);
+  if (!r) throw new Error('原生桥无响应');
+  if (r.__error) throw new Error(r.__error);
+  let content = '';
+  let apiMsg = '';
+  try {
+    const j = JSON.parse(r.text);
+    if (j && j.error && !(j.choices && j.choices.length)) apiMsg = j.error.message || '接口报错';
+    content = (j.choices && j.choices[0] && j.choices[0].message &&
+      (j.choices[0].message.content || j.choices[0].message.reasoning_content)) || '';
+  } catch (e) {
+    if (r.text && r.text.trim().startsWith('{')) throw new Error('响应解析失败');
+    content = r.text || '';
+  }
+  if (!content && apiMsg) throw new Error(apiMsg);
+  if (!content) throw new Error('模型返回为空');
+  return content;
+}
+
+/* 指令块解析：kind ∈ rec/book/play。
+   ctx.validate=true（方案 B）→ 逐条走 74 的 gaiValidateCmd，校验不过的进 notes（说明原因）不成按钮；
+   ctx 为空（方案 A 旧行为）→ 只做最小字段检查，宽进。 */
+function aiParseBlocks(content, ctx) {
+  let bad = 0;
+  const recs = [], books = [], plays = [], notes = [];
+  const addNote = (t) => { if (t && notes.indexOf(t) < 0) notes.push(t); };
+  const take = (kind, re, out) => {
+    let m;
+    re.lastIndex = 0;
+    while ((m = re.exec(content))) {
+      let raw;
+      try { raw = JSON.parse(m[1].trim()); } catch (e) { bad++; continue; }
+      if (!raw || typeof raw !== 'object') { bad++; continue; }
+      if (ctx && ctx.validate && typeof gaiValidateCmd === 'function') {
+        const v = gaiValidateCmd(raw, kind, ctx);
+        if (v && v.ok) out.push(v.cmd);
+        else addNote((v && v.reason) || '这条指令格式不完整，没有创建');
+        continue;
+      }
+      if (kind === 'rec' && !raw.url) { bad++; continue; }
+      if ((kind === 'book' || kind === 'play') && !raw.channel) { bad++; continue; }
+      out.push(raw);
+    }
+  };
+  take('rec', /<<REC>>([\s\S]*?)<<END>>/g, recs);
+  take('book', /<<BOOK>>([\s\S]*?)<<END>>/g, books);
+  take('play', /<<PLAY>>([\s\S]*?)<<END>>/g, plays);
+  return { recs, books, plays, bad, notes };
+}
+
+/* 全量 EPG 行（73 gaiRecall 的输入形态）：聚合频道各取默认线路的节目表 */
+function aiEpgRows() {
+  const rows = [];
+  for (const a of state.aggregated) {
+    const pick = pickDefaultItem(a);
+    const list = epgListFor(pick.ch);
+    rows.push({ chId: normName(a.name), chName: a.name, cat: a.cat || '其他', list: list || [] });
+  }
+  return rows;
+}
+
+/* 方案 B 管线：S1 解析意图 → S2 本机全量 EPG 召回（≤12）→ S3 候选内精排 + 校验。
+   返回 null = S1 不可用/解析失败 → 调用方回落方案 A；
+   返回 { direct } = 候选为 0，直接把说明当回复（不调 S3，不写库）；
+   S3 请求本身的失败照常抛出（超时文案 + 不写入 + 历史保留该轮用户消息）。 */
+async function aiPlanB(cfg, text, history, now) {
+  if (typeof gaiIntentPrompt !== 'function' || typeof gaiParseIntent !== 'function' ||
+      typeof gaiRecall !== 'function' || typeof gaiS3Prompt !== 'function') return null;
+  const meta = state.aggregated.map((a) => ({ name: a.name, cat: a.cat || '其他', key: normName(a.name) }));
+  let s1raw = '';
+  try {
+    s1raw = await aiCallChat(cfg, gaiIntentPrompt(meta, text, now), [], 20000);
+  } catch (e) { return null; }
+  const intent = gaiParseIntent(s1raw, meta);
+  if (!intent) return null;
+  const rows = aiEpgRows();
+  const cands = gaiRecall(intent, rows, now, { limit: 12 }) || [];
+  if (!cands.length) return { direct: '没有找到符合条件的节目，换个说法或放宽时间试试' };
+  const lines = cands.map((c) => (c.i + 1) + '|' + c.chName + '|' + hm(c.start) + '-' + hm(c.stop) + '|' + c.title).join('\n');
+  const s3sys = AI_SYS_BASE + '\n\n' + gaiS3Prompt(intent, lines, now);
+  const raw = await aiCallChat(cfg, s3sys, history);
+  const p = aiParseBlocks(raw, { rows, now: Date.now(), existing: loadBook(), channels: meta, validate: true });
+  return { content: raw, recs: p.recs, books: p.books, plays: p.plays, bad: p.bad, notes: p.notes };
+}
+
 async function aiSendFlow(text) {
   const cfg = loadAiCfg();
+  const ui = aiUi();
   if (!cfg.url || !cfg.model) {
-    $('aiHint').textContent = '请先在 设置 → AI 管家 里填写接口地址和模型名';
+    ui.setHint('请先在 设置 → AI 管家 里填写接口地址和模型名');
     return;
   }
-  if (aiBusy || !text.trim()) return;
+  if (aiBusy || !text || !text.trim()) return;
+  const rawText = text;
   aiBusy = true;
-  aiLastText = text.trim();
-  $('aiHint').textContent = '';
+  aiLastText = rawText.trim();
+  ui.setHint('');
   aiMsgs.push({ role: 'user', text: aiLastText });
   saveAiChat();
-  aiChatRender(aiMsgs);
-  $('aiSend').disabled = true;
-  $('aiInput').value = '';
+  ui.render();
+  ui.setSendDisabled(true);
+  ui.clearInput();
   const t0 = Date.now();
   const thinking = document.createElement('div');
   thinking.className = 'ai-msg bot dim';
   thinking.textContent = '思考中…';
-  $('aiMsgs').appendChild(thinking);
-  // 秒表：没有它，慢和卡死长得一模一样。60s 才超时，中间这 59 秒用户只能靠猜。
+  const box = ui.msgsEl();
+  if (box && box.appendChild) box.appendChild(thinking);
+  // 秒表：没有它，慢和卡死长得一模一样。中间这几十秒用户只能靠猜。
   const spin = setInterval(() => {
     thinking.textContent = '思考中… ' + ((Date.now() - t0) / 1000).toFixed(1) + 's';
   }, 200);
-  $('aiMsgs').scrollTop = $('aiMsgs').scrollHeight;
+  ui.scrollBottom();
 
   try {
-    const context = await buildAIContext(text);
-    const sys = '你是 IPTV 应用的「AI 节目管家」。根据节目表回答用户问题、推荐节目。' +
-      '介绍节目时：节目表里的信息（频道/时间/片名）必须与给出的节目表一致；' +
-      '剧情、演员等背景知识可以用你自己的知识补充，但没把握就明说「我不确定」，绝不编造。' +
-      '节目表里没有的深度资料（剧情简介等），如实说明拿不到，再用自己的知识尽力介绍。\n' +
-      '你有三种任务能力，按用户意图选用：\n' +
-      '① 录制（用户说录/录制/记下来，想存成视频文件）：输出录制指令，格式严格为：\n' +
-      '<<REC>>{"channel":"频道名","title":"节目名","url":"上面给的url原样","startAt":毫秒时间戳,"durMin":分钟数,"time":"HH:MM"}<<END>>\n' +
-      '录制规则：startAt = 节目开播时间减 2 分钟；durMin = 节目时长加 4 分钟；录制指令只基于节目表给出的 url；' +
-      'url 为空的频道不支持录制——此时若用户主要是想看该节目，改建议预约播放。\n' +
-      '② 预约播放（用户说预约/预约任务/到点自动切台/想看，不想存文件）：输出预约指令，格式严格为：\n' +
-      '<<BOOK>>{"channel":"频道名","title":"节目名","date":"YYYY-MM-DD","time":"HH:MM","durMin":分钟数,"days":"once或all或weekday或weekend"}<<END>>\n' +
-      '预约规则：date 用当前时间推算（今天=今天的日期）；days 缺省 once（每天/工作日/周末用 all/weekday/weekend）；' +
-      'durMin = 节目时长（拿不准就 30）；预约不需要 url，任何频道都能约。\n' +
-      '③ 立即切台（用户说切到/换到/放到/打开/现在就看 XX 台 —— 要的是**马上**看到，不是定时）：输出切台指令，格式严格为：\n' +
-      '<<PLAY>>{"channel":"频道名"}<<END>>\n' +
-      '切台规则：channel 必须是频道清单里**原样存在**的名字（不要改写、不要补「高清/HD」后缀、不要造名字）；' +
-      '名字对不上任何一个频道时不要猜，先反问用户是哪一台。切台不需要节目在播，也不需要 url。\n' +
-      '硬约束（三种指令共用，违反即为欺骗用户）：**只有真的输出了对应指令块，才可以声称「已切到 / 已创建」**。' +
-      '没有输出指令就绝对不能说你已经执行了，必须如实说做不到，并给替代方案（例如「我没法直接切台，要我帮你约到点自动切吗」）。\n' +
-      '三种指令都只基于节目表/频道清单里真实存在的内容，不编造；同一类任务可一次输出多条指令块。\n' +
-      '回复用简体中文，简洁口语。';
-    const payload = {
-      model: cfg.model,
-      messages: [
-        { role: 'system', content: sys + '\n\n' + context },
-        ...aiMsgs.slice(-AI_HIST_MAX).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.text })),
-      ],
-      temperature: 0.5,
-    };
-    // 60s：非流式对话里推理模型（GLM/DeepSeek-R1 一类）首包常常 20~40s，
-    // 沿用默认 30s 会把「正常但慢」误判成超时；超过 60s 基本可判定链路已断。
-    const r = await recCall('ai', { url: cfg.url, apiKey: cfg.key || '', payload }, 60000);
-    thinking.remove();
-    if (!r) throw new Error('原生桥无响应');
-    if (r.__error) throw new Error(r.__error);
-    let content = '';
-    try {
-      const j = JSON.parse(r.text);
-      content = (j.choices && j.choices[0] && j.choices[0].message &&
-        (j.choices[0].message.content || j.choices[0].message.reasoning_content)) || '';
-      if (!content && j.error) throw new Error(j.error.message || '接口报错');
-    } catch (e) {
-      if (r.text && r.text.trim().startsWith('{')) throw new Error('响应解析失败');
-      content = r.text || '';
+    // aiCallChat 读 m.text 组装 messages（历史项形状与 aiMsgs 一致，别在这里换成 content）
+    const history = aiMsgs.slice(-AI_HIST_MAX).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', text: m.text }));
+    let msg = null;
+    if (settings.guideAI) {
+      const plan = await aiPlanB(cfg, rawText, history, Date.now());
+      if (plan && plan.direct) {
+        msg = { role: 'assistant', text: plan.direct, recs: [], books: [], plays: [], bad: 0, notes: [] };
+      } else if (plan) {
+        msg = { role: 'assistant', text: plan.content, recs: plan.recs, books: plan.books, plays: plan.plays, bad: plan.bad, notes: plan.notes };
+      }
     }
-    // GLM 等推理模型把正文放 reasoning_content、content 为 null 的兜底已含在上面
-    if (!content) throw new Error('模型返回为空');
-    // bad 计数：坏块原来被 catch 静默吞掉，症状是「模型说建了任务，界面一个按钮都没有」。
-    // 静默丢弃 = 让用户以为成了，必须留痕。
-    let bad = 0;
-    const recs = [];
-    const re = /<<REC>>([\s\S]*?)<<END>>/g;
-    let m;
-    while ((m = re.exec(content))) {
-      try {
-        const rec = JSON.parse(m[1].trim());
-        if (rec && rec.url) recs.push(rec); else bad++;
-      } catch (e) { bad++; }
+    if (!msg) {
+      // 方案 A（回落）：一次性给未来 12h 节目表上下文，宽进解析（旧行为）
+      const context = await buildAIContext(rawText);
+      const content = await aiCallChat(cfg, AI_SYS_BASE + '\n\n' + context, history, 60000);
+      const p = aiParseBlocks(content, null);
+      msg = { role: 'assistant', text: content, recs: p.recs, books: p.books, plays: p.plays, bad: p.bad, notes: [] };
     }
-    const books = [];
-    const reB = /<<BOOK>>([\s\S]*?)<<END>>/g;
-    while ((m = reB.exec(content))) {
-      try {
-        const b = JSON.parse(m[1].trim());
-        if (b && b.channel) books.push(b); else bad++;
-      } catch (e) { bad++; }
-    }
-    const plays = [];
-    const reP = /<<PLAY>>([\s\S]*?)<<END>>/g;
-    while ((m = reP.exec(content))) {
-      try {
-        const p = JSON.parse(m[1].trim());
-        if (p && p.channel) plays.push(p); else bad++;
-      } catch (e) { bad++; }
-    }
-    aiMsgs.push({ role: 'assistant', text: content, recs, books, plays, bad });
+    if (thinking.remove) thinking.remove();
+    aiMsgs.push(msg);
     saveAiChat();
-    aiChatRender(aiMsgs);
+    ui.render();
     // 耗时写状态行而不是塞进气泡：气泡里多一行会给每条回复都加高度，聊天窗能看的条数变少
-    $('aiHint').textContent = '用时 ' + ((Date.now() - t0) / 1000).toFixed(1) + 's · ' + cfg.model;
+    ui.setHint('用时 ' + ((Date.now() - t0) / 1000).toFixed(1) + 's · ' + cfg.model);
   } catch (e) {
-    thinking.remove();
-    $('aiHint').innerHTML = '请求失败：' + escapeHtml((e && e.message) || String(e)) +
-      ' <button class="ai-rec-btn" data-retry="1">重试</button>';
+    if (thinking.remove) thinking.remove();
+    // 礼貌报错：原因写状态行、输入内容保留（FR-5.6），不产生任何写入
+    ui.restoreInput(rawText);
+    ui.setHint('请求失败：' + escapeHtml((e && e.message) || String(e)) +
+      '（保留输入，可重试） <button class="ai-rec-btn" data-retry="1" type="button">重试</button>');
   } finally {
     clearInterval(spin);
     aiBusy = false;
-    $('aiSend').disabled = false;
+    ui.setSendDisabled(false);
   }
 }
 
@@ -376,7 +467,16 @@ async function loadAiModels(manual) {
   }
 }
 
-/* AI 抽屉开关（2026-12-07 从 60-rec-book 归位：AI 界面归 AI 文件，录制文件不再认识 aiMsgs / loadAiModels） */
+/* AI 入口分发（GUIDE-AI，2026-12-16）：#aiBtn 与菜单命令 'ai' 都走这里。
+   guideAI 开启（默认）→ 88 的 openGuide({ai:true,focus:true})（工作区 + AI 常驻栏）；
+   关闭/88 未加载 → 退回下面的旧对话抽屉 openAiDrawer（与 85 的 egEntry 同款分发）。 */
+function aiEntry() {
+  if (settings.guideAI && typeof aiOpenHook === 'function') { aiOpenHook(); return; }
+  openAiDrawer();
+}
+
+/* 旧对话抽屉（#aiScrim）：guideAI=false 的回退界面，也是既有冒烟/样式快照直接调用的符号。
+   保持单抽屉语义，不在这里做分发（分发在 aiEntry）。 */
 function openAiDrawer() {
   try {
     $('aiScrim').hidden = false;
@@ -405,7 +505,7 @@ function setupAI() {
     iu.value = cfg.url || ''; ik.value = cfg.key || ''; im.value = cfg.model || '';
     const persist = () => saveAiCfg({ url: iu.value.trim(), key: ik.value.trim(), model: im.value.trim() });
 
-    $('aiBtn').addEventListener('click', openAiDrawer);
+    $('aiBtn').addEventListener('click', aiEntry);
     $('aiClose').addEventListener('click', closeAiDrawer);
     $('aiScrim').addEventListener('click', (e) => { if (e.target === $('aiScrim')) closeAiDrawer(); });
 
@@ -487,7 +587,11 @@ function setupAI() {
     });
     // textarea：Enter 发送，Shift+Enter 换行
     $('aiInput').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        if (e.isComposing || e.keyCode === 229) return;   // 组字回车不误发
+        e.preventDefault();
+        send();
+      }
     });
     window.__aiBound = true;   // 原生启动自检读这个标记
   } catch (e) {
@@ -497,4 +601,4 @@ function setupAI() {
 }
 
 /* ---------- 本模块对外暴露的菜单命令（AI 管家） ---------- */
-cmds.on('ai', openAiDrawer);
+cmds.on('ai', aiEntry);
