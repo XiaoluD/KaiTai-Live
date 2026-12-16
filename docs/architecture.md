@@ -2,156 +2,102 @@
 
 > 本文档是 AI 与人改代码前的必读入口。改动涉及任何一层，请先读对应章节的"坑位清单"。
 
-## 一、进程与视图层级（内嵌 macOS 版）
+## 一、进程与视图层级（Tauri 2 外壳，2026-12-15 v2.0.0 起）
 
 ```
-NSWindow (KaiTaiMainWindow, fullSizeContentView, 标题栏透明)
-└─ HostContainerView (container, contentView)
-   ├─ EditingWebView (WKWebView, 铺满)          ← 全部 UI 是网页
-   │   ├─ 127.0.0.1:<动态端口> 本地 HTTP 服务（StaticServer，进程退出即消失）
-   │   ├─ web/index.html + web/js/*.js（32 个经典 script，非 module；顺序见 index.html）
-   │   └─ JSBridge via window.webkit.messageHandlers.iptv (WKScriptMessageHandlerWithReply)
-   ├─ MpvPlayerView (mpv 内嵌视图, 叠在 webview 之上)   ← 位置由网页上报 #screen 矩形
-   └─ DragStripView (顶栏拖动条, 叠在最上, x≥80 高52px) ← hitTest 穿透网页控件矩形
+kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
+├─ static_server.rs   本地静态服务 127.0.0.1:39107（被占退回随机端口）
+│    ├─ web/          站点根（38 个经典 script，非 module；顺序见 web/index.html）
+│    └─ playlists/    overlay 用户数据（user-prefs / 自定义源 / 录制任务）
+├─ WebviewWindow("main")   URL = http://127.0.0.1:<port>/index.html
+│    ├─ WebView       网页层（透明，盖在画面上方）；postMessage 由 00-tauri-bridge.js 垫片映射到 invoke('bridge')
+│    └─ mpv 视图     mpv/view.rs（layer 垫在 WebView 下方，位置由网页上报 #screen 矩形）
+├─ menu.rs           原生菜单（手搓 AppKit，未用 Tauri 内置 Menu）
+├─ hotkeys.rs        进程内键盘兜底（macOS；CMD_KEYS 表是 ⌘ 快捷键唯一清单）
+└─ dock.rs / web_stretch.rs / win_zoom.rs   Dock 图标、live resize 补偿、双击顶栏缩放动画
 ```
+
+> 历史对照：v1.x 的外壳是 `mac-app/` 下的 Swift（WKWebView + NSWindow + DragStripView）；
+> Tauri 2 迁移记录见 `docs/tauri2-migration.md`，能力边界见 `docs/tauri2-capability-map.md`。
 
 **关键事实（都是踩过的坑）：**
 
-1. **层级翻转（播放器重设计）**：mpv 视图垫在 WKWebView **下方**，网页层整体透明盖在其上（`drawsBackground=false` + `html.native` 块）。抽屉/弹层天然可见，原「打开必须 `mpvCall('overlay',{hidden:true})` 收画面层」的机制已整体退役。
-2. **DragStripView 覆盖顶栏整条**：网页按钮想可点，必须通过 `headerrects` 桥消息上报矩形（实现在 `web/js/76-topbar-hittest.js` 的 `sendHeaderControls`（2026-12-12 从 80-watch.js 拆出），不是早期的 app.js），原生 `hitTest` 命中即穿透。改顶栏布局后要确认上报逻辑仍覆盖新按钮。
-3. **reply 异步回写**：WKScriptMessageHandlerWithReply 的 replyHandler 必须先退出调用栈再回调（`DispatchQueue.main.async`），同步回会偶发 Promise 永挂。
-4. **窗口 autosave**：`setFrameUsingName` 先于 `setFrameAutosaveName`；系统状态恢复 `isRestorable=false` 关闭（它会把全屏状态一起恢复）。
-5. **焦点**：窗口首次 makeKey 后必须显式 `makeFirstResponder(wv)`，否则网页 keydown 收不到键盘。
+1. **启动顺序固定**（`src-tauri/src/main.rs` 头注释）：① 起静态服务 → ② `adopt_legacy_playlists` 接管旧目录数据（必须在静态服务起来**之前**，否则首屏已按空数据渲染）→ ③ 建窗口（URL 指向实际端口）→ ④ 把 mpv 视图插到 webview **下面** → ⑤ 装菜单、恢复录制任务。
+2. **固定端口 39107 是 origin 稳定的前提**（`static_server.rs` 的 `PREFERRED_PORT`）：端口一变 origin 就变，localStorage 里的设置整片回默认。被占用时退回随机端口——功能照常，但设置重新开始记。只用本地 HTTP 服务而不走 Tauri 资源协议，还因为 `/ysp` `/seg` `/epgrelay` 中继需要能改 `Access-Control-Allow-Origin` 的端点。只绑 loopback，路径经 `paths::safe_join` 不许跳出根目录。
+3. **透明网页层叠在画面上**：窗口 `.transparent(true)`，macOS 加 `.title_bar_style(Overlay).hidden_title(true)`（内容伸进标题栏，红绿灯悬浮在网页顶栏上）；网页 `html.native` 透明，mpv 软件渲染帧经 `MpvView::set_pixels`（CFData→CGImage）贴到网页层下方。GPU 渲染路径（scale/deband/sharpen）**尚未迁移**，画质档位按钮暂不生效（见 `mpv/mod.rs` 头注释）。
+4. **桥只有一条契约**：网页 `postMessage({action,…})` → 垫片 `web/js/00-tauri-bridge.js` 转 `invoke('bridge', {msg})` → `bridge.rs::bridge()` 返回 JSON 或字符串错误。反向通道走 `emit("mpv", [kind, text])` → 网页 `window.__mpv(kind, text)`。38 个前端脚本一行不用改。
+5. **启动注入常量**（`initialization_script`，等价 Swift 版 `WKUserScript`）：`window.__appVersion` / `__yspRelay = true` / `__recSupport = mpv::available()` / `__aiSupport = true` / `__kaitaiShell = 'tauri2'`。前端 `capOn` 据此决定录制、AI、中继是否启用。
+6. **窗口几何**：默认 1440×900、最小 900×600（只影响首次启动）；`setFrameAutosaveName("KaiTaiMainWindow")` 记忆用户调整后的 frame。`tauri-plugin-single-instance` 保证二次启动只唤醒已有窗口。画中画、一起看会议窗是额外的 webview 窗口（`pip` / `watch-win` 桥）。
+7. **顶栏拖动**改走 `data-tauri-drag-region`：wry 只在命中元素本身时触发拖动，垫片给 `.topbar` / 滚动条条带补属性；`headerrects` 桥仍保留，但只作诊断记录，不再承担 Swift 版 `DragStripView.hitTest` 的穿透判断。
+8. **数据目录**以 `src-tauri/src/paths.rs` 为准（macOS `~/Library/Application Support/top.wusi321.kaitai/`，旧 `IPTVWeb` / `KaiTai` 目录由 `adopt_legacy_playlists` 沿用）。
 
-## 二、JS→Swift 桥（常用 action，新增必登记）
+## 二、JS→Rust 桥（常用 action，新增必登记）
 
-> 2026-12-08 订正：本表只列**常用** action，不是全集。`mac-app/main.swift` 的 `switch action`
-> 顶层实际有 **34 个 case**，还包括 `ai` / `ai-models` / `rec-list` / `rec-create` /
-> `rec-stop` / `rec-remove` / `rec-reveal` / `rec-open` / `rec-folder` / `rec-dir` /
-> `rec-pickdir` / `appupdate` / `play` / `stop` / `rect` / `volume` / `fullscreen` /
-> `logo` / `setopt` / `share` 等。照本表核对会漏——**真值在 main.swift**。
+> 真值在 `src-tauri/src/bridge.rs` 的 `match action`（顶层约 40 个 action，外加 `watch-win` 内层 op）。
+> 每个 action 用 `[✓]` 已迁移 / `[~]` 实现方式不同 / `[ ]` 未迁移（明确报错）标注，照表核对会漏——**以 bridge.rs 为准**。
 
 | action | 方向 | 用途 |
 |---|---|---|
-| `probe` | JS→Swift→JS | 外部播放器列表 / embedded 标记 / 版本号 |
-| `open` | JS→Swift→JS | 用外部播放器打开 URL |
-| `mpv` | JS→Swift | 播放控制（play/pause/seek/overlay/pip 等，op 分发） |
-| `save` / `download` | JS→Swift | 写文件（playlists 目录）/ 下载源 |
-| `editing` | JS→Swift | 搜索框聚焦态（键盘监视器兜底用） |
-| `uistate` | JS→Swift | 主题/密度等设置（菜单勾选态用） |
-| `headerrects` | JS→Swift | 顶栏控件矩形（DragStripView 穿透判断） |
-| `rec-notif-status` / `rec-notif-test` | JS→Swift→JS | 录制通知授权状态/测试通知 |
-| `pip` | JS→Swift | 画中画开关 |
-| `jslog` | JS→Swift | JS 错误回传统一日志（任何 setup 失败都要打） |
+| `probe` | JS→Rust→JS | 外部播放器列表 / embedded 标记 / 版本号（决定录制、AI 按钮显隐） |
+| `mpv` | JS→Rust | 播放控制（play/pause/seek/overlay 等 op 分发）；`play`/`stop`/`pause`/`volume`/`setopt` 等为独立 action |
+| `window-fs` / `fullscreen` | JS→Rust | 窗口全屏切换；`fullscreen` 明确报错「请用 window-fs」 |
+| `pip` | JS→Rust | 画中画小窗开关 |
+| `watch-win` | JS→Rust | 一起看会议窗（open/close，幂等 + 几何记忆） |
+| `theme` / `uistate` / `editing` | JS→Rust | 主题与菜单勾选状态 / 搜索框焦点（快捷键是否放行裸键） |
+| `headerrects` | JS→Rust | 顶栏控件矩形（Tauri 侧仅保留诊断记录） |
+| `jslog` | JS→Rust | JS 错误回传统一日志（任何 setup 失败都要打） |
+| `rec-list` / `rec-create` / `rec-stop` / `rec-remove` / `rec-reveal` / `rec-open` / `rec-folder` / `rec-dir` / `rec-pickdir` / `rec-notif-status` / `rec-notif-test` | JS→Rust（部分回 JS） | 录制任务与通知权限 |
+| `ai` / `ai-models` | JS→Rust（网络在原生侧） | AI 请求代理与模型列表 |
+| `save` / `download` / `config-export` / `config-import` / `config-reveal` | JS→Rust | 写文件（playlists）/ 下载源 / 配置导入导出 |
+| `appupdate` | JS→Rust | 检查更新、安装（详见 §四） |
+| `open` / `openurl` | JS→Rust | 外部播放器打开 / 打开链接 |
 
-新增 action 的三件事：JSBridge switch 加 case / 本表登记 / 前端调用处写 `.catch(()=>{})`。
+新增 action 的三件事：`bridge.rs` 的 match 加 case（保留 `[✓]/[~]/[ ]` 标注）/ 本表登记 / 前端调用处 `.catch(()=>{})`。
 
 ## 三、菜单 / 快捷键接线（缺一即静默失效）
 
-两步（2026-12-07 起；原先是「入口 switch 加 case + main.swift 加 menuItem」三步法）：
+两步（Tauri 迁移后仍成立）：
 
-1. `mac-app/main.swift` 的 `buildMenu` 加 `menuItem("…", action: "命令名")`
+1. `src-tauri/src/menu.rs` 加 `MenuItem::with_id(app, "命令名", …)`（勾选项用 `CheckMenuItem::with_id`）
 2. 实现该动作的功能文件里 `cmds.on('命令名', 处理函数)`
 
-第 3 步只在实际要绑定全局快捷键时才需要：`cmdKeys` 表加一行（`code` / `chars` / `shift` / `control` / `act`）。
+第 3 步只在要绑 ⌘ 快捷键时才需要：`src-tauri/src/hotkeys.rs` 的 `CMD_KEYS` 表加一行（`code` / `chars` / `shift` / `control` / `act`）。
 
-**`cmdKeys` 是 ⌘ 快捷键的唯一清单**（2026-12-10 起）：`cmdShortcut` 查它、真机自检也遍历它，
-所以「表里有、自检没覆盖」这种裂缝不会再出现。此前是手写 switch + 自检手抄 12 条用例，
-结果 19 条里有 7 条（⇧⌘A / ⇧⌘W / ⇧⌘B / ⇧⌘G / ⇧⌘P / ⇧⌘T / ⌃⌘F）从未被真机验过 ——
-文档里那句「⇧⌘A / ⇧⌘W 到不了 App」就靠这个裂缝活了一个月。
-有副作用的动作（重新载入 / 在浏览器打开 / 全屏）标 `skipInTest`，自检跳过但要打一行说明。
-
-入口文件 `web/js/15-menu.js` 只有一个 `cmds.run(action)`，**不认识任何具体模块**，
-所以加菜单项不再需要改入口。命令表在 `web/js/05-bus.js` 的 `cmds`：
+**`CMD_KEYS` 是 ⌘ 快捷键的唯一清单**：`cmdShortcut` 查它、真机自检也遍历它，19 条。有副作用的动作标 `skipInTest`，自检跳过但要打一行说明。
+入口文件 `web/js/15-menu.js` 只有一个 `cmds.run(action)`，**不认识任何具体模块**；命令表在 `web/js/05-bus.js` 的 `cmds`：
 
 - 命令名全局唯一，重复登记直接抛错（宁可加载就炸，不要静默覆盖别人的行为）
-- 未登记的命令会写一条 `jslog` 到原生日志，不会变成无声的空点击
+- 未登记的命令会写一条 `jslog` 到原生日志，不会变成无声的空点击；Rust 自己处理、不进网页命令表的（如 `fullscreen` / `openurl`）无需 `cmds.on`
 
-漏掉第 2 步的症状：菜单能点但什么都不发生，`sendAction` 返回 true、`evaluateJavaScript` 也不报错。
-两道防线：
+漏掉第 2 步的症状：菜单能点但什么都不发生。两道防线：
 
-- `node tools/test/menu-wiring.js`：静态比对 `main.swift` 的 action 与 `cmds.on` 登记（当前 34 ↔ 34 一一对应）
-- `IPTV_MENU_ACT=1 ./mac-app/build/摸鱼台.app/Contents/MacOS/KaiTai`：真的按菜单路径触发音量+/收藏/设置，判定标准是**网页状态真的变了**
-- `IPTV_HOTKEY_TEST=1 …`：整张 ⌘ 表逐条投递 + Esc 三态（没在输入 / 正在输入 / 焦点被抢走），自动判通过数（见 validation-map §2.4b）
+- `node tools/test/menu-wiring.js`：静态比对 `menu.rs`（同时兼容扫描历史 `mac-app/main.swift`）的 action 与 `cmds.on` 登记，当前一一对应
+- `bash tools/smoke/tauri-shell.sh --hotkey-test`：debug 二进制包成 `/tmp/KaiTaiDev.app` 上屏后，把整张 ⌘ 表逐条投递 + Esc 三态（没在输入 / 正在输入 / 焦点被抢走），环境变量 `KAITAI_SMOKE_HOTKEY=1`，自动判通过数
+- `tauri-shell.sh` 同时核对菜单自述行（顶层 6 组：摸鱼台 / 播放 / 频道 / 显示 / 高级 / 关于），菜单结构写错会直接报红
 
-## 四、构建与发布
+## 四、构建与发布（Tauri 2，v2.0.0 起）
 
-- `./mac-app/build.sh`：产物 `mac-app/build/摸鱼台.app`。版本号取 git describe（**只有打了 tag 版本号才对**）
-- **⚠️ 本地验证必须显式传 `APP_VERSION=9.9.9 ./mac-app/build.sh`（2026-12-07 踩了两小时，12-08 又踩一次）。**
-  不传就取 `git describe`（当前 `v1.6.9-14-g7909805`），低于线上 release；App 启动 15–20 秒后
-  静默调 `appupdate check`，`settings.autoInstall` 默认开着 → **自动下载并把整个 .app 换回 release 旧快照**。
-  解压会保留原 mtime，所以「目录时间停在旧日期」是这个坑的特征，不是构建失败。
-  症状极像「前端改动不生效」，别误判成 cp 嵌套或缓存。**构建后必做**：
-  `diff -r web mac-app/build/摸鱼台.app/Contents/Resources/web`。详见 validation-map.md §3。
-- **严禁 `build.sh | grep` 管道吞退出码**——grep 匹配到 error 也返回 0，会把旧包装上。验收标准：`ls -la mac-app/build/` 核对 bundle mtime
-- 干净重建的第一步是 `rm -rf "$APP"`（整个包 100 个文件）。在挂「批量删除闸门」的环境里
-  （一轮 ≥50 个文件即中止，如 WorkBuddy agent 的 `safe-delete-bulk-guard`）构建会**一开始就停住**。
-  正确处理：先把旧包 `mv` 进废纸篓——**移动不是删除**，闸门不触发——`build/` 空掉后构建即可完整跑完。
-  **不要**因此退化成「把 web/ 覆盖进旧包」：那会跳过 `build.sh` 自带的 js 清单自检、
-  Info.plist 与签名重写，看起来冒烟全绿，实际没验证打包链路。
-- 发版：双 tag `v<ver>` + `windows-<ver>` → push 触发双 CI → `gh release view <tag>` 核对资产（mac zip + windows zip + 各自 `.sha256`）
-- Windows 版共享同一套 web/（UI 自动可用），但 WebView2 麦克风权限未实现（一起看连麦无声，待补）
+- **发版唯一路径**：`bash scripts/package-macos.sh <version>`（`scripts/release.sh` 是它的一层壳，版本号取 `tauri.conf.json`）；CI 推 `v*` tag 触发 `.github/workflows/release.yml` 调同一脚本
+- **版本号三处必须一致**：tag = `src-tauri/tauri.conf.json` = `src-tauri/Cargo.toml`（脚本第 0 步校验，不一致直接退出）
+- **产物**：`dist/moyutai-full-arm64.zip` + 同名 `.sha256`；同一 Release 另放逐字节相同的 `kaitai-full-arm64.zip` + `.sha256` 兼容旧客户端（改名后资产名固定 ASCII，updater 按 variant 拼 `moyutai-{full|lite}-arm64.zip`）
+- **打包必做四件事**（漏一件就是白屏或起不来）：libmpv 与依赖链收进 `Contents/Frameworks`（dlopen 运行时加载）；`web/` 拷进 `Contents/Resources/web`（静态服务按文件系统起）；Resources 放 GPL 许可；逐库 + 整包 `codesign` 并 `codesign --verify --deep --strict` 自检
+- **本地调试 / 真机冒烟**：`bash tools/smoke/tauri-shell.sh`（构建 debug 二进制 `src-tauri/target/debug/kaitai` 并包成 `/tmp/KaiTaiDev.app` 上屏；可加 `--hotkey-test` / `--fs-probe` / `--rec-probe` / `--play-probe` / `--keep` / `--no-build`）
+- **历史遗留**：`mac-app/build.sh`（Swift 壳 + `APP_VERSION=9.9.9` 压版本防自更新回滚）自 v2.0.0 起不再随 Release 分发，仅作迁移对照；Tauri 版本地构建版本与线上相同（2.0.0），`is_newer` 判定不会触发自更新
+- **Windows**：独立 tag `windows-<ver>` 触发 `windows-build.yml`，共享同一套 `web/`；WebView2 麦克风权限未实现
+- **条件启用的签名/公证**：`SIGN_IDENTITY` 未设时仍 adhoc（`codesign --force --sign -`）；设了则逐库 `--options runtime --timestamp` 重签 → 用 `mac-app/entitlements.plist`（五条 key：allow-jit / allow-unsigned-executable-memory / disable-library-validation / device.audio-input / device.camera）签 app → `notarytool submit --wait` → `stapler staple` → `spctl -a -vvv --type execute`。CI secrets：`MAC_CERT_P12_BASE64`、`MAC_CERT_PASSWORD`、`MAC_SIGN_IDENTITY`、`NOTARY_APPLE_ID`、`NOTARY_TEAM_ID`、`NOTARY_PASSWORD`；缺任意一个静默回落到 adhoc
 
-### 自更新链路的四道闸门（2026-12-12）
+### 自更新链路（`src-tauri/src/updater.rs`）
 
-`AppUpdate.install` 的顺序是**有意**的，每一步失败都能给用户一句可执行的话：
+| 步骤 | 手段 | 挡的是什么 |
+|---|---|---|
+| ① 版本比较 | `is_newer`（数字段逐位，仅远端更高才更新） | 降级安装、本地自建版本被线上覆盖 |
+| ② 包体哈希 | `<zip>.sha256` 必须存在且一致（`sha256_of`，**fail-closed**） | 下载截断、代理/CDN 返回错误内容；删掉 `.sha256` 资产不能成为绕过开关 |
+| ③ 解包 | macOS 用 `ditto -x -k`（其它平台退 `unzip`） | 保留符号链接/权限位；`unzip` 会解出 AppleDouble `._*` 伴随文件，破坏签名 |
+| ④ 换包 | `swap.sh`：等进程退出 → `mv` 备份 → `cp -R` 新包 → 失败回滚 | 换包失败导致应用目录半毁；成功后 `xattr -dr com.apple.quarantine` 再 `open` |
 
-| 步骤 | 手段 | 挡的是什么 | 失败文案落点 |
-|---|---|---|---|
-| ① 版本比较 | `isNewer`（数字段逐位） | 降级安装、本地自构建版本被线上覆盖 | 检查更新的「无更新」 |
-| ② 包体哈希 | `<zip>.sha256` vs `Updater.sha256(of:)` | 下载截断、代理/CDN 返回错误内容、落盘损坏 | `checksumMismatch` |
-| ③ 解压 | `ditto -x -k`（**不是 unzip**） | 见下 | `badStatus(-2)` |
-| ④ 签名完整性 | `codesign --verify --deep --strict` | 解压出的包内文件被替换/截断、tmp 残留旧包 | `signatureInvalid` |
-| ⑤ 替换 | `mv` 备份 → `ditto` → 校验可执行位 → 删备份 | 换包失败导致应用目录半毁 | 回滚 + 通知 |
+**运维约束：`.sha256` 缺失时客户端 fail-closed（拒绝安装）。** `release.yml` 生成校验清单与客户端读取校验清单**必须同版本发布**；CI 里已有「校验清单非空 + 哈希与 zip 一致」的出厂自检。
 
-**③ 为什么必须是 `ditto` 而不是 `unzip`（实测）。** CI 用 `ditto -c -k` 打包，凡带 xattr 的文件
-（每个 dylib 与主二进制都有系统自动加的 `com.apple.provenance`，`xattr -cr` 删不掉）都附一份
-AppleDouble 伴随文件。`unzip` 把它解成真实的 `._xxx` 文件：一个 30 MB 的包里会多出 89 个，
-**且它们不在 `CodeResources` 清单内** → `codesign --verify` 必然报
-`a sealed resource is missing or invalid`。也就是说旧实现每装一次更新，都在用户机器上换出
-一个「签名已损坏」的包。同一 zip 实测对比：`unzip` → 89 个 `._` + verify 失败；`ditto -x -k`
-→ 0 个 + verify 通过。
-
-**② 与 ④ 的边界（别把它们当成来源信任）。** 两者都取自同一个 Release：`codesign` 在 adhoc
-签名下只证明「包内自洽」，哈希清单与 zip 同源。它们挡的是传输与落盘环节的污染；**挡不了
-「GitHub 账号/Release 被整体替换」**——那种攻击者会同时替换 zip 与 `.sha256`，也能重新
-adhoc 签名。对抗它需要来源信任：Developer ID 签名 + 公证（`spctl` 判据），或客户端内置
-离线公钥验签。前者已做成**条件启用**（见下），但仓库至今没有付费证书，实际发布仍是 adhoc。
-因此这两道闸门的正确说法是「消除了静默安装坏包这一类故障」，不是「更新链路已经安全」。
-
-**运维约束：`.sha256` 缺失时客户端 fail-closed（拒绝安装）。** 所以 `release.yml` 生成校验
-清单与客户端读取校验清单**必须同版本发布**：带校验的客户端发布后，任何漏掉 `.sha256` 的
-Release 都会让全部用户卡在「无法更新」。CI 里已加「校验清单非空」的出厂自检来兜住这一点。
-
-**已条件启用：Developer ID + 公证。** `build.sh` 按 `SIGN_IDENTITY` 是否设置走两条路：没设仍是
-原来的 adhoc（`codesign --force --deep --sign -`，行为一个字没变）；设了则逐库重签
-（`--options runtime --timestamp`）→ 用 `mac-app/entitlements.plist` 签 app → 本机
-`codesign --verify --deep --strict` 自检。`release.yml` 接手后面三步：`notarytool submit --wait`
-→ `stapler staple` → `spctl -a -vvv --type execute`，**全部通过之后才打分发 zip**（顺序颠倒
-就会让用户拿到一个没有票据的包）。
-
-所需 secrets 六个，缺任意一个就静默回落到 adhoc（不构建失败，公开仓库的 fork 也能跑通）：
-
-| secret | 用途 |
-|---|---|
-| `MAC_CERT_P12_BASE64` | Developer ID Application 证书（含私钥）的 base64 |
-| `MAC_CERT_PASSWORD` | 上面 p12 的密码 |
-| `MAC_SIGN_IDENTITY` | 形如 `Developer ID Application: Xxx (TEAMID)` |
-| `NOTARY_APPLE_ID` | 公证用的 Apple ID |
-| `NOTARY_TEAM_ID` | Team ID |
-| `NOTARY_PASSWORD` | App 专用密码（不是账号密码） |
-
-`entitlements.plist` 里五条 key 都不是可选项：`allow-jit`（WKWebView 的 JS 引擎要它）、
-`allow-unsigned-executable-memory`、`disable-library-validation`（libmpv 来自 Homebrew，
-没有同一个 Team ID）、`device.audio-input` / `device.camera`（连麦）。
-
-**已验证 / 未验证（重要）。** 本地用假身份（`SIGN_IDENTITY="-"`）走通了 Developer ID 分支：
-50 个动态库逐个重签、`flags=0x10002(adhoc,runtime)`、5 条 entitlements 全部嵌入，硬化运行时
-下应用能启动且 health 12/12 全绿——这说明 JIT 与 libmpv 在 hardened runtime 下确实能加载
-（这是最容易踩空的地方）。**但公证链路与 `spctl` 放行没有端到端验证过**：本机
-`security find-identity -v -p codesigning` 是 `0 valid identities`，`notarytool submit` 从未
-真正成功过一次，`stapler validate`、`spctl -a` 的通过状态未知。补这一项只需要一份付费证书，
-代码侧不必再改；有证书后 ④ 还可以从单判据升级成 `--strict` + `spctl -a` 双判据。
+**与 Swift 壳时期的差异（须知）**：Swift 版 `AppUpdate.install` 在解包后还有一道 `codesign --verify --deep --strict` 签名完整性闸门；Tauri 版 `updater.rs` 目前**没有**这道校验（仅打包脚本自检签名）。另外查版本改走 HEAD `releases/latest` 重定向抠 tag（避开 api.github.com 匿名 60 次/小时限流），失败才回退 API。哈希与 zip 同源，挡的是传输/落盘污染，挡不了「Release 被整体替换」；对抗它需 Developer ID + 公证（已条件启用）或内置离线公钥。
 
 ## 五、前端分层（P2，2026-12-07）
 
@@ -433,4 +379,9 @@ emit `book:changed`，由本文件末尾订阅重画——与录制模块同一�
 
 - `docs/validation-map.md`：改了什么，最低成本跑什么验证
 - `docs/ui-contract.md`：网页 UI 的结构约定（抽屉同构/选中态/响应式降级）
+- `docs/kaitai-live-user-manual.md`：面向使用者的完整功能手册（v2.0.0）
+- `docs/kaitai-live-test-cases.md`：分层测试用例集（L0a/L0b/L1/L2/L3）
+- `docs/verify-kaitai-live.mjs`：静态契约 + 单测层的可执行自检（`node docs/verify-kaitai-live.mjs`）
+- `docs/tauri2-migration.md` / `docs/tauri2-capability-map.md` / `docs/tauri2-parity-audit.html`：Tauri 2 迁移记录、能力边界与对等审计
+- `docs/B-MIGRATION.md`：B 版前端（Vite + Vue）迁移存档（v1.9.3）
 - `.changes/`：发布笔记（每个用户可见改动一份，发版汇总）

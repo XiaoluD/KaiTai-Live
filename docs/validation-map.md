@@ -2,6 +2,12 @@
 
 > 改了什么，最低成本跑什么。原则：**先跑最便宜的能证明改动的验证，再谈更贵的**。
 > 所有脚本默认从仓库根目录执行。
+>
+> **2026-12-16 校订（v2.0.0）**：外壳已换 Tauri 2。Shell 层验证入口统一为
+> `bash tools/smoke/tauri-shell.sh`（`--hotkey-test` / `--fs-probe` / `--rec-probe` / `--play-probe`），
+> 环境变量前缀 `KAITAI_SMOKE_*`；文中散见的 Swift 壳时期开关（`IPTV_HOTKEY_TEST` / `IPTV_MENU_ACT` /
+> `IPTV_EVAL` / `IPTV_BRIDGE_TEST` / `APP_VERSION=9.9.9 ./mac-app/build.sh`）已随 `mac-app/` 退役，
+> 只在标注「Swift 时期 / 历史」的条目录里作留档。
 
 ## 0. 通用前置
 
@@ -11,10 +17,12 @@
 for f in web/js/*.js; do node --check "$f" || break; done
 # 只查改动的那个也行：node --check web/js/<改动文件>.js
 
-# 构建产物核对（构建后必做，防误装旧包）
-APP_VERSION=9.9.9 ./mac-app/build.sh   # 本地验证必须显式版本号，否则自更新回滚（见 §3）
-diff -r web mac-app/build/摸鱼台.app/Contents/Resources/web
-# ⚠️ 禁止 `./mac-app/build.sh | grep xxx` —— 管道吞退出码，构建失败也会"成功"
+# 构建产物核对（打包后必做，防误装旧包）
+bash scripts/package-macos.sh 2.0.0          # Tauri 2：产品包在 dist/；版本号 = tag = tauri.conf.json = Cargo.toml
+diff -r web src-tauri/target/release/bundle/macos/摸鱼台.app/Contents/Resources/web 2>/dev/null || \
+  diff -r web /tmp/KaiTaiDev.app/Contents/Resources/web   # 路径以实际产物为准
+# 本地改前端后的真机调试走 tools/smoke/tauri-shell.sh（debug 构建 + 上屏 + 探针），见 §2.4b
+# ⚠️ 任何构建命令都别 `| grep xxx` —— 管道吞退出码，构建失败也会"成功"
 ```
 
 ## 1. 改动 → 验证对照表
@@ -28,23 +36,23 @@ diff -r web mac-app/build/摸鱼台.app/Contents/Resources/web
 | 频道网格形态 / 侧栏宽度 / 列表密度开关 | **§2.6m** + §2.6p（`chan-card.js`）+ §2.6f rail 快照 + §2.6h 响应式几何 | 侧栏 300（≤960 断点 236）；网格是**无边框文字网格**；2026-12-12 起**网格里也要台标**（40×22 在台名上方，不再是不画）；台标**不画框**（无垫底无描边）；行头那组宽松/紧凑按钮已于十四改删除（`chan-card.js` 守「按钮没了 + 能力还在」两件事），`settings.density` 只剩设置里一个入口 |
 | 侧栏到顶 / 拖宽 / 收起记忆（2026-12-12 四改；十二改加第三颗键与搜索框） | **§2.6q**（`rail-manage.js` 38 条）+ §2.6m 顶栏左缘 + §2.6h 响应式几何 | `--rail-w` 是**唯一宽度源**（侧栏、顶栏 margin、舞台 margin 都读它）；收边 220/460 两处数值必须一致；**≤960 必须撤掉内联变量**，否则媒体查询被压死 |
 | 顶栏（只剩品牌与回程键；工具键全在侧栏） | **§2.6m**（`topbar.js` 23 条）+ §2.6e 顶栏快照（6 元素） | 十三改删掉 `.top-tools`（一起看搬进侧栏页脚）与 `.stage-top`（节目指南键早已有侧栏/快捷键/菜单三个入口）；`.topbar` 只剩 `.brand` 一个子节点，`headerrects` 上报 **3** 个可见控件（全在侧栏头顶） |
-| 窗口红绿灯位置（原生） | §2.6m 里的 `IPTV_WIN_PROBE=1` 自检 | 纯 AppKit 几何，无头浏览器里不存在，只能真机打日志 |
+| 窗口红绿灯位置（原生） | 真机手检（Swift 时期的 `IPTV_WIN_PROBE=1` 未迁到 Tauri 壳） | 纯 AppKit 几何，无头浏览器里不存在，只能真机看 |
 | 画面右上角流信息面板 | **§2.6n**（`stage.js` 第 6 节）+ §2.6f stage 快照 | 面板在 `#screen` 里，改完必须验「点面板不会穿透成暂停」；`.screen-chip` 平时 `display:none`，快照拍不到，只能靠几何断言 |
 | 信息条（台名 / 收藏星 / 节目名走马灯 / 控件） | **§2.6o**（`stage.js` 第 7 节）+ §2.6f now 快照 | 条高由 `.now-main` / `.now-prog` 的 `min-height:34` 兜住，别让它随右侧按钮数量变化（会连带改画面区高度） |
 | 侧栏搜索框（`#q`，2026-12-12 从顶栏搬来） | §2.6h 响应式几何（锚点 `.rail-search`）+ `focus-ring.js`（自带焦点态）+ `health.js` | **id 必须还是 `#q`**：`50-bindings.js` 的 `bindAll()` 第一行就取它，取不到 `boot()` 整个不执行（页面全白） |
 | 一起看 watch | §2.3 双端链路 9 断言 + §2.7 音视频链路 6 断言 | 依赖服务端端点存活（ECS 自建 `curl http://101.132.78.110:7882/healthz`，或 Worker `https://…workers.dev`） |
 | 央视频中继 / 播放失败处理 | §2.1 + §2.8 中继失败自愈 5 断言 | 原生侧重编译后手检一次真实频道 |
 | 抽屉（新增/改动） | §2.2 + 手检：打开时 mpv 画面层收起、关闭恢复 | 抽屉同构见 docs/ui-contract.md |
-| 快捷键 / 菜单 | `IPTV_MENU_ACT=1` 自检（§2.4）+ **§2.4b 键盘自检（⌘ 全表 + Esc 三态）** | 三步法缺一即静默失效（docs/architecture.md §3）；加键只改 `cmdKeys` + `buildMenu` 两处，自检自动覆盖 |
+| 快捷键 / 菜单 | `node tools/test/menu-wiring.js` + **§2.4b `tauri-shell.sh --hotkey-test`（⌘ 全表 + Esc 三态）** | 三步法缺一即静默失效（docs/architecture.md §3）；加键只改 `src-tauri/src/hotkeys.rs` 的 `CMD_KEYS` + `src-tauri/src/menu.rs` 两处，自检自动覆盖 |
 | 源/收藏/EPG 逻辑（30/32/33/34 domain、31/35/36 UI） | §2.5 分层契约 + §2.6 事件链路 | 越层调用 `render*` 会被静态测试直接拦下 |
-| 新增/改菜单项 | §2.5 `menu-wiring.js` + `IPTV_MENU_ACT=1` 端到端 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
+| 新增/改菜单项 | §2.5 `menu-wiring.js` + `tauri-shell.sh` 菜单自述行核对 + 手点一次 | 漏登记 `cmds.on` 的表现是「菜单能点、什么都不发生」，不报错 |
 | 跨文件挪动公用函数 | §2.5 全部 + `node tools/test/coupling.js` | 闸门是「双向依赖 = 0 对」，出现任何一对都会红 |
 | 抽屉开关 / 录制规则 tick / 预约写盘 | §2.5 `drawer-probe.js` + 手检：开抽屉时画面层收起、关抽屉恢复 | 浏览器下无原生桥，覆盖层恢复要手检 |
 | 视觉 / 主题层（`web-next/src/theme/theme.css`，全站**唯一**手写 CSS，P7 起含 reset/布局/响应式） | §2.5 `theme-wiring.test.js` + `tokens.lint.js` + §2.6e 顶栏快照 + §2.6f 五面快照（rail / now / drawers / stage / chrome） + **§2.6g 对比度审计** + **§2.6h 响应式几何** + **§2.6j 视觉体检** + **§2.6k 设计四维（字体/图标/动效/空态）** + 构建 | 改了主题源必须 `cd web-next && npm run build:theme`，忘了会被「产物新鲜」断言拦下；`--write` 重采基线只在**故意改视觉**时用；重建 `web/styles.css` 会被「不许复活」断言拦下（样式只有一份源）；改色后不跑对比度审计 = 没验；改字号/间距/对齐必须重跑体检，**并且** `--inject sabotage.css` 确认闸门还红 |
-| 应用自更新 / 进度显示（2026-12-13 十八改，2026-12-12 二十改换对话框） | **§2.6t**（`app-update.js` 26 条 + `update-dialog.js` 31 条）+ 构建（Swift 编译即验） | 状态必须写在可见节点（`#setCheckUpdate`）上，`#checkupd` 只是 hidden 载体；主载体是 `#updDlg`，`#updStrip` 只在收起后出现、不许进 `.topbar`；改 `Updater.swift` 后真机手验一轮真实下载 |
+| 应用自更新 / 进度显示（2026-12-13 十八改，2026-12-12 二十改换对话框） | **§2.6t**（`app-update.js` 26 条 + `update-dialog.js` 31 条）+ 构建（Rust 编译即验 `cargo check --manifest-path src-tauri/Cargo.toml`） | 状态必须写在可见节点（`#setCheckUpdate`）上，`#checkupd` 只是 hidden 载体；主载体是 `#updDlg`，`#updStrip` 只在收起后出现、不许进 `.topbar`；改 `Updater.swift` 后真机手验一轮真实下载 |
 | 界面文案 / 图标（任何面向用户的字符串） | §2.5 `icons.lint.js` + `tokens.lint.js` | 字符不许当图标用（★ ✕ 🎙 …），注释不计；要保留的键位/方向/序号字符得进白名单并写理由。新增图标加进 `ICON_PATHS`（`00-core.js`）或模板内联 `<svg class="ico">`，描边 1.8 |
 | 拆文件 / 挪函数（再平衡） | §2.5 全部 + `coupling.js` + `fn-coupling.js` | 文件级要 0 对；函数级环要在白名单里且写明原因 |
-| mac-app/*.swift | 构建（编译即验证）+ §2.2 + 相关功能手检 | Swift 编译错误 build.sh 会报，看 exit code |
+| src-tauri/src/*.rs（Swift 壳时期为 mac-app/*.swift） | `cargo check --manifest-path src-tauri/Cargo.toml`（编译即验证）+ §2.2 + `bash tools/smoke/tauri-shell.sh` + 相关功能手检 | 编译错误 cargo 会报，看 exit code |
 | 发版前 | §2.9 冒烟全量 + 双 tag + release 资产核对 | |
 
 ## 2. 冒烟脚本（tools/smoke/）
@@ -136,15 +144,17 @@ ECS 路径需外网可达；Worker 路径只需 Worker 本身可达。
 ### 2.4 菜单端到端自检（App 内，人工配合）
 
 ```bash
-IPTV_MENU_ACT=1 /Applications/摸鱼台.app/Contents/MacOS/KaiTai
+bash tools/smoke/tauri-shell.sh --hotkey-test     # debug 包 + 上屏 + ⌘ 全表 + Esc 三态
 ```
 
+菜单结构由 `tauri-shell.sh` 核对自述行（顶层 6 组：摸鱼台 / 播放 / 频道 / 显示 / 高级 / 关于）；
+菜单项与 `cmds.on` 的对应由 `node tools/test/menu-wiring.js` 静态校验。
 判定标准：网页状态真的变了（不是菜单能点）。
 
 ### 2.4b 键盘自检（App 内，⌘ 全表 + Esc 三态）
 
 ```bash
-IPTV_HOTKEY_TEST=1 ./mac-app/build/摸鱼台.app/Contents/MacOS/KaiTai
+bash tools/smoke/tauri-shell.sh --hotkey-test   # 设 KAITAI_SMOKE_HOTKEY=1，跑完自动退出
 ```
 
 不需要人工配合，也不需要辅助功能权限：自检用 `NSApp.postEvent` 把合成的键事件塞进**真实事件队列**，
@@ -159,7 +169,7 @@ Esc 自检 焦点被抢走: 抽屉已关（webIsEditing=true）
 热键自检总结: 全绿
 ```
 
-- **⌘ 段覆盖 `cmdKeys` 全表**（19 条，跳过 3 条有副作用的：重新载入 / 在浏览器打开 / 全屏）。
+- **⌘ 段覆盖 `src-tauri/src/hotkeys.rs` 的 `CMD_KEYS` 全表**（19 条，跳过 3 条有副作用的：重新载入 / 在浏览器打开 / 全屏）。
   判定是 `runShortcutAction` 记下的动作名 vs 期望值，**不是人读日志**。
   2026-12-10 之前这里是手抄的 12 条，⇧⌘A / ⇧⌘W / ⇧⌘B / ⇧⌘G / ⇧⌘P / ⇧⌘T / ⌃⌘F 七条从未被验过。
 - **Esc 段必须三轮全绿**，对应 Esc 在 App 里的三种处境（少一轮就会出现「假绿」）：
@@ -210,7 +220,7 @@ node tools/test/fn-coupling.js   # 函数级：找 2~6 节点的调用环（白�
 两个工具都只报告、不做判定，闸门在 `layers.test.js`——CLI 若按「环数 > 0」退出非零，
 白名单里的已知环会让 CI 永远红。
 
-菜单接线单独跑（静态比对 main.swift 与 `cmds.on` 登记）：
+菜单接线单独跑（静态比对 `src-tauri/src/menu.rs`（兼扫历史 `main.swift`）与 `cmds.on` 登记）：
 
 ```bash
 node tools/test/menu-wiring.js
@@ -1006,7 +1016,7 @@ node tools/smoke/ysp-retry.js
 - **⚠️「快捷键到不了 App」先分清三种情况（2026-12-10）**：同一个抱怨背后至少三种成因，处理方式完全不同——
   ① **事件根本没进 App**：App 不是前台窗口（自动化脚本按键时最容易踩，键全给了前台那个程序）。
   日志里不会有 `⌘ 键无人认领` 这一行。
-  ② **事件到了但表里没有**：有那一行，加 `cmdKeys` 即可。
+  ② **事件到了但表里没有**：有那一行，在 `src-tauri/src/hotkeys.rs` 的 `CMD_KEYS` 加一行即可。
   ③ **事件到了、命令也执行了，但业务层拒绝**：⇧⌘W 就是这一类 —— 本机没填「一起看服务地址」时
   `openWatchDrawer` 只飘一条 4 秒 toast 就返回，看起来和「按键失灵」一模一样。
   已改成「打开设置并聚焦输入框」，并给 `tools/smoke/buttons.js` 加了断言。
@@ -1018,13 +1028,12 @@ node tools/smoke/ysp-retry.js
   `focusout` 不会触发 → `webIsEditing` 一直是 true → 裸键全被「放行」给网页。
   放行前必须确保 first responder 真是 webview（`takeWebFocus()`），否则事件落进窗口黑洞。
 
-- **build.sh 管道吞退出码**：`| grep` 后 grep 匹配 error 也返回 0 → 必须核对产物 mtime
-- **⚠️ 本地构建版本号陷阱（2026-12-07 踩了两小时）**：`APP_VERSION` 不显式传就取 `git describe`
-  （当前是 1.6.9），低于线上最新 release（1.9.0）。App **启动后静默调 `appupdate check`**，
-  `settings.autoInstall` 默认开着 → **15–20 秒后自动下载并 install，把整个 .app 换回 release 旧快照**
-  （解压保留原 mtime，症状是 `Resources/web/js` 自己变回十几个文件）。
-  表现极像"前端改动不生效"，极易误判成 `cp -R` 嵌套或缓存。
-  **本地验证一律 `APP_VERSION=9.9.9 ./mac-app/build.sh`**；验收时确认 `Resources/web/js` 文件数符合预期。
+- **构建命令管道吞退出码**：`| grep` 后 grep 匹配 error 也返回 0 → 必须核对产物 mtime/退出码
+- **本地构建版本号陷阱（Swift 壳时期，2026-12-07 踩了两小时；v2.0.0 起 Tauri 2 不再使用）**：
+  `APP_VERSION` 不显式传就取 `git describe`（当时是 1.6.9），低于线上 release，App 启动 15–20 秒后
+  自更新把整个 .app 换回旧快照。**Swift 壳本地验证必须 `APP_VERSION=9.9.9 ./mac-app/build.sh`**；
+  Tauri 2 时代本地调试走 `bash tools/smoke/tauri-shell.sh`（debug 版本 2.0.0 与线上相同，`is_newer` 不触发自更新），
+  发版走 `bash scripts/package-macos.sh <ver>`（版本三处不一致脚本直接退出）。
 - **取全局符号**：`state`/`bus`/`EV`/`store`/`watchState` 都是顶层 `const`，不挂 `window`。
   `page.evaluate` 看不见它们（局部 eval），要用 `addScriptTag` 注入 `<script>` 桥接（见 §2.6）
 - **⚠️ 耦合分析器的正则口径坑（2026-12-07 修）**：`coupling.js` 的 `strip()` 原先只认识 `' " ` 三种字符串，

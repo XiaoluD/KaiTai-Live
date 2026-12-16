@@ -136,11 +136,16 @@ node tools/audit/visual-metrics.js --deep    # 六项视觉指标 → docs/audit
 
 | 文档 | 内容 |
 |---|---|
-| [docs/HANDBOOK.html](docs/HANDBOOK.html) | **完整手册**：架构 + UI 契约 + 验证地图 + 代码说明四合一 |
-| [docs/CODEMAP.html](docs/CODEMAP.html) | 代码说明：32 个脚本逐文件批注、关键机制、二次开发注意事项 |
-| [docs/architecture.md](docs/architecture.md) | 架构契约：前端分层、JSBridge、构建与版本 |
+| [docs/kaitai-live-user-manual.md](docs/kaitai-live-user-manual.md) | **用户手册**（v2.0.0）：安装、界面、快捷键、源/EPG、预约录制、AI、一起看、设置、外观、更新、排障 |
+| [docs/kaitai-live-test-cases.md](docs/kaitai-live-test-cases.md) | **测试用例集**：141 条，按 L0a 静态 / L0b 单测 / L1 冒烟 / L2 真机 / L3 人工分层 |
+| [docs/verify-kaitai-live.mjs](docs/verify-kaitai-live.mjs) | 静态契约 + 单测层自检脚本（`node docs/verify-kaitai-live.mjs`，约 2 秒） |
+| [docs/architecture.md](docs/architecture.md) | 架构契约（Tauri 2）：进程与视图层级、JS→Rust 桥、菜单/快捷键、构建与发布、前端分层 |
 | [docs/ui-contract.md](docs/ui-contract.md) | UI 契约：抽屉、主题、图标表、更新进度、对比度基线 |
-| [docs/validation-map.md](docs/validation-map.md) | 验证地图：测试清单、发版清单、已知坑位 |
+| [docs/validation-map.md](docs/validation-map.md) | 验证地图：改动 → 验证对照、冒烟清单、发版清单、已知坑位 |
+| [docs/tauri2-migration.md](docs/tauri2-migration.md) | Tauri 2 迁移记录：外壳替换、能力对照、差异与遗留 |
+| [docs/HANDBOOK.html](docs/HANDBOOK.html) | 完整开发手册（架构 + UI 契约 + 验证地图 + 代码说明合一）· Swift 壳时期快照，部分章节已过时 |
+| [docs/CODEMAP.html](docs/CODEMAP.html) | 代码说明：32 个脚本逐文件批注、关键机制、二次开发注意事项 · Swift 壳时期快照 |
+| [docs/B-MIGRATION.md](docs/B-MIGRATION.md) | B 版前端（Vite + Vue）迁移存档（v1.9.3 已收口） |
 | [CHANGELOG.md](CHANGELOG.md) | 逐版更新日志（面向使用者的说法，不写内部术语） |
 
 ## 🗂 数据与更新
