@@ -272,6 +272,7 @@
 | TC-REL-06 | P1 | 跑 `node docs/verify-kaitai-live.mjs` | PASS 27 / FAIL 0 / SKIP 0（装 playwright-core 后 D3 转 PASS） | 本次实测 |
 | TC-REL-07 | P2 | 每个用户可见改动有 `.changes/<area>-<slug>.md` 记录 | 存在对应变更记录（当前 132 份） | 自检 E6 |
 | TC-REL-08 | P2 | Windows 支持已移除状态核对 | 无 Windows 资产与构建：`windows-app/`、`windows-build.yml`、`windows-latest` CI runner、`cfg(windows)` 分支、`icon.ico` 等均已删除；Release 仅 macOS 包；README / 手册已声明不再支持（最后版本 v1.9.7） | 人工（Release 核对 + `git grep`） |
+| TC-REL-09 | P2 | 有网络时手动跑 `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored` | 19 条 `#[ignore]` 测试（`bridge`×1、`mpv/ffi`×10、`relay/ysp`×6、`remux`×1；需 libmpv / 本地视频 / 联网流 / .ts）逐条记录通过或失败；`cargo test` 默认不跑它们，发版前有网环境补跑一次 | 人工（发版清单） |
 
 ---
 
@@ -293,8 +294,8 @@
 | 外观（TC-THEME） | 6 | 1 | 4 | 1 |
 | 更新（TC-UPD） | 9 | 4 | 4 | 1 |
 | 快捷键（TC-HK） | 6 | 2 | 2 | 2 |
-| 发版（TC-REL） | 8 | 5 | 1 | 2 |
-| **合计** | **141** | **52** | **60** | **29** |
+| 发版（TC-REL） | 9 | 5 | 1 | 3 |
+| **合计** | **142** | **52** | **60** | **30** |
 
 **准出标准**：
 - **日常改动**：D1 单测 0 失败 + `docs/verify-kaitai-live.mjs` 0 失败；改网页层追加 L1 全绿（至少 `health` + 相关脚本）；改原生 / 打包追加 L2 对应脚本。

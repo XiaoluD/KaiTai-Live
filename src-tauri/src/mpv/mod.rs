@@ -5,17 +5,17 @@
 //! | Swift                                  | 这里                                   |
 //! |----------------------------------------|----------------------------------------|
 //! | `setupMPV()` 一串 set_option_string    | `Player::setup()` 同一份选项，逐条保留 |
-//! | `setupGPURenderContext`（离屏 GL+FBO） | **未迁移**，见下                       |
+//! | `setupGPURenderContext`（离屏 GL+FBO） | `mpv/gl.rs`（2026-12-14 落地；失败自动回退 SW） |
 //! | `setupSWRenderContext` + `renderFrame`  | `render_loop()`                        |
 //! | `makeImage()` / `present()`             | `MpvView::set_pixels()`（CFData→CGImage）|
 //! | `startEventLoop` + `pushMediaInfo`      | `event_loop()` + `push_media_info()`   |
 //! | `onFirstFrame/onFailed/onEnded/onMediaInfo` | 统一走 `notify(kind, text)` → 网页 `window.__mpv` |
 //!
-//! **GPU 渲染为什么先不迁**：它存在的唯一理由是让 `scale`/`deband`/`sharpen`
-//! 这些 GPU renderer 选项生效（软件渲染器不读它们）。要迁得把 NSOpenGLContext、
-//! FBO、VAO、glReadPixels 一整套用 objc + OpenGL C 接口重写，约 300 行而且
-//! **必须在真机上看画面**才能验证。软件渲染路径画面正确、只是「画质档位按钮无效」，
-//! 所以先把能验证的搬完，把这条列进迁移清单而不是半吊子塞进来。
+//! **GPU 渲染（2026-12-14 已落地，原「先不迁」注记已过期）**：`mpv/gl.rs` 用
+//! OpenGL 3.2 core 离屏上下文 + FBO 走 GPU renderer，让 `scale`/`deband`/`sharpen`
+//! 画质档位真正生效；`render_loop()` 启动时优先 GPU，创建/出帧失败自动回退软件渲染。
+//! 软件回退路径的画质档位由 `ffi.rs` 的 `sws-scaler` + `lavfi`（deband / unsharp）等效实现。
+//! 详见 `docs/tauri2-migration.md` §6 与 `docs/kaitai-live-legacy-audit.md`。
 //!
 //! 软件渲染的格式契约（别改）：`rgb0` = 每像素 4 字节 R,G,B,X，
 //! CGImage 侧按 `noneSkipLast | byteOrder32Big` 解释。

@@ -3,7 +3,7 @@
 //! **契约只有一条**：网页 `postMessage({action, ...})` → 这里返回一个 JSON 对象，
 //! 或者抛错（网页侧 `promise.catch` 拿到字符串）。这条契约在 Swift 版是靠
 //! `WKScriptMessageHandlerWithReply` 实现的，在 Tauri 里对应
-//! `invoke('bridge', { msg })` —— 所以网页层 38 个 js 文件**一行都不用改**，
+//! `invoke('bridge', { msg })` —— 所以网页层 42 个 js 文件**一行都不用改**，
 //! 只需要在加载前装一个把 `window.webkit.messageHandlers.iptv` 映射到 `invoke`
 //! 的垫片（见 `web/js/00-tauri-bridge.js`）。
 //!
@@ -526,9 +526,11 @@ fn handle_mpv(app: &AppHandle, state: &State<'_, AppState>, msg: &Value) -> Resu
                 None => Err(format!("读不到 {k}")),
             }
         }
-        // [ ] 这几条依赖 Swift 独有的窗口/悬浮面板，见迁移文档
-        // 全屏改走本文件上面的 `window-fs`（2026-12-13）；Swift 旧壳停发后，
-        // 网页里最后两处 `mpvCall('fullscreen')` 也已于 2026-12-16 删除。
+        // 下面三条是 Swift 旧壳「窗口/悬浮面板」类 op 的去向（原「[ ] 未迁移」注记已过期）：
+        //   · `fullscreen` —— 按设计报错，全屏改走本文件上面的 `window-fs`（2026-12-13）
+        //   · `pip` —— 2026-12-14 已落地（见下）
+        //   · `logo` —— 台标改网页叠加层，原生 op 退役（见下）
+        // Swift 旧壳停发后，网页里最后两处 `mpvCall('fullscreen')` 也已于 2026-12-16 删除。
         // 留着这一条墓碑是为了让「谁还在调 mpv fullscreen」立刻暴露出来，而不是静默 200。
         "fullscreen" => Err("全屏请用 bridge 的 window-fs（mpv fullscreen 在本壳未实现）".into()),
         // [✓] 画中画（2026-12-14 落地）

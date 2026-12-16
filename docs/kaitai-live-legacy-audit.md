@@ -1,8 +1,8 @@
 # 摸鱼台 KaiTai-Live · 代码层遗留系统梳理（v2.0.0）
 
-> 审计日期：2026-12-16　基线：`c729fee`（origin/main，12:19）　对象：`src-tauri/`（Rust，13,552 行）对照 `mac-app/`（Swift 旧壳，5,534 行）
+> 审计日期：2026-12-16　基线：`04558ec`（origin/main，14:21；含 13:50 的 `a7d878c`、12:19 的 `c729fee`）　对象：`src-tauri/`（Rust，约 13.6k 行）对照 `mac-app/`（Swift 旧壳，5,534 行，同日 `763a43e` 退役删除）
 > 方法：源码对照 + 集合对账 + 实测（`docs/verify-kaitai-live.mjs`、`tools/test/run.sh`、`tools/smoke/run-web.sh`、`gh run view`）
-> 局限：本轮**未跑** `cargo check` / `cargo test`（本机 Rust 工具链在 `~/.cargo/bin`，不在默认 PATH）；未做真机录播/自更新换包复测。
+> 实测：`cargo check`（macOS）通过；`cargo test updater` 5/5；未做真机录播/自更新换包复测。推送前远端新合入 3 个提交（`763a43e` 退役 mac-app、`e7d56e8` vendor 指纹、`04558ec` 删除 Windows 支持），本轮已 rebase 并按其结论改写 R2 / R6。
 
 ## 0. 结论
 
@@ -10,10 +10,10 @@
 |---|---|
 | macOS 壳功能对等**基本闭环** | 2026-12-13 对等审计的 12 行问题（3×P0 / 5×P1 / 4×P2）逐条核验均有落地实现（换台慢按原审计自述已修，本轮未回归）；`tauri2-migration.md` §8 原 2 项中「红绿灯下移」12-14 已做（文档滞后，本轮已校订），只剩「Windows 端 Tauri 壳 mpv 视图」 |
 | 代码层实质遗留 **已清零** | 原先唯一实质项（`updater.rs` 比 Swift 版少一道 `codesign --verify` 签名完整性闸门）已于 12-16 补上 `verify_signature`（与 Swift 同参，解包后换包前执行，失败清临时目录并拒装）。其余只剩测试资产类（R3–R7）与平台边界（R2） |
-| 平台边界（已从「待决策」变为「已决定」） | 原 `windows-app/`（C# WinForms 壳）与 `windows-build.yml` 已于 12-16 整目录移除（`de692ac`），Windows 包自 v1.9.7 停发；Tauri 壳本身仍 macOS-only（大量 `cfg(target_os = "macos")`），Windows 端待 Tauri 壳迁移（mpv 视图 + 打包）后恢复 |
+| 平台边界：**Windows 支持已整体移除（`04558ec`，最后版本 v1.9.7）** | 远端 `04558ec` 拍板不做 Tauri 迁移：`tauri.yml` matrix 去 `windows-latest`（只跑 macos-14）、删 `windows_subsystem` / `explorer` / `certutil` 等 Windows 专属分支与 11 个 Windows 图标、文档统一「不再支持」。本轮原针对 windows-latest 编译闸门补的 3 处非 macOS 桩（R2）仍保留（与仓内既有 `cfg(not(macos))` 桩同一模式，macOS 行为不变），定义见下 |
 | 契约漂移这一类**已被闸门锁死** | 12-16 远端 7 个提交把三处长期靠人记的契约变成静态测试：桥 action（`docs/bridge-actions.json` 三方比对）、`state` 写入口（`stateW`）、localStorage 键（`STORE_KEYS`） |
-| 测试资产 3 处过期/脆弱（非产品 bug）**均已处置** | ① `stage.js` 4 条断言没跟上界面改版（R4）→ 已改，`STAGE: OK` ② `rail-manage.js` 固定 `sleep(1600ms)` 打 `#boot`（R5）→ 改轮询 `#boot` 摘除，`RAIL-MANAGE: OK` ③ 5 项视觉快照基线停在 12-12/13（R3）→ 已重采，4 面通过；`drawers` 面在重采窗口内（13:39–13:40）工作区出现了**非本轮**的未提交改动「主设置界面原型」（`web/js/17-settings-ui.js` / `theme.css` / `b-theme.css`，设置由模态改为视图），导致该面再次失配，待该改动落库后需重采 |
-| 注释/文档漂移 | 源码过时注释 5 处（§4，未动代码）；文档若干处（本轮已修，见 §5） |
+| 测试资产 3 处过期/脆弱（非产品 bug）**均已处置** | ① `stage.js` 4 条断言没跟上界面改版（R4）→ 已改，`STAGE: OK` ② `rail-manage.js` 固定 `sleep(1600ms)` 打 `#boot`（R5）→ 改轮询 `#boot` 摘除，`RAIL-MANAGE: OK` ③ 5 项视觉快照基线停在 12-12/13（R3）→ 已重采；重采后 `drawers` 在本机工作区 FAIL，经**干净 HEAD worktree 复核：基线对 HEAD（`a7d878c`）10 个视形 0 差异**，本机失配仅因工作区存在非本轮的未提交改动「主设置界面原型」（见 §6 附）——待原型落库后需再执行一次 `--face drawers --write` |
+| 注释/文档漂移 | 源码过时注释 5 处已全部修正（§4）；文档若干处已修（§5） |
 
 **不要重做的清单**（已闭环，见 §2）：画中画、一起看会议窗、键盘兜底、台标叠加、画质档位/GPU 渲染、窗口记忆、红绿灯、菜单结构、录制 mp4 转封装、Info.plist 隐私声明、⌘V 粘贴、全屏走 `window-fs`、`rec-cancel` 分支、旧壳桥动作清理、桥/state/存储三条契约测试。
 
@@ -65,23 +65,23 @@
 
 *（R1 已于 12-16 闭环：见 §2 #18，不再列为未闭环项。）*
 
-### R2 · 平台边界：Windows 已停发，Tauri 壳仍 macOS-only（已决策，非缺陷）
+### R2 · 平台边界：Windows 支持已整体移除（`04558ec`，2026-12-16 拍板），非 macOS 编译桩补齐
 
 | 项 | 内容 |
 |---|---|
-| 证据 | 整文件 `#![cfg(target_os = "macos")]`：`hotkeys.rs` / `dock.rs` / `mpv/gl.rs` / `remux.rs` / `win_zoom.rs`；`main.rs` / `bridge.rs` / `mpv/view.rs` / `mpv/mod.rs` / `updater.rs` / `recording.rs` 大量 macos 分支。`.github/workflows/tauri.yml` 在 `windows-latest` 只跑 `cargo check` / `cargo test` / `clippy`，不打包 |
-| Windows 现状 | `de692ac` 已删 `windows-app/`（C# WinForms 壳）与 `windows-build.yml`；README / 用户手册 §2.3 统一为「v2.0.0 起不提供 Windows 版，Windows 包自 v1.9.7 停发，待 Tauri 2 壳迁移（mpv 视图 + 打包）后恢复」 |
-| 影响 | 无代码缺陷；剩余是「未来工作」：Windows 端 mpv 视图需走 HWND 子窗口（不能照搬 NSView），且 5 个 macOS-only 模块要拆平台分支 |
-| 备注 | `tauri2-migration.md` §8 的「Windows 端 mpv 视图」即指此，不阻塞 v2.0.0 |
+| 远端决定 | `04558ec`「删除 Windows 端支持与全部 Windows 专属代码（不再支持 Windows）」：`tauri.yml` matrix 去掉 `windows-latest`（只跑 `macos-14`）；删 `main.rs` 的 `windows_subsystem`、`recording.rs` 的 `explorer`/`xdg-open` 分支、`updater.rs` 的 `certutil` 分支、`bundle.icon` 的 `icon.ico` 与 11 个 Windows 图标、`pw-launch.js` win32 Chrome 分支；README / 手册 §2.3 / TC-REL-08 等统一为「Windows 已停止支持，最后版本 v1.9.7，不再恢复」。**「Windows 端 Tauri 壳迁移」不再是待办** |
+| 本轮修复（原针对 `tauri-check` windows-latest 的 4 个编译错误） | ① `recording.rs`：转封装仅 macOS 有（`remux.rs` 整文件 `cfg(macos)`、走 AVFoundation），非 macOS 下 `#[cfg(not(target_os = "macos"))]` 分支如实报错、任务标 `done` 并保留 `.ts`；② `mpv/view.rs`：补非 macOS `apply_geometry(..) -> bool`（恒 `false`）与 `split_host_and_webview(..) -> (null, null)` 桩，与既有 `fit_host`/`set_pixels`/`reattach` 桩同模式；③ `main.rs`：画中画窗口被外部销毁后的「视图挂回主窗口」分支整块 `#[cfg(target_os = "macos")]`（`ns_window()` 为 macOS 专有 API），`emit("pip", false)` 留在块外 |
+| 保留理由 | rebase 到 `04558ec` 后 CI 已不再跑 windows-latest（历史失败 run `49728769813` / `49717314589` 随 matrix 移除自然消失），但这 3 处改动不依赖 CI、不改变 macOS 行为（`cargo check` macOS 通过 3.2s），且让 `cfg(not(macos))` 桩与仓内其余同类桩保持完整 —— 属防御性一致，不是新能力 |
+| 验证 | `cargo check --manifest-path src-tauri/Cargo.toml`（macOS）通过；Windows 目标本地交叉 check 因 crates 下载过慢（约 26 KB/s）未跑完，未作 CI 要求（matrix 已移除） |
 
-### R3 · P2 · 测试资产：视觉基线过期（已重采 4/5，drawers 待并发改动落库后再采）
+### R3 · P2 · 测试资产：视觉基线过期（✅ 已重采，并经干净 HEAD worktree 复核一致）
 
 | 项 | 内容 |
 |---|---|
-| 证据 | `tools/test/fixtures/face-style-*.json` 停在 12-12/13（`rail` 12-12 00:43、`now` 12-13 01:53、`stage` 12-13 01:45、`drawers` 12-12 21:47、`chrome` 12-12 00:43），而界面在 12-13～12-15 持续改版（改名、Dock 图标、图标格、台标规格、外观等） |
-| 实测 | `bash tools/smoke/run-web.sh` → 7 项 FAIL：`face-style --face rail/now/drawers/stage/chrome`（如 `button.chan` 高 53→58、`img`→`img.wide`、`playbar` 结构变化）+ `stage.js`（见 R4）+ `rail-manage.js`（见 R5） |
-| 影响 | 本地默认命令必红；CI `smoke-web.yml` 用 `SMOKE_VISUAL=0` 跳过 5 项视觉快照，不阻塞 CI，但基线已失去回归价值 |
-| 本轮处置 | 13:34 对 5 面执行 `--write` 重采并逐面比对通过；随后 `run-web.sh` 中 `drawers` 失配——查明 13:39–13:40 工作区出现未提交的「主设置界面」改动（`17-settings-ui.js` 加 `body.settings-view`，设置从模态改为右侧视图）。该改动非本轮所写、未提交，故 `drawers` 基线目前对应 HEAD 界面；**待该改动落库后再执行一次 `--face drawers --write`** |
+| 原问题 | `tools/test/fixtures/face-style-*.json` 停在 12-12/13（`rail` 12-12 00:43、`now` 12-13 01:53、`stage` 12-13 01:45、`drawers` 12-12 21:47、`chrome` 12-12 00:43），而界面在 12-13～12-15 持续改版（改名、Dock 图标、图标格、台标规格、外观等），本地 `run-web.sh` 7 项 FAIL |
+| 本轮处置 | 13:34 对 5 面执行 `--write` 重采并提交（`a7d878c`）；rail/now/stage/chrome 四面此后一直 `FACE-STYLE: OK` |
+| `drawers` 复核 | 重采后本机工作区 `drawers` 失配：工作区存在**非本轮**的未提交「主设置界面原型」（`web/js/17-settings-ui.js`、`web-next/src/theme/theme.css`、`web/vendor/b-theme.css`，设置由模态改为右侧视图）。为区分「基线过期」与「工作区脏」：用 `git worktree add --detach /tmp/kt-head-check a7d878c` 取干净 HEAD，静态服务其 `web/`，`node tools/smoke/face-style.js --face drawers http://127.0.0.1:39201` → 10 个视形 **0 处差异**，`FACE-STYLE(drawers): OK`。结论：**基线对 HEAD 一致** |
+| 待办（非本轮可闭环） | 那 3 个未提交文件落库后，执行一次 `node tools/smoke/face-style.js --face drawers --write` 并连同其业务改动一起提交（否则该改动合入后 drawers 面会红） |
 
 ### R4 · P2 · 测试资产：`tools/smoke/stage.js` 断言落后于界面（✅ 已修）
 
@@ -101,31 +101,32 @@
 | CI 证据 | run `49717314648`：`RAIL-MANAGE: FAIL（5 条）`（同 R4，CI 机器上也复现） |
 | 本轮处置 | 新增 `waitBootGone(page)`：`page.waitForFunction(() => !document.getElementById('boot'))` 上限 5s + 120ms 落定；`goto` 与 `reload` 两处 `sleep(1600)` 均替换。实测 `RAIL-MANAGE: OK` |
 
-### R6 · P3 · 测试资产：`tools/smoke/topbar-style-app.js` 仍指向已退役的 Swift 壳
+### R6 · P3 · 测试资产：`tools/smoke/topbar-style-app.js` 指向已退役的 Swift 壳（✅ 远端 `763a43e` 已随 `mac-app/` 退役删除）
 
 | 项 | 内容 |
 |---|---|
-| 证据 | 默认 App 路径 `mac-app/build/摸鱼台.app`，提示语 `先跑 APP_VERSION=9.9.9 ./mac-app/build.sh`；依赖 `IPTV_BRIDGE_TEST` + `IPTV_EVAL`（Tauri 壳无此注入开关） |
-| 影响 | v2.0.0 起无法运行；`docs/validation-map.md` 仍把它列为「真机（WKWebView）复核」命令 |
-| 建议改动 | 归档/删除，或标注「仅适用于 Swift 旧壳」；`validation-map.md` 对应行改指向 `tools/smoke/tauri-shell.sh`（本轮未动此文件，留作待办） |
+| 原问题 | 默认 App 路径 `mac-app/build/摸鱼台.app`、依赖 `IPTV_BRIDGE_TEST` + `IPTV_EVAL`（Tauri 壳无此注入开关），v2.0.0 起无法运行；`docs/validation-map.md` §2.6e 仍把它列为真机复核命令 |
+| 本轮处置 | 本地曾改为「文件头标注 Swift-only + `validation-map.md` 指向 `tauri-shell.sh`」；rebase 时发现远端 `763a43e` 退役 `mac-app/` 并已删除 `tools/smoke/topbar-style-app.js`、同步改写 `validation-map.md` §2.6e（真机统一走 `tauri-shell.sh`）——**采纳远端删除**，本地该文件的标注不再保留 |
 
-### R7 · P3 · 19 条 `#[ignore]` Rust 测试（需手动环境）
+### R7 · P3 · 19 条 `#[ignore]` Rust 测试（✅ 已写入发版清单）
 
-`cargo test` 默认不跑，分布在：`bridge.rs`×1（真开外部播放器）、`mpv/ffi.rs`×10（需 libmpv / 本地视频 / 联网流 / .ts）、`relay/ysp.rs`×6（联网）、`remux.rs`×1（.ts）。属设计内（需手工环境/网络），不是缺陷；建议在发版清单里列一条「有网络时手动跑 `cargo test -- --ignored`」。
+`cargo test` 默认不跑，分布在：`bridge.rs`×1（真开外部播放器）、`mpv/ffi.rs`×10（需 libmpv / 本地视频 / 联网流 / .ts）、`relay/ysp.rs`×6（联网）、`remux.rs`×1（.ts）。属设计内（需手工环境/网络），不是缺陷。
+
+| 本轮处置 | `docs/kaitai-live-test-cases.md` 新增 **TC-REL-09**（发版段 8→9 条，总计 141→142，P2 29→30）：「有网络时手动跑 `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored`，19 条逐条记录通过/失败」；`AGENTS.md` 工具链一节补命令与条数说明 |
 
 ---
 
-## 4. 源码内过时注释（未动代码，仅列出）
+## 4. 源码内过时注释（✅ 5 处已全部修正）
 
-| 位置 | 现文案 | 实际 |
+| 位置 | 原文案（过时） | 已改为 |
 |---|---|---|
-| `src-tauri/src/bridge.rs:7` | 「网页层 38 个 js 文件一行都不用改」 | 现 42 个 |
-| `src-tauri/src/bridge.rs:528` 附近 | `// [ ] 这几条依赖 Swift 独有的窗口/悬浮面板，见迁移文档` | 其下 `fullscreen` 按设计报错、`pip` 已做（标 `[✓]`）、`logo` 已退役——总注记已过时 |
-| `src-tauri/src/mpv/mod.rs:8-22` 头注释 | 表格与正文写「GPU 渲染路径 **未迁移**，先把能验证的搬完」 | 12-14 已落地 `mpv/gl.rs`，仅失败时回退 SW（`render_loop` 自动选择） |
-| `src-tauri/src/mpv/mod.rs:14` 同段 | 「画质档位按钮无效」的旧说法 | 同上，已由 GPU / lavfi 两条路解决 |
-| `web/js/00-tauri-bridge.js:63` | 「其余 24 条都是本地操作」 | 顶层 action 现 29 个，数字口径过期（低风险） |
+| `src-tauri/src/bridge.rs:7` | 「网页层 38 个 js 文件一行都不用改」 | 「42 个 js 文件」 |
+| `src-tauri/src/bridge.rs:534` 附近 | `// [ ] 这几条依赖 Swift 独有的窗口/悬浮面板，见迁移文档` | 改写为三条 op（`fullscreen` 按设计报错 / `pip` 12-14 已落地 / `logo` 退役）的去向说明 |
+| `src-tauri/src/mpv/mod.rs:8` 头注释表 | `setupGPURenderContext` →「**未迁移**，见下」 | 「`mpv/gl.rs`（2026-12-14 落地；失败自动回退 SW）」 |
+| `src-tauri/src/mpv/mod.rs:14-18` | 「GPU 渲染为什么先不迁…画质档位按钮无效」 | 「GPU 渲染（2026-12-14 已落地，原注记已过期）」+ `gl.rs` / `render_loop` 回退 / `ffi.rs` 的 `sws-scaler`+`lavfi` 说明 |
+| `web/js/00-tauri-bridge.js:63` | 「其余 24 条都是本地操作」 | 「其余 28 条（清单见 `docs/bridge-actions.json`，顶层共 29 条）」 |
 
-> 均为注释；改注释不影响行为，但建议随下次功能改动一起顺手修，避免后来者按错误前提判断（本轮记忆：12-16 我就曾据 `mpv/mod.rs` 头注释差点把「GPU 未迁」写进 README）。
+> 均为注释；12-16 曾据 `mpv/mod.rs` 旧头注释差点把「GPU 未迁」写进文档，故本轮一并修掉，避免后来者按错误前提判断。
 
 ---
 
@@ -149,6 +150,13 @@
 | `tools/smoke/rail-manage.js` | R5：`sleep(1600)` → `waitBootGone(page)` 轮询 `#boot` 摘除（上限 5s） |
 | `tools/test/fixtures/face-style-*.json` | R3：5 面重采（`rail` / `now` / `drawers` / `stage` / `chrome`）；`drawers` 需在主设置界面改动落库后再采 |
 | `.gitignore` | 加 `node_modules/`（`npm i --no-save playwright-core` 的 L1 临时依赖，仓库自身零 npm 依赖） |
+| `src-tauri/src/recording.rs` | R2：非 macOS 下不走 `crate::remux`，如实报错并保留 `.ts`（转封装仅 macOS 有 AVFoundation 路线） |
+| `src-tauri/src/mpv/view.rs` | R2：补 `#[cfg(not(target_os = "macos"))]` 的 `apply_geometry` / `split_host_and_webview` 桩 |
+| `src-tauri/src/main.rs` | R2：画中画「窗口被外部销毁 → 视图挂回主窗口」分支整块 `#[cfg(target_os = "macos")]` |
+| `docs/kaitai-live-test-cases.md` | R7：新增 TC-REL-09（`--ignored` 手动跑）；发版段 8→9、合计 141→142（P2 29→30） |
+| `AGENTS.md` | 工具链补：`--ignored` 测试命令（19 条，发版前有网补跑） |
+| `tools/smoke/topbar-style-app.js`、`docs/validation-map.md` | R6：远端 `763a43e` 已删文件并改写 §2.6e（本地标 Swift-only 的改法被删除取代，rebase 时采纳远端） |
+| `src-tauri/src/bridge.rs`、`src-tauri/src/mpv/mod.rs`、`web/js/00-tauri-bridge.js` | §4 五处源码过时注释修正 |
 
 > 远端 `a4dbe74` 已先行提交 `architecture.md` / `ui-contract.md` / `validation-map.md` / `HANDBOOK.html` / `CODEMAP.html` / `README.md` 的校订（本轮沿用其结论，不重复改）。
 
@@ -165,7 +173,14 @@
 | `cargo check --manifest-path src-tauri/Cargo.toml` | 通过（40.5s，改动 `updater.rs` 后） |
 | `cargo test --manifest-path src-tauri/Cargo.toml updater` | **5 passed / 0 failed**（75 filtered out） |
 | GitHub Actions `smoke-web` | `49717314648`（c729fee）failure：`STAGE: FAIL` + `RAIL-MANAGE: FAIL（5 条）` → `RUN-WEB: FAIL（2 项）`；`49717003390`（a4dbe74）同样 failure。即 CI 红 = R4 + R5，非产品 bug |
+| GitHub Actions `smoke-web` 复验 | `49728769974`（a7d878c）→ **success**（修复生效，CI 转绿） |
+| GitHub Actions `tauri-check` | `49728769813`（a7d878c）→ cancelled：`windows-latest` failure（4 个 Windows 编译错误，R2）、`macos-14`/`bundle` 1s 内 cancelled；本轮修 R2 后待下一次 CI 复验 |
+| `cargo check`（macOS，R2 改动后） | 通过（3.2s） |
+| `cargo check --target x86_64-pc-windows-msvc --all-targets` | 未跑完：`rustup target add` 成功，但 windows 依赖 crates 下载经代理约 26 KB/s，数分钟无进展后放弃；rebase 后 CI matrix 已去 windows-latest，不再作为闸门 |
+| `face-style --face drawers`（干净 HEAD worktree `a7d878c`） | **OK**：10 个视形（light/dark × settings/notify/ai/epggrid/watch）0 差异 |
 
 ### 附：工作区临时状态说明
 - `node_modules/`（`playwright-core`，14MB）保留，`.gitignore` 已加 `node_modules/`；删除后 `D3` 回到 SKIP（`rm -rf node_modules`）。
-- **并发改动提醒**：13:39–13:40 `web/js/17-settings-ui.js`、`web-next/src/theme/theme.css`、`web/vendor/b-theme.css` 出现未提交的「主设置界面」原型改动（`body.settings-view`，把设置从模态改为右侧视图），非本轮所写、未纳入本次提交；它改变了 settings 抽屉的计算样式，故 `face-style-drawers.json` 需在其落库后重采。
+- **并发改动提醒（截至本次收尾仍在工作区、未提交、未纳入提交）**：`web/js/17-settings-ui.js`、`web-next/src/theme/theme.css`、`web/vendor/b-theme.css` 的「主设置界面」原型改动（`body.settings-view`，把设置从模态改为右侧视图），非本轮所写；它改变了 settings 抽屉的计算样式，故其落库时须同时重采 `face-style-drawers.json`（`node tools/smoke/face-style.js --face drawers --write`）。
+- **rebase 记录**：推送 `bbb9eee` 被拒，远端新合入 `763a43e`（退役 `mac-app/` 并删 `topbar-style-app.js` 等）、`e7d56e8`（vendor 指纹清单）、`04558ec`（删除 Windows 支持）；本轮 `git rebase origin/main` 后解决冲突（`docs/kaitai-live-test-cases.md` 取远端 TC-REL-08 + 本地 TC-REL-09；`docs/validation-map.md` 取远端；`topbar-style-app.js` 取删除），并按远端结论改写 §0 / R2 / R6。
+- 本机现在多了两个 Rust 目标相关产物：`~/.rustup` 下 `x86_64-pc-windows-msvc` 标准库、`src-tauri/target/x86_64-pc-windows-msvc/` 未完成构建产物（如要清理：`rustup target remove x86_64-pc-windows-msvc` + 删对应 target 子目录）。
