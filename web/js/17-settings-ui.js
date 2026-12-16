@@ -54,11 +54,12 @@ function applySettings() {
   const darkOnly = layout === 'cinema';
   document.documentElement.dataset.layout = layout;
   document.documentElement.dataset.theme = darkOnly ? 'dark' : t;
-  /* Dock 图标跟明暗走 + 图标组（2026-12-14 夜，2026-12-15 自选 → 三改浅/深各存各的）：
-     明暗决定这次取 appIconLight 还是 appIconDark（g0..g3 在 APP_ICONS 里的下标）。
+  /* Dock 图标跟明暗走 + 图标组（2026-12-14 夜，2026-12-15 自选 → 三改浅/深各存各的；
+     2026-12-16 两行各 8 个图稿）：
+     明暗决定这次取 appIconLight 还是 appIconDark（键值是图稿 id g0-light … g3-dark）。
      放在这里而不是 syncSettingsUI，是因为 dataset.theme 是本文件**唯一**的落点 ——
      影院布局强制暗色（darkOnly）也走同一条线，图标不会跟界面不一致。
-     紧跟着的 syncAppIconThumbs 给设置面板两行的 8 张缩略图填 src（与明暗无关，静态一次即可）。 */
+     紧跟着的 syncAppIconThumbs 给设置面板两行各 8 个缩略图填 src（与明暗无关，静态一次即可）。 */
   pushDockTheme();
   syncAppIconThumbs();
   /* 配色皮肤（2026-12-13 十五改）：与明暗**分开写**，两条轴各管一摊 ——
@@ -89,50 +90,51 @@ function applySettings() {
     applyVideoQuality();
   }
   pushUiState();
+  // SET-V2：改过的行 .changed 与底栏「已改动 N 项」跟着 settings 走（菜单里改也覆盖到）
+  refreshResetUI();
 }
 
-/* Dock 图标跟明暗主题 + 图标组（2026-12-14 夜；2026-12-15 用户要求「设置——外观加一个选项，
- * 自定义选择应用图标」；同日三改「应用图标的选择其实是可以同时设置的，没必要在浅色和深色
- * 之间去做切换」→ settings 拆成 appIconLight / appIconDark 两个独立键）。
- *
- * 一次下发两个量：
- *   dark —— 当前明暗（dataset.theme 读，影院强制暗色也走这条线）
- *   pick —— 当前明暗那一组（浅色读 appIconLight、深色读 appIconDark）在 APP_ICONS 里的
- *           下标（0..3 = dock.rs 的 SETS 下标）
- * 原生侧 `apply(dark, pick)` 取 SETS[pick] 的浅/深那张调 setApplicationIconImage:。
- * 换组也走这个 action（不另开 "icon"）：Dock 图标本来就只有「哪组 × 明暗」一个状态，
- * 拆两条路径会出现「换了组没跟上明暗」的半截状态。
+/* Dock 图标：当前明暗决定读哪个键（浅 appIconLight / 深 appIconDark），键值是图稿 id
+ * （g0-light … g3-dark，4 套设计 × 浅/深图稿；2026-12-16 起两行各 8 个任选）。
+ * 原生侧 bridge.rs 的 "theme" 动作只认两个量：{
+ *   pick: 0..3  设计组下标（= dock.rs SETS 下标）
+ *   dark: true/false 取该组的深色图还是浅色图（dock.rs apply(dark, pick) 按它选字节）
+ * }。所以「界面是深色但选了浅色图稿」也能如实下发：dark 字段传的是**图稿明暗**，
+ * 不是当前界面明暗 —— 原生从来只拿它选图，不拿它判断主题。
+ * （旧网页把 dark 当界面明暗传；现在两行各 8 个后，界面明暗只用来决定读哪个键。）
  *
  * ⚠️ 必须去重：applySettings 不只是切主题时调用 —— 改画质、改密度、改收藏过滤
  * 都会走一遍。不去重就是每点一下设置都往原生发一次 setApplicationIconImage，
- * Dock 会跟着重画。记上一次真正下发的键（'l'/'d' + 下标），只有变了才发。
- * 另：非当前明暗那一栏改了不算变（比如浅色下改深色图标）—— 键没变不发，等切到
- * 深色时再下发；设置照存不误。
+ * Dock 会跟着重画。键 = 界面明暗 + 组 + 图稿明暗，任一变化都要重发
+ * （比如浅色界面选了 g1-light、深色界面选了 g2-dark：切明暗时要发不同图）。
+ * 初值 null 而不是某个键：冷启动即使就是默认图也必须发一次（否则图标停在 bundle 的打包图标）。
  *
- * 状态变量在 applySettings 上方（那里有为什么不能放这儿的说明）。
- * 初值 null 而不是 'l1'：冷启动即使就是默认组 + 浅色也必须发一次（否则图标停在
- * bundle 里那个打包期图标上）。 */
+ * 状态变量在 applySettings 上方（TDZ 说明见那里）。 */
 function pushDockTheme() {
-  const dark = document.documentElement.dataset.theme === 'dark';
-  const icons = typeof APP_ICONS !== 'undefined' ? APP_ICONS : ['g0', 'g1', 'g2', 'g3'];
-  const idx = icons.indexOf(dark ? settings.appIconDark : settings.appIconLight);
-  const pick = idx < 0 ? 1 : idx;          // 兜底同 01-settings 的归一：默认 g1 = 1
-  const key = (dark ? 'd' : 'l') + pick;
+  const themeDark = document.documentElement.dataset.theme === 'dark';
+  const icons = typeof APP_ICONS !== 'undefined' ? APP_ICONS
+    : ['g0-light', 'g0-dark', 'g1-light', 'g1-dark', 'g2-light', 'g2-dark', 'g3-light', 'g3-dark'];
+  const val = themeDark ? settings.appIconDark : settings.appIconLight;
+  const id = icons.indexOf(val) >= 0 ? val : (themeDark ? 'g1-dark' : 'g1-light');
+  const m = /^g([0-3])-(light|dark)$/.exec(id);
+  const pick = m ? Number(m[1]) : 1;          // 兜底同 01-settings 的归一：默认组 g1
+  const artDark = m ? m[2] === 'dark' : themeDark;   // 选的是深色图稿还是浅色图稿
+  const key = (themeDark ? 'tD' : 'tL') + pick + (artDark ? 'aD' : 'aL');
   if (dockThemeApplied === key) return;
   dockThemeApplied = key;
   // 纯网页 / Windows 没有 Dock 图标，也没有 nativeBridge，直接跳过
   if (typeof nativeBridge === 'undefined' || !nativeBridge) return;
   try {
-    nativeBridge.postMessage({ action: 'theme', dark, pick }).catch(() => {});
+    nativeBridge.postMessage({ action: 'theme', dark: artDark, pick }).catch(() => {});
   } catch (e) {}
 }
 
-/* 设置→外观「应用图标」两行（#setAppIconLight / #setAppIconDark）的 8 张缩略图：
+/* 设置→外观「应用图标」两行（#setAppIconLight / #setAppIconDark）的缩略图：
  * <img data-icon="gX-light|gX-dark"> → ./icons/dock/<data-icon>.png。
  * 缩略图是 128px 的 web/icons/dock/gX-{light,dark}.png，与原生 1024 PNG 同源
  * （工作区 moyutai-icons-final/），所以选的时候看到的就是 Dock 上会出现的那张。
- * 三改后**不再跟主题换图**：浅色行始终是浅色 4 张、深色行始终是深色 4 张（8 张同屏），
- * 同一张图只填一次，data-icon 已写全文件名，函数是幂等的。
+ * 2026-12-16 起两行各 8 个按钮（4 组 × 浅/深图稿，共 16 个 img），同一张图只填一次，
+ * data-icon 已写全文件名，函数是幂等的（与明暗无关）。
  * 模板里不写静态 src：Vite 会把静态资源路径当模块解析（Sidebar 以前 brandIcon 踩过）。 */
 function syncAppIconThumbs() {
   const box = $('setAppIconLight');
@@ -203,6 +205,7 @@ function setSettingsOpen(open) {
        不加这一句的症状：换过目录后面板仍显示旧路径，看着像没生效。 */
     if (typeof refreshRecDirLabel === 'function') refreshRecDirLabel();
     clearSettingLive();     // 重新打开回到干净的「影响：…」态（上次的「已生效」不残留）
+    resetSettingSearch();   // SET-V2：上次关面板时的搜索态不残留
   } else {
     clearRailLive();
   }
@@ -331,11 +334,17 @@ function markSettingsApplied(patch) {
  * 为什么不用 Vue：本面板的模板必须全静态（旧代码按 id 命令式写入几十处，见组件头注释），
  * 给分类栏单独引响应式数据就得让整棵子树参与 patch，反而把那些写入抹掉。
  */
-let settingsTab = 'general';
+let settingsTab = 'appearance';
 function showSettingsTab(id) {
   const sc = $('settingsScrim');
   const nav = $('setNav');
   if (!sc || !nav) return;
+  // SET-V2：搜索态下切换分类 = 先退出搜索（清空输入、还原行/折叠可见性）再切页
+  if (setSearchQ) {
+    const si = $('setSearch');
+    if (si) si.value = '';
+    applySettingSearch('');
+  }
   const panes = sc.querySelectorAll('[data-spane]');
   // SET-VIEW：先确认这个分类存在再动 hidden —— 原先是边改边判断，传了不存在的 id
   // （例如预约页删除后残留的 'book'）会把所有 pane 都藏掉、面板切成空白。
@@ -365,6 +374,275 @@ function setupSettingsTabs() {
     if (b && b.dataset.stab !== settingsTab) showSettingsTab(b.dataset.stab);
   });
   showSettingsTab(settingsTab);
+}
+
+/* ---------- 主设置界面 SET-V2：搜索 / 逐项重置 / 改动计数（2026-12-16） ----------
+ * 原型 06（B 7 类）+ 07（C 深度分层）+ 05（A 搜索条）。模板保持全静态，这里做三类运行期增强：
+ *   搜索     —— #setSearch 输入 → 跨 7 类行级过滤：命中行留下，空分组/空折叠隐藏，命中的高级折叠
+ *               自动展开（退出时还原），无命中显示 #setSearchEmpty；Esc（有查询时）先清搜索不关面板
+ *   逐项重置 —— 给每个可重置行注入 ↺（.row-reset，SVG 图标，不用字形）；已偏离 SETTINGS_DEFAULTS 的行
+ *               挂 .changed；点击 = saveSettings 回默认
+ *   全部重置 —— 底栏 #resetBar（已改动 N 项 + 全部恢复默认，运行时注入）与危险区 #setResetAll，
+ *               两次点击确认（3s 内不再点自动解除）
+ * 录制格式 / 录制后压缩不在 settings 里（各自独立存储键，60-rec.js 管），走 EXTRA_SET 读 store。
+ */
+let setSearchQ = '';
+let setSearchBound = false;
+
+function applySettingSearch(raw) {
+  const sc = $('settingsScrim');
+  const body = sc && sc.querySelector('.settings-body');
+  if (!sc || !body) return;
+  const rawQ = raw == null ? (($('setSearch') || {}).value || '') : String(raw);
+  const q = rawQ.trim().toLowerCase();
+  setSearchQ = q;
+  const inp = $('setSearch'), cnt = $('setSearchCount'), empty = $('setSearchEmpty'), clr = $('setSearchClear');
+  const on = !!q;
+  body.classList.toggle('searching', on);
+  if (clr) clr.hidden = !on;
+  if (!on) {
+    body.querySelectorAll('.search-hide').forEach((el) => el.classList.remove('search-hide'));
+    body.querySelectorAll('details.adv[data-search-open]').forEach((d) => {
+      d.open = d.dataset.searchOpen === '1';
+      delete d.dataset.searchOpen;
+    });
+    if (cnt) { cnt.hidden = true; cnt.textContent = ''; }
+    if (empty) empty.hidden = true;
+    // 还原页签可见性（搜索期间可能把别的 pane 亮出来过）
+    body.querySelectorAll('.spane').forEach((p) => { p.hidden = p.dataset.spane !== settingsTab; });
+    return;
+  }
+  const words = q.split(/\s+/).filter(Boolean);
+  const panes = Array.from(body.querySelectorAll('.spane'));
+  // 先全部亮出来量命中；带 hidden 语义的块（AI 未启用 / 无内嵌内核的播放区 / 影院下隐藏的明暗行）不参与
+  panes.forEach((p) => { p.hidden = false; });
+  let total = 0;
+  panes.forEach((pane) => {
+    let hits = 0;
+    pane.querySelectorAll('.row').forEach((row) => {
+      const sem = !!row.closest('[hidden]');
+      const hay = ((row.dataset.kw || '') + ' ' + row.textContent).toLowerCase();
+      const hit = !sem && words.every((w) => hay.indexOf(w) >= 0);
+      row.classList.toggle('search-hide', !hit);
+      if (hit) { hits++; total++; }
+    });
+    pane.querySelectorAll('details.adv').forEach((d) => {
+      const has = !!d.querySelector('.row:not(.search-hide)');
+      d.classList.toggle('search-hide', !has);
+      if (has) {
+        if (d.dataset.searchOpen === undefined) d.dataset.searchOpen = d.open ? '1' : '0';
+        d.open = true;
+      } else if (d.dataset.searchOpen !== undefined) {
+        d.open = d.dataset.searchOpen === '1';
+        delete d.dataset.searchOpen;
+      }
+    });
+    pane.querySelectorAll('.settings-section, .danger-zone').forEach((b) => {
+      b.classList.toggle('search-hide', !b.querySelector('.row:not(.search-hide)'));
+    });
+    pane.hidden = hits === 0;
+  });
+  if (cnt) { cnt.hidden = false; cnt.textContent = '匹配 ' + total + ' 项'; }
+  if (empty) empty.hidden = total > 0;
+}
+
+function resetSettingSearch() {
+  const inp = $('setSearch');
+  if (inp) inp.value = '';
+  if (setSearchQ) {
+    applySettingSearch('');
+  } else {
+    const clr = $('setSearchClear');
+    if (clr) clr.hidden = true;
+    const body = $('settingsScrim') && $('settingsScrim').querySelector('.settings-body');
+    if (body) body.querySelectorAll('.search-hide').forEach((el) => el.classList.remove('search-hide'));
+  }
+}
+
+function setupSettingSearch() {
+  const inp = $('setSearch');
+  if (!inp || setSearchBound) return;
+  setSearchBound = true;
+  inp.addEventListener('input', () => applySettingSearch());
+  inp.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !inp.value) return;
+    e.preventDefault();
+    e.stopPropagation();       // 有查询时 Esc 先清搜索，不关设置面板
+    resetSettingSearch();
+  });
+  const clr = $('setSearchClear');
+  if (clr) clr.addEventListener('click', () => { resetSettingSearch(); inp.focus(); });
+  // 设置视图内 ⌘F 聚焦设置搜索（捕获阶段先手，挡住主界面的频道搜索绑定）
+  document.addEventListener('keydown', (e) => {
+    if (!document.body.classList.contains('settings-view')) return;
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+    if (String(e.key || '').toLowerCase() !== 'f') return;
+    e.preventDefault();
+    e.stopPropagation();
+    inp.focus();
+    inp.select();
+  }, true);
+}
+
+/* 两个「不在 settings 里」的录制项：各自独立存储键，默认值来自 60-rec 的口径（mp4 / 关）。 */
+const EXTRA_SET = {
+  recFormat: {
+    el: 'recFormat',
+    get: () => (store.str(STORE_KEYS.recFormat) === 'ts' ? 'ts' : 'mp4'),
+    def: 'mp4',
+    set: (v) => {
+      store.set(STORE_KEYS.recFormat, v);
+      const box = $('recFormat');
+      if (box) box.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    }
+  },
+  recCompress: {
+    el: 'recCompress',
+    get: () => !!store.bool(STORE_KEYS.recCompress),
+    def: false,
+    set: (v) => {
+      store.setBool(STORE_KEYS.recCompress, !!v);
+      const c = $('recCompress');
+      if (c) c.setAttribute('aria-checked', String(!!v));
+    }
+  }
+};
+
+function settingRowOf(key) {
+  if (EXTRA_SET[key]) {
+    const el = $(EXTRA_SET[key].el);
+    return el && el.closest ? el.closest('.row') : null;
+  }
+  const spec = SETTING_LIVE[key];
+  const el = spec ? $(spec.el) : null;
+  return el && el.closest ? el.closest('.row') : null;
+}
+function settingIsChanged(key) {
+  if (EXTRA_SET[key]) return String(EXTRA_SET[key].get()) !== String(EXTRA_SET[key].def);
+  if (!Object.prototype.hasOwnProperty.call(SETTINGS_DEFAULTS, key)) return false;
+  return String(settings[key]) !== String(SETTINGS_DEFAULTS[key]);
+}
+/* 改过的行挂 .changed（常驻绿边）；底栏「已改动 N 项」出现/隐藏。 */
+function refreshResetUI() {
+  const sc = $('settingsScrim');
+  if (!sc || !sc.querySelectorAll) return;
+  let n = 0;
+  Object.keys(SETTING_LIVE).concat(Object.keys(EXTRA_SET)).forEach((key) => {
+    const row = settingRowOf(key);
+    if (!row) return;
+    const ch = settingIsChanged(key);
+    row.classList.toggle('changed', ch);
+    if (ch) n++;
+  });
+  const bar = $('resetBar');
+  if (bar) bar.hidden = n === 0;
+  const cnt = $('resetCount');
+  if (cnt) cnt.textContent = '已改动 ' + n + ' 项';
+}
+/* 给每个可重置行注入 ↺：控件先包一层 .row-ctl-wrap，否则 .row 的 space-between 会把控件推到中间。 */
+function setupSettingResets() {
+  Object.keys(SETTING_LIVE).concat(Object.keys(EXTRA_SET)).forEach((key) => {
+    const row = settingRowOf(key);
+    if (!row || row.querySelector('.row-reset')) return;
+    let ctl = null;
+    for (const child of Array.from(row.children)) {
+      if (!child.classList.contains('row-label')) { ctl = child; break; }
+    }
+    if (!ctl) return;
+    const wrap = document.createElement('span');
+    wrap.className = 'row-ctl-wrap';
+    row.insertBefore(wrap, ctl);
+    wrap.appendChild(ctl);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'row-reset';
+    btn.dataset.reset = key;
+    btn.title = '恢复默认';
+    const lab = row.querySelector('.row-label');
+    const name = lab && lab.firstChild && lab.firstChild.textContent ? lab.firstChild.textContent.trim() : '';
+    btn.setAttribute('aria-label', '恢复默认：' + (name || '此项'));
+    btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>';
+    btn.addEventListener('click', (e) => { e.preventDefault(); resetOneSetting(key); });
+    wrap.appendChild(btn);
+  });
+}
+function resetOneSetting(key) {
+  if (EXTRA_SET[key]) {
+    if (!settingIsChanged(key)) return;
+    EXTRA_SET[key].set(EXTRA_SET[key].def);
+    refreshResetUI();
+    toast('已恢复默认');
+    return;
+  }
+  if (!Object.prototype.hasOwnProperty.call(SETTINGS_DEFAULTS, key)) return;
+  const def = SETTINGS_DEFAULTS[key];
+  if (String(settings[key]) === String(def)) return;
+  const patch = {};
+  patch[key] = def;
+  if (key === 'layout') patch.railCollapsed = false;   // 与点 seg 切回「原生」同口径
+  saveSettings(patch);
+  syncSettingsUI();
+  refreshResetUI();
+  toast('已恢复默认');
+}
+function resetAllSettings() {
+  const patch = {};
+  Object.keys(SETTINGS_DEFAULTS).forEach((k) => {
+    if (String(settings[k]) !== String(SETTINGS_DEFAULTS[k])) patch[k] = SETTINGS_DEFAULTS[k];
+  });
+  let extra = 0;
+  Object.keys(EXTRA_SET).forEach((k) => { if (settingIsChanged(k)) extra++; });
+  if (!Object.keys(patch).length && !extra) { toast('当前已是默认设置'); refreshResetUI(); return; }
+  Object.keys(EXTRA_SET).forEach((k) => { if (settingIsChanged(k)) EXTRA_SET[k].set(EXTRA_SET[k].def); });
+  if (Object.keys(patch).length) saveSettings(patch);
+  syncSettingsUI();
+  refreshResetUI();
+  toast('已恢复全部默认设置（收藏与播放源保留）');
+}
+/* 底栏 #resetBar 运行时注入在 .settings-body 末尾（sticky）；危险区 #setResetAll 是模板静态的。
+   两颗都两次点击确认：首次点击文案变「再点一次确认恢复」并挂 .armed，3s 不点自动解除。 */
+function bindResetButtons(syncers) {
+  const sc = $('settingsScrim');
+  const body = sc && sc.querySelector('.settings-body');
+  if (body && !$('resetBar')) {
+    const bar = document.createElement('div');
+    bar.className = 'reset-bar';
+    bar.id = 'resetBar';
+    bar.hidden = true;
+    const cnt = document.createElement('span');
+    cnt.className = 'reset-count';
+    cnt.id = 'resetCount';
+    cnt.textContent = '已改动 0 项';
+    const rb = document.createElement('button');
+    rb.type = 'button';
+    rb.className = 'btn';
+    rb.id = 'resetAllBar';
+    rb.textContent = '全部恢复默认';
+    bar.appendChild(cnt);
+    bar.appendChild(rb);
+    body.appendChild(bar);
+  }
+  ['resetAllBar', 'setResetAll'].forEach((id) => {
+    const btn = $(id);
+    if (!btn || btn._ktArmed) return;
+    btn._ktArmed = true;
+    const base = btn.textContent;
+    let armed = false, timer = 0;
+    const disarm = () => { armed = false; clearTimeout(timer); btn.textContent = base; btn.classList.remove('armed'); };
+    btn.addEventListener('click', () => {
+      if (!armed) {
+        armed = true;
+        btn.textContent = '再点一次确认恢复';
+        btn.classList.add('armed');
+        clearTimeout(timer);
+        timer = setTimeout(disarm, 3000);
+        return;
+      }
+      disarm();
+      resetAllSettings();
+    });
+  });
+  if (syncers) syncers.push(refreshResetUI);
 }
 
 /* ---------- 外观页的两处补充控件（2026-12-12 十七改：三主题） ----------
@@ -411,7 +689,6 @@ function widenAppearanceUI() {
       '<div class="row"><div class="row-label">主题',
       '<em>原生＝保持现状；影院＝画面铺满整窗、侧栏浮在画面上</em>',
       '<em id="setLayoutNote" class="row-note" hidden>窗口宽度需 ≥ 961px 才生效；当前窗口自动按「原生」显示</em>',
-      '<span class="scope-tag">影响：整个应用</span>',
       '</div><div class="seg" id="setLayout">',
       '<button type="button" data-v="classic">原生</button>',
       '<button type="button" data-v="cinema">影院</button>',
@@ -548,10 +825,10 @@ function bindSettingsUI() {
   // 面板打开时也重算一次可用态：窗口可能是在面板关着的时候被拖窄/拖宽的
   syncers.push(updateThemeAvailability);
   seg('setDensity', 'density');
-  // 应用图标（2026-12-15 自选，同日三改拆两行）：浅色行 #setAppIconLight → settings.appIconLight、
-  // 深色行 #setAppIconDark → settings.appIconDark，值都是 g0..g3；两个键互相独立，同一屏里各选各的。
-  // applySettings 末尾的 pushDockTheme 按当前明暗取对应的那个键带 pick 下发原生换 Dock 图标。
-  // 8 张缩略图 src 归 syncAppIconThumbs（进 syncers 兜面板打开时重刷；与明暗无关）。
+  // 应用图标（2026-12-15 自选；2026-12-16 两行各 8 个）：浅色行 #setAppIconLight → settings.appIconLight、
+  // 深色行 #setAppIconDark → settings.appIconDark，值是图稿 id（g0-light … g3-dark）；两个键互相独立，
+  // 每行都能从 8 个图稿里任选。applySettings 末尾的 pushDockTheme 按当前明暗取对应的那个键，
+  // 拆成组下标 + 图稿明暗下发原生换 Dock 图标。缩略图 src 归 syncAppIconThumbs（与明暗无关）。
   seg('setAppIconLight', 'appIconLight');
   seg('setAppIconDark', 'appIconDark');
   syncers.push(syncAppIconThumbs);
@@ -620,6 +897,18 @@ function bindSettingsUI() {
     openNotifyDrawer('rec');
   });
 
+  /* SET-V2：搜索、逐项重置、底栏与危险区的全部恢复默认。必须在所有 seg/sw 绑定与
+     widenAppearanceUI 之后（#setLayout 行是那里插入的，晚于它注入会漏掉那一行的 ↺）。 */
+  setupSettingSearch();
+  setupSettingResets();
+  bindResetButtons(syncers);
+  // 录制格式 / 录制后压缩：点击后下一拍重算改动计数（60-rec 自己的处理器可能晚于本监听器运行）
+  ['recFormat', 'recCompress'].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener('click', () => setTimeout(refreshResetUI, 0));
+  });
+  refreshResetUI();
+
   // 当前版本详情（原生桥启动时注入 window.__appVersion）
   if (window.__appVersion) {
     $('aboutVersionDetail').textContent = 'v' + window.__appVersion + ' · 与 GitHub Releases 同步';
@@ -628,6 +917,9 @@ function bindSettingsUI() {
   // 无内嵌内核时隐藏播放设置与控制条上的画质开关（网页版不涉及 mpv）
   if (!hasEmbeddedPlayer) {
     $('setPlaySection').hidden = true;
+    // SET-V2：硬件解码拆进了高级折叠（#setHwdecBox），与播放内核同属内嵌播放器能力
+    const hwBox = $('setHwdecBox');
+    if (hwBox) hwBox.hidden = true;
     const hqb2 = $('hqBtn');
     if (hqb2) hqb2.hidden = true;
   }
@@ -820,6 +1112,9 @@ function openSourcePanel() {
   /* 十改：源区块现在住在「播放」那一页里。只滚动不切页的后果是
      「面板打开了、但眼前没有源列表」—— 用户会以为那颗菜单项坏了。 */
   if (typeof showSettingsTab === 'function') showSettingsTab('play');
+  /* SET-V2：源区块收进了高级折叠（#advSources），不先展开就滚不到它 */
+  const adv = section.closest ? section.closest('details.adv') : null;
+  if (adv) adv.open = true;
   requestAnimationFrame(() => {
     section.scrollIntoView({ block: 'start', behavior: 'smooth' });
     section.classList.add('flash');
