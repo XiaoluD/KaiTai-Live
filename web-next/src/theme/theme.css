@@ -4648,6 +4648,26 @@ html[data-theme='dark'] #guideRoot { background: var(--color-surface); border: 1
   min-width: 0;
 }
 #guideRoot .guide-ttl { font-size: 18px; font-weight: 700; color: var(--color-ink); letter-spacing: .01em; white-space: nowrap; }
+/* 返回播放胶囊（2026-12-16）：与设置页 .settings-back 同款（白底 + 品牌色描边/文字、高 32、全圆角、13px/600），
+   放在工作区头部最左；颜色走 --color-brand，跟着皮肤走（宣纸皮肤下即 #9A3412 赭红）。 */
+#guideRoot .guide-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  font-size: 13px;
+}
+#guideRoot .guide-back:hover,
+#guideRoot .guide-back:focus-visible {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
 #guideRoot .guide-date { font-size: 12px; color: var(--color-ink-3); white-space: nowrap; }
 #guideRoot .guide-catwrap { display: inline-flex; align-items: center; gap: 8px; margin-left: 6px; min-width: 0; }
 #guideRoot .guide-cat {
@@ -4949,12 +4969,18 @@ body.guide-resizing { cursor: col-resize; user-select: none; }
 #guideRoot .bt-x:hover { background: var(--color-surface); color: var(--color-danger); }
 
 /* ---------- AI 管家栏 ---------- */
+/* AI 管家栏头部（2026-12-16 调整，用户要求）：
+   - 单行 41px 高（头像 / 标题 / 状态 / 折叠键一行居中），底部分隔线与右侧「频道 / 时间」表头的
+     下划线对齐（同一条水平线，见下方 GUIDE-VIEW 段的 eg-headrow 规则一起看）；
+   - 「未配置 / 在线」从标题下方挪到右侧（靠折叠键左边），通过 .gap-stat 的 margin-left:auto 靠右。 */
 #guideRoot .gap-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  height: 41px;
+  box-sizing: border-box;
+  padding: 0 12px;
   border-bottom: 1px solid var(--color-line);
 }
 #guideRoot .gap-ava {
@@ -4967,9 +4993,9 @@ body.guide-resizing { cursor: col-resize; user-select: none; }
   background: var(--color-brand-soft);
   color: var(--color-brand);
 }
-#guideRoot .gap-ttl { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-#guideRoot .gap-name { font-size: 13px; font-weight: 700; color: var(--color-ink); line-height: 1.2; }
-#guideRoot .gap-stat { font-size: 11px; color: var(--color-ink-3); }
+#guideRoot .gap-ttl { flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: center; gap: 8px; }
+#guideRoot .gap-name { font-size: 13px; font-weight: 700; color: var(--color-ink); line-height: 1.2; white-space: nowrap; }
+#guideRoot .gap-stat { margin-left: auto; font-size: 11px; color: var(--color-ink-3); white-space: nowrap; }
 #guideRoot .gap-stat.on { color: var(--color-ok); font-weight: 600; }
 #guideRoot .gap-fold { flex: none; width: 28px; height: 28px; }
 
@@ -5278,6 +5304,16 @@ body.guide-view #rail [data-guide] {
   border-color: var(--color-brand);
   color: var(--color-brand);
 }
+/* 表头对齐（2026-12-16，用户要求）：左侧 AI 栏头部 41px 单行 + 右侧表头 41px —— 两者底边连成
+   一条线（y 相等），文字同处一条水平中线；「频道 / 时间」在 216px 频道列内水平居中，
+   时间刻度文字中心正对各自刻度竖线（竖线位置不动，节目轨道对齐不受影响）。 */
+body.guide-view #egGrid .eg-headrow { height: 41px; align-items: stretch; }
+body.guide-view #egGrid .eg-headrow .eg-chan-head {
+  display: flex; align-items: center; justify-content: center;
+  padding: 0 10px;
+}
+body.guide-view #egGrid .eg-headrow .eg-tick { display: flex; align-items: center; padding: 0; }
+body.guide-view #egGrid .eg-headrow .eg-tick span { position: relative; left: -50%; white-space: nowrap; }
 
 /* 影院布局：让开 64px 图标轨 + 浮层侧栏；收起时退到 64px（同 SET-VIEW） */
 html[data-layout="cinema"] body.guide-view #epgGridScrim:not([hidden]) {

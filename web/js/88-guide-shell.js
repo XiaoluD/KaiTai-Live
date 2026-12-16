@@ -9,7 +9,7 @@
  *   #epgGridScrim
  *     ├ .settings.epg-grid-panel（Vue 渲染的旧面板；工作区模式下 .guide-legacy-off 隐藏）
  *     └ #guideRoot.guide-root
- *         ├ header.guide-head（标题/日期/分类下拉+计数/今天明天/缩放/现在/AI 栏开关/关闭）
+ *         ├ header.guide-head（返回播放/标题/日期/分类下拉+计数/今天明天/缩放/现在/AI 栏开关/关闭）
  *         └ .guide-body
  *             ├ aside#guideAiCol.guide-ai（87 的 AI 常驻栏）
  *             └ section.guide-main
@@ -67,6 +67,12 @@ function guideBuild() {
   root.hidden = true;
   root.innerHTML =
     '<header class="guide-head">' +
+      /* 返回播放（2026-12-16）：仿设置页 .settings-back 胶囊（白底 + 赭红描边），放在头部最左，
+         点它回播放界面（= closeGuide，与 × / Esc 同路径）。工作区视图下节目指南占的是内容区，
+         没有「关窗口」的概念，所以文案用「返回播放」而不是「关闭」。 */
+      '<button class="btn guide-back" id="gBack" type="button" title="返回播放" aria-label="返回播放">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>' +
+        '返回播放</button>' +
       '<span class="guide-ttl">节目指南</span>' +
       '<span class="guide-date" id="gDateLabel"></span>' +
       '<span class="guide-catwrap">' +
@@ -102,6 +108,7 @@ function guideBuild() {
   gbtMount(root.querySelector('#guideBookPanel'));
 
   const on = (id, fn) => { const el = root.querySelector('#' + id); if (el) el.addEventListener('click', fn); };
+  on('gBack', () => closeGuide());
   on('gDayPrev', () => egDayShift(-1));
   on('gDayNext', () => egDayShift(1));
   on('gZoom', () => egZoomToggle());

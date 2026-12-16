@@ -43,7 +43,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const R = window.__R;
     const now = Date.now(), min = 60000;
     const liveStart = Math.floor((now - 20 * min) / min) * min;
-    const base = Math.ceil((now + 2 * 3600000) / min) * min;
+    /* 「晚场节目」要落在今天网格的时间窗内才会建 .eg-block（85 窗口化：p.start >= winEnd 的块不画）。
+       今天窗在当天 24:00 被截断，原先固定 now+2h 在 22:00 之后就越到次日 → `.eg-block.next` 消失，
+       「缩放变宽 / 点块选中」等断言整段连带失败（2026-12-16 22:11 复现）。改为夹到当天窗内。 */
+    const dayEnd = new Date(now).setHours(24, 0, 0, 0);
+    let base = Math.ceil((now + 2 * 3600000) / min) * min;
+    if (base > dayEnd - 10 * min) base = Math.floor((dayEnd - 10 * min) / min) * min;
+    if (base <= now) base = Math.min(Math.ceil((now + 5 * min) / min) * min, dayEnd - 2 * min);
     const map = new Map();
     R.state.aggregated.forEach((a, i) => {
       const live = { start: liveStart, stop: liveStart + 120 * min, title: '正在播·' + a.name, desc: '' };
@@ -499,6 +505,73 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok(fold.keys.sort().join(',') === 'guideAI,guideAiCol,guideAiW',
     '不新建存储键（settings 里 guide* 仅 guideAI / guideAiCol / guideAiW 三项）', fold.keys.join(','));
   ok(fold.offBack === false && fold.backW === 372 && fold.storedBack === true, '再点展开：恢复并写回 true', `${fold.backW}px`);
+
+  // ---------- 6b. 头部几何（2026-12-16）：AI 栏头部 41px 单行 + 右侧表头双向居中 + 左上角「返回播放」 ----------
+  const headGeo = await page.evaluate(() => {
+    const box = (sel) => { const el = document.querySelector(sel); if (!el) return null; const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, w: b.width, h: b.height }; };
+    const txt = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); return { midY: (b.top + b.bottom) / 2, midX: (b.left + b.right) / 2, left: b.left, right: b.right }; };
+    const gh = box('#guideRoot .gap-head');
+    const eh = box('#egGrid .eg-headrow');
+    const ch = box('#egGrid .eg-chan-head');
+    const back = document.getElementById('gBack');
+    const head = document.querySelector('#guideRoot .guide-head');
+    const ttl = box('#guideRoot .guide-ttl');
+    const ticks = [...document.querySelectorAll('#egGrid .eg-headrow .eg-tick')].slice(0, 4).map((t) => {
+      const lineX = t.getBoundingClientRect().left;
+      const sb = t.querySelector('span').getBoundingClientRect();
+      return { lineX, midX: (sb.left + sb.right) / 2 };
+    });
+    const nameMid = txt('#guideRoot .gap-name');
+    const statBox = box('#gapStat');
+    const foldBox = box('#gapFoldBtn');
+    return {
+      gapH: gh ? gh.h : 0, egH: eh ? eh.h : 0,
+      gapBottom: gh ? gh.bottom : 0, egBottom: eh ? eh.bottom : 0,
+      nameMid, statMid: txt('#gapStat'), chanMid: txt('#egGrid .eg-chan-head'), tickMid: txt('#egGrid .eg-headrow .eg-tick span'),
+      statLeft: statBox.left, nameRight: nameMid.right, statRight: statBox.right, foldLeft: foldBox.left,
+      chanMidX: txt('#egGrid .eg-chan-head').midX, chanColMidX: ch ? (ch.left + ch.right) / 2 : 0,
+      ticks,
+      back: back ? {
+        exists: true, text: back.textContent.trim(),
+        firstChild: head.firstElementChild === back,
+        beforeTitle: back.getBoundingClientRect().right <= ttl.left,
+      } : { exists: false },
+    };
+  });
+  ok(headGeo.gapH === 41 && headGeo.egH === 41 && Math.abs(headGeo.gapBottom - headGeo.egBottom) <= 0.5,
+    'AI 栏头部与表头同为 41px，底部分隔线对齐成一条线',
+    `gap=${headGeo.gapH} eg=${headGeo.egH} bottom ${headGeo.gapBottom.toFixed(1)} vs ${headGeo.egBottom.toFixed(1)}`);
+  const mids = [headGeo.nameMid.midY, headGeo.statMid.midY, headGeo.chanMid.midY, headGeo.tickMid.midY];
+  ok(Math.max(...mids) - Math.min(...mids) <= 1.5,
+    'AI 标题 / 未配置 / 频道·时间 / 时间刻度文字中线同高（横向对齐）', mids.map((v) => v.toFixed(1)).join(' '));
+  ok(headGeo.statLeft > headGeo.nameRight && headGeo.statRight <= headGeo.foldLeft + 0.5,
+    '「未配置」在标题右侧、折叠键左边（同一行）',
+    `nameR=${headGeo.nameRight.toFixed(1)} stat=${headGeo.statLeft.toFixed(1)}-${headGeo.statRight.toFixed(1)} foldL=${headGeo.foldLeft.toFixed(1)}`);
+  ok(Math.abs(headGeo.chanMidX - headGeo.chanColMidX) <= 1.5,
+    '「频道 / 时间」在 216px 频道列内水平居中', `txt=${headGeo.chanMidX.toFixed(1)} col=${headGeo.chanColMidX.toFixed(1)}`);
+  const tickDelta = Math.max(...headGeo.ticks.map((t) => Math.abs(t.midX - t.lineX)));
+  ok(headGeo.ticks.length >= 2 && tickDelta <= 2.5,
+    '时间刻度文字中心正对各自刻度竖线', `maxΔ=${tickDelta.toFixed(1)}px`);
+  ok(headGeo.back.exists && headGeo.back.firstChild && headGeo.back.beforeTitle && /返回播放/.test(headGeo.back.text),
+    '左上角新增「返回播放」按钮（头部最左、在标题左边）', headGeo.back.text || 'missing');
+
+  // 点「返回播放」→ 回到播放主界面（与 × / Esc 同一条关闭路径），并且能再次进入
+  await page.click('#gBack');
+  await sleep(120);
+  const backOut = await page.evaluate(() => ({
+    scrim: document.getElementById('epgGridScrim').hidden,
+    guideView: document.body.classList.contains('guide-view'),
+    pressed: (document.querySelector('#rail [data-guide]') || {}).getAttribute ? document.querySelector('#rail [data-guide]').getAttribute('aria-pressed') : null,
+  }));
+  ok(backOut.scrim === true && backOut.guideView === false && backOut.pressed === 'false',
+    '点「返回播放」切回播放主界面（scrim 隐藏、摘 body.guide-view、侧栏键复位）');
+  const backReopen = await page.evaluate(async () => {
+    cmds.run('epggrid');
+    await new Promise((r) => setTimeout(r, 150));
+    return { scrim: !document.getElementById('epgGridScrim').hidden, guideView: document.body.classList.contains('guide-view') };
+  });
+  ok(backReopen.scrim === true && backReopen.guideView === true,
+    '返回播放后可再次进入工作区（入口未被破坏）');
 
   // ---------- 7. 关闭（× / Esc）与菜单命令重开 ----------
   await page.click('#gClose');
