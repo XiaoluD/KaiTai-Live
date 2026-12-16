@@ -79,13 +79,16 @@ function egLegacyOpen() {
 
 /* 打开节目指南（历史名字，保留为对外符号；Vue 侧与旧代码仍按这个名字调用）。
    两件事分开：openEpgGrid 自身保持旧版单抽屉行为；cmds 'epggrid'（菜单/快捷键）走
-   下面的 egEntry 分发到工作区。Vue 侧入口在 Sidebar.vue 里直接调 openGuide。 */
+   下面的 egEntry 分发到工作区（再点一次收起）。Vue 侧入口在 Sidebar.vue 里调 toggleGuide，
+   回落时调 openGuide / openEpgGrid。 */
 function openEpgGrid() {
   egLegacyOpen();
 }
 
-/* 菜单/快捷键入口分发：工作区开启（默认）走 openGuide，回退开关关掉时走旧抽屉 */
+/* 菜单/快捷键入口分发：已开→收起（切换语义）；未开→工作区（默认）或旧抽屉（回退开关） */
 function egEntry() {
+  const sc = $('epgGridScrim');
+  if (EG.open && sc && !sc.hidden) { closeEpgGrid(); return; }
   if (settings.guideAI && typeof egOpenHook === 'function') { egOpenHook({}); return; }
   openEpgGrid();
 }

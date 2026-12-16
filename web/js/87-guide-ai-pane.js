@@ -7,12 +7,12 @@
  *
  * 与其它文件的通信：
  *   - 读 70 的 aiMsgs / aiSendFlow / loadAiCfg / aiLastText；顶层把渲染适配器挂回 70 的 aiAdapter；
- *   - 与 88 的通信走本文件声明的钩子变量 gapSelectHook / gapSettingsHook（88 顶层赋值）；
+ *   - 与 88 的通信走本文件声明的钩子变量 gapSelectHook / gapFoldHook（88 顶层赋值）；
  *   - 预约写入走 62 的 saveBook()（单点广播 book:changed → 86 预约表与 85 网格角标自动重画）。 */
 
 let gapMounted = false;
 let gapSelectHook = null;    // 88 注入：选中节目 {channel,start,stop,title,cat} | null
-let gapSettingsHook = null;  // 88 注入：关指南并打开 设置 → 连接（AI 配置区）
+let gapFoldHook = null;      // 88 注入：折叠 AI 常驻栏（头部按钮，取代原设置齿轮）
 let gapSel = null;           // 当前选中节目（含 inCat 标记：分类切换后仍保留选中）
 
 function gapHMOf(s) {
@@ -280,7 +280,7 @@ function gapMount(root) {
       '<span class="gap-ava">' + icon('ai', 15) + '</span>' +
       '<div class="gap-ttl"><span class="gap-name">AI 节目管家</span>' +
         '<span class="gap-stat" id="gapStat">未配置</span></div>' +
-      '<button class="iconbtn gap-set" id="gapSetBtn" type="button" title="AI 设置（接口地址 / Key / 模型）" aria-label="AI 设置">' + icon('gear', 15) + '</button>' +
+      '<button class="iconbtn gap-fold" id="gapFoldBtn" type="button" title="折叠 AI 管家栏" aria-label="折叠 AI 管家栏">' + icon('collapse', 15) + '</button>' +
     '</div>' +
     '<div class="gap-msgs" id="gapMsgs"></div>' +
     '<div class="gap-sel" id="gapSel" hidden></div>' +
@@ -331,8 +331,8 @@ function gapMount(root) {
   if (msgs) msgs.addEventListener('click', gapOnMsgClick);
   const bar = $('gapSel');
   if (bar) bar.addEventListener('click', gapOnSelClick);
-  const setBtn = $('gapSetBtn');
-  if (setBtn) setBtn.addEventListener('click', () => { if (typeof gapSettingsHook === 'function') gapSettingsHook(); });
+  const foldBtn = $('gapFoldBtn');
+  if (foldBtn) foldBtn.addEventListener('click', () => { if (typeof gapFoldHook === 'function') gapFoldHook(); });
 
   // 会话渲染适配器：70 的 aiSendFlow 通过它把气泡/状态行/输入框指向本栏
   aiAdapter = {

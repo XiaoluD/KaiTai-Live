@@ -4650,10 +4650,12 @@ html[data-theme='dark'] #guideRoot { background: var(--color-surface); border: 1
 #guideRoot .ec-btn.on:hover { background: var(--color-brand); color: var(--color-on-brand); opacity: .88; }
 
 /* ---------- 主体 ---------- */
+#guideRoot { --guide-ai-w: 372px; }
 #guideRoot .guide-body { flex: 1; min-height: 0; display: flex; }
 #guideRoot .guide-ai {
-  flex: 0 0 372px;
-  width: 372px;
+  flex: 0 0 var(--guide-ai-w);
+  width: var(--guide-ai-w);
+  max-width: 60%;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -4661,6 +4663,32 @@ html[data-theme='dark'] #guideRoot { background: var(--color-surface); border: 1
   background: var(--color-surface);
 }
 #guideRoot.ai-col-off .guide-ai { display: none; }
+/* 拖拽把手（2026-12-16）：贴在 AI 栏右缘，6px 命中区 + 2px 指示线；拖拽中禁用文本选中 */
+#guideRoot .guide-resizer {
+  flex: none;
+  width: 7px;
+  margin: 0 -3px 0 -4px;
+  position: relative;
+  z-index: 4;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+#guideRoot .guide-resizer::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 3px;
+  width: 2px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+#guideRoot .guide-resizer:hover::after,
+#guideRoot .guide-resizer:focus-visible::after { background: var(--color-brand); }
+#guideRoot.ai-col-off .guide-resizer { display: none; }
+body.guide-resizing { cursor: col-resize; user-select: none; }
 #guideRoot .guide-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 #guideRoot .guide-gridwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
@@ -4892,7 +4920,7 @@ html[data-theme='dark'] #guideRoot { background: var(--color-surface); border: 1
 #guideRoot .gap-name { font-size: 13px; font-weight: 700; color: var(--color-ink); line-height: 1.2; }
 #guideRoot .gap-stat { font-size: 11px; color: var(--color-ink-3); }
 #guideRoot .gap-stat.on { color: var(--color-ok); font-weight: 600; }
-#guideRoot .gap-set { flex: none; width: 28px; height: 28px; }
+#guideRoot .gap-fold { flex: none; width: 28px; height: 28px; }
 
 #guideRoot .gap-msgs {
   flex: 1;
@@ -4966,24 +4994,23 @@ html[data-theme='dark'] #guideRoot { background: var(--color-surface); border: 1
 
 /* ---------- 响应式（≥1360 默认；<1360 / <1220 / <1080 逐级收窄 AI 栏；≤960 再收） ---------- */
 @media (max-width: 1360px) {
-  #guideRoot .guide-ai { flex-basis: 344px; width: 344px; }
+  #guideRoot { --guide-ai-w: 344px; }
 }
 @media (max-width: 1220px) {
-  #guideRoot .guide-ai { flex-basis: 320px; width: 320px; }
+  #guideRoot { --guide-ai-w: 320px; }
   #guideRoot .bt-sub { display: none; }
 }
 @media (max-width: 1080px) {
-  #guideRoot .guide-ai { flex-basis: 296px; width: 296px; }
+  #guideRoot { --guide-ai-w: 296px; }
   #guideRoot .guide-count { display: none; }
   #guideRoot .bt-acts { gap: 6px; }
   #guideRoot .bt-sh-label { display: none; }
   #guideRoot .bt-share { padding-left: 6px; }
 }
 @media (max-width: 960px) {
-  #guideRoot { width: 98vw; height: 92vh; }
+  #guideRoot { width: 98vw; height: 92vh; --guide-ai-w: 280px; }
   #guideRoot .guide-head { flex-wrap: wrap; row-gap: 6px; }
   #guideRoot .guide-tools { margin-left: 0; flex-wrap: wrap; }
-  #guideRoot .guide-ai { flex-basis: 280px; width: 280px; }
   #guideRoot .g-bookpanel { max-height: 40vh; }
 }
 

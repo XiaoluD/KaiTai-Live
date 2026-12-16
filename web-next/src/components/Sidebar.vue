@@ -182,11 +182,12 @@ function star(row) {
   toggleFav(row.cat, row.name);
 }
 
-/* 节目指南（2026-12-16 GUIDE-AI）：优先走 88-guide-shell.js 的 openGuide({})（工作区：
-   AI 管家栏 + 独立分类 + 预约节目表）；guideAI 关闭时由 openGuide 自己退回旧单抽屉。
-   88 未加载（老产物/脚本异常）时回落 85-epggrid.js 的 openEpgGrid()。
-   ⚠️ 本地函数名不能叫 openGuide —— 会遮住同名全局函数变成自递归。 */
+/* 节目指南（2026-12-16 GUIDE-AI）：优先走 88-guide-shell.js 的 toggleGuide()（切换：
+   未开→工作区；已开→收起回主界面；guideAI 关闭时打开旧单抽屉）。88 未加载（老产物/
+   脚本异常）时回落 openGuide({}) 或 85 的 openEpgGrid()。
+   ⚠️ 本地函数名不能叫 openGuide / toggleGuide —— 会遮住同名全局函数变成自递归。 */
 function openGuidePanel() {
+  if (typeof toggleGuide === 'function') { toggleGuide(); return; }
   if (typeof openGuide === 'function') { openGuide({}); return; }
   if (typeof openEpgGrid === 'function') openEpgGrid();
 }
