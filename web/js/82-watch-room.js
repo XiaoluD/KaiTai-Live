@@ -269,10 +269,11 @@ function openWatchDrawer() {
   if (!WATCH.api) {
     toast(ENDPOINTS.missingHint('一起看服务地址'));
     if (typeof setSettingsOpen === 'function') setSettingsOpen(true);
-    /* 十改：服务地址搬进了「连接」这一页，默认页是「通用」——
-       不先切页的话 focus() 打在一个 hidden 的输入框上，静默无效，
-       用户看到的还是「面板开了但不知道该填哪儿」。 */
-    if (typeof showSettingsTab === 'function') showSettingsTab('conn');
+    /* SET-V2：服务地址在「智能」页的高级折叠（#advWatch）里。不先切页 + 展开，
+       focus() 打在 hidden 的输入框上静默无效，用户看到的还是「面板开了但不知道填哪儿」。 */
+    if (typeof showSettingsTab === 'function') showSettingsTab('smart');
+    const box = $('advWatch');
+    if (box) box.open = true;
     const input = $('epWatchApi');
     if (input) {
       input.scrollIntoView({ block: 'center' });
