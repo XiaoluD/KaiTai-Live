@@ -121,6 +121,59 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     '>60 行时显示上限提示，否则隐藏', head.capNote ? head.capText : 'hidden');
   ok(Math.abs(head.aiWidth - 372) <= 1 && head.rootW <= 1440, '1440 宽下 AI 栏 372px、工作区不超视口', `${head.aiWidth}px / root ${head.rootW}px`);
 
+  // ---------- 1b. GUIDE-VIEW：工作区 = 主界面视图（停靠顶栏下/频道栏右、无遮罩、与设置视图互斥） ----------
+  const view = await page.evaluate(() => {
+    const sc = document.getElementById('epgGridScrim');
+    const root = document.getElementById('guideRoot');
+    const rail = document.getElementById('rail');
+    const sr = sc.getBoundingClientRect(), rr = root.getBoundingClientRect(), rl = rail.getBoundingClientRect();
+    const cs = getComputedStyle(sc);
+    const gb = document.querySelector('#rail [data-guide]');
+    return {
+      bodyCls: document.body.classList.contains('guide-view'),
+      settingsCls: document.body.classList.contains('settings-view'),
+      bg: cs.backgroundColor, bodyBg: getComputedStyle(document.body).backgroundColor,
+      top: Math.round(sr.top), left: Math.round(sr.left), right: Math.round(sr.right), bottom: Math.round(sr.bottom),
+      railRight: Math.round(rl.right), vw: window.innerWidth, vh: window.innerHeight,
+      rW: Math.round(rr.width), rH: Math.round(rr.height), sW: Math.round(sr.width), sH: Math.round(sr.height),
+      radius: getComputedStyle(root).borderRadius, shadow: getComputedStyle(root).boxShadow,
+      pressed: gb ? gb.getAttribute('aria-pressed') : null,
+    };
+  });
+  ok(view.bodyCls === true && view.settingsCls === false, '工作区打开 = body.guide-view（视图态，非设置视图）');
+  ok(view.top === 52 && view.left === view.railRight && view.right === view.vw && view.bottom === view.vh,
+    '停靠在顶栏下、频道栏右侧（无全屏遮罩；顶栏/频道栏原地不动）',
+    `top=${view.top} left=${view.left}=rail右${view.railRight} right=${view.right}/${view.vw} bottom=${view.bottom}/${view.vh}`);
+  ok(view.bg === view.bodyBg, '遮罩底色换成主界面底色（不再压暗）', view.bg);
+  ok(view.rW === view.sW && view.rH === view.sH && view.radius === '0px' && view.shadow === 'none',
+    '#guideRoot 铺满内容区（去圆角/阴影）', `${view.rW}×${view.rH}（scrim ${view.sW}×${view.sH}） r=${view.radius}`);
+  ok(view.pressed === 'true', '侧栏节目指南键标为当前页（aria-pressed=true）');
+
+  // 视图互斥：点设置齿轮 → 设置视图接管、节目指南收走；再开节目指南 → 反过来
+  const mutex = await page.evaluate(async () => {
+    document.getElementById('settingsBtn').click();
+    await new Promise((r) => setTimeout(r, 120));
+    const a = {
+      settingsView: document.body.classList.contains('settings-view'),
+      guideView: document.body.classList.contains('guide-view'),
+      scrimHidden: document.getElementById('epgGridScrim').hidden,
+      settingsOpen: !document.getElementById('settingsScrim').hidden,
+    };
+    openGuide({});
+    await new Promise((r) => setTimeout(r, 150));
+    const b = {
+      settingsView: document.body.classList.contains('settings-view'),
+      guideView: document.body.classList.contains('guide-view'),
+      settingsHidden: document.getElementById('settingsScrim').hidden,
+      scrimOpen: !document.getElementById('epgGridScrim').hidden,
+    };
+    return { a, b };
+  });
+  ok(mutex.a.settingsView && !mutex.a.guideView && mutex.a.scrimHidden && mutex.a.settingsOpen,
+    '打开设置视图时自动收起节目指南视图（互斥）');
+  ok(mutex.b.guideView && !mutex.b.settingsView && mutex.b.settingsHidden && mutex.b.scrimOpen,
+    '打开节目指南视图时自动收起设置视图（互斥）');
+
   // ---------- 2. 切到存在的分类：行全部属于该分类、计数换口径、滚动保留、选中跨分类保留 ----------
   const catRes = await page.evaluate(async (cat) => {
     const scroll = document.getElementById('egScroll');
@@ -372,18 +425,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // ---------- 7. 关闭（× / Esc）与菜单命令重开 ----------
   await page.click('#gClose');
   await sleep(100);
-  let closed = await page.evaluate(() => ({ scrim: document.getElementById('epgGridScrim').hidden }));
-  ok(closed.scrim === true, '× 关闭工作区（closeDrawer → scrim 隐藏）');
+  let closed = await page.evaluate(() => ({
+    scrim: document.getElementById('epgGridScrim').hidden,
+    guideView: document.body.classList.contains('guide-view'),
+    pressed: (document.querySelector('#rail [data-guide]') || {}).getAttribute ? document.querySelector('#rail [data-guide]').getAttribute('aria-pressed') : null,
+  }));
+  ok(closed.scrim === true && closed.guideView === false && closed.pressed === 'false',
+    '× 关闭工作区（closeDrawer → scrim 隐藏、摘 body.guide-view、侧栏键复位）');
   const reopened = await page.evaluate(async () => {
     const ran = cmds.run('epggrid');
     await new Promise((r) => setTimeout(r, 150));
-    return { ran, scrim: !document.getElementById('epgGridScrim').hidden, root: !document.getElementById('guideRoot').hidden };
+    return { ran, scrim: !document.getElementById('epgGridScrim').hidden, root: !document.getElementById('guideRoot').hidden,
+      guideView: document.body.classList.contains('guide-view') };
   });
-  ok(reopened.ran === true && reopened.scrim === true && reopened.root === true, '菜单命令 epggrid 重开工作区（egEntry 分发）');
+  ok(reopened.ran === true && reopened.scrim === true && reopened.root === true && reopened.guideView === true,
+    '菜单命令 epggrid 重开工作区（egEntry 分发 + body.guide-view 回来）');
   await page.keyboard.press('Escape');
   await sleep(100);
-  closed = await page.evaluate(() => ({ scrim: document.getElementById('epgGridScrim').hidden }));
-  ok(closed.scrim === true, 'Esc 关闭最上层抽屉');
+  closed = await page.evaluate(() => ({
+    scrim: document.getElementById('epgGridScrim').hidden,
+    guideView: document.body.classList.contains('guide-view'),
+  }));
+  ok(closed.scrim === true && closed.guideView === false, 'Esc 关闭最上层抽屉并摘视图类名');
 
   // ---------- 8. 窄屏：AI 栏按断点收窄 ----------
   const reopenAndResize = await page.evaluate(async () => {
@@ -396,10 +459,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const narrow = await page.evaluate(() => ({
     aiW: Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width),
     rootW: Math.round(document.getElementById('guideRoot').getBoundingClientRect().width),
+    scrimLeft: Math.round(document.getElementById('epgGridScrim').getBoundingClientRect().left),
+    railHidden: getComputedStyle(document.getElementById('rail')).display === 'none',
     overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
     headWrap: document.getElementById('guideRoot').querySelector('.guide-head').scrollWidth <= document.getElementById('guideRoot').querySelector('.guide-head').clientWidth + 2,
   }));
   ok(reopenAndResize && narrow.aiW === 296, '≤1080 断点：AI 栏收窄到 296px', narrow.aiW + 'px');
+  ok(narrow.railHidden === true && narrow.scrimLeft === 0, '≤1099 断点：频道栏让位、节目指南视图从左边 0 起（同 SET-VIEW 规则 4）', `left=${narrow.scrimLeft} railHidden=${narrow.railHidden}`);
   ok(narrow.rootW <= 1000 && narrow.headWrap === true, '窄屏工作区不超视口、头部不溢出', `root=${narrow.rootW}px`);
   const narrowHead = await page.evaluate(() => {
     const h = document.querySelector('#guideRoot .bt-head');
@@ -456,8 +522,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       catName: document.getElementById('egCatName').textContent,
       rows: document.querySelectorAll('#egGrid .eg-row').length,
       scrim: !document.getElementById('epgGridScrim').hidden,
+      guideView: document.body.classList.contains('guide-view'),
+      panelW: Math.round(panel.getBoundingClientRect().width),
+      scrimW: Math.round(document.getElementById('epgGridScrim').getBoundingClientRect().width),
+      panelH: Math.round(panel.getBoundingClientRect().height),
+      scrimH: Math.round(document.getElementById('epgGridScrim').getBoundingClientRect().height),
     };
     closeEpgGrid();
+    out.closedGuideView = document.body.classList.contains('guide-view');
     R.saveSettings({ guideAI: true });
     return out;
   });
@@ -465,6 +537,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     'guideAI=false：回退旧单抽屉面板（#guideRoot 隐藏）');
   ok(legacy.scrollParentIsPanel === true && legacy.rows > 0 && legacy.catName.length > 0,
     '#egScroll 搬回旧面板且照旧按侧栏分类渲染', `cat=${legacy.catName} rows=${legacy.rows}`);
+  ok(legacy.guideView === true && legacy.panelW === legacy.scrimW && legacy.panelH === legacy.scrimH && legacy.closedGuideView === false,
+    '旧单抽屉也走视图态（body.guide-view，旧面板同样铺满内容区，关闭后复位）',
+    `panel ${legacy.panelW}×${legacy.panelH} / scrim ${legacy.scrimW}×${legacy.scrimH}`);
 
   ok(errors.length === 0, 'pageerror 为 0', errors.length || '0');
   await browser.close();

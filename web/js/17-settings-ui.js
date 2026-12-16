@@ -216,6 +216,13 @@ function setSettingsOpen(open) {
  *   已生效  —— markSettingsApplied：行 .just-changed + .scope-live，favOnly 另在侧栏页脚回声
  */
 function syncSettingsViewState(open) {
+  // 视图互斥（GUIDE-VIEW，2026-12-16）：设置视图与节目指南视图共用内容区，开一个先收另一个。
+  // 直接走 closeDrawer（纯 DOM 复位 guide-view 淡出），不调 85 的 closeEpgGrid —— 避免 17↔85
+  // 文件级双向依赖（layers.test.js 守着 0 对）。
+  if (open) {
+    const eg = $('epgGridScrim');
+    if (eg && !eg.hidden) closeDrawer('epgGridScrim');
+  }
   document.body.classList.toggle('settings-view', !!open);
   const btn = $('settingsBtn');
   if (btn) btn.setAttribute('aria-pressed', String(!!open));
