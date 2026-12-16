@@ -177,6 +177,10 @@
 | GitHub Actions `tauri-check` | `49728769813`（a7d878c）→ cancelled：`windows-latest` failure（4 个 Windows 编译错误，R2）、`macos-14`/`bundle` 1s 内 cancelled；本轮修 R2 后待下一次 CI 复验 |
 | `cargo check`（macOS，R2 改动后） | 通过（3.2s） |
 | `cargo check --target x86_64-pc-windows-msvc --all-targets` | 未跑完：`rustup target add` 成功，但 windows 依赖 crates 下载经代理约 26 KB/s，数分钟无进展后放弃；rebase 后 CI matrix 已去 windows-latest，不再作为闸门 |
+| `bash tools/test/run.sh`（clean worktree @ `56f7a83`） | **128 passed / 0 failed**（`e7d56e8` 新增 4 条 B 版 vendor 指纹用例）；主工作区跑会有 2 条失败，原因仅在工作区未提交的 `web/vendor/b-theme.css` 原型改动与指纹清单不一致 |
+| `node docs/verify-kaitai-live.mjs`（clean worktree @ `56f7a83`） | **PASS 26 · FAIL 0 · SKIP 1**（worktree 无 `node_modules` → D3 SKIP；主工作区装了 `playwright-core` 时 D3 为 PASS → PASS 27） |
+| GitHub Actions `smoke-web`（rebased 后） | `49734670346`（56f7a83）→ **success**；此前 `763a43e` / `e7d56e8` 亦 success |
+| GitHub Actions `tauri-check`（rebased 后） | `49734670376`（56f7a83）→ **cancelled**：`cargo check + test (macos-14)` 与 `bundle` 两个 job 在创建后 1 秒内被 cancelled、0 个 step 执行；`49734089728`（04558ec）同样形态。属账号/平台侧 macOS runner 问题（配额或调度），非代码失败——本轮本机 `cargo check`（macOS）通过 |
 | `face-style --face drawers`（干净 HEAD worktree `a7d878c`） | **OK**：10 个视形（light/dark × settings/notify/ai/epggrid/watch）0 差异 |
 
 ### 附：工作区临时状态说明
