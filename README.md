@@ -157,6 +157,7 @@ node tools/audit/visual-metrics.js --deep    # 六项视觉指标 → docs/audit
 
 - 频道可播性依赖上游，失效属 IPTV 固有属性；「更新播放源」可重新拉取清单
 - Windows 版：原 C# WebView2 壳已于 2026-12-16 移除，Windows 包自 v1.9.7 后停发，待 Tauri 2 壳迁移落地后恢复
+- 应用内更新只校验版本号（只升不降）+ 安装包 `.sha256`（清单缺失即拒装），不做代码签名完整性校验；如发布包启用 Developer ID 签名与公证，由 macOS 系统层提供另一道信任
 - 合规：清单为公开网络收集，仅供个人自用，不得商用或对外分发
 
 ## License

@@ -9,7 +9,7 @@
 | 能力 | 落点 | 说明 |
 |---|---|---|
 | 多窗口 | `main.rs:118` `WebviewWindowBuilder` | 主窗口 + 画中画（本轮新增 `pip`） |
-| 原生菜单 | `menu.rs` 手搓 AppKit | 为对齐 Swift 版行为，**没有**用 Tauri 的 `Menu` |
+| 原生菜单 | `menu.rs`（`tauri::menu` API） | 顶层 6 组与 Swift 版 `buildMenu()` 逐项对齐；uistate 变化整棵重建，启动后清理 AppKit 注入的系统项 |
 | 事件（Rust→Web） | `main.rs:154` `emit("mpv", …)` | 视频状态推送 |
 | 全局单实例 | `tauri-plugin-single-instance` | 二次启动唤醒已有窗口 |
 | 系统对话框 / 打开链接 / 通知 | `dialog` / `opener` / `notification` | 三项都已接入 |

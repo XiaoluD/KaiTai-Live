@@ -7,12 +7,12 @@
 ```
 kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 ├─ static_server.rs   本地静态服务 127.0.0.1:39107（被占退回随机端口）
-│    ├─ web/          站点根（38 个经典 script，非 module；顺序见 web/index.html）
+│    ├─ web/          站点根（42 个经典 script，非 module；顺序见 web/index.html）
 │    └─ playlists/    overlay 用户数据（user-prefs / 自定义源 / 录制任务）
 ├─ WebviewWindow("main")   URL = http://127.0.0.1:<port>/index.html
 │    ├─ WebView       网页层（透明，盖在画面上方）；postMessage 由 00-tauri-bridge.js 垫片映射到 invoke('bridge')
 │    └─ mpv 视图     mpv/view.rs（layer 垫在 WebView 下方，位置由网页上报 #screen 矩形）
-├─ menu.rs           原生菜单（手搓 AppKit，未用 Tauri 内置 Menu）
+├─ menu.rs           原生菜单（tauri::menu 构建，uistate 变化时整棵重建；AppKit 注入项由 strip_menu_junk 清理）
 ├─ hotkeys.rs        进程内键盘兜底（macOS；CMD_KEYS 表是 ⌘ 快捷键唯一清单）
 └─ dock.rs / web_stretch.rs / win_zoom.rs   Dock 图标、live resize 补偿、双击顶栏缩放动画
 ```
@@ -24,8 +24,8 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 
 1. **启动顺序固定**（`src-tauri/src/main.rs` 头注释）：① 起静态服务 → ② `adopt_legacy_playlists` 接管旧目录数据（必须在静态服务起来**之前**，否则首屏已按空数据渲染）→ ③ 建窗口（URL 指向实际端口）→ ④ 把 mpv 视图插到 webview **下面** → ⑤ 装菜单、恢复录制任务。
 2. **固定端口 39107 是 origin 稳定的前提**（`static_server.rs` 的 `PREFERRED_PORT`）：端口一变 origin 就变，localStorage 里的设置整片回默认。被占用时退回随机端口——功能照常，但设置重新开始记。只用本地 HTTP 服务而不走 Tauri 资源协议，还因为 `/ysp` `/seg` `/epgrelay` 中继需要能改 `Access-Control-Allow-Origin` 的端点。只绑 loopback，路径经 `paths::safe_join` 不许跳出根目录。
-3. **透明网页层叠在画面上**：窗口 `.transparent(true)`，macOS 加 `.title_bar_style(Overlay).hidden_title(true)`（内容伸进标题栏，红绿灯悬浮在网页顶栏上）；网页 `html.native` 透明，mpv 软件渲染帧经 `MpvView::set_pixels`（CFData→CGImage）贴到网页层下方。GPU 渲染路径（scale/deband/sharpen）**尚未迁移**，画质档位按钮暂不生效（见 `mpv/mod.rs` 头注释）。
-4. **桥只有一条契约**：网页 `postMessage({action,…})` → 垫片 `web/js/00-tauri-bridge.js` 转 `invoke('bridge', {msg})` → `bridge.rs::bridge()` 返回 JSON 或字符串错误。反向通道走 `emit("mpv", [kind, text])` → 网页 `window.__mpv(kind, text)`。38 个前端脚本一行不用改。
+3. **透明网页层叠在画面上**：窗口 `.transparent(true)`，macOS 加 `.title_bar_style(Overlay).hidden_title(true)`（内容伸进标题栏，红绿灯悬浮在网页顶栏上）；网页 `html.native` 透明，视频帧经 `MpvView::set_pixels`（CFData→CGImage）贴到网页层下方。渲染优先走 GPU：`mpv/gl.rs` 在渲染线程建离屏 OpenGL 3.2 core 上下文 + FBO，scale/deband/sharpen 为着色器、末尾 `glReadPixels` 读回；建不起来自动回退软件渲染（`MPV_RENDER_API_TYPE_SW`，画质档位改走 `sws-scaler` + `lavfi=[deband,…,unsharp]` 等效滤镜，代价见 `mpv/ffi.rs` §10）。注：`mpv/mod.rs` 头注释仍写「GPU 先不迁」，已过时（2026-12-14 已落地 `gl.rs`）。
+4. **桥只有一条契约**：网页 `postMessage({action,…})` → 垫片 `web/js/00-tauri-bridge.js` 转 `invoke('bridge', {msg})` → `bridge.rs::bridge()` 返回 JSON 或字符串错误。反向通道走 `emit("mpv", [kind, text])` → 网页 `window.__mpv(kind, text)`。42 个前端脚本一行不用改。
 5. **启动注入常量**（`initialization_script`，等价 Swift 版 `WKUserScript`）：`window.__appVersion` / `__yspRelay = true` / `__recSupport = mpv::available()` / `__aiSupport = true` / `__kaitaiShell = 'tauri2'`。前端 `capOn` 据此决定录制、AI、中继是否启用。
 6. **窗口几何**：默认 1440×900、最小 900×600（只影响首次启动）；`setFrameAutosaveName("KaiTaiMainWindow")` 记忆用户调整后的 frame。`tauri-plugin-single-instance` 保证二次启动只唤醒已有窗口。画中画、一起看会议窗是额外的 webview 窗口（`pip` / `watch-win` 桥）。
 7. **顶栏拖动**改走 `data-tauri-drag-region`：wry 只在命中元素本身时触发拖动，垫片给 `.topbar` / 滚动条条带补属性；`headerrects` 桥仍保留，但只作诊断记录，不再承担 Swift 版 `DragStripView.hitTest` 的穿透判断。

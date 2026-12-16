@@ -2,25 +2,35 @@
 
 > 任何 AI（或新会话的你）在这个仓库动手前，先按下面的顺序读文档、跑验证。
 > 本文件是"岗前培训包"的索引；细节都在 docs/ 里，不要凭通用经验改这个仓库。
+>
+> **2026-12-16 校订（v2.0.0）**：外壳已是 Tauri 2（`src-tauri/`，Rust），旧 Swift 壳 `mac-app/` 自 v2.0.0 起不再随 Release 分发，仅作迁移对照；`windows-app/`（C# WinForms 壳）已于 2026-12-16 整目录移除。
 
 ## 改动前必读（按改动类型路由）
 
 | 你要改的东西 | 必读 | 关键禁令 |
 |---|---|---|
-| web/（网页 UI/逻辑） | docs/ui-contract.md | 新抽屉必须 settings-scrim 同构 + 关闭走 closeDrawer + hideAllDrawers 登记；禁止第二套选中态；禁止硬编码色 |
-| mac-app/（Swift 原生） | docs/architecture.md | 快捷键三步法缺一静默失效；桥 action 新登记写 docs/bridge-actions.json（run.sh 三方比对） |
-| 一起看 / 桥消息 | docs/architecture.md §2 | mpv 视图在网页之上——弹层必须收 overlay |
-| 构建与发版 | docs/validation-map.md | 禁止 build.sh 管道 grep 吞退出码；版本号取 git describe 不打 tag 就不对 |
+| `web/`（网页 UI/逻辑） | `docs/ui-contract.md` | 新抽屉必须 settings-scrim 同构 + 关闭走 closeDrawer + hideAllDrawers 登记；禁止第二套选中态；禁止硬编码色 |
+| `src-tauri/`（Rust / Tauri 2 外壳） | `docs/architecture.md` | 快捷键三步法缺一静默失效（`menu.rs` + `cmds.on` + `hotkeys.rs` 的 `CMD_KEYS`）；新桥 action 必登记 `docs/bridge-actions.json` + `bridge.rs`（`tools/test/run.sh` 三方比对）；动 `mpv/` / 渲染必真机看画面 |
+| 一起看 / 桥消息 | `docs/architecture.md` §二 | mpv 视图垫在网页层**下方**，抽屉/弹层天然压住画面（旧 `mpvCall('overlay')` 已整体退役，别再加回来）；`watch-win` 走 bridge 内层 op |
+| 构建与发版 | `docs/validation-map.md`、`docs/architecture.md` §四 | 禁止任何构建命令 `| grep` 吞退出码；版本号三处一致（tag = `tauri.conf.json` = `Cargo.toml`），macOS 发版唯一入口 `scripts/package-macos.sh <ver>` |
+| `mac-app/`（Swift 旧壳，仅历史对照） | `docs/tauri2-migration.md` | 不再分发、不再当现状基准；改动是否要同步到 `src-tauri/` 先问人 |
 
 ## 改动后必跑
 
 ```bash
-for f in web/js/*.js; do node --check "$f" || break; done   # JS 语法（1 秒；app.js 早已拆成 32 个脚本）
-bash tools/smoke/run-all.sh      # 冒烟（health + buttons + perf）
-node tools/smoke/watch-pair.js   # 动了 watch/桥消息时追加
+for f in web/js/*.js; do node --check "$f" || break; done   # JS 语法（1 秒；42 个经典脚本）
+bash tools/test/run.sh                 # 单测 + 耦合闸门 + 菜单接线 + 桥/state/存储契约（约 1 秒；node ≥ 22，零 npm 依赖）
+bash tools/smoke/run-web.sh            # 页面契约冒烟 29 项（需 playwright-core；约 4 分钟；CI 用 SMOKE_VISUAL=0）
+bash tools/smoke/tauri-shell.sh        # 动了 src-tauri：debug 构建 + 包 .app 上屏 + 探针（--hotkey-test / --fs-probe / --rec-probe / --play-probe）
+bash tools/smoke/run-all.sh            # 发版前：连真 App（127.0.0.1:39107）跑原生能力用例
+node docs/verify-kaitai-live.mjs       # 静态契约 + L0 单测自检（约 2 秒）
+node tools/smoke/watch-pair.js         # 动了 watch / 桥消息时追加
 ```
 
-构建后核对产物 mtime（防管道吞退出码误装旧包）。
+依赖与工具链：
+- `playwright-core`：`npm i --no-save playwright-core`（`tools/smoke/run-web.sh` 需要；浏览器用本机 Chrome）
+- Rust：本机工具链在 `~/.cargo/bin`，默认 PATH 里没有时先 `export PATH="$HOME/.cargo/bin:$PATH"`；改动 Rust 先 `cargo check --manifest-path src-tauri/Cargo.toml`
+- 构建后核对产物 mtime / 退出码（防管道吞退出码误装旧包）
 
 ## 交付纪律
 
@@ -35,8 +45,13 @@ node tools/smoke/watch-pair.js   # 动了 watch/桥消息时追加
 
 ## 仓库速览
 
-- `web/`：全部 UI（经典 script 非 module，顶层 const/function 跨文件共享全局词法作用域，加载顺序见 index.html）
-- `mac-app/`：Swift 壳（WKWebView + libmpv + JSBridge + 菜单/快捷键），build.sh 产出 .app
-- `tools/smoke/`：验证脚本（pw-launch.js 说明为何用系统 Chrome）
+- `web/`：全部 UI（经典 script 非 module，顶层 const/function 跨文件共享全局词法作用域；42 个脚本，加载顺序见 `web/index.html`）
+- `src-tauri/`：Tauri 2 外壳（Rust）：`static_server.rs`（127.0.0.1:39107）、透明网页层 + 下垫 mpv 视图（`mpv/`，`gl.rs` GPU 优先 + SW 回退）、`bridge.rs`、`menu.rs` / `hotkeys.rs`、`recording.rs` / `remux.rs`、`updater.rs`、`paths.rs`
+- `web-next/`：Vue 组件与主题源（顶栏 / 侧栏 / 舞台 / 抽屉 / theme.css），构建产物落 `web/vendor/b-*.js` 与 `b-theme.css`
+- `mac-app/`：Swift 旧壳（WKWebView + libmpv），v2.0.0 起仅作迁移对照；`mac-app/entitlements.plist` 与 `setup-mac-local.py` 仍被 `scripts/package-macos.sh` 引用，勿整删
+- `docs/bridge-actions.json`：桥 action 清单唯一真值（`bridge.rs` 与 `web/js` 调用点三方比对，改桥必改这里）
+- `scripts/`：`package-macos.sh`（macOS 发版唯一路径，CI `release.yml` 与 `release.sh` 都调它）
+- `deploy/`：ECS 静态 / 中转部署脚本与 nginx 配置；`server/livekit-token/`：一起看 token 签发 Worker
+- `tools/test/`：`node --test` 单测 + 静态闸门（耦合 / 菜单接线 / lint / 桥·state·存储契约）；`tools/smoke/`：页面冒烟与真机探针（`pw-launch.js` 说明为何用系统 Chrome）
 - `tools/release/build-notes.mjs`：发版笔记 → CHANGELOG + Release 正文
 - ECS 服务端（一起看）：LiveKit 7880/7892 + watch-svc 7882，ssh alias `aliyun101-root`

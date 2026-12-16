@@ -190,7 +190,9 @@ check('C5', '默认设置关键值（README/手册口径）', () => {
 });
 check('C6', '服务端点不硬编码（配置层 + 一起看/启动脚本无裸 URL）', () => {
   const cfg = read('web/js/00-config.js');
-  must(cfg.includes("const ENDPOINT_STORE = 'kaitai-endpoints'"), '缺 ENDPOINT_STORE');
+  const st = read('web/js/00-store.js');
+  must(st.includes("endpointStore: 'kaitai-endpoints'"), '缺 STORE_KEYS.endpointStore');
+  must(cfg.includes('STORE_KEYS.endpointStore'), '00-config 未走 STORE_KEYS.endpointStore');
   const files = ['web/js/00-config.js', 'web/js/80-watch.js', 'web/js/84-watch-boot.js'];
   const hits = [];
   for (const f of files) {
