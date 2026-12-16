@@ -413,7 +413,7 @@ function renderRecList(taskList) {
   box.hidden = !tasks.length;
   if (!tasks.length) {
     if (q) empty.textContent = '没有匹配「' + q + '」的录制记录';
-    else empty.innerHTML = '还没有录制任务。<br>在节目单里点「录」即可创建，点下方立即录制，或添加定时规则（也会显示在这里）。';
+    else empty.innerHTML = '还没有录制任务。<br>点上方「＋ 新建录制」立即录，或在节目指南里点「录」。';
     return;
   }
   const order = { recording: 0, remuxing: 1, scheduled: 2, queued: 3, done: 4, failed: 5 };
@@ -518,6 +518,12 @@ function openRecDrawer() {
 }
 function closeRecDrawer() {
   closeNotifyDrawer();
+}
+/* SET-VIEW（2026-12-16）：默认录制时长（settings.recDur，0/30/60/120 分钟）。
+   「立即录制」滑杆初值与定时录制时长默认值都读它；非法值落回 0（不限）。 */
+function recDurDefault() {
+  const v = Number(settings.recDur);
+  return [0, 30, 60, 120].indexOf(v) >= 0 ? v : 0;
 }
 function setupRecording() {
   if (!recSupport()) return;
@@ -650,8 +656,24 @@ function setupRecording() {
   const range = $('recDurRange'), durL = $('recDurLabel');
   const stepMin = () => { const v = REC_DUR_STEPS[+range.value]; return v === undefined ? 60 : v; };
   const syncDur = () => { durL.textContent = durLabel(stepMin()); };
+  // 滑杆初值取「设置 → 录制 → 默认录制时长」（settings.recDur，SET-VIEW）；无该键时 0 = 不限
+  range.value = String(Math.max(0, REC_DUR_STEPS.indexOf(recDurDefault())));
   range.addEventListener('input', syncDur);
   syncDur();
+  if ($('ruleDur')) $('ruleDur').value = String(recDurDefault() || 30);
+  /* 设置页改了「默认录制时长」→ 这里的滑杆 / 文案 / 定时录制默认时长跟着走（只绑一次） */
+  if (!window.__recDurSync) {
+    window.__recDurSync = true;
+    bus.on(EV.settingsChanged, (patch) => {
+      if (!patch || patch.recDur == null) return;
+      const r = $('recDurRange'), l = $('recDurLabel'), rd = $('ruleDur');
+      if (r) {
+        r.value = String(Math.max(0, REC_DUR_STEPS.indexOf(recDurDefault())));
+        if (l) l.textContent = durLabel(REC_DUR_STEPS[+r.value] === undefined ? 60 : REC_DUR_STEPS[+r.value]);
+      }
+      if (rd) rd.value = String(recDurDefault() || 30);
+    });
+  }
   $('recDurGo').addEventListener('click', () => recCurrentChannel(stepMin()));
 
   // 徽标 20s 轮询 + 「每天」规则 60s tick（录制是原生侧的事，网页只管派发和展示）

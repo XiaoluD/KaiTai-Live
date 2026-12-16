@@ -40,10 +40,12 @@
 <template>
   <div class="settings settings-tabbed" role="dialog" aria-label="设置">
     <div class="settings-head">
-      <span class="settings-title">设置</span>
-      <button class="iconbtn" id="settingsClose" aria-label="关闭">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      <button type="button" class="btn settings-back" id="settingsClose" aria-label="返回播放">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        返回播放
       </button>
+      <span class="settings-title">设置</span>
+      <span class="settings-view-hint">点齿轮或按 ⌘, 进来，Esc 回播放 · 改动即时生效并保存</span>
     </div>
 
     <div class="set-shell">
@@ -52,7 +54,6 @@
         <button type="button" class="on" data-stab="general" role="tab" aria-selected="true">通用</button>
         <button type="button" data-stab="appearance" role="tab" aria-selected="false">外观</button>
         <button type="button" data-stab="play" role="tab" aria-selected="false">播放</button>
-        <button type="button" data-stab="book" role="tab" aria-selected="false">预约</button>
         <button type="button" data-stab="rec" role="tab" aria-selected="false">录制</button>
         <button type="button" data-stab="conn" role="tab" aria-selected="false">连接</button>
         <button type="button" data-stab="about" role="tab" aria-selected="false">关于</button>
@@ -65,19 +66,19 @@
           <div class="settings-section">
             <div class="section-label">通用</div>
             <div class="row">
-              <div class="row-label">启动时自动打开上次观看的节目<em>记得「上一次播的是哪个台」，下次打开直接续播</em></div>
+              <div class="row-label">启动时自动打开上次观看的节目<em>记得「上一次播的是哪个台」，下次打开直接续播</em><span class="scope-tag">影响：主界面播放区</span></div>
               <button class="switch" id="setResume" role="switch" aria-checked="true"><span></span></button>
             </div>
             <div class="row">
-              <div class="row-label">只看收藏<em>开启后所有分类都只显示已收藏的台</em></div>
+              <div class="row-label">只看收藏<em>开启后所有分类都只显示已收藏的台</em><span class="scope-tag">影响：左侧频道栏</span></div>
               <button class="switch" id="setFavOnly" role="switch" aria-checked="false"><span></span></button>
             </div>
             <div class="row">
-              <div class="row-label">频道按名称排序<em>默认保持清单原始顺序；开启后列表按频道名排序方便查找</em></div>
+              <div class="row-label">频道按名称排序<em>默认保持清单原始顺序；开启后列表按频道名排序方便查找</em><span class="scope-tag">影响：左侧频道栏</span></div>
               <button class="switch" id="setNameSort" role="switch" aria-checked="false"><span></span></button>
             </div>
             <div class="row">
-              <div class="row-label">启用键盘快捷键<em>输入框聚焦时不生效，不影响打字和搜索</em></div>
+              <div class="row-label">启用键盘快捷键<em>输入框聚焦时不生效，不影响打字和搜索</em><span class="scope-tag">影响：整个应用</span></div>
               <button class="switch" id="setHotkeys" role="switch" aria-checked="true"><span></span></button>
             </div>
             <div class="row">
@@ -100,6 +101,7 @@
                 <span><span class="kbd">⇧⌘W</span>一起看</span>
                 <span><span class="kbd">⇧⌘G</span>节目指南</span>
                 <span><span class="kbd">⌘=</span><span class="kbd">⌘-</span>音量 ±5</span>
+                <span class="scope-tag">影响：整个应用</span>
               </div>
             </div>
           </div>
@@ -120,7 +122,7 @@
                  高度多出 10px、非滚不可；而这一页本来就是一串开关清单，插两行反而打断节奏。
                  路径走 ellipsis（title 里是全路径），按钮用 .btn 的紧凑档 28px。 -->
             <div class="row">
-              <div class="row-label">配置文件<em>设置与收藏都存在这里，更新应用不会覆盖</em></div>
+              <div class="row-label">配置文件<em>设置与收藏都存在这里，更新应用不会覆盖</em><span class="scope-tag">影响：应用配置</span></div>
               <div class="cfg-actions">
                 <span class="cfg-path" id="cfgPath">—</span>
                 <button class="btn" id="cfgExport" type="button">导出…</button>
@@ -140,7 +142,7 @@
                    皮肤 = 默认/石墨/宣纸（决定色相与冷暖），明暗 = 浅色/深色/跟随系统。
                    合成一档六个值的话，「跟随系统」就会问「系统切深色时用哪个皮肤」，
                    这个问题无解。落地见 theme.css 的 html[data-skin=...] 两段。 -->
-              <div class="row-label">配色<em>默认＝中性灰；石墨＝冷灰、层次更硬；宣纸＝米黄纸感、赭红点缀</em></div>
+              <div class="row-label">配色<em>默认＝中性灰；石墨＝冷灰、层次更硬；宣纸＝米黄纸感、赭红点缀</em><span class="scope-tag">影响：整个应用</span></div>
               <div class="seg" id="setSkin">
                 <button data-v="default">默认</button>
                 <button data-v="graphite">石墨</button>
@@ -148,7 +150,7 @@
               </div>
             </div>
             <div class="row">
-              <div class="row-label">明暗<em>浅色为默认，可选跟随系统</em></div>
+              <div class="row-label">明暗<em>浅色为默认，可选跟随系统</em><span class="scope-tag">影响：整个应用</span></div>
               <div class="seg" id="setTheme">
                 <button data-v="light">浅色</button>
                 <button data-v="dark">深色</button>
@@ -156,7 +158,7 @@
               </div>
             </div>
             <div class="row">
-              <div class="row-label">频道列表密度<em>紧凑时行高更小，一屏能多看几行</em></div>
+              <div class="row-label">频道列表密度<em>紧凑时行高更小，一屏能多看几行</em><span class="scope-tag">影响：左侧频道栏</span></div>
               <div class="seg" id="setDensity">
                 <button data-v="normal">标准</button>
                 <button data-v="compact">紧凑</button>
@@ -176,7 +178,7 @@
                  ⚠️ img 不写 src：静态 src 会被 Vite 当模块解析（同 Sidebar.vue 以前 brandIcon 的坑），
                  由 17-settings-ui.js 的 syncAppIconThumbs() 运行期按 data-icon 填 ./icons/dock/<stem>.png。 -->
             <div class="row">
-              <div class="row-label">应用图标 · 浅色<em>浅色界面下 Dock 显示的图标（默认「满屏大鱼」：20 浅水气泡 + 左上柔光）</em></div>
+              <div class="row-label">应用图标 · 浅色<em>浅色界面下 Dock 显示的图标（默认「满屏大鱼」：20 浅水气泡 + 左上柔光）</em><small class="scope-tag">影响：Dock 图标</small></div>
               <div class="seg icon-seg" id="setAppIconLight">
                 <button type="button" data-v="g0" title="浅色 · 经典：18 水波 + 三竖条"><img data-icon="g0-light" alt=""></button>
                 <button type="button" data-v="g1" title="浅色 · 满屏大鱼：20 浅水气泡 + 左上柔光（默认）"><img data-icon="g1-light" alt=""></button>
@@ -185,7 +187,7 @@
               </div>
             </div>
             <div class="row">
-              <div class="row-label">应用图标 · 深色<em>深色界面下 Dock 显示的图标（默认「满屏大鱼」：03 松石墨绿 + 左上柔光）</em></div>
+              <div class="row-label">应用图标 · 深色<em>深色界面下 Dock 显示的图标（默认「满屏大鱼」：03 松石墨绿 + 左上柔光）</em><small class="scope-tag">影响：Dock 图标</small></div>
               <div class="seg icon-seg" id="setAppIconDark">
                 <button type="button" data-v="g0" title="深色 · 经典：A11"><img data-icon="g0-dark" alt=""></button>
                 <button type="button" data-v="g1" title="深色 · 满屏大鱼：03 松石墨绿 + 左上柔光（默认）"><img data-icon="g1-dark" alt=""></button>
@@ -201,11 +203,11 @@
           <div class="settings-section" id="setPlaySection">
             <div class="section-label">播放（内嵌内核）</div>
             <div class="row">
-              <div class="row-label">硬件解码<em>VideoToolbox，关掉可规避个别源的解码崩溃</em></div>
+              <div class="row-label">硬件解码<em>VideoToolbox，关掉可规避个别源的解码崩溃</em><span class="scope-tag">影响：播放画面</span></div>
               <button class="switch" id="setHwdec" role="switch" aria-checked="true"><span></span></button>
             </div>
             <div class="row">
-              <div class="row-label">画质增强<em>标准＝高质量缩放＋去色带；锐化＝再加边缘锐化，更利落但低码率下可能放大块效应</em></div>
+              <div class="row-label">画质增强<em>标准＝高质量缩放＋去色带；锐化＝再加边缘锐化，更利落但低码率下可能放大块效应</em><span class="scope-tag">影响：播放画面</span></div>
               <div class="seg" id="setHq">
                 <button data-v="off">关</button>
                 <button data-v="std">标准</button>
@@ -220,7 +222,7 @@
                  频道数 + 启用开关」，自定义源多一个删除键（两次点击确认，见源码注释） -->
             <div class="src-list" id="srcList"></div>
             <div class="row src-add-row">
-              <div class="row-label">自定义源<em>粘贴 m3u 链接即可，分类按清单里的 group-title 走，排序靠前</em></div>
+              <div class="row-label">自定义源<em>粘贴 m3u 链接即可，分类按清单里的 group-title 走，排序靠前</em><span class="scope-tag">影响：左侧频道栏 · 播放源</span></div>
               <button class="btn" id="srcAddToggle">＋ 添加自定义源</button>
             </div>
             <div class="src-form" id="srcForm" hidden>
@@ -235,124 +237,61 @@
               </div>
             </div>
             <div class="row">
-              <div class="row-label">更新播放源<em>重新拉取频道清单并实测，剔除播不了的频道。侧栏「频道」行头那颗键是同一个动作，状态共用一份</em></div>
+              <div class="row-label">更新播放源<em>重新拉取频道清单并实测，剔除播不了的频道。侧栏「频道」行头那颗键是同一个动作，状态共用一份</em><span class="scope-tag">影响：左侧频道栏 · 播放源</span></div>
               <button class="btn" id="setUpdateSources">立即更新</button>
             </div>
           </div>
         </div>
 
-        <!-- ══ 预约 ═══════════════════════════════════════════════════════ -->
-        <!-- 2026-12-13 十五改：这一页是新补回来的（用户：「设置里面预约的配置清单怎么没了？」）。
-             十改把整个预约面板并进侧栏「提醒」时，连「怎么添加一条预约」也一起搬走了 ——
-             录制那边还留着三行配置，预约这边连入口都没有，看着就是「功能丢了」。
-             现在按配置/状态分开：**配置**（添加表单 + 时间线）留在设置页，
-             **状态**（待播清单）留在提醒浮层。两边共用同一批 id，见下方注释。 -->
-        <div class="spane" data-spane="book" hidden>
-          <div class="settings-section">
-            <div class="section-label">预约设置</div>
-            <div class="row">
-              <div class="row-label">预约清单<em>在侧栏顶部的「提醒」里（到点自动切台；已播放/已跳过/已错过的条目 4 小时后自动清理）</em></div>
-              <button class="btn" id="bookOpenList">打开提醒</button>
-            </div>
-          </div>
-          <div class="settings-section">
-            <div class="section-label">添加预约</div>
-            <!-- ⚠️ #bookChannel / #bookDays / #bookTime / #bookAddBtn / #bookEpg 一个都不能改名：
-                 62-book.js 的 setupBooking() 按 id 取值绑定，改名 = 静默死键。
-                 外面包 .set-form 只为补 16px 内衬（这套控件原来长在抽屉里，靠
-                 #notifyScrim 那层 margin 兜着，挪进设置面板就贴边了）。 -->
-            <div class="set-form">
-              <div class="rec-rule-add">
-                <select id="bookChannel" class="src-input" title="选频道"></select>
-                <select id="bookDays" class="src-input" title="重复方式">
-                  <option value="once" selected>仅一次</option>
-                  <option value="all">每天</option>
-                  <option value="weekday">仅工作日</option>
-                  <option value="weekend">仅周末</option>
-                </select>
-                <input id="bookTime" aria-label="预约播放时间" type="time" class="src-input" value="20:00">
-                <button class="btn" id="bookAddBtn">添加</button>
-              </div>
-              <div class="rule-epg" id="bookEpg" hidden></div>
-              <div class="ai-test-status">点节目行自动填开播时间（含节目名与时长）。同时段可并存多条预约，到点播「最新添加」的那条，其余标记已跳过，可一键切过去。</div>
-            </div>
-          </div>
-          <div class="settings-section">
-            <div class="section-label">预约时间线</div>
-            <div class="set-form">
-              <!-- 甘特留在这一页而不是提醒浮层：块最小 56–144px、按 12 小时轴画，
-                   400px 宽会叠成一团。浮层那边用紧凑清单（#bookList）代替。 -->
-              <div class="book-gantt" id="bookGantt" hidden></div>
-            </div>
-          </div>
-        </div>
-
         <!-- ══ 录制 ═══════════════════════════════════════════════════════ -->
-        <!-- 2026-12-12 十改：这一块整块从录制抽屉搬来（用户：「在设置界面去掉预约列表和
-             录制任务，都迁移到边栏」）。搬的是**配置**三行，任务列表留在提醒面板。
-             2026-12-13 十五改：把「立即录制」「定时录制」两组表单也搬回来 —— 提醒浮层
-             只留清单，操作入口必须有地方落，否则「立即录制」这个功能等于消失。
-             ⚠️ #recFormat / #recDirLabel / #recPickDirBtn / #recDirResetBtn / #recCompress /
-             #recDurRange / #recDurGo / #recDurLabel / #ruleChannel / #ruleDays / #ruleTime /
-             #ruleDur / #ruleAddBtn / #ruleEpg 一个都不能改：60-rec.js 的 setupRecording()
-             按 id 取值绑定，改名就是那颗键静默失效（被自己的 try/catch 吞掉，控制台干净）。 -->
+        <!-- 2026-12-16 SET-VIEW（原型 ④ 预约/录制归位）：这一页只留「以后都这样」的配置。
+             立即录制 / 定时录制两组表单移进侧栏铃铛「我的任务」面板（NotifyDrawer.vue 的
+             #recNewBox），「预约」整页删除（新建在 #bookNewBox，清单在 #bookList）。
+             ⚠️ 本页保留的 id 一个都不能改名：60-rec.js 的 setupRecording() 按 id 绑定；
+             #recOpenTasks 由 17-settings-ui.js 绑定（关设置 → openNotifyDrawer('rec')），
+             不放在 62/60 里以免形成静态依赖环。 -->
         <div class="spane" data-spane="rec" hidden>
           <div class="settings-section">
             <div class="section-label">录制设置</div>
             <div class="row">
-              <div class="row-label">保存格式<em>mp4 无损转封装；ts 原样流拷贝，零 CPU</em></div>
+              <div class="row-label">保存格式<em>mp4 无损转封装；ts 原样流拷贝，零 CPU</em><span class="scope-tag">影响：录制文件</span></div>
               <div class="seg" id="recFormat">
                 <button data-v="mp4">mp4</button>
                 <button data-v="ts">ts</button>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">保存位置<em id="recDirLabel">~/Downloads/Movies/摸鱼录制/按频道分目录</em></div>
+              <div class="row-label">保存位置<em id="recDirLabel">~/Downloads/Movies/摸鱼录制/按频道分目录</em><span class="scope-tag">影响：录制文件</span></div>
               <div class="ai-test-row">
                 <button class="btn" id="recPickDirBtn">更改…</button>
                 <button class="btn" id="recDirResetBtn" hidden>恢复默认</button>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">录制后压缩<em>HEVC 1080p 硬件转码，体积约减半；需等转码完成，画质略有折损</em></div>
+              <div class="row-label">录制后压缩<em>HEVC 1080p 硬件转码，体积约减半；需等转码完成，画质略有折损</em><span class="scope-tag">影响：录制文件</span></div>
               <button class="switch" id="recCompress" role="switch" aria-checked="false"><span></span></button>
             </div>
-            <!-- 「清单在提醒里」这行原来是独立的一节（section-label + row ≈ 74px），
-                 把录制页顶到 639 > 622，非滚不可；改成节内一行说明只占 24px。
-                 这句话不能删：用户正是在这一页问「预约清单怎么没了」的，得先告诉他东西在哪。 -->
-            <div class="set-note">任务清单在侧栏顶部的「提醒」里（有任务时图标带红标）。这里只管「什么时候录、录成什么、存哪儿」。</div>
-          </div>
-          <div class="settings-section">
-            <div class="section-label">立即录制</div>
-            <div class="set-form">
-              <div class="rec-quick">
-                <input type="range" id="recDurRange" aria-label="录制时长档位" min="0" max="11" step="1" value="0">
-                <div class="rec-dur-row">
-                  <span class="rec-dur-label" id="recDurLabel">当前台 · 不限时长（点「停止」结束）</span>
-                  <button class="btn ok" id="recDurGo">开始录制</button>
-                </div>
-                <div class="rec-dur-scale"><span>不限</span><span>30分</span><span>1时</span><span>2时</span><span>4时</span><span>8时</span><span>12时</span></div>
+            <div class="row">
+              <div class="row-label">默认录制时长<em>立即录制、新建定时录制时的初始档位</em><span class="scope-tag">影响：新建录制</span></div>
+              <div class="seg" id="setRecDur">
+                <button type="button" data-v="0">不限</button>
+                <button type="button" data-v="30">30 分</button>
+                <button type="button" data-v="60">1 时</button>
+                <button type="button" data-v="120">2 时</button>
               </div>
             </div>
-          </div>
-          <div class="settings-section">
-            <div class="section-label">定时录制（按节目单）</div>
-            <div class="set-form">
-              <div class="rec-rule-add">
-                <select id="ruleChannel" class="src-input" title="选频道"></select>
-                <select id="ruleDays" class="src-input" title="重复方式">
-                  <option value="once" selected>仅一次</option>
-                  <option value="all">每天</option>
-                  <option value="weekday">仅工作日</option>
-                  <option value="weekend">仅周末</option>
-                </select>
-                <input id="ruleTime" aria-label="定时录制开始时间" type="time" class="src-input" value="20:00">
-                <input id="ruleDur" aria-label="录制时长（分钟）" type="number" class="src-input" min="5" max="600" value="30" title="录制时长（分钟）">
-                <span class="rec-rule-unit">分钟</span>
-                <button class="btn" id="ruleAddBtn">添加</button>
+            <div class="row">
+              <div class="row-label">开播前提醒<em>预约节目开播前多久提示；不提醒时到点直接自动切台</em><span class="scope-tag">影响：预约提示</span></div>
+              <div class="seg" id="setBookRemind">
+                <button type="button" data-v="0">不提醒</button>
+                <button type="button" data-v="3">3 分钟</button>
+                <button type="button" data-v="5">5 分钟</button>
               </div>
-              <div class="rule-epg" id="ruleEpg" hidden></div>
-              <div class="ai-test-status">点节目行自动填开播时间；每天到点对齐节目单（±2 分钟掐头去尾）。需 App 开播前处于运行状态。</div>
+            </div>
+            <div class="rec-task-note">
+              <div class="rec-task-title">任务清单去哪了</div>
+              <div class="rec-task-desc">待播预约与录制任务的清单和操作（新建 / 取消 / 停止）都在侧栏铃铛的「我的任务」面板里；节目指南的节目行上也能直接预约。</div>
+              <button type="button" class="btn" id="recOpenTasks">打开我的任务 →</button>
             </div>
           </div>
         </div>
@@ -362,26 +301,26 @@
           <div class="settings-section" id="setAiSection" hidden>
             <div class="section-label">AI 节目管家</div>
             <div class="row">
-              <div class="row-label">服务商预设<em>选中自动填地址和默认模型，可再手改</em></div>
+              <div class="row-label">服务商预设<em>选中自动填地址和默认模型，可再手改</em><span class="scope-tag">影响：AI 节目管家</span></div>
               <div class="ai-presets" id="aiPresets"></div>
             </div>
             <div class="row">
-              <div class="row-label">接口地址<em>OpenAI 兼容接口，如 https://api.example.com/v1</em></div>
+              <div class="row-label">接口地址<em>OpenAI 兼容接口，如 https://api.example.com/v1</em><span class="scope-tag">影响：AI 节目管家</span></div>
               <input id="aiUrl" aria-label="AI 接口地址" class="src-input" type="url" autocomplete="off" spellcheck="false"
                      placeholder="https://…/v1" style="max-width:220px">
             </div>
             <div class="row">
-              <div class="row-label">API Key</div>
+              <div class="row-label">API Key<span class="scope-tag">影响：AI 节目管家</span></div>
               <input id="aiKey" aria-label="AI 接口密钥" class="src-input" type="password" autocomplete="off"
                      placeholder="sk-…" style="max-width:220px">
             </div>
             <div class="row">
-              <div class="row-label">模型名<em>会结合全量节目单回答，并可一键创建录制任务</em></div>
+              <div class="row-label">模型名<em>会结合全量节目单回答，并可一键创建录制任务</em><span class="scope-tag">影响：AI 节目管家</span></div>
               <input id="aiModel" aria-label="AI 模型名称" class="src-input" type="text" autocomplete="off"
                      placeholder="如 deepseek-chat / glm-4-flash" style="max-width:220px">
             </div>
             <div class="row">
-              <div class="row-label">连通性<em>发一条测试消息验证地址/Key/模型是否可用</em></div>
+              <div class="row-label">连通性<em>发一条测试消息验证地址/Key/模型是否可用</em><span class="scope-tag">影响：AI 节目管家</span></div>
               <div class="ai-test-row">
                 <button class="btn" id="aiTestBtn">测试连接</button>
                 <button class="btn ok" id="aiSaveBtn">保存</button>
@@ -399,6 +338,7 @@
             <div class="row">
               <div class="row-label">一起看服务地址
                 <em>token 签发 / 房间服务地址；可填自建 watch-svc（http://host:7882）或 LiveKit Cloud 的 Worker（https://…workers.dev）。留空＝该功能停用</em>
+                <span class="scope-tag">影响：一起看</span>
               </div>
             </div>
             <div class="src-form" id="epForm">
@@ -418,11 +358,11 @@
           <div class="settings-section">
             <div class="section-label">更新</div>
             <div class="row">
-              <div class="row-label">启动时自动检查更新</div>
+              <div class="row-label">启动时自动检查更新<span class="scope-tag">影响：应用更新</span></div>
               <button class="switch" id="setAutoCheck" role="switch" aria-checked="true"><span></span></button>
             </div>
             <div class="row">
-              <div class="row-label">自动下载并安装更新<em>下载完成后自动换包重启，无需手动确认</em></div>
+              <div class="row-label">自动下载并安装更新<em>下载完成后自动换包重启，无需手动确认</em><span class="scope-tag">影响：应用更新</span></div>
               <button class="switch" id="setAutoInstall" role="switch" aria-checked="true"><span></span></button>
             </div>
           </div>
@@ -430,14 +370,14 @@
           <div class="settings-section">
             <div class="section-label">关于</div>
             <div class="row">
-              <div class="row-label">功能一览<em>全格式直播播放（libmpv 硬解） · AI 节目管家（对话式推荐，一句话创建录制/预约任务） · 按节目单定时录制（零转码） · 预约播放（到点自动切台，甘特时间线） · 频道与节目搜索</em></div>
+              <div class="row-label">功能一览<em>全格式直播播放（libmpv 硬解） · AI 节目管家（对话式推荐，一句话创建录制/预约任务） · 按节目单定时录制（零转码） · 预约播放（到点自动切台，甘特时间线） · 频道与节目搜索</em><span class="scope-tag">影响：—</span></div>
             </div>
             <div class="row">
-              <div class="row-label">当前版本</div>
+              <div class="row-label">当前版本<span class="scope-tag">影响：应用更新</span></div>
               <button class="btn" id="setCheckUpdate">检查更新</button>
             </div>
             <div class="row">
-              <div class="row-label">版本详情<em id="aboutVersionDetail">—</em></div>
+              <div class="row-label">版本详情<em id="aboutVersionDetail">—</em><span class="scope-tag">影响：—</span></div>
             </div>
           </div>
         </div>

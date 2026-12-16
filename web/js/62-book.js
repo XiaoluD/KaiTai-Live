@@ -18,7 +18,7 @@ function bookQuick(ch, prog) {
   const list = loadBook();
   if (list.some((b) => b.channel === ch.name && Math.abs((b.startTs || 0) - prog.start) < 60000)) {
     toast('该频道同一时间已有预约');
-    return;
+    return false;   // SET-VIEW：调用方（85-epggrid）据此刷新「已预约 ✓」态
   }
   const entry = {
     id: 'b' + Date.now() + Math.random().toString(36).slice(2, 6),
@@ -31,6 +31,7 @@ function bookQuick(ch, prog) {
   list.push(entry);
   saveBook(list);
   toast('已预约：' + entry.title + '（' + hm(prog.start) + ' 到点自动切台）');
+  return true;
 }
 function loadBook() {
   return store.json(BOOK_KEY, []);
@@ -452,20 +453,24 @@ function bookTick() {
     }
     dirty = true;
   }
-  for (const b of list) {
-    // 开播前 2 分钟提醒：once 一次；重复预约每天提醒一次（remindDay 防重）
+  /* 开播前提醒（SET-VIEW 2026-12-16）：提前几分钟由「设置 → 录制 → 开播前提醒」决定
+     （settings.bookRemind，0=不提醒 / 3 / 5 分钟；原来写死 2 分钟）。
+     leadMs <= 0 时整段跳过：不提示、也不置 reminded（用户后来改成要提醒时仍能补上）。
+     once 一次；重复预约每天提醒一次（remindDay 防重）。 */
+  const leadMs = (Number(settings.bookRemind) || 0) * 60000;
+  if (leadMs > 0) for (const b of list) {
     if (b.days && b.days !== 'once') {
       if (b.lastDay === today || b.remindDay === today) continue;
       if (!ruleDayMatch(b.days, new Date(now))) continue;
       const t0 = bookTargetTs(b, now);
-      if (t0 - now <= 120 * 1000 && t0 > now) {
+      if (t0 - now <= leadMs && t0 > now) {
         b.remindDay = today; dirty = true;
         toast('预约提醒：' + (b.title || b.channel) + '（' + b.channel + '）即将在 ' + hm(t0) + ' 开播');
       }
       continue;
     }
     if (b.played || b.skipped || b.missed) continue;
-    if (!b.reminded && b.startTs - now <= 120 * 1000 && b.startTs > now) {
+    if (!b.reminded && b.startTs - now <= leadMs && b.startTs > now) {
       b.reminded = true; dirty = true;
       toast('预约提醒：' + (b.title || b.channel) + '（' + b.channel + '）即将在 ' + hm(b.startTs) + ' 开播');
     }
@@ -602,7 +607,6 @@ bus.on(EV.bookChanged, () => { renderBookList(); });
  * ⚠️ 2026-12-13 十五改去掉了 `pane === 'book'` 这层过滤：浮层里两份清单同时可见。 */
 bus.on(EV.notifyOpened, () => { renderBookList(); });
 
-/* 切到设置的「预约」页 → 重画一次。那条甘特（#bookGantt）现在住在那儿，
- * 而 renderBookList 只在「本域觉得需要」时跑；不补这一刀，切过去看到的可能是
- * 十几分钟前的时间线。 */
-bus.on(EV.settingsTabChanged, (tab) => { if (tab === 'book') renderBookList(); });
+/* SET-VIEW（2026-12-16）：设置的「预约」页已删除（任务归铃铛「我的任务」），
+   原来订阅 settingsTabChanged==='book' 重画甘特的那条一并移除；
+   清单重画仍由 bookChanged / notifyOpened 两条触发（见上）。 */

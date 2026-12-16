@@ -158,6 +158,10 @@ function syncRailbar() {
   const grid = document.getElementById('epgGridScrim');
   const epgBtn = document.getElementById('rb-epg');
   if (epgBtn) epgBtn.classList.toggle('on', !!(grid && !grid.hidden));
+  /* SET-VIEW（2026-12-16）：设置打开时（body.settings-view）高亮图标轨上的设置键；
+     与侧栏齿轮的激活态、#settingsBtn[aria-pressed] 同一事实的三个投影。 */
+  const setBtn = document.getElementById('rb-settings');
+  if (setBtn) setBtn.classList.toggle('on', document.body.classList.contains('settings-view'));
 }
 
 function setupRailbar() {

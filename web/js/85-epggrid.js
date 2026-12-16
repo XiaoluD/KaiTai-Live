@@ -107,8 +107,9 @@ function renderEpgGrid() {
       const cls = p.stop <= now ? 'past' : (p.start <= now ? 'now' : 'next');
       const live = cls === 'now' && w > 110 ? '<span class="eg-live">直播</span>' : '';
       // 快捷图标常显：预约 / 录制（块 >72px 即放，图标区 46px 常态预留，点击直接执行）
+      const booked = egIsBooked(pick.ch.name, p.start);
       const ops = cls !== 'past' && w > 72 ? '<span class="eg-ops">' +
-        '<button class="eg-ic" data-act="book" title="预约：到点自动切台播放">' + IC_CAL + '</button>' +
+        '<button class="eg-ic' + (booked ? ' on' : '') + '" data-act="book" title="' + (booked ? '已预约' : '预约：到点自动切台播放') + '">' + IC_CAL + '</button>' +
         (recSupport() ? '<button class="eg-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
         '</span>' : '';
       blocks += '<div class="eg-block ' + cls + (ops ? ' has-ops' : '') + '" style="left:' + left.toFixed(1) + 'px;width:' + Math.max(3, w - 3).toFixed(1) + 'px"' +
@@ -167,6 +168,15 @@ function renderEpgGrid() {
   if (firstNow) egShowDetail(+firstNow.dataset.s, +firstNow.dataset.e, firstNow.dataset.t, +firstNow.dataset.row);
 }
 
+/* 这一档节目是否已预约（SET-VIEW 2026-12-16）：与 bookQuick 的写入口径一致 ——
+   同一频道 + 开播时间 ±60s。节目块的「预约」图标与详情条按钮据此显示「已预约」。 */
+function egIsBooked(chName, start) {
+  try {
+    if (typeof loadBook !== 'function') return false;
+    return loadBook().some((b) => b.channel === chName && Math.abs((b.startTs || 0) - start) < 60000);
+  } catch (e) { return false; }
+}
+
 /* 点节目块 → 底部详情条（频道/时段/简介 + 预约/录制） */
 function egShowDetail(start, stop, title, rowIdx) {
   const row = EG.rows[rowIdx];
@@ -174,13 +184,14 @@ function egShowDetail(start, stop, title, rowIdx) {
   if (!row) { det.hidden = true; return; }
   const ch = row.pick.ch;
   const past = stop <= Date.now();
+  const booked = !past && egIsBooked(ch.name, start);
   det.innerHTML =
     '<div class="egd-main"><div class="egd-title">' + escapeHtml(title) +
     '<span class="egd-sub">' + escapeHtml(row.a.name) + ' · ' + hm(start) + '–' + hm(stop) +
     (past ? ' · 已播完' : '') + '</span></div>' +
     '<div class="egd-ops">' +
     (past ? '<button class="ec-btn" id="egReplay">回看</button>' : '') +
-    (!past ? '<button class="ec-btn book" id="egBook">预约</button>' : '') +
+    (!past ? '<button class="ec-btn book' + (booked ? ' on' : '') + '" id="egBook">' + (booked ? '已预约' : '预约') + '</button>' : '') +
     (recSupport() && !past ? '<button class="ec-btn" id="egRec">录制</button>' : '') +
     '<button class="ec-btn" id="egWatch">看这个台</button>' +
     '</div></div>';
@@ -191,7 +202,13 @@ function egShowDetail(start, stop, title, rowIdx) {
     playChannel(Object.assign({}, ch, { url: catchupUrl(ch, start, stop) }), row.pick.src, true);
     setOverlay('回看中', hm(start) + '–' + hm(stop) + ' · ' + ch.name, false);
   });
-  if (q('egBook')) q('egBook').addEventListener('click', () => bookQuick(ch, { start, stop, title }));
+  if (q('egBook')) q('egBook').addEventListener('click', (e) => {
+    if (egIsBooked(ch.name, start)) return;   // 已预约：不重复弹「已有预约」
+    if (bookQuick(ch, { start, stop, title })) {
+      e.currentTarget.textContent = '已预约';
+      e.currentTarget.classList.add('on');
+    }
+  });
   if (q('egRec')) q('egRec').addEventListener('click', async () => {
     const url = resolvePlayUrl(ch.url);
     const [, err] = await recCreate(url, ch.name, title, start - 120000, (stop - start) / 1000 + 240);
@@ -245,7 +262,11 @@ function setupEpgGrid() {
         const row = EG.rows[+block.dataset.row];
         if (!row) return;
         const start = +block.dataset.s, stop = +block.dataset.e, title = block.dataset.t || '';
-        if (ic.dataset.act === 'book') { bookQuick(row.pick.ch, { start, stop, title }); return; }
+        if (ic.dataset.act === 'book') {
+          const ok = bookQuick(row.pick.ch, { start, stop, title });
+          if (ok) ic.classList.add('on');
+          return;
+        }
         if (ic.dataset.act === 'rec' && recSupport()) {
           const url = resolvePlayUrl(row.pick.ch.url);
           const [, err] = await recCreate(url, row.a.name, title, start - 120000, (stop - start) / 1000 + 240);

@@ -500,6 +500,10 @@ onUpdated(() => {
   <!-- 页脚：v-once 的三块由旧代码直写（35-source-panel-ui 写 #updStatus、
        17-settings-ui 给两个按钮挂监听），Vue 只管 #count 这一处文案。 -->
   <div class="rail-foot">
+    <!-- SET-VIEW（2026-12-16）：设置视图里改了「只看收藏」等影响频道栏的项后，
+         页脚回声一句「已生效：频道栏 12 → 3」（17-settings-ui.js 的 markSettingsApplied 写）。
+         仅静态 hidden 标记，<script setup> 不碰它 —— 同 #count 一样由旧代码直写。 -->
+    <div class="rail-live" id="railLive" hidden></div>
     <div class="foot-row">
       <!-- 2026-12-15 用户：「侧边栏最左端最靠左那个图标删掉吧，文字内容往左移」——
            原来最左是一颗 32px 的品牌小图标（.brand-logo = ./icons/icon-192.png），
