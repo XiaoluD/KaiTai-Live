@@ -450,7 +450,7 @@ bash scripts/package-macos.sh 2.0.0         # 发版包：moyutai-full-arm64.zip
 ```
 
 > 说明：`README.md` 原 `./mac-app/build.sh` / `APP_VERSION=9.9.9` 属 Swift 壳时期写法，已于 2026-12-16 随 GitHub 仓库提交 `470d106` 更新为 Tauri 2 发版口径并重拍全部截图；v2.0.0 起 Swift 壳（`mac-app/`）不再随 Release 分发，只留作历史参考。
-> 本手册配套的 `verify-kaitai-live.mjs` 覆盖「静态契约 + L0 单测」层（约 2 秒，27 项检查：26 通过 + 1 条件跳过），不替代 L1 / L2。
+> 本手册配套的 `docs/verify-kaitai-live.mjs` 覆盖「静态契约 + L0 单测」层（约 2 秒，27 项检查：26 通过 + 1 条件跳过），不替代 L1 / L2。
 
 ### 17.3 v2.0.0 变更要点（摘要）
 
@@ -462,4 +462,4 @@ bash scripts/package-macos.sh 2.0.0         # 发版包：moyutai-full-arm64.zip
 
 ---
 
-*本手册由仓库代码与文档核对生成；功能行为若与后续版本不一致，以 `CHANGELOG.md` 与 `docs/` 为准。配套测试用例见 `kaitai-live-test-cases.md`，可执行自检见 `verify-kaitai-live.mjs`。*
+*本手册由仓库代码与文档核对生成；功能行为若与后续版本不一致，以 `CHANGELOG.md` 与 `docs/` 为准。配套测试用例见 `kaitai-live-test-cases.md`，可执行自检见 `docs/verify-kaitai-live.mjs`。*
