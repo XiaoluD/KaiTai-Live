@@ -434,8 +434,16 @@ fn current_app_bundle() -> Option<PathBuf> {
 }
 
 fn swap_script(cur: &Path, new: &Path) -> String {
+    // 落点取「旧包所在目录 + 新包的 .app 名」：2.0.0 改名「摸鱼台」后，旧用户机器上
+    // 仍是 开台直播.app，新包是 摸鱼台.app。若照旧 `cp -R new cur`，内容换新了但
+    // 名字永远卡在旧名上；改为换到新名字，旧包进备份，失败按原路径回滚。
+    let dest = match (cur.parent(), new.file_name()) {
+        (Some(parent), Some(name)) => parent.join(name),
+        _ => cur.to_path_buf(),
+    };
     let cur = cur.display();
     let new = new.display();
+    let dest = dest.display();
     // 等待 → 备份 → 换入 → 重启；任一步失败就回滚，绝不留一个半换的包。
     format!(
         r#"#!/bin/sh
@@ -445,23 +453,49 @@ while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done
 BACKUP="$HOME/Library/Application Support/KaiTai/app-backup.app"
 rm -rf "$BACKUP"
 if [ -d "{cur}" ]; then mv "{cur}" "$BACKUP"; fi
-if ! cp -R "{new}" "{cur}"; then
-  rm -rf "{cur}"
+if ! cp -R "{new}" "{dest}"; then
+  rm -rf "{dest}"
   [ -d "$BACKUP" ] && mv "$BACKUP" "{cur}"
   exit 1
 fi
-xattr -dr com.apple.quarantine "{cur}" 2>/dev/null || true
-open "{cur}"
+xattr -dr com.apple.quarantine "{dest}" 2>/dev/null || true
+open "{dest}"
 "#,
         pid = std::process::id(),
         cur = cur,
-        new = new
+        new = new,
+        dest = dest
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 换包脚本落点：同名替换原地换；改名迁移（开台直播.app → 摸鱼台.app）时
+    /// 旧包进备份、新包放到新名字路径并在新路径启动。
+    #[test]
+    fn swap_script_handles_renamed_bundle() {
+        let cur = Path::new("/Applications/开台直播.app");
+        let new = Path::new("/tmp/kaitai-update-v2.0.2/摸鱼台.app");
+        let s = swap_script(cur, new);
+        assert!(s.contains("mv \"/Applications/开台直播.app\" \"$BACKUP\""), "{s}");
+        assert!(
+            s.contains("cp -R \"/tmp/kaitai-update-v2.0.2/摸鱼台.app\" \"/Applications/摸鱼台.app\""),
+            "{s}"
+        );
+        assert!(s.contains("open \"/Applications/摸鱼台.app\""), "{s}");
+        assert!(!s.contains("open \"/Applications/开台直播.app\""), "{s}");
+
+        let same = swap_script(
+            Path::new("/Applications/摸鱼台.app"),
+            Path::new("/tmp/kaitai-update-v2.0.2/摸鱼台.app"),
+        );
+        assert!(
+            same.contains("cp -R \"/tmp/kaitai-update-v2.0.2/摸鱼台.app\" \"/Applications/摸鱼台.app\""),
+            "{same}"
+        );
+    }
 
     #[test]
     fn version_compare() {
