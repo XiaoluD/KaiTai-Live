@@ -190,6 +190,10 @@ function setSettingsOpen(open) {
   if (!sc) return;
   if (sc.hidden === !open) return;   // 状态没变就不重复发指令（多监听器会重复触发）
   sc.hidden = !open;
+  /* SET-VIEW（2026-12-16，原型规则 1）：设置是主界面的一个视图，不是盖在上面的窗口。
+     body.settings-view 是唯一开关：CSS 里 #settingsScrim 从全屏遮罩变成停靠内容区，
+     主界面（顶栏 + 频道栏）原地不动；这里同时把齿轮的激活态（aria-pressed）同步过去。 */
+  syncSettingsViewState(open);
   // 菜单里也能改设置，面板每次打开都按最新 settings 重刷一次控件状态，
   // 否则会出现「菜单里切了深色，打开面板还显示浅色高亮」
   if (open) {
@@ -198,8 +202,122 @@ function setSettingsOpen(open) {
        它原先由录制抽屉打开时刷新；十改把这三行搬进设置以后，刷新的时机也跟着搬过来。
        不加这一句的症状：换过目录后面板仍显示旧路径，看着像没生效。 */
     if (typeof refreshRecDirLabel === 'function') refreshRecDirLabel();
+    clearSettingLive();     // 重新打开回到干净的「影响：…」态（上次的「已生效」不残留）
+  } else {
+    clearRailLive();
   }
   // （原 mpvCall('overlay') 已退役：层级翻转后网页盖在 mpv 之上，面板天然压住画面）
+}
+
+/* ---------- 主设置界面：视图态 / 激活态 / 已生效回声（SET-VIEW，2026-12-16） ----------
+ * 三条规则里的界面层实现都收在这一段，不改任何数据口径：
+ *   视图态  —— body.settings-view（CSS 唯一开关）+ #settingsBtn[aria-pressed]
+ *   回程    —— 齿轮切换（开着再点 = 回播放）、返回胶囊、Esc（EV.drawerClosed）三条路径
+ *   已生效  —— markSettingsApplied：行 .just-changed + .scope-live，favOnly 另在侧栏页脚回声
+ */
+function syncSettingsViewState(open) {
+  document.body.classList.toggle('settings-view', !!open);
+  const btn = $('settingsBtn');
+  if (btn) btn.setAttribute('aria-pressed', String(!!open));
+  // 影院布局的 64px 图标轨（19-railbar）用 .on 表示「当前页」；classic 下 syncRailbar 是空操作
+  if (typeof syncRailbar === 'function') { try { syncRailbar(); } catch (e) {} }
+}
+/* 齿轮点击 = 切换视图（原型规则 1：「再次点齿轮也回播放」）。
+   判定只认 sc.hidden 一个状态源 —— 主监听与捕获兜底两条路径都走它，同一次事件不会翻两次。 */
+function toggleSettingsView() {
+  const sc = $('settingsScrim');
+  if (!sc) return;
+  setSettingsOpen(!!sc.hidden);
+}
+/* 注：Esc / hideAllDrawers 走的是 00-core 的 closeDrawer('settingsScrim')，不经过 setSettingsOpen。
+   视图态复位（摘 body.settings-view、aria-pressed、#railLive）因此放在 00-core 的 closeDrawer
+   里做纯 DOM 复位 —— 这里不订阅 EV.drawerClosed（该事件已无订阅者，drawer-probe 守着）。 */
+
+let railLiveTimer = 0;
+function clearRailLive() {
+  clearTimeout(railLiveTimer);
+  const el = $('railLive');
+  if (el) el.hidden = true;
+}
+function showRailLive(text) {
+  const el = $('railLive');
+  if (!el) return;
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(railLiveTimer);
+  railLiveTimer = setTimeout(() => { el.hidden = true; }, 4000);
+}
+
+/* 「只看收藏」回声里的两个数：N = 全部频道数、M = 收藏频道数（与列表同一口径 isFav）。 */
+function favCounts() {
+  const list = (state && state.aggregated) ? state.aggregated : [];
+  let fav = 0;
+  try { fav = list.filter((a) => typeof isFav === 'function' && isFav(a.cat, a.name)).length; } catch (e) {}
+  return { total: list.length, fav };
+}
+
+/* 设置键 → 控件 id + 「已生效：…」文案（04-数据契约 §4.2 的映射表，逐条对应）。
+   v 是本次写入的值（saveSettings 的 patch 原值）。 */
+const SETTING_LIVE = {
+  favOnly: { el: 'setFavOnly', text: (v) => {
+    const c = favCounts();
+    return v ? ('已生效：左侧只留 ' + c.fav + ' 个收藏频道') : ('已生效：显示全部 ' + c.total + ' 个频道');
+  } },
+  nameSort: { el: 'setNameSort', text: (v) => v ? '已生效：左侧频道按名称排序' : '已生效：恢复清单原始顺序' },
+  resume: { el: 'setResume', text: (v) => v ? '已生效：启动时继续上次频道' : '已生效：启动时先进入播放页' },
+  theme: { el: 'setTheme', text: () => '已生效：整个应用已切换' },
+  skin: { el: 'setSkin', text: () => '已生效：整个应用已切换' },
+  layout: { el: 'setLayout', text: () => '已生效：整个应用已切换' },
+  density: { el: 'setDensity', text: () => '已生效：左侧频道栏密度已切换' },
+  appIconLight: { el: 'setAppIconLight', text: () => '已生效：Dock 图标已更新' },
+  appIconDark: { el: 'setAppIconDark', text: () => '已生效：Dock 图标已更新' },
+  hwdec: { el: 'setHwdec', text: () => '已生效：播放器解码已应用' },
+  hq: { el: 'setHq', text: () => '已生效：播放画质已应用' },
+  hotkeys: { el: 'setHotkeys', text: (v) => v ? '已生效：快捷键已启用' : '已生效：快捷键已停用' },
+  recDur: { el: 'setRecDur', text: () => '已生效：新建录制默认时长已更新' },
+  bookRemind: { el: 'setBookRemind', text: (v) => Number(v) > 0 ? ('已生效：开播前 ' + Number(v) + ' 分钟提醒') : '已生效：已关闭开播前提醒' },
+  autoCheck: { el: 'setAutoCheck', text: (v) => v ? '已生效：启动时自动检查更新' : '已生效：启动时不再检查更新' },
+  autoInstall: { el: 'setAutoInstall', text: (v) => v ? '已生效：自动下载并安装更新' : '已生效：更新前先询问' }
+};
+function clearSettingLive() {
+  const sc = $('settingsScrim');
+  if (!sc || !sc.querySelectorAll) return;
+  sc.querySelectorAll('.row.just-changed').forEach((r) => r.classList.remove('just-changed'));
+  sc.querySelectorAll('.row-label.has-live').forEach((l) => l.classList.remove('has-live'));
+  sc.querySelectorAll('.scope-live').forEach((s) => { s.textContent = ''; s.hidden = true; });
+}
+/* saveSettings → EV.settingsChanged(patch) → 这里：刚改的那一行就地亮「已生效：…」。
+   只订阅事实事件（不接管任何保存逻辑）；每次写入各自计时 1.8s 摘高亮，live 文案保留到下次变更/重开。 */
+function markSettingsApplied(patch) {
+  if (!patch || typeof patch !== 'object') return;
+  Object.keys(patch).forEach((key) => {
+    const spec = SETTING_LIVE[key];
+    if (!spec) return;
+    const el = $(spec.el);
+    const row = el && el.closest ? el.closest('.row') : null;
+    if (!row) return;
+    const label = row.querySelector ? row.querySelector('.row-label') : null;
+    if (!label) return;
+    let live = label.querySelector ? label.querySelector('.scope-live') : null;
+    if (!live) {
+      live = document.createElement('span');
+      live.className = 'scope-live';
+      label.appendChild(live);
+    }
+    const text = spec.text(patch[key]);
+    if (text) { live.textContent = text; live.hidden = false; }
+    label.classList.add('has-live');
+    row.classList.add('just-changed');
+    clearTimeout(row._liveT);
+    row._liveT = setTimeout(() => { row.classList.remove('just-changed'); }, 1800);
+    /* 侧栏页脚回声（原型图 B：「已生效：频道栏 12 → 3」）：只有影响频道栏的 favOnly 有。 */
+    if (key === 'favOnly') {
+      const c = favCounts();
+      showRailLive(patch[key]
+        ? ('已生效：频道栏 ' + c.total + ' → ' + c.fav)
+        : ('已生效：频道栏 ' + c.fav + ' → ' + c.total));
+    }
+  });
 }
 
 /* ---------- 设置面板的分类切换（2026-12-12 十改） ----------
@@ -219,13 +337,12 @@ function showSettingsTab(id) {
   const nav = $('setNav');
   if (!sc || !nav) return;
   const panes = sc.querySelectorAll('[data-spane]');
+  // SET-VIEW：先确认这个分类存在再动 hidden —— 原先是边改边判断，传了不存在的 id
+  // （例如预约页删除后残留的 'book'）会把所有 pane 都藏掉、面板切成空白。
   let hit = false;
-  panes.forEach((p) => {
-    const on = p.dataset.spane === id;
-    p.hidden = !on;
-    if (on) hit = true;
-  });
-  if (!hit) return;                 // 传了个不存在的分类就当没调过，别把面板切成空白
+  panes.forEach((p) => { if (p.dataset.spane === id) hit = true; });
+  if (!hit) return;
+  panes.forEach((p) => { p.hidden = p.dataset.spane !== id; });
   settingsTab = id;
   nav.querySelectorAll('[data-stab]').forEach((b) => {
     const on = b.dataset.stab === id;
@@ -294,6 +411,7 @@ function widenAppearanceUI() {
       '<div class="row"><div class="row-label">主题',
       '<em>原生＝保持现状；影院＝画面铺满整窗、侧栏浮在画面上</em>',
       '<em id="setLayoutNote" class="row-note" hidden>窗口宽度需 ≥ 961px 才生效；当前窗口自动按「原生」显示</em>',
+      '<span class="scope-tag">影响：整个应用</span>',
       '</div><div class="seg" id="setLayout">',
       '<button type="button" data-v="classic">原生</button>',
       '<button type="button" data-v="cinema">影院</button>',
@@ -347,8 +465,16 @@ function updateThemeAvailability() {
 
 function bindSettingsUI() {
   window.__bindDone = true; // 自检标记：绑定流程是否跑过
-  $('settingsBtn').addEventListener('click', () => setSettingsOpen(true));
-  $('settingsClose').addEventListener('click', () => setSettingsOpen(false));
+  // SET-VIEW：齿轮 = 切换视图（开着再点回播放）；捕获兜底先执行并置 e.__ktViewToggled，
+  // 主监听看到标记就跳过 —— 同一次点击只会翻一次（不是「开一次 + 关一次」）
+  $('settingsBtn').addEventListener('click', (e) => {
+    if (e && e.__ktViewToggled) return;
+    toggleSettingsView();
+  });
+  $('settingsClose').addEventListener('click', (e) => {
+    if (e && e.__ktViewToggled) return;
+    setSettingsOpen(false);
+  });
   $('settingsScrim').addEventListener('click', (e) => {
     if (e.target === $('settingsScrim')) setSettingsOpen(false);
   });
@@ -361,9 +487,20 @@ function bindSettingsUI() {
       const t = e.target && e.target.closest ? e.target.closest('#settingsBtn, #settingsClose') : null;
       const sc = $('settingsScrim');
       if (!sc) return;
-      if (t) { setSettingsOpen(t.id === 'settingsBtn'); return; }
+      if (t) {
+        e.__ktViewToggled = true;
+        if (t.id === 'settingsBtn') toggleSettingsView();
+        else setSettingsOpen(false);
+        return;
+      }
       if (e.target === sc) setSettingsOpen(false);
     }, true);
+  }
+
+  // 已生效高亮（只绑一次；视图态的 Esc 复位在 00-core closeDrawer 里）
+  if (!window.__settingsLiveBound) {
+    window.__settingsLiveBound = true;
+    bus.on(EV.settingsChanged, (patch) => markSettingsApplied(patch));
   }
 
   // 以下是设置项绑定：任何一项缺元素都不该拖垮面板本身
@@ -377,15 +514,17 @@ function bindSettingsUI() {
     // 每个控件把「按当前 settings 刷新自身显示」的闭包登记进来，
     // 面板打开时统一跑一遍 —— 菜单里改了设置，面板打开也要显示对
     const syncers = (window.__settingsSyncers = window.__settingsSyncers || []);
-    const seg = (id, key) => {
+    // cast（SET-VIEW）：recDur / bookRemind 是 number 键，seg 的 dataset 是字符串 —— 存回时转数字，
+    // 比对统一 String() 以免「30」与 30 不相等导致按钮不亮
+    const seg = (id, key, cast) => {
     const box = $(id);
     if (!box) return;
     const sync = () => box.querySelectorAll('button').forEach((b) =>
-      b.classList.toggle('on', b.dataset.v === settings[key]));
+      b.classList.toggle('on', String(b.dataset.v) === String(settings[key])));
     box.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      saveSettings({ [key]: b.dataset.v });
+      saveSettings({ [key]: cast ? cast(b.dataset.v) : b.dataset.v });
       sync();
     });
     sync();
@@ -447,6 +586,9 @@ function bindSettingsUI() {
   sw('setHotkeys', 'hotkeys');
   sw('setAutoCheck', 'autoCheck');
   sw('setAutoInstall', 'autoInstall');
+  // 录制页两行默认配置（SET-VIEW，原型 ④）：值是数字（见 01-settings 归一与 04-数据契约）
+  seg('setRecDur', 'recDur', Number);
+  seg('setBookRemind', 'bookRemind', Number);
 
   // 「播放源」区块：列表 + 添加表单（内置源只能启用/停用，自定义源可增删）
   bindSourceManager(syncers);
@@ -467,16 +609,15 @@ function bindSettingsUI() {
   // 配置文件：导出 / 导入 / 显示位置（2026-12-12 十四改）
   bindConfigFileSection();
 
-  /* 「打开提醒」（2026-12-13 十五改，预约页）：设置里只放配置，清单在提醒浮层，
-     这颗键把两处连起来。先关设置再开浮层 —— 两个抽屉同时开着时 Esc 关的是
-     DRAWER_IDS 里靠前的 notifyScrim，设置会留在屏幕上当背景，看着像「关不掉」。
-     ⚠️ 绑定放在这里而不是 62-book：那颗键长在设置面板里，而 62-book 一旦调
-     setSettingsOpen 就会形成「62-book → 17-settings-ui → 31 → 36 → 62-book」
-     的静态环（layers.test.js 会立刻红）。 */
-  const bookOpenBtn = $('bookOpenList');
-  if (bookOpenBtn) bookOpenBtn.addEventListener('click', () => {
+  /* 「打开我的任务 →」（SET-VIEW 2026-12-16，录制页尾；取代原预约页的 #bookOpenList）：
+     设置里只放配置，任务清单与新建都在侧栏铃铛「我的任务」面板。先关设置再开浮层 ——
+     两个抽屉同时开着时 Esc 关的是 DRAWER_IDS 里靠前的 notifyScrim，设置会留在屏幕上当背景。
+     ⚠️ 绑定放在这里而不是 60/62：那颗键长在设置面板里，62/60 一旦调 setSettingsOpen 就会形成
+     「62-book → 17-settings-ui → 31 → 36 → 62-book」的静态环（layers.test.js 会红）。 */
+  const recOpenBtn = $('recOpenTasks');
+  if (recOpenBtn) recOpenBtn.addEventListener('click', () => {
     setSettingsOpen(false);
-    openNotifyDrawer('book');
+    openNotifyDrawer('rec');
   });
 
   // 当前版本详情（原生桥启动时注入 window.__appVersion）

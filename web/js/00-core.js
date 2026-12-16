@@ -238,6 +238,18 @@ function setOverlay(title, sub, bad, link, keys) {
 function closeDrawer(id) {
   const el = $(id);
   if (el) el.hidden = true;
+  /* SET-VIEW（2026-12-16）：设置是视图不是窗口（body.settings-view 唯一开关，见 17-settings-ui
+     与 theme.css）。Esc / hideAllDrawers 走的是这里、不经过 setSettingsOpen，所以复位这一步
+     必须跟着 closeDrawer 一起做 —— 纯 DOM 两行放 core，不订阅 EV.drawerClosed：那条事件
+     已无订阅者（drawer-probe 守着「ui:drawerClosed 订阅者 = 0」），也不让 core 反过来
+     调上层的同步函数。 */
+  if (id === 'settingsScrim') {
+    if (document.body && document.body.classList) document.body.classList.remove('settings-view');
+    const sb = $('settingsBtn');
+    if (sb) sb.setAttribute('aria-pressed', 'false');
+    const live = $('railLive');
+    if (live) live.hidden = true;
+  }
   bus.emit(EV.drawerClosed, id);
 }
 
