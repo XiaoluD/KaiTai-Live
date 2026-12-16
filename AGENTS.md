@@ -50,6 +50,7 @@ node tools/smoke/watch-pair.js         # 动了 watch / 桥消息时追加
 - `web-next/`：Vue 组件与主题源（顶栏 / 侧栏 / 舞台 / 抽屉 / theme.css），构建产物落 `web/vendor/b-*.js` 与 `b-theme.css`。**只作 vendor 源**：线上运行零依赖 `web-next/`（只加载提交进仓库的 `web/vendor/*` 产物），改源码必须 `npm run build:all` 并一起提交产物 + `web/vendor/b-manifest.json`（`tools/test/b-vendor-fresh.test.js` 按 sha256 清单守 5 个产物与输入源，零 npm 依赖，CI 可判）
 - 旧原生壳已退场：Swift 壳 `mac-app/`（WKWebView + libmpv）与 C# 壳 `windows-app/` 均已移除（2026-12-16）；当前唯一原生层是 `src-tauri/`。**Windows 端不再支持**：Rust/脚本/CI 的 Windows 专属分支、`windows-latest` runner、`icon.ico` 等 Windows 图标资产已于 2026-12-16 删除，只面向 macOS 构建与发版
 - `docs/bridge-actions.json`：桥 action 清单唯一真值（`bridge.rs` 与 `web/js` 调用点三方比对，改桥必改这里）
+- `docs/vue-globals.json`：B 版脚本层引用经典脚本全局符号的清单（`tools/test/vue-global-contract.test.js` 双向比对；`web-next` 新增全局引用、或 `web/js` 改名/搬文件时同步）
 - `scripts/`：`package-macos.sh`（macOS 发版唯一路径，CI `release.yml` 与 `release.sh` 都调它）、`setup-mpv-local.py`（装配 libmpv 本地前缀）、`release.sh`
 - `src-tauri/entitlements.plist`：Developer ID 签名用的 Hardened Runtime 授权（`package-macos.sh` 条件签名时使用）
 - `deploy/`：ECS 静态 / 中转部署脚本与 nginx 配置；`server/livekit-token/`：一起看 token 签发 Worker

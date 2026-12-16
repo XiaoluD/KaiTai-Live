@@ -252,6 +252,20 @@ B 版 vendor 产物新鲜度（`tools/test/b-vendor-fresh.test.js`，4 例，202
 
 变异自检（2026-12-16 实测）：给 `TopBar.vue` 追加一行注释不重建 → 第 3 例红（点名 `b-topbar.js` 与 `b-theme.css`）；手改 `b-topbar.js` → 第 2 例红；还原并 `npm run build:all` 后 4 例全绿。
 
+B 版 → 经典脚本全局符号契约（`tools/test/vue-global-contract.test.js`，3 例，2026-12-16 起）：
+`web-next` 构建期不 import 任何 `web/js` 文件，组件脚本直接按裸标识符调 `bus` / `state` / `railParts` /
+`listModel` 等全局（当前 16 个，全部在 `Sidebar.vue`），JS 侧改名或搬家构建照过、只有线上静默失效。
+清单 `docs/vue-globals.json` 入库为唯一真相来源，测试双向比对（零 npm 依赖、无 skip）：
+
+| 断言 | 防的是什么 |
+|---|---|
+| 清单每个符号在 `definedIn` 指向的 `web/js` 文件里仍有顶层声明 | JS 侧改名 / 删除 / 搬家后 Vue 的调用变成运行期报错 |
+| 扫描 `web-next/src`（`.vue` 只扫 `<script>`，剥注释与字符串，排除同文件局部声明与 import）得到的引用集合 == 清单 | Vue 新增全局引用没登记（清单腐化），或清单留下陈旧条目 |
+| 每个符号的引用文件集合 == 清单 `users` | 新增/删除组件调用后清单不同步 |
+
+变异自检（2026-12-16 实测）：`31-sources-ui.js` 把 `listModel` 改名 → 第 1 例红并点名；`Screen.vue` 加一处未登记的 `setOverlay()` 调用 → 第 2 例红并点名 `setOverlay`；还原即全绿。
+局限：扫描只认「`web/js` 顶层声明里同名的裸标识符」，查不出 Vue 引了一个从未存在过的名字（拼写错仍靠真机冒烟）。
+
 ### 2.6 分层事件链路（domain emit → UI 重画）
 
 ```bash
