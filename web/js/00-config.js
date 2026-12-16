@@ -18,7 +18,8 @@
  * 为什么不用相对路径默认值：App 内页面是 http://127.0.0.1（明文协议），
  * 把服务端点写成相对路径只能落在同一个本地服务器上，等于没有配置能力。
  */
-const ENDPOINT_STORE = 'kaitai-endpoints';
+/* 键名在 00-store.js 的 STORE_KEYS.endpointStore（2026-12-16 由裸 localStorage 归位；
+   index.html 里 00-store 必须排在 00-config 之前）。 */
 
 /* 本文件只提供「机制」，不认识任何具体端点的业务含义：
  * 键名、显示名都由调用方传进来。这样它没有任何出边 ——
@@ -29,11 +30,9 @@ const ENDPOINTS = (function () {
   const norm = (v) => (typeof v === 'string' && v.trim()) ? v.trim().replace(/\/+$/, '') : '';
 
   const readStore = () => {
-    try {
-      const v = JSON.parse(window.localStorage.getItem(ENDPOINT_STORE) || '{}');
-      // 坏 JSON / 存成数组 / 存成字符串：一律当没存，不能因此起不来
-      return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
-    } catch (_) { return {}; }
+    const v = store.json(STORE_KEYS.endpointStore, {});
+    // 坏 JSON / 存成数组 / 存成字符串：一律当没存，不能因此起不来
+    return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
   };
   const readInjected = () => {
     const v = window.KAITAI_ENDPOINTS;
@@ -62,9 +61,7 @@ const ENDPOINTS = (function () {
     save(k, v) {
       const val = norm(v);
       if (val) stored[k] = val; else delete stored[k];
-      let persisted = true;
-      try { window.localStorage.setItem(ENDPOINT_STORE, JSON.stringify(stored)); }
-      catch (_) { persisted = false; }
+      const persisted = store.setJson(STORE_KEYS.endpointStore, stored);
       return { value: api.get(k), persisted };
     },
     /* 统一文案：直接告诉用户去哪儿配，别让他去翻源码或控制台。

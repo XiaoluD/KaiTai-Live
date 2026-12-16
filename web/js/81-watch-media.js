@@ -177,12 +177,12 @@ function watchMakeDraggable(tile) {
 let watchDucked = false;
 
 /* 避让深度（百分比），用户可调，持久化 */
-let duckPct = parseInt(localStorage.getItem('watch_duck_pct') || '30', 10);
+let duckPct = store.num(STORE_KEYS.watchDuckPct, 30);
 if (isNaN(duckPct) || duckPct < 0 || duckPct > 100) duckPct = 30;
 
 function watchDuckSetPct(p) {
   duckPct = Math.max(0, Math.min(100, p | 0));
-  try { localStorage.setItem('watch_duck_pct', String(duckPct)); } catch (e) {}
+  store.set(STORE_KEYS.watchDuckPct, String(duckPct));
   applyWatchDuck();
 }
 
