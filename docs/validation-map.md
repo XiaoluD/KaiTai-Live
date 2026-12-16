@@ -730,6 +730,9 @@ node tools/smoke/face-style.js --face stage   # 56 个元素的计算样式快�
 
 ```bash
 node --check web/js/50-bindings.js
+node --check web/js/51-keys.js
+node --check web/js/52-fs.js
+node --check web/js/53-streaminfo.js
 ```
 
 面板本身没有"对错"可判（显示什么取决于内核能吐出什么），所以闸门守的是四条**行为契约**：

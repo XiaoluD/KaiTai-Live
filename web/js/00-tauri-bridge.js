@@ -208,7 +208,7 @@
         if (typeof window.__pip === 'function') window.__pip(!!e.payload);
       });
       // 窗口进出全屏（来源不限：菜单 ⌃⌘F / 系统绿灯 / 网页那颗按钮）。
-      // 网页只跟随，不自己猜 —— 详见 js/50-bindings.js 里 applyFsMode 的说明。
+      // 网页只跟随，不自己猜 —— 详见 js/52-fs.js 里 applyFsMode 的说明。
       listen('winfs', function (e) {
         if (typeof window.__kaitaiWinFs === 'function') window.__kaitaiWinFs(!!e.payload);
       });

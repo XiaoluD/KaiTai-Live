@@ -184,7 +184,7 @@ function absChannelUrl(url) {
 window.__mpv = function (kind, text) {
   if (kind === 'firstframe') {
     setOverlay(null);
-    bus.emit(EV.firstFrame);   // 只报事实：控制条淡出计时由 50-bindings 订阅（分层约束，10 不能调上层函数）
+    bus.emit(EV.firstFrame);   // 只报事实：控制条淡出计时由 50-bindings 的 bindAll 订阅 pbWake（分层约束，10 不能调上层函数）
     return;
   }
   // 画面参数（2026-12-12，2026-12-13 补请求路径）：mpv 渲染在自己图层里，
@@ -198,7 +198,7 @@ window.__mpv = function (kind, text) {
   // 也可能是面板主动要的快照 —— 两种情况下用户都在看着那九行，都得跟着更新。
   if (kind === 'media') {
     try { window.__mpvMedia = JSON.parse(text || '{}'); } catch (e) { window.__mpvMedia = null; }
-    bus.emit(EV.mpvMedia);   // 只报事实：面板是否要重画由 50-bindings 决定（分层约束）
+    bus.emit(EV.mpvMedia);   // 只报事实：面板是否要重画由 53-streaminfo 决定（分层约束）
     return;
   }
   if (kind === 'fail') {

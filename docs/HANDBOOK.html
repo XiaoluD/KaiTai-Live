@@ -363,7 +363,10 @@ nav .navtitle{font-size:14px}
 <tr><td><code>35-source-panel-ui.js</code></td><td>265</td><td>UI</td><td><code>renderSourceList/bindSourceManager</code>、源表单</td><td>删源是两次点击确认；URL 必须以 http(s) 开头</td></tr>
 <tr><td><code>36-epg-ui.js</code></td><td>217</td><td>UI</td><td><code>renderEpg/epgTimelineHtml/setupEpgPanel</code></td><td>只画和点，不含解析逻辑</td></tr>
 <tr><td><code>40-playback.js</code></td><td>345</td><td>播放</td><td>播放调度、换线、失败补救</td><td><code>hls/timer/failedUrls</code> 是模块私有，不要搬回 state；函数级环 3 条全在这里，是刻意保留的重试链</td></tr>
-<tr><td><code>50-bindings.js</code></td><td>401</td><td>绑定</td><td>全部交互绑定收在 <code>bindAll()</code>；搜索 120ms 节流</td><td>顶层只声明不执行；新增绑定必须挂进 bindAll，否则按钮全死</td></tr>
+<tr><td><code>50-bindings.js</code></td><td>297</td><td>绑定</td><td>编排：<code>bindAll()</code>、<code>cmds.on</code> 菜单命令、搜索 120ms 节流、<code>favCurrent</code>/<code>setSleep</code></td><td>顶层只声明不执行；新增绑定必须挂进 bindAll，否则按钮全死；不反向引用 51~53</td></tr>
+<tr><td><code>51-keys.js</code></td><td>146</td><td>绑定</td><td>键盘：<code>normKey</code>→<code>handleShortcut</code>、数字台号缓冲/OSD、<code>stepChannel</code>/<code>playNth</code>、<code>toggleMute</code></td><td>2026-12-16 从 50 拆出；<code>toggleMute</code> 归这里是为了避免 50↔51 双向依赖</td></tr>
+<tr><td><code>52-fs.js</code></td><td>120</td><td>绑定</td><td>全屏状态（<code>applyFsMode</code> 等，<code>window.__kaitaiWinFs</code>）+ 空闲淡出（<code>fsWake</code>/<code>pbWake</code>）</td><td>窗口全屏是唯一事实来源，只有 <code>applyFsMode</code> 能加减 <code>fs-mode</code></td></tr>
+<tr><td><code>53-streaminfo.js</code></td><td>180</td><td>绑定</td><td>流信息浮层（<code>streamInfoRows</code>/<code>mediaText</code>/<code>setStreamInfo</code>）+ 图标 5s 淡出</td><td>打开时现算、取不到写「—」不猜；内容一律走 <code>esc()</code></td></tr>
 <tr><td><code>55-epg-picker.js</code></td><td>85</td><td>共享</td><td>「选频道 + 今日节目」选择器</td><td>录制与预约共用，不属于任何一方；别把业务塞进来</td></tr>
 <tr><td><code>60-rec.js</code></td><td>649</td><td>功能</td><td>录制任务 + EPG 定时规则 + 录制抽屉</td><td>规则在网页层、60s tick；原生每路独立 headless mpv，上限 5 并发 / 10GB 余量</td></tr>
 <tr><td><code>62-book.js</code></td><td>576</td><td>功能</td><td>预约时间线 + 甘特图 + 预约抽屉</td><td>与录制只共享 55；冲突取最新一条；4 小时自动清理</td></tr>
