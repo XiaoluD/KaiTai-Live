@@ -1,0 +1,64 @@
+{
+  "schema": "kaitai-bridge-actions/1",
+  "summary": "JS ↔ 原生桥的唯一 action 清单。新增或删除一个 action 只改三处：JS 调用点、本文件、src-tauri/src/bridge.rs 的 match 分支；跑 bash tools/test/run.sh 由 tools/test/bridge-contract.test.js 做三方比对（本文件 ↔ Rust 分支 ↔ JS 调用点）。",
+  "actions": [
+    { "name": "probe", "group": "自检", "callers": ["js"], "note": "外部播放器列表 + 内嵌内核标记 embedded + 版本号" },
+    { "name": "mpv", "group": "播放内核", "callers": ["js"], "note": "播放控制子操作分发，op 见 mpvOps" },
+    { "name": "editing", "group": "窗口", "callers": ["js"], "note": "搜索框聚焦态（键盘监视器是否放行裸键）" },
+    { "name": "window-fs", "group": "窗口", "callers": ["js"], "note": "Tauri 壳窗口全屏开关（替代 mpv fullscreen）" },
+    { "name": "theme", "group": "窗口", "callers": ["js"], "note": "系统外观同步（dark / pick）" },
+    { "name": "uistate", "group": "窗口", "callers": ["js"], "note": "主题/密度等设置推给原生菜单画勾" },
+    { "name": "headerrects", "group": "窗口", "callers": ["js"], "note": "顶栏控件矩形上报（hitTest 穿透判断用）" },
+    { "name": "jslog", "group": "诊断", "callers": ["js"], "note": "JS 日志 / 未捕获异常回传原生日志" },
+    { "name": "watch-win", "group": "一起看", "callers": ["js"], "note": "会议窗开关，op 见 watchWinOps" },
+
+    { "name": "rec-list", "group": "录制", "callers": ["js"], "note": "录制任务列表" },
+    { "name": "rec-create", "group": "录制", "callers": ["js"], "note": "新建录制任务" },
+    { "name": "rec-stop", "group": "录制", "callers": ["js"], "note": "停止录制中的任务" },
+    { "name": "rec-cancel", "group": "录制", "callers": ["js"], "note": "取消排队中的任务（尚未开始，只改状态）" },
+    { "name": "rec-remove", "group": "录制", "callers": ["js"], "note": "删除任务记录（deleteFile 时连同文件）" },
+    { "name": "rec-reveal", "group": "录制", "callers": ["js"], "note": "在 Finder 中显示录制文件" },
+    { "name": "rec-open", "group": "录制", "callers": ["none"], "note": "打开录制文件；当前 JS 无调用点，保留历史分支" },
+    { "name": "rec-folder", "group": "录制", "callers": ["none"], "note": "打开录制目录；当前 JS 无调用点，保留历史分支" },
+    { "name": "rec-notif-status", "group": "录制", "callers": ["js"], "note": "录制通知授权状态" },
+    { "name": "rec-notif-test", "group": "录制", "callers": ["js"], "note": "请求通知权限并发送测试通知" },
+    { "name": "rec-dir", "group": "录制", "callers": ["js"], "note": "读/写录制目录（空串恢复默认）" },
+    { "name": "rec-pickdir", "group": "录制", "callers": ["js"], "note": "系统目录选择器" },
+
+    { "name": "ai", "group": "AI", "callers": ["js"], "note": "服务端代调 LLM（EPG AI 功能）" },
+    { "name": "ai-models", "group": "AI", "callers": ["js"], "note": "拉取模型列表" },
+
+    { "name": "open", "group": "文件与外链", "callers": ["js"], "note": "用外部播放器打开 URL" },
+    { "name": "openurl", "group": "文件与外链", "callers": ["native"], "note": "当前直链交系统浏览器；只由原生菜单/快捷键发起，JS 只提供 __kaitaiCurrentURL" },
+    { "name": "download", "group": "文件与外链", "callers": ["js"], "note": "下载订阅源到本地" },
+    { "name": "save", "group": "文件与外链", "callers": ["js"], "note": "写文件到应用数据区（playlists / prefs）" },
+    { "name": "config-export", "group": "配置", "callers": ["js"], "note": "导出配置（系统保存面板）" },
+    { "name": "config-import", "group": "配置", "callers": ["js"], "note": "导入配置（覆盖当前设置）" },
+    { "name": "config-reveal", "group": "配置", "callers": ["js"], "note": "Finder 中显示 user-prefs.json" },
+
+    { "name": "appupdate", "group": "自更新", "callers": ["js"], "note": "子操作见 appupdateOps；其中 check 由桥垫片拦截改走 app_update_check 命令" }
+  ],
+  "mpvOps": [
+    { "name": "play", "callers": ["js"], "note": "播放 URL" },
+    { "name": "stop", "callers": ["js"], "note": "停止播放" },
+    { "name": "media", "callers": ["js"], "note": "请求画面参数快照" },
+    { "name": "render", "callers": ["js"], "note": "查询渲染器类型（gpu 布尔）" },
+    { "name": "geometry", "callers": ["js"], "note": "画面内缩几何（单一契约入口，带 epoch 防乱序）" },
+    { "name": "rect", "callers": ["legacy"], "note": "旧版几何上报，无 epoch 时的兼容分支；当前 JS 只发 geometry" },
+    { "name": "pause", "callers": ["js"], "note": "暂停/继续" },
+    { "name": "volume", "callers": ["js"], "note": "音量" },
+    { "name": "setopt", "callers": ["js"], "note": "写 mpv 选项（hwdec / vf / 画质档等）" },
+    { "name": "getopt", "callers": ["js"], "note": "回读 mpv 选项（验证画质档是否生效）" },
+    { "name": "fullscreen", "callers": ["js"], "note": "Swift 壳旧全屏入口；Tauri 壳返回 Err 以暴露误用，全屏走 window-fs" },
+    { "name": "pip", "callers": ["js"], "note": "画中画开关" },
+    { "name": "logo", "callers": ["legacy"], "note": "台标原生 op 已退役（改网页叠加）；保留 Err 以暴露误用" }
+  ],
+  "watchWinOps": [
+    { "name": "open", "callers": ["js"], "note": "打开或复用会议窗并切到 url" },
+    { "name": "close", "callers": ["js"], "note": "关闭会议窗" }
+  ],
+  "appupdateOps": [
+    { "name": "install", "callers": ["js"], "note": "下载新包并拉起替换脚本" },
+    { "name": "check", "callers": ["js"], "note": "Tombstone：桥垫片在网页侧拦截 check 改走 app_update_check；此处保留 Err 防旧调用" }
+  ]
+}

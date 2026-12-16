@@ -8,7 +8,7 @@
 | 你要改的东西 | 必读 | 关键禁令 |
 |---|---|---|
 | web/（网页 UI/逻辑） | docs/ui-contract.md | 新抽屉必须 settings-scrim 同构 + 关闭走 closeDrawer + hideAllDrawers 登记；禁止第二套选中态；禁止硬编码色 |
-| mac-app/（Swift 原生） | docs/architecture.md | 快捷键三步法缺一静默失效；JSBridge 新 action 必登记表 |
+| mac-app/（Swift 原生） | docs/architecture.md | 快捷键三步法缺一静默失效；桥 action 新登记写 docs/bridge-actions.json（run.sh 三方比对） |
 | 一起看 / 桥消息 | docs/architecture.md §2 | mpv 视图在网页之上——弹层必须收 overlay |
 | 构建与发版 | docs/validation-map.md | 禁止 build.sh 管道 grep 吞退出码；版本号取 git describe 不打 tag 就不对 |
 
