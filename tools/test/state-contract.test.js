@@ -66,3 +66,46 @@ test('stateW 覆盖 state 全部字段（含 tlsDowngrade / yspRetried），且 
   evalIn(`stateW.yspRetried(null);`);
   assert.strictEqual(evalIn('state.yspRetried'), null);
 });
+
+/* ---------- 读侧：不许读 state 上根本没声明的字段（2026-12-16） ----------
+ * 起因：80-watch 的 watchPickRoute 读 `state.failedUrls`，而集合早在 12-08 就归位成
+ * 40-playback 的模块局部 playerFailedUrls，state 字面量里从没有这个键 —— 读侧永远拿到
+ * undefined，`|| new Set()` 把「跳过已失败线路」悄悄架空成空集合。写侧有 stateW 闸门，
+ * 读侧一直没有闸门，这类「幽灵字段」因此能长期躺过 CI。 */
+
+test('web/js 只读 state 上声明过的字段（幽灵字段会静默退化成 undefined）', () => {
+  const { evalIn } = load();
+  const declared = new Set(JSON.parse(evalIn('JSON.stringify(Object.keys(state))')));
+  const hits = [];
+  for (const f of fs.readdirSync(JS_DIR).filter((x) => x.endsWith('.js'))) {
+    const src = stripComments(fs.readFileSync(path.join(JS_DIR, f), 'utf8'));
+    const READ_RE = /(^|[^A-Za-z0-9_$.])state\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*['"]([A-Za-z_$][\w$]*)['"]\s*\])/g;
+    let m;
+    while ((m = READ_RE.exec(src))) {
+      const field = m[2] || m[3];
+      if (field === 'xxx') continue; // 注释示例已被剥掉，保留防御
+      if (!declared.has(field)) {
+        const line = src.slice(0, m.index).split('\n').length;
+        hits.push(f + ':' + line + '  state.' + field);
+      }
+    }
+  }
+  assert.deepStrictEqual(hits, [], '读了 state 上未声明的字段：\n  ' + hits.join('\n  '));
+});
+
+test('watchPickRoute 真的跳过已失败的线路（曾因 state.failedUrls 幽灵字段失效）', () => {
+  const { evalIn } = load();
+  const it = (u) => `({ ch: { name: 'CCTV1', url: '${u}' }, src: { name: 'S' } })`;
+  const picked = JSON.parse(evalIn(`(() => {
+    stateW.current({ name: 'CCTV1', url: 'http://x.test/1.m3u8' });
+    stateW.aggregated([{ name: 'CCTV1', items: [${it('http://x.test/1.m3u8')}, ${it('http://x.test/2.m3u8')}] }]);
+    tryNextItemOnFail();                      // 记下 1.m3u8 失败
+    const r = watchPickRoute([${it('http://x.test/1.m3u8')}, ${it('http://x.test/2.m3u8')}], '');
+    const out = { url: r.ch.url, failed: [...failedPlayUrls()] };
+    // 还原，避免影响后续用例（fake timer 里待触发的那次换线不会执行）
+    playerFailedUrls = null; stateW.current(null); stateW.aggregated([]);
+    return JSON.stringify(out);
+  })()`));
+  assert.deepStrictEqual(picked.failed, ['http://x.test/1.m3u8'], 'tryNextItemOnFail 没把失败线路记进集合');
+  assert.strictEqual(picked.url, 'http://x.test/2.m3u8', 'watchPickRoute 没有跳过已失败的线路');
+});

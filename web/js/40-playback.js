@@ -9,6 +9,13 @@
 let playerHls = null;
 let playerTimer = null;
 let playerFailedUrls = null;
+/* 失败线路集合的只读出口（2026-12-16）：一起看跟随选线（80-watch 的 watchPickRoute）
+   要跳过本进程里已经播失败过的线路。此前它读的是 `state.failedUrls`——一个从未在
+   state 字面量里声明过的幽灵字段（集合早已归位成上面的模块局部），于是永远拿到空集合，
+   「跳过已失败线路」等于没实现。现在显式给出口，状态仍只有本文件能写。 */
+function failedPlayUrls() {
+  return playerFailedUrls || new Set();
+}
 /* 切台「正在连接…」浮层的延迟句柄（2026-12-14）。
  *
  * 两件事一起改的，起因是用户截图指出切台时屏幕上挂着两行：
