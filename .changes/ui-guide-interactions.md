@@ -1,6 +1,6 @@
 ---
 area: ui
-type: improvement
+type: change
 since: v2.0.1
 ---
 

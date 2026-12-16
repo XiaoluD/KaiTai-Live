@@ -1,5 +1,50 @@
 # 更新日志
 
+## v2.0.1
+
+### ✨ 新功能
+
+- **AI 管家能听懂「我想听音乐」「周五晚看部电影」这类说法，在本机节目单里找到节目并给出可一键执行的指令卡。**
+  - 两段式意图解析（`72/73/74` 纯函数）：第一段让模型把口语收敛成结构化意图（action = book/rec/play/query/list、频道关键词、时间窗、时长区间），第二段把本机筛选出的候选节目单（≤12 条，按标题命中 > 频道直中 > 时长/开播时间排序）交给模型，模型只能从候选里选，且输出仍要过本机校验（频道必须在表内、时间对得上 ±2 分钟、不能是过去时间、不能重复预约），编造的频道/节目会被丢弃并如实写入 notes。
+  - 方案 A 兜底：模型不支持 JSON 或第一段超时（20s）时回退到旧的「整表交给模型 + `<<BOOK>>`/`<<PLAY>>`/`<<REC>>` 指令块」路径；没有 `validate` 上下文时解析仍宽进。
+  - 指令卡：切台 / 创建预约 / 创建录制三种操作卡，执行后按钮进入「已切到 X / 已加入预约 / 已创建录制任务」禁用终态；录制与切台状态写回会话，预约状态按预约表实时派生（取消预约后按钮恢复可点）。
+  - 会话体验：空会话首屏给引导语；重开工作区自动恢复历史；请求失败保留输入并给「重试」按钮；回车发送，中文输入法组字中不误发。
+  - 修复：`aiSendFlow` 传给 `aiCallChat` 的历史消息字段由 `content` 改回 `text`（组装 messages 读的是 `m.text`，此前历史内容会是 undefined）。
+  - 验证：`tools/test/guide-ai.test.js` 27 例；冒烟 `tools/smoke/ai-protocol.js` 用假桥覆盖 S1→S3 双调用、play/book/rec 各一、分享码格式与轮换、三端联动与清空。
+- **节目指南融合进主界面：像设置页（SET-VIEW）一样成为主界面里的一个视图，不再盖在居中的全屏遮罩上。**
+  - 开关与形式：`body.guide-view` 时 `#epgGridScrim` 从全屏遮罩改成停靠在顶栏下、频道栏右侧的内容区（`top:52px; left:var(--rail-w); right:0; bottom:0`，底色换主界面底色、不再压暗）。顶栏与频道栏原地不动，视频继续播；`#guideRoot` 与旧单面板 `.epg-grid-panel` 都铺满内容区并去掉圆角/阴影。
+  - 两条入口一致：`openGuide({})`（工作区）与 `openEpgGrid()` / `egEntry()`（`guideAI=false` 的旧单面板）都走视图态；关闭（× / Esc / `hideAllDrawers` / 切台）统一在 `00-core` 的 `closeDrawer('epgGridScrim')` 里摘类名并复位侧栏节目指南键的 `aria-pressed`，侧栏键经 `body.guide-view #rail [data-guide]` 高亮为当前页。
+  - 视图互斥：打开设置视图时自动收走节目指南视图，打开节目指南时自动收走设置视图（两边都只走 `closeDrawer`，不新增 17↔85 的文件级依赖）。
+  - 响应式与布局沿用 SET-VIEW 规则 4：≥1100 与频道栏并排；641–1099 频道栏让位、节目指南从左边 0 起独占；≤640 全屏；影院布局让开 64px 图标轨与浮层侧栏（侧栏收起时退到 64px）。
+  - AI 管家栏默认仍为展开（`settings.guideAiCol` 默认 true，折叠状态照旧记住）。
+  - 基线：合入 `feat/settings-view` 后在其上叠加；`face-style-drawers` 基线按新视图几何重采（epggrid 步 60 个元素），`drawers.json` 结构基线不变（视图化只动 body 类名/aria 与 CSS）。
+  - 验证：单测 164 例（含 setview 4 例）；冒烟 `guide-workspace.js` 增补视图几何、互斥、窄屏让位、旧单面板视图态断言；全量 `run-web.sh` 30 项通过。
+- **「节目指南」升级为工作区：左侧 AI 管家对话栏 + 中间节目单（分类下拉、粗/细粒度、翻日、选中节目条），底部独立「预约节目表」。**
+  - 入口：侧栏「节目指南」、顶栏 AI 按钮、菜单 `epggrid`/`ai` 都按 `settings.guideAI` 分发——开时进工作区，关时回退旧的单抽屉（`openEpgGrid()` / `openAiDrawer()` 旧语义不变，冒烟与快照仍依赖）。
+  - 工作区复用 `#epgGridScrim`，旧 `.epg-grid-panel` 加 `.guide-legacy-off` 隐藏，`#egScroll/#egDetail` 在旧面板与新 `.guide-gridwrap` 之间搬家（节点不克隆）；`#guideRoot` 惰性创建，不改动 `#topbar/#rail/#screen` 节点契约。
+  - AI 栏（`87`）：372px（≤1360 收窄至 344/320/296px，≤960 280px），可折叠并写回 `settings.guideAiCol`；已打开时再点 AI 入口只展开并聚焦输入框，不重开不重绘；状态点在线/未配置按 `aiCfg` 显示。
+  - 节目单：分类下拉只用现有分类且首项为「全部频道」（不新增分类）；≤60 行上限提示；切分类保留滚动与选中（跨分类时选中条标注「当前分类下不显示」）；空分类给空态三件套 + 「查看全部频道」；「现在」把 now 线滚进视口；选中块高亮、`.booked` + 「约」角标随预约状态增删。
+  - 预约节目表（`86`）：独立面板在节目单下方，按开播时间升序排列，每行向右递增缩进 `min(i,4)×18px`，长片名完整换行显示不截断；每行显示起止与时长、频道、✕ 取消；「清空」写库并 toast。
+  - 分享码：本机生成 `MT-XXXX-XXXX` 格式分享 ID 与 `mt_` + 24 位 Token（去掉易混字符），存 `kaitai-guide-share`（v=1，`server:null`），「重新生成」同时换 ID 与 Token 并保留 `createdAt`；点 ID 复制有兜底与 toast；说明气泡如实写明仅本机保存、尚未上传服务器。
+  - 预约域单点广播：`saveBook(list, meta)` 统一发 `bookChanged`（`meta.act` 为 add/remove/clear/sync，`silent:true` 只落盘），网格、预约表、AI 栏选中条、指令卡完成态四处订阅联动。
+  - 验证：`tools/smoke/guide-workspace.js`（已加入 `run-web.sh`，共 30 项）；`docs/vue-globals.json` 补 `openGuide`，`web/vendor` 产物重建。
+
+### 🛠 修复
+
+- **排队等待开始的录制任务，点「取消」不会再报错了。**
+  - 录制面板里排在队列中的任务只有一颗「取消」按钮；此前点击它原生侧不认识这条请求，
+  页面会弹出「操作失败」，任务继续留在队列里到点开录。
+  - 现在取消会立即把任务标为已取消（尚未开始），到点也不会再启动；已经开始录制的任务仍用「停止」。
+
+### 🔧 调整
+
+- **节目指南工作区交互四项调整（2026-12-16，用户反馈）：**
+  - **入口切换**：侧栏「节目指南」按钮 / 菜单与快捷键 `epggrid` 再点一次收起工作区回主界面（`88` 新增 `toggleGuide`，`85 egEntry` 同改；`Sidebar.vue` 的 `openGuidePanel` 优先调它，`docs/vue-globals.json` 补登记）。
+  - **AI 管家栏可拖拽调宽 + 折叠**：AI 栏右缘加 `#guideResizer` 把手（pointer 拖动实时改 `--guide-ai-w`，范围 240–680px 且不超过工作区 60%；←/→ 微调 16px；双击折叠）。宽度松手写入 `settings.guideAiW`（默认 0 走 CSS 响应式默认宽度），重开保持；折叠仍写回 `settings.guideAiCol`。
+  - **AI 栏头部设置齿轮 → 折叠按钮**：去掉 `#gapSetBtn`（⚙ 跳设置），换成 `#gapFoldBtn`（collapse 图标）折叠 AI 栏；AI 接口配置仍从顶栏齿轮 → 设置 → 连接进入。
+  - **预约节目表行宽按时长缩放**：行宽 `calc((100% - 缩进) * ratio)`，`ratio = clamp(时长 / 90 分钟, 0.34, 1)`（90 分钟及以上满格、45 分钟半格、短节目保底 34%），梯次缩进与长片名换行完整显示不变。
+  - 测试：`tools/smoke/guide-workspace.js` 新增 5c 行宽比例、5d 头部折叠按钮、入口切换、拖拽宽度/持久化/双击折叠断言；`guide-ai.test.js` 无改动（164 例仍全过）。
+
 ## v2.0.0
 
 ### ✨ 新功能
