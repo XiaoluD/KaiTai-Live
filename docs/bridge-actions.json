@@ -18,8 +18,6 @@
     { "name": "rec-cancel", "group": "录制", "callers": ["js"], "note": "取消排队中的任务（尚未开始，只改状态）" },
     { "name": "rec-remove", "group": "录制", "callers": ["js"], "note": "删除任务记录（deleteFile 时连同文件）" },
     { "name": "rec-reveal", "group": "录制", "callers": ["js"], "note": "在 Finder 中显示录制文件" },
-    { "name": "rec-open", "group": "录制", "callers": ["none"], "note": "打开录制文件；当前 JS 无调用点，保留历史分支" },
-    { "name": "rec-folder", "group": "录制", "callers": ["none"], "note": "打开录制目录；当前 JS 无调用点，保留历史分支" },
     { "name": "rec-notif-status", "group": "录制", "callers": ["js"], "note": "录制通知授权状态" },
     { "name": "rec-notif-test", "group": "录制", "callers": ["js"], "note": "请求通知权限并发送测试通知" },
     { "name": "rec-dir", "group": "录制", "callers": ["js"], "note": "读/写录制目录（空串恢复默认）" },
@@ -49,7 +47,7 @@
     { "name": "volume", "callers": ["js"], "note": "音量" },
     { "name": "setopt", "callers": ["js"], "note": "写 mpv 选项（hwdec / vf / 画质档等）" },
     { "name": "getopt", "callers": ["js"], "note": "回读 mpv 选项（验证画质档是否生效）" },
-    { "name": "fullscreen", "callers": ["js"], "note": "Swift 壳旧全屏入口；Tauri 壳返回 Err 以暴露误用，全屏走 window-fs" },
+    { "name": "fullscreen", "callers": ["none"], "note": "已停发 Swift 壳的旧全屏入口（2026-12-16 清掉 JS 调用点）；全屏走 window-fs，Rust 保留 Err 作墓碑" },
     { "name": "pip", "callers": ["js"], "note": "画中画开关" },
     { "name": "logo", "callers": ["legacy"], "note": "台标原生 op 已退役（改网页叠加）；保留 Err 以暴露误用" }
   ],

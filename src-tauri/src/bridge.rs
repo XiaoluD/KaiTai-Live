@@ -248,8 +248,6 @@ pub fn bridge(
             recording::remove(&app, &s(&msg, "id"), b(&msg, "deleteFile")).map(|_| json!({ "ok": true }))
         }
         "rec-reveal" => recording::reveal(&app, &s(&msg, "id")).map(|_| json!({ "ok": true })),
-        "rec-open" => recording::open(&s(&msg, "id")).map(|_| json!({ "ok": true })),
-        "rec-folder" => recording::open_root(&app).map(|_| json!({ "ok": true })),
         "rec-notif-status" => Ok(json!({ "status": recording::notification_status(&app) })),
         "rec-notif-test" => {
             recording::request_permission(&app);
@@ -529,8 +527,9 @@ fn handle_mpv(app: &AppHandle, state: &State<'_, AppState>, msg: &Value) -> Resu
             }
         }
         // [ ] 这几条依赖 Swift 独有的窗口/悬浮面板，见迁移文档
-        // 全屏改走本文件上面的 `window-fs`（2026-12-13）：网页在 Tauri 壳里不再调这个 op。
-        // 留着这一条是为了让「谁还在调 mpv fullscreen」立刻暴露出来，而不是静默 200。
+        // 全屏改走本文件上面的 `window-fs`（2026-12-13）；Swift 旧壳停发后，
+        // 网页里最后两处 `mpvCall('fullscreen')` 也已于 2026-12-16 删除。
+        // 留着这一条墓碑是为了让「谁还在调 mpv fullscreen」立刻暴露出来，而不是静默 200。
         "fullscreen" => Err("全屏请用 bridge 的 window-fs（mpv fullscreen 在本壳未实现）".into()),
         // [✓] 画中画（2026-12-14 落地）
         // 与 Swift 版同一个模型：把播放视图搬进一个悬浮窗，退出时挂回主窗口。

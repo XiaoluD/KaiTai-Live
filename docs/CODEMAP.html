@@ -321,7 +321,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <tr><td><code>00-core.js</code></td><td>120</td><td>底层</td><td><code>state/stateW</code>、<code>$</code>、<code>escapeHtml/esc</code>、<code>toast</code>、<code>setOverlay</code>、<code>closeDrawer/hideAllDrawers</code></td><td>新抽屉必须加进 <code>hideAllDrawers</code>；<code>closeDrawer</code> 只收层 + emit，不反向调 mpv</td></tr>
 <tr><td><code>01-settings.js</code></td><td>49</td><td>底层</td><td><code>settings</code>、<code>saveSettings</code>、<code>hqLevel</code></td><td>只存盘 + 广播，应用副作用由 17 订阅；hq 历史布尔值归一三档</td></tr>
 <tr><td><code>02-channels.js</code></td><td>206</td><td>底层</td><td><code>parseM3U/parseInfo</code>、<code>classifyChannel/qualTag</code>、<code>normName</code>、<code>hm/stamp</code></td><td>台名规范化是数字切台前缀匹配的基础；时间格式别再发明 <code>timeHM()</code></td></tr>
-<tr><td><code>03-bridge.js</code></td><td>102</td><td>底层</td><td><code>nativeBridge/winPost</code>、外部播放器、平台检测</td><td>调桥必须 <code>.catch(()=&gt;{})</code>；浏览器端先判空</td></tr>
+<tr><td><code>03-bridge.js</code></td><td>93</td><td>底层</td><td><code>nativeBridge</code>、外部播放器、平台检测</td><td>调桥必须 <code>.catch(()=&gt;{})</code>；浏览器端先判空</td></tr>
 <tr><td><code>04-playurl.js</code></td><td>90</td><td>底层</td><td><code>premiumLogo</code>、<code>pickDefaultItem</code>、<code>resolvePlayUrl</code></td><td>台标是「白色图案+透明底」，必须垫深底 <code>--logo-bg</code></td></tr>
 <tr><td><code>06-sources.js</code></td><td>176</td><td>底层</td><td><code>loadAllSources</code>、内置/本地源聚合</td><td>用「进行中的 promise」单飞，布尔守不住并发</td></tr>
 <tr><td><code>10-mpv-pip.js</code></td><td>273</td><td>播放</td><td>mpv 控制、视图矩形上报（原 <code>ui:drawerClosed</code> 恢复覆盖层已退役）</td><td>坐标是 AppKit 左下原点：<code>y = innerHeight - cssY - h</code></td></tr>

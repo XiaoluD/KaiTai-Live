@@ -559,18 +559,6 @@ pub fn remove(app: &AppHandle, id: &str, delete_file: bool) -> Result<(), String
     Ok(())
 }
 
-pub fn open(id: &str) -> Result<(), String> {
-    let file = STATE
-        .lock()
-        .unwrap()
-        .tasks
-        .iter()
-        .find(|t| t.id == id)
-        .map(|t| t.file.clone())
-        .ok_or("任务不存在")?;
-    open_path(&file)
-}
-
 pub fn reveal(_app: &AppHandle, id: &str) -> Result<(), String> {
     let file = STATE
         .lock()

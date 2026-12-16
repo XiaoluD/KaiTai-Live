@@ -159,7 +159,7 @@ function assertCallsMatchManifest(label, map, items, { checkCallers = true } = {
   const missing = shouldCall.filter((x) => !map.has(x));
   assert.deepStrictEqual(missing, [],
     `${label}: 清单标了 callers:["js"] 但这些在 JS 里找不到调用点：${missing.join(', ')}`);
-  // legacy 允许暂留调用点（例如 mpv fullscreen 仍由 Swift 分支调用），只锁 none/native
+  // legacy 允许暂留 JS 调用点（清单里目前没有这类项，规则保留给过渡期），none/native 一律不许
   const mustNotCall = namesOf(items.filter((x) => !x.callers.includes('js') && !x.callers.includes('legacy')));
   const forbidden = mustNotCall.filter((x) => map.has(x));
   assert.deepStrictEqual(forbidden, [],
