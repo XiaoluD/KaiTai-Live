@@ -1449,6 +1449,21 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   display: flex; align-items: center; justify-content: space-between;
   padding: 16px 20px 10px;
 }
+/* 头部左区：返回胶囊 + 标题。宽度 = 左侧分类栏（--set-nav-w），这样紧跟着的 .set-search
+   左缘正好落在分类栏右缘（用户 2026-12-16 要求）。
+   ⚠️ 只对设置抽屉（.settings-tabbed）把 .settings-head 的左内衬清零 —— 通知 / AI / 节目指南 /
+   一起看四个抽屉也用 .settings-head（宽屏内边距仍 20px），不能跟着改。 */
+.set-head-side {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--set-nav-w);
+  padding-left: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.settings-tabbed .settings-head { padding-left: 0; }
 .settings-title { font-size: var(--text-brand); font-weight: 700; }
 /* 区块之间 24px 呼吸（2026-12-10 M3）：原来 18px 是孤值，且每个区块都是带边框+底色的
    卡片，18px 的间隙放在两张卡片之间显不出"分组"，看着就是一张连续的大表。24 在 2px
@@ -2087,7 +2102,9 @@ html[data-theme='dark'] .eg-block.now {
 .set-shell { flex: 1; min-height: 0; display: flex; }
 .set-nav {
   flex: none;
-  width: 172px;
+  /* SET-V2：7 类；2026-12-16 删掉「原xx」旧位置小字后回到 172，宽度由 --set-nav-w 统一提供
+     （头部搜索框的左起点也读它） */
+  width: var(--set-nav-w);
   /* 上内衬 6 不是 2：第一项的焦点环要 2px offset + 2px 环 = 4px，写 2 会被
      nav 的 overflow-y:auto 裁掉 2px（focus-ring.js 实测过）。 */
   padding: 6px 8px 12px;
@@ -4632,9 +4649,10 @@ body.settings-view #settingsBtn { background: var(--color-brand-soft); color: va
 body.settings-view .settings-head {
   flex: 0 0 auto;
   height: 50px;
-  padding: 0 20px;
+  /* 左留白 0：左区 .set-head-side 自带 20px 内衬并把搜索框推到分类栏右缘（x = --set-nav-w） */
+  padding: 0 20px 0 0;
   justify-content: flex-start;
-  gap: 12px;
+  gap: 0;
   border-bottom: 1px solid var(--color-line);
 }
 .settings-back {
@@ -4759,4 +4777,259 @@ html[data-layout="cinema"] body.rail-collapsed.settings-view #settingsScrim:not(
 .eg-ic[data-act='book'].on {
   background: var(--color-brand-soft);
   color: var(--color-brand);
+}
+
+/* ============================================================
+   设置信息架构 SET-V2（2026-12-16）
+   原型 06（B：7 类任务导向）+ 07（C：高级折叠 / 每项重置 / 危险区）+ 05（A：搜索条）。
+   新增类名统一走 --color-* 令牌与 color-mix()，字号只用 11/12/13/15/17。
+   ============================================================ */
+/* 分类栏宽（SET-V2 2026-12-16）：分类栏与头部左区共用，保证搜索框左缘与分类栏右缘对齐 */
+.settings-tabbed { --set-nav-w: 172px; }
+/* 分类栏：分组小字 + 图标 */
+.nav-cap {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  color: var(--color-ink-3);
+}
+.set-nav > button { display: flex; align-items: center; gap: 8px; }
+.nav-ico { flex: none; opacity: .82; }
+.nav-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 页头：标题 / 一句说明 / 这一页影响哪里（chips，取代原先每行的 scope-tag） */
+.pane-head { padding: 2px 2px 0; }
+.pane-title { font-size: 17px; font-weight: 600; letter-spacing: .01em; }
+.pane-desc { margin-top: 4px; max-width: 620px; font-size: 12px; line-height: 1.6; color: var(--color-ink-3); }
+.pane-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 11px;
+  color: var(--color-ink-2);
+  white-space: nowrap;
+}
+.scope-chip::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-brand);
+}
+
+/* 搜索框（面板头） */
+.set-search { position: relative; flex: 1 1 200px; max-width: 360px; min-width: 0; margin-left: 0; }
+.set-search-ico { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--color-ink-3); pointer-events: none; }
+.set-search input {
+  width: 100%;
+  height: 32px;
+  padding: 0 30px 0 32px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 999px;
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  font-size: 12px;
+  /* 焦点环交给全站 :where(:focus-visible)（2px 品牌色），这里不写 outline: none
+     —— focus-ring.js --deep 要求键盘 Tab 到的每个控件都有品牌色环 */
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.set-search input::-webkit-search-cancel-button { display: none; }
+.set-search input:focus { border-color: var(--color-brand); background: var(--color-surface); }
+.set-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-ink-3);
+  cursor: pointer;
+}
+.set-search-clear:hover { background: var(--color-line); color: var(--color-ink); }
+.set-search-clear[hidden] { display: none; }
+.set-search-count { flex: none; margin-left: 10px; font-size: 11px; color: var(--color-ink-3); white-space: nowrap; }
+.set-search-count[hidden] { display: none; }
+.search-hide { display: none; }
+.search-empty {
+  margin-top: 24px;
+  padding: 28px 16px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--color-ink-3);
+}
+.search-empty[hidden] { display: none; }
+
+/* 高级折叠（<details class="adv">）：默认关闭，summary 写明里面有什么 */
+details.adv {
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: var(--color-surface);
+  /* 不加 overflow: hidden：会裁掉 summary 的 2px 焦点环（focus-ring.js --deep 实测裁 4px）。
+     展开态底部圆角交给 .settings-section 自己兜（见下）。 */
+}
+details.adv[hidden] { display: none; }
+details.adv > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-2);
+}
+details.adv > summary::-webkit-details-marker { display: none; }
+details.adv > summary:hover { color: var(--color-ink); }
+.adv-car { display: grid; place-items: center; flex: none; color: var(--color-ink-3); transition: transform var(--dur-fast) var(--ease-out); }
+details.adv[open] .adv-car { transform: rotate(90deg); }
+.adv-t { flex: none; }
+.adv-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: 12px; color: var(--color-ink-3); }
+.adv-hint { flex: none; margin-left: auto; font-weight: 400; font-size: 11px; color: var(--color-ink-3); }
+details.adv .settings-section { border: 0; border-top: 1px solid var(--color-line); border-radius: 0 0 14px 14px; }
+
+/* 危险区：覆盖类 / 清除类操作与日常设置隔开（红框 + 红标题） */
+.danger-zone {
+  border: 1px solid color-mix(in srgb, var(--color-danger) 28%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-danger) 6%, transparent);
+  overflow: hidden;
+}
+.danger-zone[hidden] { display: none; }
+.danger-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-danger);
+}
+.danger-zone .settings-section {
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--color-danger) 16%, transparent);
+  border-radius: 0;
+}
+/* 只收在设置的危险区 / 底栏里：.btn.danger 在别处已有使用者（如一起看抽屉的
+   #watchLeave「离开房间」，face-style 基线里是普通中性描边），不能全局改 */
+.danger-zone .btn.danger { color: var(--color-danger); border-color: color-mix(in srgb, var(--color-danger) 38%, transparent); }
+.danger-zone .btn.danger:hover { border-color: var(--color-danger); color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 8%, transparent); }
+.danger-zone .btn.armed,
+.reset-bar .btn.armed { background: var(--color-danger); border-color: var(--color-danger); color: var(--color-bg); }
+
+/* 关于页版本卡 */
+.about-hero { display: flex; align-items: center; gap: 14px; padding: 16px; }
+.about-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+  font-size: 18px;
+  font-weight: 700;
+}
+.about-info { min-width: 0; }
+.about-name { font-size: 15px; font-weight: 600; }
+.about-ver { display: block; margin-top: 2px; font-style: normal; font-size: 12px; color: var(--color-ink-3); }
+
+/* 快捷键页：键位一览（两列分组） */
+.kb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; padding: 4px 16px 12px; }
+.kb-grp { min-width: 0; }
+.kb-grp-t { padding: 8px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--color-ink-3); }
+.kb-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--color-line); font-size: 13px; }
+.kb-grp-t + .kb-row { border-top: none; }
+.kb-name { flex: 1 1 auto; min-width: 0; color: var(--color-ink-2); }
+.kb-keys { flex: none; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.kb-keys .kbd {
+  display: inline-block;
+  min-width: 20px;
+  text-align: center;
+  padding: 1px 6px;
+  border: 1px solid var(--color-line-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-btn);
+  background: var(--color-surface-2);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+/* 每项重置：控件右侧一颗 ↺（SVG），改过的行常驻可见并挂绿边 */
+.row-ctl-wrap { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.row-reset {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-ink-3);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.row:hover .row-reset, .row-reset:focus-visible { opacity: .65; }
+.row.changed .row-reset { opacity: 1; color: var(--color-ok); }
+.row-reset:hover { opacity: 1; background: var(--color-surface-2); color: var(--color-ink); }
+.row.changed .row-reset:hover { color: var(--color-ok); }
+.row.changed:not(.just-changed) {
+  background: color-mix(in srgb, var(--color-ok) 6%, transparent);
+  box-shadow: inset 3px 0 0 var(--color-ok);
+}
+
+/* 底栏「已改动 N 项 · 全部恢复默认」（运行时注入在 .settings-body 末尾，sticky 贴底） */
+.reset-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 8px 10px 8px 16px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 999px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
+}
+.reset-bar[hidden] { display: none; }
+.reset-count { font-size: 12px; color: var(--color-ink-2); }
+
+/* 应用图标两行（2026-12-16：每行 8 个缩略图）：标签独占一行，图标条在其下方，
+   窄屏时图标条自动换行；重置 ↺ 紧跟图标条右侧。 */
+#advAppIcon .row { flex-direction: column; align-items: flex-start; gap: 10px; }
+#advAppIcon .row > .row-ctl-wrap { max-width: 100%; flex-wrap: wrap; }
+#advAppIcon .seg.icon-seg { flex-wrap: wrap; max-width: 100%; }
+
+@media (max-width: 640px) {
+  .kb-grid { grid-template-columns: 1fr; }
+  .adv-hint { display: none; }
+  .set-search { max-width: none; margin-left: 10px; }
+  .set-search-count { margin-left: 8px; }
+  /* 手机竖屏：分类栏改成上方横排（宽 100%），头部回到原来的「左内衬 20 + 自然流」 */
+  body.settings-view .settings-tabbed .settings-head,
+  .settings-tabbed .settings-head { padding-left: 20px; }
+  .set-head-side { width: auto; padding-left: 0; }
+  .reset-bar { border-radius: 14px; }
 }
