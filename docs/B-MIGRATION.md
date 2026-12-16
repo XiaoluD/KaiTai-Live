@@ -1747,3 +1747,27 @@ reset、窗口契约（拖拽区 52px / 红绿灯 84px / safe-area）、三条�
 - **macOS 的滚动条本身是 overlay**：不滚动时宽度为 0，所以「细滚动条」在 headless 和
   真机上都不改变布局（响应式几何 0 处差异就是这个原因）。规则的作用是「滚动时别用 15px 粗条」，
   以及 Windows 端（非 overlay）不会再多挤一道槽。
+
+---
+
+## 产物新鲜度清单（2026-12-16，解耦收尾 06）
+
+**策略冻结**：`web-next/` 只是 vendor 源，运行时零依赖它（`web/index.html` 只加载 `web/vendor/*`）。
+改 `web-next/` 下任何文件 → `cd web-next && npm run build:all` → 产物与 `web/vendor/b-manifest.json` 一起提交。
+
+以前只有 `theme-wiring.test.js` 对比 `b-theme.css` 的 token 值：4 个 `b-*.js` 无任何新鲜度断言，
+CSS 的非 token 变化（布局 / 工具类）也拦不住，而且判定依赖语义归一而不是「源 → 产物」的对应关系。
+
+现在的机制：
+
+1. `vite.lib.config.js` 的 `stampBanner` 插件在 `generateBundle` 收集 `chunk.modules`
+   （剥 query、去 `node_modules`、转仓库相对路径，再加 `package.json` / `package-lock.json` / 本配置文件），
+   `closeBundle` 写到 `web-next/dist/freshness-<mode>.json`（dist 已 gitignore，不进库）。
+2. `web-next/scripts/stamp-manifest.mjs` 汇总 4 个面 + 主题（`web-next/src` 全部文件 + `index.html` +
+   `package.json` / `package-lock.json` / `vite.theme.config.js`，因为 Tailwind v4 扫描整个 `src`），
+   写 `web/vendor/b-manifest.json`：每个产物 `{ sha256, bytes, inputs: { 相对路径: sha256 } }`。
+   挂在 `build:lib` / `build:theme` 末尾（`--scope=lib|theme` 只刷自己那半，保留另一半）。
+3. `tools/test/b-vendor-fresh.test.js` 4 例（随 `run.sh` 进 CI，零 npm 依赖、无 skip）：
+   清单集合与 vendor 目录一致 / 产物指纹 == 清单 / 输入指纹 == 清单 / 输入覆盖全 `src` 与根配置。
+
+变异自检：改 `TopBar.vue` 不重建 → 红；手改 `b-topbar.js` → 红；重建后恢复全绿。

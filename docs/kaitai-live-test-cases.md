@@ -36,7 +36,7 @@
 | `自检 A1–A4` | 产品身份 / 版本与 tag / GPL / 发版资产口径 | TC-ENV-01、TC-REL-01、TC-REL-02 |
 | `自检 B1–B5` | 脚本清单一一对应、JS 语法、挂载锚点、静态资源、Vue 产物 | TC-UI-01、TC-BOOT-03 |
 | `自检 C1–C8` | 设置 7 页签、⌘ 键表 19 条、AI 预设、EPG 三源/63 台、默认值、端点不硬编码、内置源、录制默认目录 | TC-SET-01、TC-HK-03、TC-AI-01、TC-EPG-01、TC-SET-02、TC-WATCH-01、TC-CH-01、TC-REC-06 |
-| `自检 D1–D4` | 单测 124 例、冒烟清单 29 项、依赖探测、CI 平台 | TC-REL-05、TC-REL-06 |
+| `自检 D1–D4` | 单测 128 例、冒烟清单 29 项、依赖探测、CI 平台 | TC-REL-05、TC-REL-06 |
 | `自检 E1–E6` | 无凭据泄漏、敏感文件未跟踪、文档齐全、CHANGELOG 顶层、README 关键说明、交付记录 | TC-REL-03、TC-REL-04 |
 | `run-web.sh` 29 项 | 见 §2 清单（health / buttons / topbar / sidebar / stage / drawers / chan-card / ai-protocol / book-tick / playback-failover / rec-bridge / stream-info / rail-manage / responsive / contrast / focus-ring / 5 面视觉快照） | 各模块自动列已标注 |
 | `tools/smoke/tauri-shell.sh` | L2 真机构建上屏、端口、tick.log、`--hotkey-test`、`--rec-probe` 等 | TC-BOOT、TC-HK、TC-REC-05/07 |
@@ -51,7 +51,7 @@
 
 - `SMOKE_VISUAL=0`：跳过 5 项 `face-style` 视觉快照（CI 口径，同一台机器上才可比的基线）。
 - 视觉相关改动（`web-next/src/theme/theme.css`）：必须重跑 `contrast --deep` + `focus-ring --deep` + 5 面快照，并做 `--inject sabotage.css` 反证（闸门能变红）。
-- 主题改动后必须 `cd web-next && npm run build:theme`（产物 `web/vendor/b-theme.css` 新鲜度由断言守住）。
+- 改 `web-next/` 任何源后必须 `cd web-next && npm run build:all` 并提交产物 + `web/vendor/b-manifest.json`（5 个产物的新鲜度由 `tools/test/b-vendor-fresh.test.js` 的 sha256 清单守住，CI 无 `node_modules` 也判）。
 
 ---
 
@@ -268,7 +268,7 @@
 | TC-REL-02 | P0 | 打包脚本核对 `scripts/package-macos.sh` | Info.plist 版本 == tag；逐库签名 + 整包签名 + `codesign --verify`；带 GPL 许可证与 web 资源、libmpv 依赖链 | 人工（代码核对） |
 | TC-REL-03 | P0 | 扫描仓库凭据与跟踪文件 | 源码无 `sk-...`/私钥；`.dev.vars`、`web/config.js`、`src-tauri/target/` 未被 git 跟踪 | 自检 E1、E2 |
 | TC-REL-04 | P0 | 文档齐全性 | README / DESIGN / AGENTS / CHANGELOG / docs 五件套 / tauri2-migration 均存在且非空；CHANGELOG 顶层 = 当前版本 v2.0.0；README 含改名声明、Gatekeeper、测试命令 | 自检 E3–E5 |
-| TC-REL-05 | P0 | 跑 `bash tools/test/run.sh` | 124 例全通过、`fail 0`、退出码 0 | 自检 D1 |
+| TC-REL-05 | P0 | 跑 `bash tools/test/run.sh` | 128 例全通过、`fail 0`、退出码 0 | 自检 D1 |
 | TC-REL-06 | P1 | 跑 `node docs/verify-kaitai-live.mjs` | PASS 27 / FAIL 0 / SKIP 0（装 playwright-core 后 D3 转 PASS） | 本次实测 |
 | TC-REL-07 | P2 | 每个用户可见改动有 `.changes/<area>-<slug>.md` 记录 | 存在对应变更记录（当前 132 份） | 自检 E6 |
 | TC-REL-08 | P2 | Windows 包停发状态核对 | v2.0.0 起无 Windows 资产：`windows-app/` 与 `windows-build.yml` 已于 2026-12-16 移除，Release 仅 macOS 包；README 已声明停发 | 人工（Release 核对） |

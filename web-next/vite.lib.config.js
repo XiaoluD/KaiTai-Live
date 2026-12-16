@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
@@ -47,15 +48,54 @@ const FACES = {
   },
 }
 
+const REPO_ROOT = path.resolve(HERE, '..')
+
+// 构建期静态输入（依赖版本、配置、锁文件）：它们变了产物就应该重编。
+const BUILD_STATIC_INPUTS = [
+  'web-next/package.json',
+  'web-next/package-lock.json',
+  'web-next/vite.lib.config.js',
+]
+
+// 把「这一面产物由哪些源文件编出来」落成清单，供 scripts/stamp-manifest.mjs 汇总进
+// web/vendor/b-manifest.json。单测 tools/test/b-vendor-fresh.test.js 只读清单和源文件
+// （不碰 node_modules）就能判断产物是否过期、是否被手改。
+function toRepoRel(id) {
+  const clean = String(id).split('?')[0]
+  if (!clean || clean.startsWith('\0')) return null
+  const abs = path.resolve(clean)
+  const rel = path.relative(REPO_ROOT, abs)
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null
+  const posix = rel.split(path.sep).join('/')
+  if (posix.startsWith('node_modules/') || posix.includes('/node_modules/')) return null
+  return posix
+}
+
 // 产物第一行写清来路：这个文件是生成物，改它等于白改。
 // （output.banner 在 iife + minify 下会被吞掉，所以用 generateBundle 直接拼）
-function stampBanner(text) {
+// 同时在 closeBundle 把本面的输入文件清单写到 web-next/dist/freshness-<mode>.json。
+function stampBanner(text, face, mode) {
+  let inputs = []
   return {
     name: 'kaitai-stamp-banner',
     generateBundle(_opts, bundle) {
+      const seen = new Set()
       for (const chunk of Object.values(bundle)) {
-        if (chunk.type === 'chunk') chunk.code = '/* ' + text + ' */\n' + chunk.code
+        if (chunk.type !== 'chunk') continue
+        chunk.code = '/* ' + text + ' */\n' + chunk.code
+        for (const id of Object.keys(chunk.modules || {})) {
+          const rel = toRepoRel(id)
+          if (rel) seen.add(rel)
+        }
       }
+      inputs = [...new Set([...seen, ...BUILD_STATIC_INPUTS])].sort()
+    },
+    closeBundle() {
+      const meta = { artifact: face.out, inputs }
+      const dir = path.resolve(HERE, 'dist')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'freshness-' + mode + '.json'),
+        JSON.stringify(meta, null, 2) + '\n')
     },
   }
 }
@@ -65,7 +105,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
-      stampBanner('自动生成，别手改。源文件 ' + face.source + '，改完跑 cd web-next && npm run build:lib'),
+      stampBanner('自动生成，别手改。源文件 ' + face.source + '，改完跑 cd web-next && npm run build:lib', face, mode),
     ],
     resolve: {
       alias: { '@': path.resolve(HERE, './src') },
