@@ -31,28 +31,32 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 7. **顶栏拖动**改走 `data-tauri-drag-region`：wry 只在命中元素本身时触发拖动，垫片给 `.topbar` / 滚动条条带补属性；`headerrects` 桥仍保留，但只作诊断记录，不再承担 Swift 版 `DragStripView.hitTest` 的穿透判断。
 8. **数据目录**以 `src-tauri/src/paths.rs` 为准（macOS `~/Library/Application Support/top.wusi321.kaitai/`，旧 `IPTVWeb` / `KaiTai` 目录由 `adopt_legacy_playlists` 沿用）。
 
-## 二、JS→Rust 桥（常用 action，新增必登记）
+## 二、JS ↔ 原生桥（action 清单唯一真值：`docs/bridge-actions.json`）
 
-> 真值在 `src-tauri/src/bridge.rs` 的 `match action`（顶层约 40 个 action，外加 `watch-win` 内层 op）。
-> 每个 action 用 `[✓]` 已迁移 / `[~]` 实现方式不同 / `[ ]` 未迁移（明确报错）标注，照表核对会漏——**以 bridge.rs 为准**。
+当前发行壳是 Tauri 2（`src-tauri/src/bridge.rs`）；Swift 壳已停发（`mac-app/` 仅留档）。
+完整 action 与子操作（mpv / watch-win / appupdate）**以 `docs/bridge-actions.json` 为准**，
+本表只是分组摘要，不再手抄全量。每条带分组、`callers`（`js` / `native` / `none` / `legacy`）与说明。
 
-| action | 方向 | 用途 |
-|---|---|---|
-| `probe` | JS→Rust→JS | 外部播放器列表 / embedded 标记 / 版本号（决定录制、AI 按钮显隐） |
-| `mpv` | JS→Rust | 播放控制（play/pause/seek/overlay 等 op 分发）；`play`/`stop`/`pause`/`volume`/`setopt` 等为独立 action |
-| `window-fs` / `fullscreen` | JS→Rust | 窗口全屏切换；`fullscreen` 明确报错「请用 window-fs」 |
-| `pip` | JS→Rust | 画中画小窗开关 |
-| `watch-win` | JS→Rust | 一起看会议窗（open/close，幂等 + 几何记忆） |
-| `theme` / `uistate` / `editing` | JS→Rust | 主题与菜单勾选状态 / 搜索框焦点（快捷键是否放行裸键） |
-| `headerrects` | JS→Rust | 顶栏控件矩形（Tauri 侧仅保留诊断记录） |
-| `jslog` | JS→Rust | JS 错误回传统一日志（任何 setup 失败都要打） |
-| `rec-list` / `rec-create` / `rec-stop` / `rec-remove` / `rec-reveal` / `rec-open` / `rec-folder` / `rec-dir` / `rec-pickdir` / `rec-notif-status` / `rec-notif-test` | JS→Rust（部分回 JS） | 录制任务与通知权限 |
-| `ai` / `ai-models` | JS→Rust（网络在原生侧） | AI 请求代理与模型列表 |
-| `save` / `download` / `config-export` / `config-import` / `config-reveal` | JS→Rust | 写文件（playlists）/ 下载源 / 配置导入导出 |
-| `appupdate` | JS→Rust | 检查更新、安装（详见 §四） |
-| `open` / `openurl` | JS→Rust | 外部播放器打开 / 打开链接 |
+`tools/test/bridge-contract.test.js`（随 `tools/test/run.sh` 进 CI）每次做三方比对：
+清单 ↔ `bridge.rs` 的 match 分支（完全相等）↔ `web/js/*.js` 的调用点（⊆ 清单，且标 `js` 的必须有调用点）。
 
-新增 action 的三件事：`bridge.rs` 的 match 加 case（保留 `[✓]/[~]/[ ]` 标注）/ 本表登记 / 前端调用处 `.catch(()=>{})`。
+| 分组 | 代表 action |
+|---|---|
+| 自检 / 诊断 | `probe` `jslog` |
+| 播放内核 | `mpv`（子操作 play / stop / media / render / geometry / pause / volume / setopt / getopt / pip） |
+| 窗口 | `window-fs` `theme` `uistate` `headerrects` `editing` |
+| 一起看 | `watch-win`（子操作 open / close） |
+| 录制 | `rec-list` `rec-create` `rec-stop` `rec-cancel` `rec-remove` `rec-reveal` `rec-notif-status` `rec-notif-test` `rec-dir` `rec-pickdir`；`rec-open` / `rec-folder` 当前无调用点 |
+| AI | `ai` `ai-models` |
+| 文件与外链 | `open` `openurl`（仅原生菜单/快捷键发起）`download` `save` |
+| 配置 | `config-export` `config-import` `config-reveal` |
+| 自更新 | `appupdate`（子操作 install；check 由桥垫片拦截改走 `app_update_check` 命令） |
+
+新增 action 只改三处，缺一就跑不过 `run.sh`：
+
+1. JS 调用点（`action: '...'` / `recCall('...')` / `mpvCall('...')`，写**字面量**不拼字符串；调用处补 `.catch(()=>{})`）
+2. `docs/bridge-actions.json` 登记（分组 / `callers` / 说明）
+3. `src-tauri/src/bridge.rs` 的 `match action.as_str()` 加分支
 
 ## 三、菜单 / 快捷键接线（缺一即静默失效）
 
