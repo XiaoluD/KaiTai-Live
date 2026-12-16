@@ -26,6 +26,14 @@
   },
   {
    "depth": 3,
+   "tag": "div",
+   "id": "",
+   "cls": "set-head-side",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 4,
    "tag": "button",
    "id": "settingsClose",
    "cls": "btn settings-back",
@@ -33,8 +41,48 @@
    "text": "返回播放"
   },
   {
+   "depth": 5,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 4,
+   "tag": "span",
+   "id": "",
+   "cls": "settings-title",
+   "hidden": false,
+   "text": "设置"
+  },
+  {
+   "depth": 3,
+   "tag": "div",
+   "id": "",
+   "cls": "set-search",
+   "hidden": false,
+   "text": ""
+  },
+  {
    "depth": 4,
    "tag": "svg",
+   "id": "",
+   "cls": "set-search-ico",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "circle",
    "id": "",
    "cls": "",
    "hidden": false,
@@ -49,12 +97,44 @@
    "text": ""
   },
   {
+   "depth": 4,
+   "tag": "input",
+   "id": "setSearch",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 4,
+   "tag": "button",
+   "id": "setSearchClear",
+   "cls": "set-search-clear",
+   "hidden": true,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
    "depth": 3,
    "tag": "span",
-   "id": "",
-   "cls": "settings-title",
-   "hidden": false,
-   "text": "设置"
+   "id": "setSearchCount",
+   "cls": "set-search-count",
+   "hidden": true,
+   "text": ""
   },
   {
    "depth": 3,
@@ -82,17 +162,49 @@
   },
   {
    "depth": 4,
-   "tag": "button",
+   "tag": "div",
    "id": "",
-   "cls": "on",
+   "cls": "nav-cap",
    "hidden": false,
-   "text": "通用"
+   "text": "日常"
   },
   {
    "depth": 4,
    "tag": "button",
    "id": "",
+   "cls": "on",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "svg",
+   "id": "",
+   "cls": "nav-ico",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "circle",
+   "id": "",
    "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "id": "",
+   "cls": "nav-t",
    "hidden": false,
    "text": "外观"
   },
@@ -102,7 +214,31 @@
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "播放"
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "svg",
+   "id": "",
+   "cls": "nav-ico",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "id": "",
+   "cls": "nav-t",
+   "hidden": false,
+   "text": "播放与频道"
   },
   {
    "depth": 4,
@@ -110,7 +246,39 @@
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "录制"
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "svg",
+   "id": "",
+   "cls": "nav-ico",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "circle",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "circle",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "id": "",
+   "cls": "nav-t",
+   "hidden": false,
+   "text": "录制与预约"
   },
   {
    "depth": 4,
@@ -118,13 +286,165 @@
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "连接"
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "svg",
+   "id": "",
+   "cls": "nav-ico",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "id": "",
+   "cls": "nav-t",
+   "hidden": false,
+   "text": "智能"
   },
   {
    "depth": 4,
    "tag": "button",
    "id": "",
    "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "svg",
+   "id": "",
+   "cls": "nav-ico",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "rect",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "id": "",
+   "cls": "nav-t",
+   "hidden": false,
+   "text": "快捷键"
+  },
+  {
+   "depth": 4,
+   "tag": "div",
+   "id": "",
+   "cls": "nav-cap",
+   "hidden": false,
+   "text": "系统"
+  },
+  {
+   "depth": 4,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "svg",
+   "id": "",
+   "cls": "nav-ico",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "id": "",
+   "cls": "nav-t",
+   "hidden": false,
+   "text": "数据与更新"
+  },
+  {
+   "depth": 4,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "svg",
+   "id": "",
+   "cls": "nav-ico",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "circle",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "id": "",
+   "cls": "nav-t",
    "hidden": false,
    "text": "关于"
   },
@@ -148,7 +468,7 @@
    "depth": 5,
    "tag": "div",
    "id": "",
-   "cls": "settings-section",
+   "cls": "pane-head",
    "hidden": false,
    "text": ""
   },
@@ -156,633 +476,57 @@
    "depth": 6,
    "tag": "div",
    "id": "",
-   "cls": "section-label",
-   "hidden": false,
-   "text": "通用"
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "row",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "row-label",
-   "hidden": false,
-   "text": "启动时自动打开上次观看的节目"
-  },
-  {
-   "depth": 8,
-   "tag": "em",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "记得「上一次播的是哪个台」，下次打开直接续播"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：主界面播放区"
-  },
-  {
-   "depth": 7,
-   "tag": "button",
-   "id": "setResume",
-   "cls": "switch",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "row",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "row-label",
-   "hidden": false,
-   "text": "只看收藏"
-  },
-  {
-   "depth": 8,
-   "tag": "em",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "开启后所有分类都只显示已收藏的台"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：左侧频道栏"
-  },
-  {
-   "depth": 7,
-   "tag": "button",
-   "id": "setFavOnly",
-   "cls": "switch",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "row",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "row-label",
-   "hidden": false,
-   "text": "频道按名称排序"
-  },
-  {
-   "depth": 8,
-   "tag": "em",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "默认保持清单原始顺序；开启后列表按频道名排序方便查找"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：左侧频道栏"
-  },
-  {
-   "depth": 7,
-   "tag": "button",
-   "id": "setNameSort",
-   "cls": "switch",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "row",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "row-label",
-   "hidden": false,
-   "text": "启用键盘快捷键"
-  },
-  {
-   "depth": 8,
-   "tag": "em",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "输入框聚焦时不生效，不影响打字和搜索"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：整个应用"
-  },
-  {
-   "depth": 7,
-   "tag": "button",
-   "id": "setHotkeys",
-   "cls": "switch",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "row",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "row-label kbd-help",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "暂停 / 继续"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "空格"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "换台"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "↑"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "↓"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "–切台（连按 = 台号，如 1+3 → CCTV13）"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "1"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "9"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "0"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "音量 ±5"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "←"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "→"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "静音"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "M"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "全屏"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "F"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "重试"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "R"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "搜索"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "⌘F"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "暂停 / 继续"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "⌘P"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "画中画"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "⇧⌘P"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "收藏当前"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "⇧⌘D"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "录制任务"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "⇧⌘T"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "AI 管家"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "⇧⌘A"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "一起看"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "⇧⌘W"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "节目指南"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "⇧⌘G"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "音量 ±5"
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "⌘="
-  },
-  {
-   "depth": 9,
-   "tag": "span",
-   "id": "",
-   "cls": "kbd",
-   "hidden": false,
-   "text": "⌘-"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：整个应用"
-  },
-  {
-   "depth": 5,
-   "tag": "div",
-   "id": "",
-   "cls": "settings-section",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "section-label",
-   "hidden": false,
-   "text": "配置文件"
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "row",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "row-label",
-   "hidden": false,
-   "text": "配置文件"
-  },
-  {
-   "depth": 8,
-   "tag": "em",
-   "id": "",
-   "cls": "",
-   "hidden": false,
-   "text": "设置与收藏都存在这里，更新应用不会覆盖"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：应用配置"
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "cfg-actions",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "cfgPath",
-   "cls": "cfg-path",
-   "hidden": false,
-   "text": "仅在桌面 App 内可用（网页版存浏览器本地）"
-  },
-  {
-   "depth": 8,
-   "tag": "button",
-   "id": "cfgExport",
-   "cls": "btn",
-   "hidden": false,
-   "text": "导出…"
-  },
-  {
-   "depth": 8,
-   "tag": "button",
-   "id": "cfgImport",
-   "cls": "btn",
-   "hidden": false,
-   "text": "导入…"
-  },
-  {
-   "depth": 8,
-   "tag": "button",
-   "id": "cfgReveal",
-   "cls": "btn",
-   "hidden": false,
-   "text": "显示位置"
-  },
-  {
-   "depth": 4,
-   "tag": "div",
-   "id": "",
-   "cls": "spane",
-   "hidden": true,
-   "text": ""
-  },
-  {
-   "depth": 5,
-   "tag": "div",
-   "id": "",
-   "cls": "settings-section",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "section-label",
+   "cls": "pane-title",
    "hidden": false,
    "text": "外观"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-desc",
+   "hidden": false,
+   "text": "配色与明暗是两条独立轴：配色决定色相冷暖，明暗决定底色深浅；Dock 图标在浅色 / 深色下各选各的（都有 8 个可选）。"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-chips",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "影响：整个应用"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "Dock 图标"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "左侧频道栏"
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "settings-section",
+   "hidden": false,
+   "text": ""
   },
   {
    "depth": 6,
@@ -817,15 +561,15 @@
    "text": "窗口宽度需 ≥ 961px 才生效；当前窗口自动按「原生」显示"
   },
   {
-   "depth": 8,
+   "depth": 7,
    "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "row-ctl-wrap",
    "hidden": false,
-   "text": "影响：整个应用"
+   "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "setLayout",
    "cls": "seg",
@@ -833,7 +577,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "on",
@@ -841,12 +585,44 @@
    "text": "原生"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
    "hidden": false,
    "text": "影院"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
   },
   {
    "depth": 6,
@@ -873,15 +649,15 @@
    "text": "默认＝中性灰；石墨＝冷灰、层次更硬；宣纸＝米黄纸感、赭红点缀；青瓷＝青绿冷调；靛蓝＝深蓝紫，夜里不刺眼"
   },
   {
-   "depth": 8,
+   "depth": 7,
    "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "row-ctl-wrap",
    "hidden": false,
-   "text": "影响：整个应用"
+   "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "setSkin",
    "cls": "seg",
@@ -889,7 +665,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "on",
@@ -897,7 +673,7 @@
    "text": "默认"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -905,7 +681,7 @@
    "text": "石墨"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -913,7 +689,7 @@
    "text": "宣纸"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -921,12 +697,44 @@
    "text": "青瓷"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
    "hidden": false,
    "text": "靛蓝"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
   },
   {
    "depth": 6,
@@ -953,15 +761,15 @@
    "text": "浅色为默认，可选跟随系统"
   },
   {
-   "depth": 8,
+   "depth": 7,
    "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "row-ctl-wrap",
    "hidden": false,
-   "text": "影响：整个应用"
+   "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "setTheme",
    "cls": "seg",
@@ -969,7 +777,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "on",
@@ -977,7 +785,7 @@
    "text": "浅色"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -985,12 +793,44 @@
    "text": "深色"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
    "hidden": false,
    "text": "跟随系统"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
   },
   {
    "depth": 6,
@@ -1017,15 +857,15 @@
    "text": "紧凑时行高更小，一屏能多看几行"
   },
   {
-   "depth": 8,
+   "depth": 7,
    "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "row-ctl-wrap",
    "hidden": false,
-   "text": "影响：左侧频道栏"
+   "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "setDensity",
    "cls": "seg",
@@ -1033,7 +873,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "on",
@@ -1041,7 +881,7 @@
    "text": "标准"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1049,7 +889,111 @@
    "text": "紧凑"
   },
   {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "details",
+   "id": "advAppIcon",
+   "cls": "adv",
+   "hidden": false,
+   "text": ""
+  },
+  {
    "depth": 6,
+   "tag": "summary",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-car",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-t",
+   "hidden": false,
+   "text": "高级设置"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-sub",
+   "hidden": false,
+   "text": "Dock 图标（8 个图标，浅色 / 深色各选一个）"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-hint",
+   "hidden": false,
+   "text": "通常不用动"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "settings-section",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
    "tag": "div",
    "id": "",
    "cls": "row",
@@ -1057,7 +1001,7 @@
    "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "",
    "cls": "row-label",
@@ -1065,23 +1009,23 @@
    "text": "应用图标 · 浅色"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "em",
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "浅色界面下 Dock 显示的图标（默认「满屏大鱼」：20 浅水气泡 + 左上柔光）"
+   "text": "浅色界面下 Dock 显示的图标，8 个里任选一个（默认「满屏大鱼 · 浅色」：20 浅水气泡 + 左上柔光）"
   },
   {
    "depth": 8,
-   "tag": "small",
+   "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "row-ctl-wrap",
    "hidden": false,
-   "text": "影响：Dock 图标"
+   "text": ""
   },
   {
-   "depth": 7,
+   "depth": 9,
    "tag": "div",
    "id": "setAppIconLight",
    "cls": "seg icon-seg",
@@ -1089,7 +1033,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 10,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1097,7 +1041,7 @@
    "text": ""
   },
   {
-   "depth": 9,
+   "depth": 11,
    "tag": "img",
    "id": "",
    "cls": "",
@@ -1105,7 +1049,23 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 10,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
    "tag": "button",
    "id": "",
    "cls": "on",
@@ -1113,7 +1073,7 @@
    "text": ""
   },
   {
-   "depth": 9,
+   "depth": 11,
    "tag": "img",
    "id": "",
    "cls": "",
@@ -1121,7 +1081,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 10,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1129,7 +1089,7 @@
    "text": ""
   },
   {
-   "depth": 9,
+   "depth": 11,
    "tag": "img",
    "id": "",
    "cls": "",
@@ -1137,7 +1097,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 10,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1145,7 +1105,7 @@
    "text": ""
   },
   {
-   "depth": 9,
+   "depth": 11,
    "tag": "img",
    "id": "",
    "cls": "",
@@ -1153,7 +1113,87 @@
    "text": ""
   },
   {
-   "depth": 6,
+   "depth": 10,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
    "tag": "div",
    "id": "",
    "cls": "row",
@@ -1161,7 +1201,7 @@
    "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "",
    "cls": "row-label",
@@ -1169,23 +1209,23 @@
    "text": "应用图标 · 深色"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "em",
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "深色界面下 Dock 显示的图标（默认「满屏大鱼」：03 松石墨绿 + 左上柔光）"
+   "text": "深色界面下 Dock 显示的图标，8 个里任选一个（默认「满屏大鱼 · 深色」：03 松石墨绿 + 左上柔光）"
   },
   {
    "depth": 8,
-   "tag": "small",
+   "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "row-ctl-wrap",
    "hidden": false,
-   "text": "影响：Dock 图标"
+   "text": ""
   },
   {
-   "depth": 7,
+   "depth": 9,
    "tag": "div",
    "id": "setAppIconDark",
    "cls": "seg icon-seg",
@@ -1193,7 +1233,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 10,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1201,7 +1241,7 @@
    "text": ""
   },
   {
-   "depth": 9,
+   "depth": 11,
    "tag": "img",
    "id": "",
    "cls": "",
@@ -1209,7 +1249,39 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 10,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
    "tag": "button",
    "id": "",
    "cls": "on",
@@ -1217,7 +1289,7 @@
    "text": ""
   },
   {
-   "depth": 9,
+   "depth": 11,
    "tag": "img",
    "id": "",
    "cls": "",
@@ -1225,7 +1297,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 10,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1233,7 +1305,7 @@
    "text": ""
   },
   {
-   "depth": 9,
+   "depth": 11,
    "tag": "img",
    "id": "",
    "cls": "",
@@ -1241,7 +1313,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 10,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1249,8 +1321,72 @@
    "text": ""
   },
   {
-   "depth": 9,
+   "depth": 11,
    "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "img",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "path",
    "id": "",
    "cls": "",
    "hidden": false,
@@ -1267,9 +1403,73 @@
   {
    "depth": 5,
    "tag": "div",
-   "id": "setPlaySection",
+   "id": "",
+   "cls": "pane-head",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-title",
+   "hidden": false,
+   "text": "播放与频道"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-desc",
+   "hidden": false,
+   "text": "打开应用时的行为、左侧频道栏的显示规则、播放内核的取舍，以及频道清单的来源。"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-chips",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "影响：主界面播放区"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "左侧频道栏"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "播放画面"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "播放源"
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
    "cls": "settings-section",
-   "hidden": true,
+   "hidden": false,
    "text": ""
   },
   {
@@ -1278,7 +1478,7 @@
    "id": "",
    "cls": "section-label",
    "hidden": false,
-   "text": "播放（内嵌内核）"
+   "text": "启动与列表"
   },
   {
    "depth": 6,
@@ -1294,7 +1494,7 @@
    "id": "",
    "cls": "row-label",
    "hidden": false,
-   "text": "硬件解码"
+   "text": "启动时自动打开上次观看的节目"
   },
   {
    "depth": 8,
@@ -1302,31 +1502,239 @@
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "VideoToolbox，关掉可规避个别源的解码崩溃"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：播放画面"
+   "text": "记得「上一次播的是哪个台」，下次打开直接续播"
   },
   {
    "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "row-ctl-wrap",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
    "tag": "button",
-   "id": "setHwdec",
+   "id": "setResume",
    "cls": "switch",
    "hidden": false,
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "span",
    "id": "",
    "cls": "",
    "hidden": false,
    "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row-label",
+   "hidden": false,
+   "text": "只看收藏"
+  },
+  {
+   "depth": 8,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "开启后所有分类都只显示已收藏的台"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "row-ctl-wrap",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "setFavOnly",
+   "cls": "switch",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row-label",
+   "hidden": false,
+   "text": "频道按名称排序"
+  },
+  {
+   "depth": 8,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "默认保持清单原始顺序；开启后列表按频道名排序方便查找"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "row-ctl-wrap",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "setNameSort",
+   "cls": "switch",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "setPlaySection",
+   "cls": "settings-section",
+   "hidden": true,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "section-label",
+   "hidden": false,
+   "text": "播放内核"
   },
   {
    "depth": 6,
@@ -1353,15 +1761,15 @@
    "text": "标准＝高质量缩放＋去色带；锐化＝再加边缘锐化，更利落但低码率下可能放大块效应"
   },
   {
-   "depth": 8,
+   "depth": 7,
    "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "row-ctl-wrap",
    "hidden": false,
-   "text": "影响：播放画面"
+   "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "setHq",
    "cls": "seg",
@@ -1369,7 +1777,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "on",
@@ -1377,7 +1785,7 @@
    "text": "关"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1385,7 +1793,7 @@
    "text": "标准"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1393,26 +1801,106 @@
    "text": "锐化"
   },
   {
-   "depth": 5,
-   "tag": "div",
-   "id": "setSrcSection",
-   "cls": "settings-section",
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
    "hidden": false,
    "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "details",
+   "id": "setHwdecBox",
+   "cls": "adv",
+   "hidden": true,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "summary",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-car",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-t",
+   "hidden": false,
+   "text": "高级设置"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-sub",
+   "hidden": false,
+   "text": "硬件解码"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-hint",
+   "hidden": false,
+   "text": "可能影响稳定性"
   },
   {
    "depth": 6,
    "tag": "div",
    "id": "",
-   "cls": "section-label",
-   "hidden": false,
-   "text": "播放源"
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "srcList",
-   "cls": "src-list",
+   "cls": "settings-section",
    "hidden": false,
    "text": ""
   },
@@ -1420,7 +1908,7 @@
    "depth": 7,
    "tag": "div",
    "id": "",
-   "cls": "src-item",
+   "cls": "row",
    "hidden": false,
    "text": ""
   },
@@ -1428,54 +1916,30 @@
    "depth": 8,
    "tag": "div",
    "id": "",
-   "cls": "src-main",
+   "cls": "row-label",
    "hidden": false,
-   "text": ""
+   "text": "硬件解码"
   },
   {
    "depth": 9,
-   "tag": "div",
+   "tag": "em",
    "id": "",
-   "cls": "src-name",
+   "cls": "",
    "hidden": false,
-   "text": "央视"
-  },
-  {
-   "depth": 10,
-   "tag": "span",
-   "id": "",
-   "cls": "src-tag",
-   "hidden": false,
-   "text": "内置"
-  },
-  {
-   "depth": 10,
-   "tag": "span",
-   "id": "",
-   "cls": "src-tag def",
-   "hidden": false,
-   "text": "默认线路"
-  },
-  {
-   "depth": 9,
-   "tag": "div",
-   "id": "",
-   "cls": "src-meta",
-   "hidden": false,
-   "text": "63 个频道 · 仅本地文件"
+   "text": "VideoToolbox，关掉可规避个别源的解码崩溃"
   },
   {
    "depth": 8,
-   "tag": "div",
+   "tag": "span",
    "id": "",
-   "cls": "src-ops",
+   "cls": "row-ctl-wrap",
    "hidden": false,
    "text": ""
   },
   {
    "depth": 9,
    "tag": "button",
-   "id": "",
+   "id": "setHwdec",
    "cls": "switch",
    "hidden": false,
    "text": ""
@@ -1489,10 +1953,106 @@
    "text": ""
   },
   {
+   "depth": 9,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "details",
+   "id": "advSources",
+   "cls": "adv",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "summary",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-car",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-t",
+   "hidden": false,
+   "text": "高级设置"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-sub",
+   "hidden": false,
+   "text": "播放源（自定义源与更新）"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-hint",
+   "hidden": false,
+   "text": "通常不用动"
+  },
+  {
    "depth": 6,
    "tag": "div",
-   "id": "",
-   "cls": "row src-add-row",
+   "id": "setSrcSection",
+   "cls": "settings-section",
    "hidden": false,
    "text": ""
   },
@@ -1500,12 +2060,108 @@
    "depth": 7,
    "tag": "div",
    "id": "",
+   "cls": "section-label",
+   "hidden": false,
+   "text": "播放源"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "srcList",
+   "cls": "src-list",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "src-item",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "div",
+   "id": "",
+   "cls": "src-main",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "div",
+   "id": "",
+   "cls": "src-name",
+   "hidden": false,
+   "text": "央视"
+  },
+  {
+   "depth": 11,
+   "tag": "span",
+   "id": "",
+   "cls": "src-tag",
+   "hidden": false,
+   "text": "内置"
+  },
+  {
+   "depth": 11,
+   "tag": "span",
+   "id": "",
+   "cls": "src-tag def",
+   "hidden": false,
+   "text": "默认线路"
+  },
+  {
+   "depth": 10,
+   "tag": "div",
+   "id": "",
+   "cls": "src-meta",
+   "hidden": false,
+   "text": "63 个频道 · 仅本地文件"
+  },
+  {
+   "depth": 9,
+   "tag": "div",
+   "id": "",
+   "cls": "src-ops",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "button",
+   "id": "",
+   "cls": "switch",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row src-add-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
    "cls": "row-label",
    "hidden": false,
    "text": "自定义源"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "em",
    "id": "",
    "cls": "",
@@ -1514,14 +2170,6 @@
   },
   {
    "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：左侧频道栏 · 播放源"
-  },
-  {
-   "depth": 7,
    "tag": "button",
    "id": "srcAddToggle",
    "cls": "btn",
@@ -1529,7 +2177,7 @@
    "text": "＋ 添加自定义源"
   },
   {
-   "depth": 6,
+   "depth": 7,
    "tag": "div",
    "id": "srcForm",
    "cls": "src-form",
@@ -1537,7 +2185,7 @@
    "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "input",
    "id": "srcName",
    "cls": "src-input",
@@ -1545,7 +2193,7 @@
    "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "input",
    "id": "srcUrl",
    "cls": "src-input",
@@ -1553,7 +2201,7 @@
    "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "",
    "cls": "src-form-foot",
@@ -1561,7 +2209,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "span",
    "id": "srcMsg",
    "cls": "src-msg",
@@ -1569,7 +2217,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "srcCancel",
    "cls": "btn",
@@ -1577,7 +2225,7 @@
    "text": "取消"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "srcSubmit",
    "cls": "btn ok",
@@ -1585,7 +2233,7 @@
    "text": "添加"
   },
   {
-   "depth": 6,
+   "depth": 7,
    "tag": "div",
    "id": "",
    "cls": "row",
@@ -1593,7 +2241,7 @@
    "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "",
    "cls": "row-label",
@@ -1601,7 +2249,7 @@
    "text": "更新播放源"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "em",
    "id": "",
    "cls": "",
@@ -1610,14 +2258,6 @@
   },
   {
    "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：左侧频道栏 · 播放源"
-  },
-  {
-   "depth": 7,
    "tag": "button",
    "id": "setUpdateSources",
    "cls": "btn",
@@ -1636,6 +2276,62 @@
    "depth": 5,
    "tag": "div",
    "id": "",
+   "cls": "pane-head",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-title",
+   "hidden": false,
+   "text": "录制与预约"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-desc",
+   "hidden": false,
+   "text": "这里只放「以后都这样」的默认值；这一次要录 / 要预约的操作和清单在侧栏铃铛「我的任务」。"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-chips",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "影响：录制文件"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "新建录制"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "预约提示"
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
    "cls": "settings-section",
    "hidden": false,
    "text": ""
@@ -1646,7 +2342,7 @@
    "id": "",
    "cls": "section-label",
    "hidden": false,
-   "text": "录制设置"
+   "text": "默认行为"
   },
   {
    "depth": 6,
@@ -1673,15 +2369,15 @@
    "text": "mp4 无损转封装；ts 原样流拷贝，零 CPU"
   },
   {
-   "depth": 8,
+   "depth": 7,
    "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "row-ctl-wrap",
    "hidden": false,
-   "text": "影响：录制文件"
+   "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "recFormat",
    "cls": "seg",
@@ -1689,7 +2385,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1697,7 +2393,7 @@
    "text": "mp4"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1705,104 +2401,32 @@
    "text": "ts"
   },
   {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "row",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "row-label",
-   "hidden": false,
-   "text": "保存位置"
-  },
-  {
-   "depth": 8,
-   "tag": "em",
-   "id": "recDirLabel",
-   "cls": "",
-   "hidden": false,
-   "text": "~/Downloads/Movies/摸鱼录制/按频道分目录"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：录制文件"
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "ai-test-row",
-   "hidden": false,
-   "text": ""
-  },
-  {
    "depth": 8,
    "tag": "button",
-   "id": "recPickDirBtn",
-   "cls": "btn",
-   "hidden": false,
-   "text": "更改…"
-  },
-  {
-   "depth": 8,
-   "tag": "button",
-   "id": "recDirResetBtn",
-   "cls": "btn",
-   "hidden": true,
-   "text": "恢复默认"
-  },
-  {
-   "depth": 6,
-   "tag": "div",
    "id": "",
-   "cls": "row",
+   "cls": "row-reset",
    "hidden": false,
    "text": ""
   },
   {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "row-label",
-   "hidden": false,
-   "text": "录制后压缩"
-  },
-  {
-   "depth": 8,
-   "tag": "em",
+   "depth": 9,
+   "tag": "svg",
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "HEVC 1080p 硬件转码，体积约减半；需等转码完成，画质略有折损"
+   "text": ""
   },
   {
-   "depth": 8,
-   "tag": "span",
+   "depth": 10,
+   "tag": "path",
    "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：录制文件"
-  },
-  {
-   "depth": 7,
-   "tag": "button",
-   "id": "recCompress",
-   "cls": "switch",
+   "cls": "",
    "hidden": false,
    "text": ""
   },
   {
-   "depth": 8,
-   "tag": "span",
+   "depth": 10,
+   "tag": "path",
    "id": "",
    "cls": "",
    "hidden": false,
@@ -1833,15 +2457,15 @@
    "text": "立即录制、新建定时录制时的初始档位"
   },
   {
-   "depth": 8,
+   "depth": 7,
    "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "row-ctl-wrap",
    "hidden": false,
-   "text": "影响：新建录制"
+   "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "setRecDur",
    "cls": "seg",
@@ -1849,7 +2473,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "on",
@@ -1857,7 +2481,7 @@
    "text": "不限"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1865,7 +2489,7 @@
    "text": "30 分"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1873,12 +2497,44 @@
    "text": "1 时"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
    "hidden": false,
    "text": "2 时"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
   },
   {
    "depth": 6,
@@ -1905,15 +2561,15 @@
    "text": "预约节目开播前多久提示；不提醒时到点直接自动切台"
   },
   {
-   "depth": 8,
+   "depth": 7,
    "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "row-ctl-wrap",
    "hidden": false,
-   "text": "影响：预约提示"
+   "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "div",
    "id": "setBookRemind",
    "cls": "seg",
@@ -1921,7 +2577,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
@@ -1929,7 +2585,7 @@
    "text": "不提醒"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "on",
@@ -1937,12 +2593,44 @@
    "text": "3 分钟"
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "button",
    "id": "",
    "cls": "",
    "hidden": false,
    "text": "5 分钟"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
   },
   {
    "depth": 6,
@@ -1977,12 +2665,260 @@
    "text": "打开我的任务 →"
   },
   {
+   "depth": 5,
+   "tag": "details",
+   "id": "advRecStorage",
+   "cls": "adv",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "summary",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-car",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-t",
+   "hidden": false,
+   "text": "高级设置"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-sub",
+   "hidden": false,
+   "text": "保存位置 · 录制后压缩"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-hint",
+   "hidden": false,
+   "text": "通常不用动"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "settings-section",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "row-label",
+   "hidden": false,
+   "text": "保存位置"
+  },
+  {
+   "depth": 9,
+   "tag": "em",
+   "id": "recDirLabel",
+   "cls": "",
+   "hidden": false,
+   "text": "~/Downloads/Movies/摸鱼录制/按频道分目录"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "ai-test-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "button",
+   "id": "recPickDirBtn",
+   "cls": "btn",
+   "hidden": false,
+   "text": "更改…"
+  },
+  {
+   "depth": 9,
+   "tag": "button",
+   "id": "recDirResetBtn",
+   "cls": "btn",
+   "hidden": true,
+   "text": "恢复默认"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "row-label",
+   "hidden": false,
+   "text": "录制后压缩"
+  },
+  {
+   "depth": 9,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "HEVC 1080p 硬件转码，体积约减半；需等转码完成，画质略有折损"
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "",
+   "cls": "row-ctl-wrap",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "button",
+   "id": "recCompress",
+   "cls": "switch",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 11,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
    "depth": 4,
    "tag": "div",
    "id": "",
    "cls": "spane",
    "hidden": true,
    "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-head",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-title",
+   "hidden": false,
+   "text": "智能"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-desc",
+   "hidden": false,
+   "text": "需要联网的两个功能：AI 节目管家（OpenAI 兼容接口）与一起看（房间服务地址）。密钥与地址只存在本机。"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-chips",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "影响：AI 节目管家"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "一起看"
   },
   {
    "depth": 5,
@@ -2025,14 +2961,6 @@
    "text": "选中自动填地址和默认模型，可再手改"
   },
   {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：AI 节目管家"
-  },
-  {
    "depth": 7,
    "tag": "div",
    "id": "aiPresets",
@@ -2065,14 +2993,6 @@
    "text": "OpenAI 兼容接口，如 https://api.example.com/v1"
   },
   {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：AI 节目管家"
-  },
-  {
    "depth": 7,
    "tag": "input",
    "id": "aiUrl",
@@ -2098,11 +3018,11 @@
   },
   {
    "depth": 8,
-   "tag": "span",
+   "tag": "em",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "",
    "hidden": false,
-   "text": "影响：AI 节目管家"
+   "text": "留在本机，不随配置导出"
   },
   {
    "depth": 7,
@@ -2137,14 +3057,6 @@
    "text": "会结合全量节目单回答，并可一键创建录制任务"
   },
   {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：AI 节目管家"
-  },
-  {
    "depth": 7,
    "tag": "input",
    "id": "aiModel",
@@ -2175,14 +3087,6 @@
    "cls": "",
    "hidden": false,
    "text": "发一条测试消息验证地址/Key/模型是否可用"
-  },
-  {
-   "depth": 8,
-   "tag": "span",
-   "id": "",
-   "cls": "scope-tag",
-   "hidden": false,
-   "text": "影响：AI 节目管家"
   },
   {
    "depth": 7,
@@ -2218,6 +3122,70 @@
   },
   {
    "depth": 5,
+   "tag": "details",
+   "id": "advWatch",
+   "cls": "adv",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "summary",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-car",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-t",
+   "hidden": false,
+   "text": "高级设置"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-sub",
+   "hidden": false,
+   "text": "一起看服务地址"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-hint",
+   "hidden": false,
+   "text": "通常不用动"
+  },
+  {
+   "depth": 6,
    "tag": "div",
    "id": "setEndpointSection",
    "cls": "settings-section",
@@ -2225,12 +3193,212 @@
    "text": ""
   },
   {
-   "depth": 6,
+   "depth": 7,
    "tag": "div",
    "id": "",
    "cls": "section-label",
    "hidden": false,
-   "text": "服务端点"
+   "text": "一起看"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "row-label",
+   "hidden": false,
+   "text": "一起看服务地址"
+  },
+  {
+   "depth": 9,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "token 签发 / 房间服务地址；可填自建 watch-svc（http://host:7882）或 LiveKit Cloud 的 Worker（https://…workers.dev）。留空＝该功能停用"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "epForm",
+   "cls": "src-form",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "input",
+   "id": "epWatchApi",
+   "cls": "src-input",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "src-form-foot",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "epMsg",
+   "cls": "src-msg hint",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "button",
+   "id": "epSave",
+   "cls": "btn ok",
+   "hidden": false,
+   "text": "保存"
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "danger-zone",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "danger-title",
+   "hidden": false,
+   "text": "清除操作"
+  },
+  {
+   "depth": 7,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "settings-section",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "row-label",
+   "hidden": false,
+   "text": "清除一起看地址"
+  },
+  {
+   "depth": 9,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "停用「一起看」，之后需要重新填地址并保存"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "epClear",
+   "cls": "btn danger",
+   "hidden": false,
+   "text": "清除"
+  },
+  {
+   "depth": 4,
+   "tag": "div",
+   "id": "",
+   "cls": "spane",
+   "hidden": true,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-head",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-title",
+   "hidden": false,
+   "text": "快捷键"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-desc",
+   "hidden": false,
+   "text": "原先塞在通用页底部的整张键位表独立成页；开关只管网页层，⌘ 系列由系统菜单栏接管。"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-chips",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "影响：整个应用"
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "settings-section",
+   "hidden": false,
+   "text": ""
   },
   {
    "depth": 6,
@@ -2246,7 +3414,7 @@
    "id": "",
    "cls": "row-label",
    "hidden": false,
-   "text": "一起看服务地址"
+   "text": "启用键盘快捷键"
   },
   {
    "depth": 8,
@@ -2254,29 +3422,85 @@
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "token 签发 / 房间服务地址；可填自建 watch-svc（http://host:7882）或 LiveKit Cloud 的 Worker（https://…workers.dev）。留空＝该功能停用"
+   "text": "输入框聚焦时不生效，不影响打字和搜索；⌘ 系列不受此开关影响"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "row-ctl-wrap",
+   "hidden": false,
+   "text": ""
   },
   {
    "depth": 8,
+   "tag": "button",
+   "id": "setHotkeys",
+   "cls": "switch",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
    "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "",
    "hidden": false,
-   "text": "影响：一起看"
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "settings-section",
+   "hidden": false,
+   "text": ""
   },
   {
    "depth": 6,
    "tag": "div",
-   "id": "epForm",
-   "cls": "src-form",
+   "id": "",
+   "cls": "section-label",
    "hidden": false,
-   "text": ""
+   "text": "键位一览"
   },
   {
-   "depth": 7,
-   "tag": "input",
-   "id": "epWatchApi",
-   "cls": "src-input",
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-grid",
    "hidden": false,
    "text": ""
   },
@@ -2284,33 +3508,585 @@
    "depth": 7,
    "tag": "div",
    "id": "",
-   "cls": "src-form-foot",
+   "cls": "kb-grp",
    "hidden": false,
    "text": ""
   },
   {
    "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-grp-t",
+   "hidden": false,
+   "text": "播放"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
    "tag": "span",
-   "id": "epMsg",
-   "cls": "src-msg hint",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "暂停 / 继续"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "空格"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "暂停 / 继续（菜单）"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "⌘P"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "音量 ±5"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "←"
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "→"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "音量 ±5（菜单）"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "⌘="
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "⌘-"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "静音"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "M"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "全屏"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "F"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "重试"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "R"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-grp",
    "hidden": false,
    "text": ""
   },
   {
    "depth": 8,
-   "tag": "button",
-   "id": "epClear",
-   "cls": "btn",
+   "tag": "div",
+   "id": "",
+   "cls": "kb-grp-t",
    "hidden": false,
-   "text": "清除"
+   "text": "频道与窗口"
   },
   {
    "depth": 8,
-   "tag": "button",
-   "id": "epSave",
-   "cls": "btn ok",
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
    "hidden": false,
-   "text": "保存"
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "上 / 下一台"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "↑"
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "↓"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "数字连按切台"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": "–"
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "1"
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "9"
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "0"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "查找频道"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "⌘F"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "画中画"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "⇧⌘P"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "收藏当前"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "⇧⌘D"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "录制任务"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "⇧⌘T"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "AI 管家"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "⇧⌘A"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "一起看"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "⇧⌘W"
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "kb-row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-name",
+   "hidden": false,
+   "text": "节目指南"
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "id": "",
+   "cls": "kb-keys",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "span",
+   "id": "",
+   "cls": "kbd",
+   "hidden": false,
+   "text": "⇧⌘G"
   },
   {
    "depth": 4,
@@ -2319,6 +4095,126 @@
    "cls": "spane",
    "hidden": true,
    "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-head",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-title",
+   "hidden": false,
+   "text": "数据与更新"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-desc",
+   "hidden": false,
+   "text": "配置的备份、迁移与恢复都收在这一页；更新策略和版本检查放在一起。"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-chips",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "影响：应用配置"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "scope-chip",
+   "hidden": false,
+   "text": "应用更新"
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "settings-section",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "section-label",
+   "hidden": false,
+   "text": "配置文件"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row-label",
+   "hidden": false,
+   "text": "配置文件"
+  },
+  {
+   "depth": 8,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "设置与收藏都存在这里，更新应用不会覆盖"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "cfg-actions",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "id": "cfgPath",
+   "cls": "cfg-path",
+   "hidden": false,
+   "text": "仅在桌面 App 内可用（网页版存浏览器本地）"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "cfgExport",
+   "cls": "btn",
+   "hidden": false,
+   "text": "导出…"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "cfgReveal",
+   "cls": "btn",
+   "hidden": false,
+   "text": "显示位置"
   },
   {
    "depth": 5,
@@ -2354,14 +4250,22 @@
   },
   {
    "depth": 8,
-   "tag": "span",
+   "tag": "em",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "",
    "hidden": false,
-   "text": "影响：应用更新"
+   "text": "有新版本时在顶栏提示"
   },
   {
    "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "row-ctl-wrap",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
    "tag": "button",
    "id": "setAutoCheck",
    "cls": "switch",
@@ -2369,8 +4273,40 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "span",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
    "id": "",
    "cls": "",
    "hidden": false,
@@ -2401,15 +4337,15 @@
    "text": "下载完成后自动换包重启，无需手动确认"
   },
   {
-   "depth": 8,
+   "depth": 7,
    "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "row-ctl-wrap",
    "hidden": false,
-   "text": "影响：应用更新"
+   "text": ""
   },
   {
-   "depth": 7,
+   "depth": 8,
    "tag": "button",
    "id": "setAutoInstall",
    "cls": "switch",
@@ -2417,7 +4353,7 @@
    "text": ""
   },
   {
-   "depth": 8,
+   "depth": 9,
    "tag": "span",
    "id": "",
    "cls": "",
@@ -2425,52 +4361,36 @@
    "text": ""
   },
   {
-   "depth": 5,
-   "tag": "div",
-   "id": "",
-   "cls": "settings-section",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "section-label",
-   "hidden": false,
-   "text": "关于"
-  },
-  {
-   "depth": 6,
-   "tag": "div",
-   "id": "",
-   "cls": "row",
-   "hidden": false,
-   "text": ""
-  },
-  {
-   "depth": 7,
-   "tag": "div",
-   "id": "",
-   "cls": "row-label",
-   "hidden": false,
-   "text": "功能一览"
-  },
-  {
    "depth": 8,
-   "tag": "em",
+   "tag": "button",
+   "id": "",
+   "cls": "row-reset",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "svg",
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "全格式直播播放（libmpv 硬解） · AI 节目管家（对话式推荐，一句话创建录制/预约任务） · 按节目单定时录制（零转码） · 预约播放（到点自动切台，甘特时间线） · 频道与节目搜索"
+   "text": ""
   },
   {
-   "depth": 8,
-   "tag": "span",
+   "depth": 10,
+   "tag": "path",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "",
    "hidden": false,
-   "text": "影响：—"
+   "text": ""
+  },
+  {
+   "depth": 10,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
   },
   {
    "depth": 6,
@@ -2490,11 +4410,11 @@
   },
   {
    "depth": 8,
-   "tag": "span",
+   "tag": "em",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "",
    "hidden": false,
-   "text": "影响：应用更新"
+   "text": "检查是否有新版本；结果写在「关于」的版本详情里"
   },
   {
    "depth": 7,
@@ -2505,10 +4425,50 @@
    "text": "检查更新"
   },
   {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "danger-zone",
+   "hidden": false,
+   "text": ""
+  },
+  {
    "depth": 6,
    "tag": "div",
    "id": "",
-   "cls": "row",
+   "cls": "danger-title",
+   "hidden": false,
+   "text": "数据操作（会覆盖现有配置）"
+  },
+  {
+   "depth": 7,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "settings-section",
    "hidden": false,
    "text": ""
   },
@@ -2516,25 +4476,273 @@
    "depth": 7,
    "tag": "div",
    "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
    "cls": "row-label",
    "hidden": false,
-   "text": "版本详情"
+   "text": "导入配置文件"
+  },
+  {
+   "depth": 9,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "读取 json 备份并覆盖当前全部设置与收藏；不可撤销，建议先导出"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "cfgImport",
+   "cls": "btn danger",
+   "hidden": false,
+   "text": "导入并覆盖…"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "row-label",
+   "hidden": false,
+   "text": "恢复全部默认设置"
+  },
+  {
+   "depth": 9,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "把所有设置项重置为出厂值；收藏与播放源清单保留"
+  },
+  {
+   "depth": 8,
+   "tag": "button",
+   "id": "setResetAll",
+   "cls": "btn danger",
+   "hidden": false,
+   "text": "恢复全部默认"
+  },
+  {
+   "depth": 4,
+   "tag": "div",
+   "id": "",
+   "cls": "spane",
+   "hidden": true,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-head",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-title",
+   "hidden": false,
+   "text": "关于"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "pane-desc",
+   "hidden": false,
+   "text": "只放「这是什么、什么版本、能干什么」，不再混入开关。"
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "id": "",
+   "cls": "settings-section",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "about-hero",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "about-mark",
+   "hidden": false,
+   "text": "摸"
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "about-info",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "about-name",
+   "hidden": false,
+   "text": "摸鱼台 · KaiTai-Live"
   },
   {
    "depth": 8,
    "tag": "em",
    "id": "aboutVersionDetail",
-   "cls": "",
+   "cls": "about-ver",
    "hidden": false,
    "text": "—"
   },
   {
-   "depth": 8,
+   "depth": 5,
+   "tag": "details",
+   "id": "advFeatures",
+   "cls": "adv",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 6,
+   "tag": "summary",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
    "tag": "span",
    "id": "",
-   "cls": "scope-tag",
+   "cls": "adv-car",
    "hidden": false,
-   "text": "影响：—"
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 9,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-t",
+   "hidden": false,
+   "text": "高级设置"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-sub",
+   "hidden": false,
+   "text": "功能一览"
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "id": "",
+   "cls": "adv-hint",
+   "hidden": false,
+   "text": "只读"
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "id": "",
+   "cls": "settings-section",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "id": "",
+   "cls": "row",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 8,
+   "tag": "div",
+   "id": "",
+   "cls": "row-label",
+   "hidden": false,
+   "text": "功能一览"
+  },
+  {
+   "depth": 9,
+   "tag": "em",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "全格式直播播放（libmpv 硬解） · AI 节目管家（对话式推荐，一句话创建录制/预约任务） · 按节目单定时录制（零转码） · 预约播放（到点自动切台，开播前可提醒） · 一起看 · 频道与节目搜索"
+  },
+  {
+   "depth": 4,
+   "tag": "div",
+   "id": "setSearchEmpty",
+   "cls": "search-empty",
+   "hidden": true,
+   "text": "没有匹配的设置项，换个词试试（如 提醒 / 图标 / 一起看）。"
+  },
+  {
+   "depth": 4,
+   "tag": "div",
+   "id": "resetBar",
+   "cls": "reset-bar",
+   "hidden": true,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "id": "resetCount",
+   "cls": "reset-count",
+   "hidden": false,
+   "text": "已改动 0 项"
+  },
+  {
+   "depth": 5,
+   "tag": "button",
+   "id": "resetAllBar",
+   "cls": "btn",
+   "hidden": false,
+   "text": "全部恢复默认"
   }
  ],
  "notifyScrim": [
