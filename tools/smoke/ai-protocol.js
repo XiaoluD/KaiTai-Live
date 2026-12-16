@@ -84,7 +84,16 @@ const ok = (cond, label, extra) => {
     const R = window.__R;
     const now = Date.now(), min = 60000;
     const liveStart = Math.floor((now - 20 * min) / min) * min;
-    const base = Math.ceil((now + 3 * 3600000) / min) * min;   // 未来、整分钟对齐、仍在 24h 窗内
+    /* 「黄金剧场」必须落在当前网格的时间窗内才会建 DOM（85 窗口化：p.start >= winEnd 的块直接不画）。
+       今天的窗在当天 24:00 被截断（EG.winEnd = min(dayEnd, …)），原先固定 now+3h 在 21:00 之后就会
+       越到次日、块不渲染，「网格 booked 角标 / 三端联动」两条断言随运行时段偶发失败（2026-12-16 21:24 复现）。
+       改法：白天仍用 now+60min（够近，不会撞午夜）；距午夜不足 95min 时改用「紧接着的整分钟」，始终留在窗内。 */
+    const dayEnd = new Date(now).setHours(24, 0, 0, 0);
+    let base = Math.ceil((now + 60 * min) / min) * min;
+    if (base >= dayEnd - 95 * min) {
+      base = Math.min(Math.ceil((now + 2 * min) / min) * min, dayEnd - min);
+      base = Math.floor(base / min) * min;
+    }
     const mk = () => {
       const live = { start: liveStart, stop: liveStart + 120 * min, title: '正在播出·测试节目', desc: '' };
       const f1 = { start: base, stop: base + 90 * min, title: '黄金剧场', desc: '' };

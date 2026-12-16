@@ -139,16 +139,17 @@ check('B5', 'web-next 构建产物（抽屉 / 侧栏 / 舞台 / 主题）存在�
 });
 
 /* ══════════════ C. 关键业务契约 ══════════════ */
-check('C1', '设置面板 6 个分类页签齐全', () => {
-  // SET-VIEW（2026-12-16）：设置去掉「预约」页签（任务清单归侧栏提醒「我的任务」，配置仍留录制页）
+check('C1', '设置面板 7 个分类页签齐全（SET-V2）', () => {
+  // SET-V2（2026-12-16）：7 类按任务重划（外观 / 播放与频道 / 录制与预约 / 智能 / 快捷键 / 数据与更新 / 关于），
+  // 页签文案改由 <span class="nav-t"> 承载（带图标按钮）。
   const vue = read('web-next/src/components/drawers/SettingsDrawer.vue');
   const tabs = [...vue.matchAll(/data-stab="([a-z]+)"/g)].map((m) => m[1]);
-  const want = ['general', 'appearance', 'play', 'rec', 'conn', 'about'];
+  const want = ['appearance', 'play', 'rec', 'smart', 'keys', 'data', 'about'];
   must(JSON.stringify(tabs) === JSON.stringify(want), `实际页签：${tabs.join(', ')}`);
-  for (const label of ['通用', '外观', '播放', '录制', '连接', '关于']) {
-    must(vue.includes(`>${label}</button>`), `页签文案缺「${label}」`);
+  for (const label of ['外观', '播放与频道', '录制与预约', '智能', '快捷键', '数据与更新', '关于']) {
+    must(vue.includes(`<span class="nav-t">${label}</span>`), `页签文案缺「${label}」`);
   }
-  return '通用/外观/播放/录制/连接/关于';
+  return '外观/播放与频道/录制与预约/智能/快捷键/数据与更新/关于';
 });
 check('C2', '⌘ 快捷键表完整（hotkeys.rs 19 条）', () => {
   const rs = read('src-tauri/src/hotkeys.rs');
@@ -184,10 +185,10 @@ check('C4', 'EPG 兜底源与内置清单头（三源）', () => {
 check('C5', '默认设置关键值（README/手册口径）', () => {
   const s = read('web/js/01-settings.js');
   const want = ["theme: 'light'", "density: 'normal'", "resume: true", "hwdec: true",
-    "hq: 'off'", "skin: 'default'", "autoInstall: true", "appIconLight: 'g1'", "appIconDark: 'g1'"];
+    "hq: 'off'", "skin: 'default'", "autoInstall: true", "appIconLight: 'g1-light'", "appIconDark: 'g1-dark'"];
   const bad = want.filter((w) => !s.includes(w));
   must(bad.length === 0, `默认值漂移：${bad.join(' / ')}`);
-  return '9 项默认值与手册一致';
+  return '9 项默认值与手册一致（SET-V2：Dock 图标稿 g1-light / g1-dark）';
 });
 check('C6', '服务端点不硬编码（配置层 + 一起看/启动脚本无裸 URL）', () => {
   const cfg = read('web/js/00-config.js');

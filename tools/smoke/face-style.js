@@ -108,7 +108,10 @@ const EG_GRID_POST = [
 const FACES = {
   rail: {
     desc: '侧栏（分类行 / 频道卡片 / 页脚计数）',
-    steps: [{ name: 'rail', root: '#rail' }],
+    // 侧栏列表里的台标是 loading="lazy"：视口外（y≈2140）的卡片是否被浏览器提前加载取决于
+    // 网络启发式 → 采样时 img 宽 0px 或 67px 两种状态都可能出现（2026-12-16 深色侧 18 处假红）。
+    // 采样前统一改成 eager，再配合 grab() 里的 waitImages() 等全部加载完，基线才可复现。
+    steps: [{ name: 'rail', root: '#rail', post: "document.querySelectorAll('#rail img').forEach((i) => { i.loading = 'eager'; });" }],
   },
   now: {
     desc: '播放信息条 + 控制条按钮',
@@ -122,7 +125,16 @@ const FACES = {
   // 内容填充前是空壳，所以要先用 step.pre 把它们显示出来 / 渲染出来。
   stage: {
     desc: '画面区浮层（空状态 / 暂停徽标 / 频道角标 / 共享画面层）',
-    steps: [{ name: 'screen', root: '#screen' }],
+    // 采样前摘掉空闲淡出的 .idle：53-streaminfo 的 SI_IDLE_MS 一次性定时器会让右上角流信息键
+    // 在采样前变成 opacity:0，基线是未空闲的 .62 → 偶发 1 处假红（2026-12-16 复现）。
+    // 摘掉后 opacity 有过渡（0→.62），必须等 getAnimations 全部跑完再采样，否则读到过渡中间值如 0.0027。
+    steps: [{
+      name: 'screen', root: '#screen',
+      // ⚠️ 摘掉后立刻调 getAnimations() 拿不到刚启动的过渡（transition 要等一次样式重算才创建，
+      //    实测会读到过渡起点 0.0027）→ 先按 --dur-base(150ms) 等够，再等剩余动画收尾。
+      post: "document.querySelectorAll('#screen .idle').forEach((el) => el.classList.remove('idle'));"
+        + ' return new Promise((r) => setTimeout(r, 320)).then(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));',
+    }],
   },
   chrome: {
     desc: '壳层浮层（访问门 / 通话条 / 节目单面板 / toast）',
@@ -215,9 +227,22 @@ async function grab(browser, base, theme) {
   });
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await sleep(1900);
+  // 等 <img> 全部加载完再采样：侧栏频道卡片的台标图在 onload 前占位宽 0、加载后才有宽
+  // （浅色 ./logo/ink/、深色 ./logo/tv/，切主题会重新加载）。深色切完只等 320ms 时偶发
+  // 「部分台标还没加载」→ rail 面 dark 侧 18 处 0px→67px 假红（2026-12-16 复现）。
+  // ⚠️ 只等「非 lazy」的图：侧栏列表 60 张台标默认 loading="lazy"，视口外永不加载，
+  //   若把它们也算进来会每次干等 1500ms 超时，把采样时序拖过 SI_IDLE_MS(5s) 让 stage 面假红。
+  //   需要它们加载的面（rail）在 step.post 里先改成 eager 再进来等。
+  const waitImages = () => page.evaluate(() => Promise.all([...document.images].filter((i) => i.loading !== 'lazy').map((i) => (i.complete ? 0 : new Promise((r) => {
+    i.onload = i.onerror = r;
+    setTimeout(r, 1500);
+  })))));
+  await waitImages();
   if (theme === 'dark') {
     await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-    await sleep(320);   // 等 transition 走完，否则读到过渡起点的值
+    await sleep(320);
+    await waitImages();
+    await sleep(120);   // 等 transition 走完，否则读到过渡起点的值
   }
 
   const out = {};
@@ -242,6 +267,7 @@ async function grab(browser, base, theme) {
         .catch((e) => { console.log('  后处理 ' + step.name + ' 失败: ' + e.message.slice(0, 120)); });
       await sleep(260);
     }
+    await waitImages();
     out[step.name] = await page.evaluate(({ rootSel, props }) => {
       const root = document.querySelector(rootSel);
       if (!root) return null;
