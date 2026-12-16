@@ -334,6 +334,30 @@ fn start_task(app: &AppHandle, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// 取消「排队中」的任务：还没开始录，不碰内核，只改状态 + 落盘。
+///
+/// 为什么单独一条而不是复用 stop：`stop` 先要在 running 里找句柄（只有开始录的
+/// 任务才有），排队任务找不到就直接返回「任务未在录制中」；JS 列表里排队条目
+/// 那颗「取消」按钮发的 `rec-cancel` 在 Swift/Rust 两侧都没人接（2026-12-16 补，
+/// 见 docs/bridge-actions.json 与 bridge-contract 测试）。
+/// 状态与 `stop` 里对排队任务的处理保持一致：done + 说明文案。
+pub fn cancel(app: &AppHandle, id: &str) -> Result<(), String> {
+    {
+        let mut st = STATE.lock().unwrap();
+        let Some(t) = st.tasks.iter_mut().find(|t| t.id == id) else {
+            return Err("任务不存在".into());
+        };
+        if t.status != "queued" {
+            return Err("只能取消排队中的任务".into());
+        }
+        t.status = "done".into();
+        t.error = "已取消（尚未开始）".into();
+        t.ended_at = now_ms();
+    }
+    persist(app);
+    Ok(())
+}
+
 pub fn stop(app: &AppHandle, id: &str) -> Result<(), String> {
     let lib = ffi::load().ok_or("播放内核不可用")?;
     let _ = lib;
