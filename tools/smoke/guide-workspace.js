@@ -396,6 +396,66 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   ok(clearedAll.rows === 0 && clearedAll.len === 0, '「清空」清掉全部 6 条（写库 + 重画）');
 
+  // ---------- 5c. 预约表行宽（方框长度）由节目时长决定：90 分钟满格、45 分钟半格、短节目下限 34% ----------
+  const durW = await page.evaluate(async () => {
+    const R = window.__R;
+    const now = Date.now();
+    const base = Math.ceil((now + 4 * 3600000) / 60000) * 60000;
+    const mk = (i, mins) => ({
+      id: 'tw' + i, seq: i + 1, channel: 'CCTV' + (i + 1) + '综合', tvgId: '',
+      title: '时长宽度测试 ' + mins + ' 分钟', startTs: base + i * 150 * 60000, stopTs: base + i * 150 * 60000 + mins * 60000,
+      created: now, days: 'once', timeHM: '00:00',
+    });
+    R.saveBook([mk(0, 27), mk(1, 45), mk(2, 90), mk(3, 120)], { source: 'other', act: 'sync' });
+    await new Promise((r) => setTimeout(r, 160));
+    const list = document.getElementById('gbtList');
+    const rows = [...list.querySelectorAll('.bt-row')];
+    const cs = getComputedStyle(list);
+    const avail = list.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    return {
+      n: rows.length,
+      durs: rows.map((r) => r.dataset.dur),
+      ratios: rows.map((r) => {
+        const indent = parseFloat(r.style.marginLeft) || 0;
+        return ((r.getBoundingClientRect().width) / (avail - indent));
+      }),
+      widths: rows.map((r) => r.getBoundingClientRect().width),
+      overflowX: list.scrollWidth > list.clientWidth + 1,
+    };
+  });
+  ok(durW.n === 4 && durW.durs.join(',') === '27,45,90,120', '写入 4 档时长预约（27/45/90/120 分钟）', durW.durs.join(' '));
+  ok(Math.abs(durW.ratios[0] - 0.34) < 0.02 && Math.abs(durW.ratios[1] - 0.5) < 0.02 &&
+     Math.abs(durW.ratios[2] - 1) < 0.02 && Math.abs(durW.ratios[3] - 1) < 0.02,
+    '方框长度由节目时长决定：27 分钟→下限 34%、45 分钟→50%、90/120 分钟→满格',
+    durW.ratios.map((x) => x.toFixed(2)).join(' / '));
+  ok(durW.overflowX === false, '按时长缩放的行宽不横向溢出');
+  await page.evaluate(async () => {
+    document.getElementById('gbtClear').click();
+    await new Promise((r) => setTimeout(r, 120));
+  });
+
+  // ---------- 5d. AI 栏头部：原设置齿轮去掉，换成折叠按钮 ----------
+  const headFold = await page.evaluate(async () => {
+    const gear = document.getElementById('gapSetBtn') || document.querySelector('#guideRoot .gap-set');
+    const fb = document.getElementById('gapFoldBtn');
+    const out = { gear: !!gear, fold: !!fb, icon: !!(fb && fb.querySelector('svg')) };
+    if (fb) fb.click();
+    await new Promise((r) => setTimeout(r, 80));
+    out.off = document.getElementById('guideRoot').classList.contains('ai-col-off');
+    out.stored = JSON.parse(localStorage.getItem('kaitai-settings') || '{}').guideAiCol;
+    out.resizerHidden = getComputedStyle(document.getElementById('guideResizer')).display === 'none';
+    document.getElementById('gAiToggle').click();
+    await new Promise((r) => setTimeout(r, 80));
+    out.back = !document.getElementById('guideRoot').classList.contains('ai-col-off');
+    out.storedBack = JSON.parse(localStorage.getItem('kaitai-settings') || '{}').guideAiCol;
+    return out;
+  });
+  ok(headFold.gear === false && headFold.fold === true && headFold.icon === true,
+    'AI 栏头部不再有设置齿轮，换成折叠按钮（gapFoldBtn + collapse 图标）');
+  ok(headFold.off === true && headFold.stored === false && headFold.resizerHidden === true &&
+     headFold.back === true && headFold.storedBack === true,
+    '点折叠按钮：AI 栏收起、拖拽把手一起隐藏并写回 settings.guideAiCol=false；点「AI 栏」恢复');
+
   // ---------- 6. AI 栏折叠：显式操作写回 settings.guideAiCol（不新建存储键） ----------
   const fold = await page.evaluate(async () => {
     const R = window.__R;
@@ -418,8 +478,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   ok(fold.off === true && fold.w === 0 && fold.pressed === 'false' && fold.stored === false && fold.live === false,
     '折叠 AI 栏：隐藏并写回 settings.guideAiCol=false', JSON.stringify({ stored: fold.stored, pressed: fold.pressed }));
-  ok(fold.keys.sort().join(',') === 'guideAI,guideAiCol',
-    '不新建存储键（settings 里 guide* 仅 guideAI / guideAiCol 两项）', fold.keys.join(','));
+  ok(fold.keys.sort().join(',') === 'guideAI,guideAiCol,guideAiW',
+    '不新建存储键（settings 里 guide* 仅 guideAI / guideAiCol / guideAiW 三项）', fold.keys.join(','));
   ok(fold.offBack === false && fold.backW === 372 && fold.storedBack === true, '再点展开：恢复并写回 true', `${fold.backW}px`);
 
   // ---------- 7. 关闭（× / Esc）与菜单命令重开 ----------
@@ -440,6 +500,33 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   ok(reopened.ran === true && reopened.scrim === true && reopened.root === true && reopened.guideView === true,
     '菜单命令 epggrid 重开工作区（egEntry 分发 + body.guide-view 回来）');
+  const toggled = await page.evaluate(async () => {
+    const st = () => ({
+      hidden: document.getElementById('epgGridScrim').hidden,
+      guideView: document.body.classList.contains('guide-view'),
+      pressed: document.querySelector('#rail [data-guide]').getAttribute('aria-pressed'),
+    });
+    cmds.run('epggrid');                        // 已开 → 菜单命令收起
+    await new Promise((r) => setTimeout(r, 140));
+    const afterMenu = st();
+    const btn = document.querySelector('#rail [data-guide]');
+    btn.click();                                // 侧栏按钮 → 重新打开
+    await new Promise((r) => setTimeout(r, 160));
+    const afterBtnOpen = st();
+    btn.click();                                // 再点侧栏按钮 → 收起回主界面
+    await new Promise((r) => setTimeout(r, 140));
+    const afterBtnClose = st();
+    btn.click();                                // 再点 → 打开（给下面的 Esc 用）
+    await new Promise((r) => setTimeout(r, 160));
+    const afterReopen = st();
+    return { afterMenu, afterBtnOpen, afterBtnClose, afterReopen };
+  });
+  ok(toggled.afterMenu.hidden === true && toggled.afterMenu.guideView === false && toggled.afterMenu.pressed === 'false',
+    '工作区已开时再触发 epggrid（菜单/快捷键）→ 收起回主界面');
+  ok(toggled.afterBtnOpen.hidden === false && toggled.afterBtnOpen.guideView === true && toggled.afterBtnOpen.pressed === 'true' &&
+     toggled.afterBtnClose.hidden === true && toggled.afterBtnClose.guideView === false && toggled.afterBtnClose.pressed === 'false' &&
+     toggled.afterReopen.hidden === false && toggled.afterReopen.guideView === true,
+    '点击节目指南按钮可切换：再点一次缩回主界面、第三次再打开（toggleGuide）');
   await page.keyboard.press('Escape');
   await sleep(100);
   closed = await page.evaluate(() => ({
@@ -502,7 +589,59 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   ok(mid.overflow === false && mid.aiW === 344, '1280 宽：预约表头不溢出、AI 栏 344px', `ai=${mid.aiW}px`);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await sleep(100);
+  await sleep(120);
+
+  // ---------- 8b. AI 栏拖拽调整宽度：实时生效、松手写 settings.guideAiW、重开保持、双击折叠 ----------
+  const rz = await page.evaluate(() => {
+    const el = document.getElementById('guideResizer');
+    const r = el.getBoundingClientRect();
+    return {
+      x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
+      w: Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width),
+      visible: getComputedStyle(el).display !== 'none' && r.width > 0,
+    };
+  });
+  await page.mouse.move(rz.x, rz.y);
+  await page.mouse.down();
+  await page.mouse.move(rz.x + 120, rz.y, { steps: 6 });
+  await page.mouse.up();
+  await sleep(150);
+  const dragRes = await page.evaluate(() => {
+    const st = JSON.parse(localStorage.getItem('kaitai-settings') || '{}');
+    const root = document.getElementById('guideRoot');
+    return {
+      w: Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width),
+      saved: st.guideAiW,
+      cssVar: root.style.getPropertyValue('--guide-ai-w').trim(),
+      resizing: document.body.classList.contains('guide-resizing'),
+      gridW: Math.round(document.querySelector('#guideRoot .guide-main').getBoundingClientRect().width),
+    };
+  });
+  ok(rz.visible === true && Math.abs(dragRes.w - (rz.w + 120)) <= 2 && Math.abs(dragRes.saved - dragRes.w) <= 1 &&
+     dragRes.cssVar === dragRes.w + 'px' && dragRes.resizing === false,
+    '拖拽把手向右 120px：AI 栏变宽约 120px 并持久化到 settings.guideAiW（松手复位拖拽态）',
+    `${rz.w}px → ${dragRes.w}px saved=${dragRes.saved} var=${dragRes.cssVar}`);
+  const persistRes = await page.evaluate(async () => {
+    closeGuide();
+    await new Promise((r) => setTimeout(r, 80));
+    openGuide({});
+    await new Promise((r) => setTimeout(r, 150));
+    const w = Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width);
+    // 双击把手 → 折叠
+    document.getElementById('guideResizer').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 80));
+    const off = document.getElementById('guideRoot').classList.contains('ai-col-off');
+    const stored = JSON.parse(localStorage.getItem('kaitai-settings') || '{}').guideAiCol;
+    document.getElementById('gAiToggle').click();
+    await new Promise((r) => setTimeout(r, 80));
+    // 复位成 CSS 响应式默认宽度（不污染后续用例）
+    window.__R.saveSettings({ guideAiW: 0 });
+    document.getElementById('guideRoot').style.removeProperty('--guide-ai-w');
+    return { w, off, stored };
+  });
+  ok(persistRes.w === dragRes.w && persistRes.off === true && persistRes.stored === false,
+    '关闭重开保持拖拽后的宽度；双击把手折叠 AI 栏（并写回 guideAiCol=false）',
+    `reopen=${persistRes.w}px`);
 
   // ---------- 9. 回退开关 guideAI=false：旧单抽屉（openGuide 内部回落 egLegacyOpen） ----------
   const legacy = await page.evaluate(async () => {

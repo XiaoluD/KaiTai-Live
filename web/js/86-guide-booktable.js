@@ -15,6 +15,8 @@ const GBT_TOKEN_RE = /^mt_[a-z0-9]{24}$/;
 const GBT_SHARE_KEY = STORE_KEYS.guideShare;
 const GBT_INDENT_STEP = 18;
 const GBT_INDENT_MAX = 4;
+const GBT_W_REF_MIN = 90;     // 预约表行宽度满格基准（分钟）：≥90 分钟的行占满可用宽度
+const GBT_W_MIN_RATIO = 0.34; // 短节目最小宽度比例（15 分钟档也不至于窄到无法读）
 
 let gbtLocateHook = null;   // 88-guide-shell 注入：点行 → 在节目指南里定位该节目
 let gbtRoot = null;         // 挂载容器（#guideBookPanel）
@@ -166,9 +168,13 @@ function gbtRender() {
     const key = normName(b.channel) + '|' + Math.round(ts / 60000);
     const on = gbtSelKey && key === gbtSelKey;
     const indent = Math.min(i, GBT_INDENT_MAX) * GBT_INDENT_STEP;
+    // 方框长度由节目时长决定（用户 2026-12-16）：以 90 分钟为满格基准线性缩放，短节目下限 34%；
+    // 可用宽度再扣掉梯次缩进（margin-left），长片名照旧换行完整显示、不截断。
+    const ratio = Math.min(1, Math.max(GBT_W_MIN_RATIO, durMin / GBT_W_REF_MIN));
     const rec = b.days && b.days !== 'once' ? '<span class="bt-days">' + escapeHtml(REC_DAYS_LABEL[b.days] || '重复') + '</span>' : '';
     return '<div class="bt-row' + (on ? ' selected' : '') + '" data-bid="' + escapeHtml(b.id || '') + '" data-k="' + escapeHtml(key) + '"' +
-      ' style="margin-left:' + indent + 'px" tabindex="0" role="button">' +
+      ' data-dur="' + durMin + '"' +
+      ' style="margin-left:' + indent + 'px;width:calc((100% - ' + indent + 'px) * ' + ratio.toFixed(3) + ')" tabindex="0" role="button">' +
       '<div class="bt-time"><span class="bt-start">' + hm(ts) + '</span>' +
       '<span class="bt-end">至 ' + hm(stopTs) + ' · ' + durMin + ' 分钟</span></div>' +
       '<div class="bt-main"><div class="bt-title">' + escapeHtml(title) + '</div>' +

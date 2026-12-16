@@ -18,7 +18,7 @@
  *                 └ #guideBookPanel.g-bookpanel（86 的预约节目表）
  *
  * 与其它文件的通信：只沿「88 → 85/86/87」单向调用；对方通过各自声明的钩子变量
- * （egOpenHook / egHooks / gbtLocateHook / gapSelectHook / gapSettingsHook / aiOpenHook）
+ * （egOpenHook / egHooks / gbtLocateHook / gapSelectHook / gapFoldHook / aiOpenHook）
  * 在本文件顶层被赋值，对方文件不反向引用本文件（layers.test.js 文件级无环）。 */
 
 let guideBuilt = false;
@@ -85,6 +85,7 @@ function guideBuild() {
     '</header>' +
     '<div class="guide-body">' +
       '<aside class="guide-ai" id="guideAiCol" aria-label="AI 节目管家"></aside>' +
+      '<div class="guide-resizer" id="guideResizer" role="separator" aria-orientation="vertical" aria-label="拖拽调整 AI 管家栏宽度" title="拖拽调整宽度 · 双击折叠 AI 栏" tabindex="0"></div>' +
       '<section class="guide-main">' +
         '<div class="guide-gridwrap"></div>' +
         '<div class="g-cap-note" id="gCapNote" hidden></div>' +
@@ -107,6 +108,7 @@ function guideBuild() {
     const off = guideRootEl.classList.contains('ai-col-off');
     guideApplyAiCol(off, true);
   });
+  guideBindResizer(root.querySelector('#guideResizer'));
   const cat = root.querySelector('#gCategory');
   if (cat) {
     cat.addEventListener('change', () => {
@@ -169,6 +171,73 @@ function guideApplyAiCol(on, persist) {
   if (on && typeof gapRefresh === 'function') gapRefresh();
 }
 
+/* ---------- AI 常驻栏宽度（2026-12-16：可拖拽 + 双击折叠） ----------
+ * 宽度写在 #guideRoot 的 CSS 变量 --guide-ai-w 上（inline），覆盖各断点的默认宽度；
+ * 显式拖拽后持久化到 settings.guideAiW（0=未拖拽，走 CSS 响应式默认）。 */
+const GUIDE_AI_W_MIN = 240;
+const GUIDE_AI_W_MAX = 680;
+
+function guideAiWMax() {
+  const w = guideRootEl ? guideRootEl.getBoundingClientRect().width : 0;
+  return Math.max(GUIDE_AI_W_MIN, Math.min(GUIDE_AI_W_MAX, Math.round(w * 0.6)));
+}
+
+function guideApplyAiWidth(w, persist) {
+  if (!guideRootEl) return 0;
+  const val = Math.max(GUIDE_AI_W_MIN, Math.min(guideAiWMax(), Math.round(w)));
+  guideRootEl.style.setProperty('--guide-ai-w', val + 'px');
+  if (persist && settings.guideAiW !== val) saveSettings({ guideAiW: val });
+  return val;
+}
+
+function guideRestoreAiWidth() {
+  if (!guideRootEl) return;
+  const saved = Math.round(Number(settings.guideAiW) || 0);
+  if (saved >= GUIDE_AI_W_MIN) guideApplyAiWidth(saved, false);
+  else guideRootEl.style.removeProperty('--guide-ai-w');
+}
+
+/* 拖拽把手：pointer 拖动改宽度（实时，松手才写 settings）；←/→ 微调；双击折叠。
+   移动/松开挂在 window 上，指针移出把手或拖拽中窗口失焦也能正常收尾。 */
+function guideBindResizer(el) {
+  if (!el || !el.addEventListener) return;
+  let drag = null;
+  const onMove = (e) => {
+    if (!drag) return;
+    drag.last = guideApplyAiWidth(drag.w + (e.clientX - drag.x), false);
+  };
+  const onEnd = () => {
+    if (!drag) return;
+    const finalW = drag.last || 0;
+    drag = null;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onEnd);
+    window.removeEventListener('pointercancel', onEnd);
+    window.removeEventListener('blur', onEnd);
+    if (document.body && document.body.classList) document.body.classList.remove('guide-resizing');
+    if (finalW > 0) guideApplyAiWidth(finalW, true);
+  };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button != null && e.button !== 0) return;
+    const aside = $('guideAiCol');
+    if (!aside) return;
+    drag = { x: e.clientX, w: aside.getBoundingClientRect().width, last: 0 };
+    e.preventDefault();
+    if (document.body && document.body.classList) document.body.classList.add('guide-resizing');
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    window.addEventListener('blur', onEnd);
+  });
+  el.addEventListener('dblclick', () => guideApplyAiCol(false, true));
+  el.addEventListener('keydown', (e) => {
+    const aside = $('guideAiCol');
+    if (!aside) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); guideApplyAiWidth(aside.getBoundingClientRect().width - 16, true); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); guideApplyAiWidth(aside.getBoundingClientRect().width + 16, true); }
+  });
+}
+
 function guideRenderKeepScroll() {
   const sc = $('egScroll');
   const sx = sc ? sc.scrollLeft : 0;
@@ -193,6 +262,7 @@ function openGuide(opts) {
   // 已打开（A-04）：不重开、不重绘（保住滚动与选中），只处理 AI 栏展开与聚焦
   if (EG.open && guideRootEl && !guideRootEl.hidden && !$('epgGridScrim').hidden) {
     if (opts.ai != null) guideApplyAiCol(!!opts.ai, opts.ai !== settings.guideAiCol);
+    guideRestoreAiWidth();
     if (opts.focus) guideFocusInput();
     return;
   }
@@ -207,6 +277,7 @@ function openGuide(opts) {
   // AI 栏：显式 opts.ai 优先并持久化；否则按上次保存的展开态
   if (opts.ai != null) guideApplyAiCol(!!opts.ai, opts.ai !== settings.guideAiCol);
   else guideApplyAiCol(settings.guideAiCol !== false, false);
+  guideRestoreAiWidth();
   guideSyncCatSelect();
   guideSyncHead();
   renderEpgGrid();
@@ -221,6 +292,13 @@ function guideFocusInput() {
 function closeGuide() {
   if (typeof closeEpgGrid === 'function') closeEpgGrid();
   else closeDrawer('epgGridScrim');
+}
+
+/* 节目指南按钮的切换语义：未开→打开工作区；已开→收起回主界面（不重绘、不新建）。 */
+function toggleGuide() {
+  const sc = $('epgGridScrim');
+  if (EG.open && sc && !sc.hidden) { closeGuide(); return; }
+  openGuide({});
 }
 
 /* ---------- 选中 ---------- */
@@ -369,12 +447,8 @@ function guideOnAiSelect(p) {
   guideReveal(p.channel, p.start, p.stop, p.title, p.flash !== false);
 }
 
-/* AI 栏 ⚙：关闭指南并打开 设置 → 连接（AI 设置区 #setAiSection 在此页） */
-function guideOpenAiSettings() {
-  closeGuide();
-  if (typeof setSettingsOpen === 'function') setSettingsOpen(true);
-  if (typeof showSettingsTab === 'function') showSettingsTab('conn');
-}
+/* 注：AI 栏头部原「⚙ AI 设置」按钮已换成折叠按钮（用户 2026-12-16 要求）；
+   AI 接口地址/Key/模型仍在 设置 → 连接 页（顶栏齿轮进入）。 */
 
 /* ---------- 与其它文件的钩子接线（顶层赋值，对方只声明变量不认识本文件） ---------- */
 egOpenHook = openGuide;
@@ -383,4 +457,4 @@ egHooks.onSelect = guideOnGridSelect;
 egHooks.onRows = guideAfterRows;
 gbtLocateHook = guideLocateBooking;
 gapSelectHook = guideOnAiSelect;
-gapSettingsHook = guideOpenAiSettings;
+gapFoldHook = function () { guideApplyAiCol(false, true); };

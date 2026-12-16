@@ -58,7 +58,8 @@ const settings = Object.assign(
     // guideAI / guideAiCol：节目指南工作区（GUIDE-AI，2026-12-16）。
     // guideAI=false 退回旧版独立抽屉 + 旧 AI 对话抽屉（回退开关，见 02-架构 §6）；
     // guideAiCol 记 AI 常驻栏是否展开（FR-1.3：折叠态进 settings，不新建存储键）。
-    guideAI: true, guideAiCol: true },
+    // guideAiW 记 AI 常驻栏被用户拖拽后的宽度（px，0=未拖拽，走 CSS 响应式默认宽度）。
+    guideAI: true, guideAiCol: true, guideAiW: 0 },
   storedSettings
 );
 // hq 早期是布尔开关（true=标准、false=关），归一成三档的字符串，兼容已存的旧值
