@@ -10,42 +10,14 @@
  *   00-store → 05-bus → 00-core → 01-settings → 02-channels → 03-bridge → 04-playurl → 06-sources
  * 原生桥 / 外部播放器 / 平台检测 这一层只依赖它前面的那些。
  */
-/* ---------- 外部播放器（macOS app 有原生桥；Windows app 走 WebView2 桥） ---------- */
+/* ---------- 外部播放器（原生 App 有桥；纯网页版没有，按钮自动隐藏） ---------- */
 
-// Windows 版（WebView2）桥：postMessage 无返回值，用 __winId + message 事件实现 promise
-const WIN_BRIDGE = window.chrome && window.chrome.webview && window.chrome.webview.postMessage
-  ? window.chrome.webview : null;
-let winBridgeSeq = 0;
-const winBridgePending = new Map();
-
-function winPost(msg) {
-  return new Promise((resolve) => {
-    if (!WIN_BRIDGE) return resolve(null);
-    const id = ++winBridgeSeq;
-    winBridgePending.set(id, resolve);
-    WIN_BRIDGE.postMessage(Object.assign({}, msg, { __winId: id }));
-    // 15 秒兜底超时，防止原生侧漏回
-    setTimeout(() => {
-      if (winBridgePending.has(id)) { winBridgePending.delete(id); resolve(null); }
-    }, 15000);
-  });
-}
-
-if (WIN_BRIDGE) {
-  WIN_BRIDGE.addEventListener('message', (e) => {
-    const d = e.data || {};
-    if (d.__winId && winBridgePending.has(d.__winId)) {
-      const resolve = winBridgePending.get(d.__winId);
-      winBridgePending.delete(d.__winId);
-      resolve(d.result);
-    }
-  });
-}
-
+// 原生壳走 window.webkit.messageHandlers.iptv：Swift 壳原生注入，Tauri 壳由
+// 00-tauri-bridge.js 垫片挂到同一地址。旧 Windows C# 壳（WebView2）已于 2026-12-16 移除，
+// 它那条 __winId + message 事件的 promise 桥一并删掉。
 // 浏览器版本（部署在 ECS 上访问）没有这个桥，按钮自动隐藏
 const nativeBridge =
-  (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iptv) ||
-  (WIN_BRIDGE ? { postMessage: winPost } : null);
+  (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iptv) || null;
 
 /* ---------- 能力开关（2026-12-13） ----------
  * 原先每个能力各写一句加载期常量：

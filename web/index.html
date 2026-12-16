@@ -19,11 +19,10 @@
      ⚠️ 这段必须留在 <head>：native 类决定 body/.screen 是不是透明，晚一步打上，
      首帧出来时页面还是实底 —— 视频被网页盖住，观感就是「有声音没画面」。
 
-     三个探针，缺一不可：
-       1. window.webkit.messageHandlers.iptv —— Swift 版 WKWebView 注入（contentController）
-       2. window.chrome.webview            —— Windows WebView2
-       3. window.__TAURI_INTERNALS__       —— Tauri 2（2026-12-13 补）
-     第 3 条是这次「迁移过来后没画面」的真正原因：Tauri 的桥垫片
+     两个探针，缺一不可：
+       1. window.webkit.messageHandlers.iptv —— 原生壳注入（Swift 原版 / Tauri 垫片挂载）
+       2. window.__TAURI_INTERNALS__       —— Tauri 2（2026-12-13 补）
+     第 2 条是这次「迁移过来后没画面」的真正原因：Tauri 的桥垫片
      js/00-tauri-bridge.js 是在 <body> 末尾才加载的，等它把
      window.webkit.messageHandlers.iptv 挂上去时，<head> 里这段探测早就跑完了，
      native 类永远打不上 —— 页面保持不透明底色，压在下面的 mpv 视图一个字都看不见。
@@ -34,7 +33,6 @@
   try {
     var T = window.__TAURI_INTERNALS__;
     var isNative = !!((window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iptv)
-      || (window.chrome && window.chrome.webview)
       || (T && typeof T.invoke === 'function'));
     if (isNative) document.documentElement.className += ' native';
   } catch (e) { /* 探测失败按网页端处理 */ }
