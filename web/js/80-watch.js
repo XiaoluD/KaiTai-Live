@@ -109,7 +109,7 @@ function watchPickRoute(cands, hostUrl) {
     const same = cands.find((it) => it.ch.url === hostUrl);
     if (same) return same;
   }
-  const failed = state.failedUrls || new Set();
+  const failed = failedPlayUrls();
   return cands.find((it) => !failed.has(it.ch.url)) || cands[0];
 }
 
