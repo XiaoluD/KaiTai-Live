@@ -29,14 +29,28 @@ function bookQuick(ch, prog) {
     days: 'once', timeHM: hm(prog.start),
   };
   list.push(entry);
-  saveBook(list);
+  saveBook(list, { source: 'guide-grid', act: 'add' });
   toast('已预约：' + entry.title + '（' + hm(prog.start) + ' 到点自动切台）');
 }
 function loadBook() {
   return store.json(BOOK_KEY, []);
 }
-function saveBook(list) {
+/* 预约唯一写入口 + 单点广播（04 数据契约）：所有写入方（网格快捷预约 / AI 指令卡 /
+   预约节目表 / 提醒抽屉 / 30s tick）都经过这里，book:changed 只在这一处发。
+   meta 可选：{ source: 'guide-ai'|'guide-grid'|'guide-book'|'notify'|'other', act: 'add'|'remove'|'clear'|'sync', silent }。
+   （元数据键名用 act 而非 action：tools/test/bridge-contract 会全量扫 JS 里 `action: '字面量'` 当桥动作，
+   广播载荷仍以 action 字段发出，见下方 emit。）
+   silent 给内部清理（renderBookList 清过期条目）用：只落盘不广播，避免重入重画。
+   emit 走属性调用（bus.emit），不形成文件级依赖方向。 */
+function saveBook(list, meta) {
   store.setJson(BOOK_KEY, list);
+  if (meta && meta.silent) return;
+  try {
+    bus.emit(EV.bookChanged, {
+      source: (meta && meta.source) || 'other',
+      action: (meta && meta.act) || 'sync',
+    });
+  } catch (e) {}
 }
 
 /* 时段窗口：once 用绝对起止；重复预约（2026-12-01）用「下一次触发日」的 timeHM 窗口 */
@@ -310,13 +324,11 @@ function openBookPop(b, dayLabel_, anchor) {
         const idx = list2.findIndex((x) => x.id === b.id);
         if (idx >= 0) {
           list2.splice(idx, 1);
-          saveBook(list2);
+          // saveBook 单点广播 book:changed，由本文件末尾的订阅重画（不直接调 renderBookList：
+          // 那会形成 renderBookGantt → openBookPop → renderBookList → renderBookGantt 的函数级环）。
+          saveBook(list2, { source: 'notify', act: 'remove' });
           toast('已删除预约：' + (b.title || b.channel));
           closeBookPop();
-          // 不直接调 renderBookList：那会形成
-          // renderBookGantt → openBookPop → renderBookList → renderBookGantt 的函数级环。
-          // 广播事实，由本文件末尾的订阅重画（与录制模块的 rec:tasksChanged 同一套做法）。
-          bus.emit(EV.bookChanged);
         }
       }
     });
@@ -350,7 +362,7 @@ function renderBookList() {
     const terminal = b.played || b.skipped || now - (b.startTs || 0) > 90 * 1000;
     return !terminal || now - (b.startTs || 0) < 4 * 3600 * 1000;
   });
-  if (list.length !== loadBook().length) saveBook(list);
+  if (list.length !== loadBook().length) saveBook(list, { silent: true });
   list.sort((a, b) => bookNextTs(a, now) - bookNextTs(b, now));
   empty.hidden = list.length > 0;
   box.hidden = !list.length;
@@ -394,9 +406,8 @@ function renderBookList() {
       if (!b) return;
       if (op === 'del') {
         list2.splice(list2.indexOf(b), 1);
-        saveBook(list2);
+        saveBook(list2, { source: 'notify', act: 'remove' });
         toast('已删除预约：' + (b.title || b.channel));
-        renderBookList();
         return;
       }
       if (op === 'play') { bookPlay(b); return; }

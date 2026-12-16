@@ -45,6 +45,7 @@ SCRIPTS=(
   "layer-probe"
   "chan-card"
   "ai-protocol"
+  "guide-workspace"
   "book-tick"
   "playback-failover"
   "rec-bridge"

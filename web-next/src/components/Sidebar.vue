@@ -182,9 +182,12 @@ function star(row) {
   toggleFav(row.cat, row.name);
 }
 
-/* 节目指南：85-epggrid.js 的 openEpgGrid()。bundle 排在所有 js/ 之前，
-   首帧它还不存在 —— 用 typeof 兜一层，别让一次误点抛 ReferenceError。 */
-function openGuide() {
+/* 节目指南（2026-12-16 GUIDE-AI）：优先走 88-guide-shell.js 的 openGuide({})（工作区：
+   AI 管家栏 + 独立分类 + 预约节目表）；guideAI 关闭时由 openGuide 自己退回旧单抽屉。
+   88 未加载（老产物/脚本异常）时回落 85-epggrid.js 的 openEpgGrid()。
+   ⚠️ 本地函数名不能叫 openGuide —— 会遮住同名全局函数变成自递归。 */
+function openGuidePanel() {
+  if (typeof openGuide === 'function') { openGuide({}); return; }
   if (typeof openEpgGrid === 'function') openEpgGrid();
 }
 
@@ -347,7 +350,7 @@ onUpdated(() => {
         data-guide="1"
         title="节目指南"
         aria-label="节目指南"
-        @click="openGuide"
+        @click="openGuidePanel"
       ><span class="qi" v-html="ico('calGrid', 20)"></span></button>
     </div>
 

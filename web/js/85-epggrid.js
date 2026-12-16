@@ -3,21 +3,36 @@
    横轴时间 × 纵轴频道，now 线贯穿。规范学 IPTVnator multi-EPG：
    - 只渲染「当前分类 ∩ 有 EPG 数据」的频道（XMLTV 覆盖 ~112 台，避免满屏空行；上限 60 行防 DOM 爆炸）
    - 窗口化：只画时间窗 [winStart, winEnd] 内的节目块（窗口外直接不建 DOM，天然窗口化）
-   - now 线 30s 刷新；点节目块 → 底部详情条（预约 / 录制 / 回看跳转） */
+   - now 线 30s 刷新；点节目块 → 底部详情条（预约 / 录制 / 回看跳转）
+
+   2026-12-16 GUIDE-AI：本文件仍是网格渲染的唯一实现。
+   - 旧入口 openEpgGrid() 保持原行为（单抽屉，供 guideAI=false 回退与既有冒烟使用）；
+     工作区入口走 88-guide-shell 的 openGuide()，它在同一套 #egScroll/#egGrid 上换外壳。
+   - 工作区模式靠 EG.guideMode / EG.guideCat 切到「独立分类（默认全部频道）」，与侧栏
+     state.activeCat 解耦；选中态与「预约中」角标由工作区通过 EG.selectedPid 与 loadBook() 派生。
+   - 与 88 的跨文件通信一律走本文件声明的钩子变量（egOpenHook / egHooks），
+     避免 85 ↔ 88 互相引用成环（layers.test.js 守文件级无环）。 */
 
 const EG = {
   open: false,
   day: 0,        // 0=今天 … 6（XMLTV 预载窗口）
-  zoom: 0,       // 0=粗粒度 2px/min（约10.5h视野），1=细粒度 4px/min（约5h视野）
+  zoom: 0,       // 0=粗粒度 3px/min（约8h视野），1=细粒度 6px/min（约4h视野）
   rows: [],      // [{a, pick, list}]
   pxPerMin: 2,
   winStart: 0,
   winEnd: 0,
   seq: 0,
+  guideMode: false,    // true = 工作区模式（分类、选中、样式按 GUIDE-AI 口径）
+  guideCat: null,      // 工作区独立分类：'all'（全部频道）或 CATS 之一；旧模式保持 null
+  selectedPid: null,   // 选中节目 pid（normName(channel)+'-'+startMs）；由 egSetSelected 写
 };
 
 const EG_PX = [3, 6];          // 两档：px / 分钟（粗≈8h视野，细≈4h视野）
 const EG_MAX_ROWS = 60;
+
+/* 工作区钩子（由 88-guide-shell 在顶层赋值，本文件只调用、不认识 88） */
+let egOpenHook = null;                 // 工作区入口（openGuide）
+const egHooks = { onSelect: null, onRows: null };
 
 function egPxPerMin() { return EG_PX[EG.zoom]; }
 
@@ -27,13 +42,32 @@ function egDayRange() {
   return { dayStart: s, dayEnd: s + 86400000 };
 }
 
-/* 打开抽屉：收集当前分类下有 EPG 数据的频道 */
-function openEpgGrid() {
+function egDayText() {
+  return EG.day === 0 ? '今天' : EG.day === 1 ? '明天' : epgDayLabel(EG.day);
+}
+
+/* 旧版单抽屉入口（保持原语义；guideAI=false 回退与既有冒烟走这里） */
+function egLegacyOpen() {
+  EG.guideMode = false;
+  EG.guideCat = null;
   EG.open = true;
   $('epgGridScrim').hidden = false;
   $('egCatName').textContent = state.activeCat || '全部频道';
-  $('egDayLabel').textContent = EG.day === 0 ? '今天' : EG.day === 1 ? '明天' : epgDayLabel(EG.day);
+  $('egDayLabel').textContent = egDayText();
   renderEpgGrid();
+}
+
+/* 打开节目指南（历史名字，保留为对外符号；Vue 侧与旧代码仍按这个名字调用）。
+   两件事分开：openEpgGrid 自身保持旧版单抽屉行为；cmds 'epggrid'（菜单/快捷键）走
+   下面的 egEntry 分发到工作区。Vue 侧入口在 Sidebar.vue 里直接调 openGuide。 */
+function openEpgGrid() {
+  egLegacyOpen();
+}
+
+/* 菜单/快捷键入口分发：工作区开启（默认）走 openGuide，回退开关关掉时走旧抽屉 */
+function egEntry() {
+  if (settings.guideAI && typeof egOpenHook === 'function') { egOpenHook({}); return; }
+  openEpgGrid();
 }
 
 function closeEpgGrid() {
@@ -43,17 +77,37 @@ function closeEpgGrid() {
   EG.seq++;
 }
 
-/* 收集频道行：当前分类（收藏/历史/全部照常支持）∩ EPG 有数据，截 60 行 */
+/* 分类下有节目表的频道总数（工作区计数用；与 egCollectRows 同一套「有 EPG 才算」口径） */
+function egGuideCounts() {
+  if (!state.epg) return { total: 0, shown: 0 };
+  const cat = EG.guideCat || 'all';
+  let total = 0;
+  for (const a of state.aggregated) {
+    if (cat !== 'all' && a.cat !== cat) continue;
+    const pick = pickDefaultItem(a);
+    if (epgListFor(pick.ch).length) total += 1;
+  }
+  return { total, shown: Math.min(total, EG_MAX_ROWS) };
+}
+
+/* 收集频道行：工作区按 EG.guideCat（'all' 或 CATS 之一）筛，与侧栏 activeCat/收藏过滤无关；
+   旧模式照旧（收藏/历史/全部）。上限 EG_MAX_ROWS 行。 */
 function egCollectRows() {
   if (!state.epg) return [];
-  const cat = state.activeCat;
-  const favOnly = !!settings.favOnly;
-  let rows = state.aggregated.filter((a) => {
-    if (cat === FAV_CAT ? !isFav(a.cat, a.name) : (cat && a.cat !== cat)) return false;
-    if (favOnly && cat !== FAV_CAT && !isFav(a.cat, a.name)) return false;
-    return true;
-  });
-  if (cat === HIS_CAT) rows = historyRows().filter((a) => !favOnly || isFav(a.cat, a.name));
+  let rows;
+  if (EG.guideMode) {
+    const gcat = EG.guideCat || 'all';
+    rows = state.aggregated.filter((a) => gcat === 'all' || a.cat === gcat);
+  } else {
+    const cat = state.activeCat;
+    const favOnly = !!settings.favOnly;
+    rows = state.aggregated.filter((a) => {
+      if (cat === FAV_CAT ? !isFav(a.cat, a.name) : (cat && a.cat !== cat)) return false;
+      if (favOnly && cat !== FAV_CAT && !isFav(a.cat, a.name)) return false;
+      return true;
+    });
+    if (cat === HIS_CAT) rows = historyRows().filter((a) => !favOnly || isFav(a.cat, a.name));
+  }
   const out = [];
   for (const a of rows) {
     const pick = pickDefaultItem(a);
@@ -64,6 +118,55 @@ function egCollectRows() {
   return out;
 }
 
+/* 预约节目集合键：normName(频道)+'|'+取整到分钟的开播毫秒。
+   booked 不新建集合，实时由 loadBook() 派生（04 数据契约 §4.2）。 */
+function egBookKey(channel, start) {
+  return normName(channel) + '|' + Math.round((start || 0) / 60000);
+}
+function egBookedSet() {
+  const set = new Set();
+  let list = [];
+  try { list = loadBook(); } catch (e) { list = []; }
+  for (const b of list) {
+    if (!b || !b.channel) continue;
+    set.add(egBookKey(b.channel, b.startTs || 0));
+  }
+  return set;
+}
+
+function egBlockPid(a, p) { return normName(a.name) + '-' + p.start; }
+
+/* 选中态：只写 EG.selectedPid 再刷 class（不重建 DOM，保留滚动位置） */
+function egSetSelected(pid) {
+  EG.selectedPid = pid || null;
+  egPaintSelected();
+}
+function egPaintSelected() {
+  const grid = $('egGrid');
+  if (!grid || !grid.querySelectorAll) return;
+  grid.querySelectorAll('.eg-block').forEach((blk) => {
+    const row = EG.rows[+blk.dataset.row];
+    const pid = row ? egBlockPid(row.a, { start: +blk.dataset.s }) : '';
+    blk.classList.toggle('selected', !!EG.selectedPid && pid === EG.selectedPid);
+  });
+}
+
+/* 预约角标刷新：book:changed 后只改 class 与角标节点，不整格重画（不丢滚动/选中） */
+function egApplyBooked() {
+  const grid = $('egGrid');
+  if (!grid || !grid.querySelectorAll) return;
+  const set = egBookedSet();
+  grid.querySelectorAll('.eg-block').forEach((blk) => {
+    const row = EG.rows[+blk.dataset.row];
+    if (!row) return;
+    const on = set.has(egBookKey(row.a.name, +blk.dataset.s));
+    blk.classList.toggle('booked', on);
+    const has = !!blk.querySelector('.eg-bk');
+    if (on && !has) blk.insertAdjacentHTML('beforeend', '<span class="eg-bk">约</span>');
+    else if (!on && has) { const b = blk.querySelector('.eg-bk'); if (b && b.remove) b.remove(); }
+  });
+}
+
 function renderEpgGrid() {
   const grid = $('egGrid');
   if (!state.epg) {
@@ -72,6 +175,7 @@ function renderEpgGrid() {
     return;
   }
   EG.rows = egCollectRows();
+  if (grid.classList) grid.classList.toggle('eg-guide', !!EG.guideMode);
   const { dayStart, dayEnd } = egDayRange();
   const now = Date.now();
   // 时间窗：今天=now-10min 起（聚焦未来，过去块不再挤在窗口左缘）；其他天=全天
@@ -95,6 +199,7 @@ function renderEpgGrid() {
   // （ink.js 挂在 window 的 ktLogoSrc；06-sources.js 已把 a.logo 本地化）。
   // 网格只在打开/重绘时求值：开着网格切主题不会即时换，重新打开即正确。
   const egLogo = (u) => (typeof ktLogoSrc === 'function' && u ? ktLogoSrc(u) : u);
+  const bookedSet = EG.guideMode ? egBookedSet() : null;
   let rowsHtml = '';
   EG.rows.forEach(({ a, pick, list }, idx) => {
     let blocks = '';
@@ -111,10 +216,18 @@ function renderEpgGrid() {
         '<button class="eg-ic" data-act="book" title="预约：到点自动切台播放">' + IC_CAL + '</button>' +
         (recSupport() ? '<button class="eg-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
         '</span>' : '';
-      blocks += '<div class="eg-block ' + cls + (ops ? ' has-ops' : '') + '" style="left:' + left.toFixed(1) + 'px;width:' + Math.max(3, w - 3).toFixed(1) + 'px"' +
+      let gExtra = '';
+      if (EG.guideMode) {
+        const pid = egBlockPid(a, p);
+        if (bookedSet.has(egBookKey(a.name, p.start))) gExtra += ' booked';
+        if (EG.selectedPid && pid === EG.selectedPid) gExtra += ' selected';
+        gExtra += '" data-cat="' + escapeHtml(a.cat || '其他');
+      }
+      const bk = EG.guideMode && bookedSet.has(egBookKey(a.name, p.start)) ? '<span class="eg-bk">约</span>' : '';
+      blocks += '<div class="eg-block ' + cls + (ops ? ' has-ops' : '') + gExtra + '" style="left:' + left.toFixed(1) + 'px;width:' + Math.max(3, w - 3).toFixed(1) + 'px"' +
         ' data-s="' + p.start + '" data-e="' + p.stop + '" data-t="' + escapeHtml(p.title || '') + '"' +
         ' data-row="' + idx + '" title="' + escapeHtml(a.name + ' ' + hm(p.start) + '–' + hm(p.stop) + ' ' + (p.title || '')) + '">' +
-        live + ops + '<span class="eg-bt">' + (p.title || '') + '</span></div>';
+        live + ops + bk + '<span class="eg-bt">' + (p.title || '') + '</span></div>';
     }
     rowsHtml += '<div class="eg-row" data-idx="' + idx + '">' +
       '<div class="eg-chan"><span class="eg-no">' + (idx + 1) + '</span>' +
@@ -148,7 +261,17 @@ function renderEpgGrid() {
   }
 
   if (!EG.rows.length) {
-    grid.innerHTML = '<div class="eg-empty">当前分类的频道没有节目单数据（EPG 覆盖约 112 个主流频道，换到央视/卫视分类试试）</div>';
+    if (EG.guideMode) {
+      grid.innerHTML = EG.guideCat && EG.guideCat !== 'all'
+        ? '<div class="eg-empty g-empty"><div class="g-empty-ttl">「' + escapeHtml(EG.guideCat) + '」分类下暂无节目单</div>' +
+          '<div class="g-empty-desc">这个分类的频道暂时没有 EPG 数据，可以看看全部频道</div>' +
+          '<button class="ec-btn g-empty-btn" id="gEmptyAll" type="button">查看全部频道</button></div>'
+        : '<div class="eg-empty g-empty"><div class="g-empty-ttl">暂时没有可显示的节目单</div>' +
+          '<div class="g-empty-desc">EPG 数据还在加载或当前频道清单为空，稍等几秒会自动重试</div></div>';
+    } else {
+      grid.innerHTML = '<div class="eg-empty">当前分类的频道没有节目单数据（EPG 覆盖约 112 个主流频道，换到央视/卫视分类试试）</div>';
+    }
+    if (egHooks.onRows) { try { egHooks.onRows(); } catch (e) {} }
     return;
   }
   // 台标加载失败回退：高清图床 → 源 logo → 隐藏（留序号）
@@ -162,6 +285,11 @@ function renderEpgGrid() {
       }
     });
   });
+  // 工作区模式：行渲染完交给外壳（计数/上限提示/选中恢复），不再自动弹旧详情条
+  if (EG.guideMode && egHooks.onRows) {
+    try { egHooks.onRows(); } catch (e) {}
+    return;
+  }
   // 打开即选中第一个「正在播」的节目，详情条常显（预约/录制快捷入口不用先点块）
   const firstNow = grid.querySelector('.eg-block.now');
   if (firstNow) egShowDetail(+firstNow.dataset.s, +firstNow.dataset.e, firstNow.dataset.t, +firstNow.dataset.row);
@@ -203,6 +331,29 @@ function egShowDetail(start, stop, title, rowIdx) {
   });
 }
 
+/* 日期/缩放/回到现在的公共动作：旧版工具条与工作区工具条共用（88 直接调这些函数） */
+function egDayShift(delta) {
+  EG.day = Math.min(6, Math.max(0, EG.day + delta));
+  const lbl = $('egDayLabel');
+  if (lbl) lbl.textContent = egDayText();
+  renderEpgGrid();
+}
+function egZoomToggle() {
+  EG.zoom = (EG.zoom + 1) % EG_PX.length;
+  const z = $('egZoom');
+  if (z) z.textContent = EG.zoom === 0 ? '缩放：粗' : '缩放：细';
+  renderEpgGrid();
+}
+function egScrollToNow() {
+  if (EG.day !== 0) { EG.day = 0; const lbl = $('egDayLabel'); if (lbl) lbl.textContent = '今天'; renderEpgGrid(); }
+  const scroll = $('egScroll');
+  if (!scroll) return;
+  const now = Date.now();
+  if (now >= EG.winStart && now < EG.winEnd) {
+    scroll.scrollLeft = Math.max(0, (now - EG.winStart) / 60000 * egPxPerMin() - scroll.clientWidth / 3);
+  }
+}
+
 function setupEpgGrid() {
   try {
     // 2026-12-12 十三改：顶栏那颗节目指南键删了，入口改为侧栏分类区的 .qbtn[data-guide]
@@ -213,29 +364,10 @@ function setupEpgGrid() {
     const gb = $('gridBtn');
     if (gb) gb.addEventListener('click', openEpgGrid);
     $('egClose').addEventListener('click', closeEpgGrid);
-    $('egDayPrev').addEventListener('click', () => {
-      EG.day = Math.max(0, EG.day - 1);
-      $('egDayLabel').textContent = EG.day === 0 ? '今天' : EG.day === 1 ? '明天' : epgDayLabel(EG.day);
-      renderEpgGrid();
-    });
-    $('egDayNext').addEventListener('click', () => {
-      EG.day = Math.min(6, EG.day + 1);
-      $('egDayLabel').textContent = EG.day === 0 ? '今天' : EG.day === 1 ? '明天' : epgDayLabel(EG.day);
-      renderEpgGrid();
-    });
-    $('egZoom').addEventListener('click', () => {
-      EG.zoom = (EG.zoom + 1) % EG_PX.length;
-      $('egZoom').textContent = EG.zoom === 0 ? '缩放：粗' : '缩放：细';
-      renderEpgGrid();
-    });
-    $('egNowBtn').addEventListener('click', () => {
-      if (EG.day !== 0) { EG.day = 0; $('egDayLabel').textContent = '今天'; renderEpgGrid(); }
-      const scroll = $('egScroll');
-      const now = Date.now();
-      if (now >= EG.winStart && now < EG.winEnd) {
-        scroll.scrollLeft = Math.max(0, (now - EG.winStart) / 60000 * egPxPerMin() - scroll.clientWidth / 3);
-      }
-    });
+    $('egDayPrev').addEventListener('click', () => egDayShift(-1));
+    $('egDayNext').addEventListener('click', () => egDayShift(1));
+    $('egZoom').addEventListener('click', egZoomToggle);
+    $('egNowBtn').addEventListener('click', egScrollToNow);
     // 节目块点击（委托：块是动态渲染的）；块内快捷图标优先处理
     $('egGrid').addEventListener('click', async (e) => {
       const ic = e.target.closest('.eg-ic');
@@ -255,7 +387,9 @@ function setupEpgGrid() {
       }
       const block = e.target.closest('.eg-block');
       if (!block) return;
-      egShowDetail(+block.dataset.s, +block.dataset.e, block.dataset.t, +block.dataset.row);
+      const info = { rowIdx: +block.dataset.row, start: +block.dataset.s, stop: +block.dataset.e, title: block.dataset.t || '' };
+      if (EG.guideMode && egHooks.onSelect) { try { egHooks.onSelect(info); } catch (err) {} return; }
+      egShowDetail(info.start, info.stop, info.title, info.rowIdx);
     });
   } catch (e) {
     nativeBridge && nativeBridge.postMessage({ action: 'jslog', msg: 'setupEpgGrid: ' + e.message });
@@ -263,5 +397,11 @@ function setupEpgGrid() {
 }
 setupEpgGrid();
 
+/* 预约有变（任何入口：网格快捷预约 / AI 指令卡 / 预约节目表 / 提醒抽屉）→ 角标就地刷新。
+   本文件只订阅事实，不反向认识 86/87/88（layers.test.js 文件级无环）。 */
+bus.on(EV.bookChanged, () => {
+  if (EG.open && EG.guideMode) egApplyBooked();
+});
+
 /* ---------- 本模块对外暴露的菜单命令 ---------- */
-cmds.on('epggrid', openEpgGrid);
+cmds.on('epggrid', egEntry);

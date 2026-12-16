@@ -1,0 +1,473 @@
+#!/usr/bin/env node
+/* 节目指南工作区 UI 冒烟（GUIDE-AI，2026-12-16）
+ *
+ * 覆盖不依赖 AI 的那半张工作区：入口（侧栏节目指南键）、头部（分类下拉=全部频道+CATS 11 项 /
+ * 计数 / 日期 / 今天明天 / 缩放 / 现在 / AI 栏开关）、网格四态（选中 / 已预约角标 / 空态三件套 /
+ * >60 行提示）、分类切换保留滚动与选中、空态「查看全部频道」、AI 栏折叠持久化、
+ * 选中条预约↔取消、关闭与菜单命令重开、guideAI=false 回退旧单抽屉、窄屏 AI 栏收窄。
+ *
+ * 做法：与 ai-protocol 一样断外网 + 注入内存 EPG（每个频道一档正在播 + 两档未来），
+ * 不碰真实网络 → 结果确定。
+ * 用法：node tools/smoke/guide-workspace.js http://127.0.0.1:39199
+ */
+const { chromium, executablePath } = require('./pw-launch.js');
+
+const BASE = process.argv[2] || 'http://127.0.0.1:39107';
+let fail = 0;
+const ok = (cond, label, extra) => {
+  if (!cond) fail++;
+  console.log((cond ? 'OK  ' : 'FAIL') + ' ' + label + (extra !== undefined ? ' — ' + extra : ''));
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  const browser = await chromium.launch({ executablePath, headless: true, args: ['--no-first-run'] });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.route('**/*', (route) => {
+    const u = route.request().url();
+    if (u.startsWith(BASE) || u.startsWith('http://127.0.0.1') || u.startsWith('http://localhost')) return route.continue();
+    return route.abort();
+  });
+  await page.addInitScript(() => {
+    try {
+      ['kaitai-book-list', 'kaitai-settings', 'kaitai-guide-share', 'kaitai-ai-chat'].forEach((k) => localStorage.removeItem(k));
+    } catch (e) {}
+  });
+  await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#list .chan').length > 0, null, { timeout: 15000 });
+  await page.addScriptTag({ content: 'window.__R = { state, settings, saveSettings, loadBook, saveBook, normName, pickDefaultItem, epgAddresses, CATS: (typeof CATS !== "undefined" ? CATS : []) };' });
+
+  const setup = await page.evaluate(() => {
+    const R = window.__R;
+    const now = Date.now(), min = 60000;
+    const liveStart = Math.floor((now - 20 * min) / min) * min;
+    const base = Math.ceil((now + 2 * 3600000) / min) * min;
+    const map = new Map();
+    R.state.aggregated.forEach((a, i) => {
+      const live = { start: liveStart, stop: liveStart + 120 * min, title: '正在播·' + a.name, desc: '' };
+      const f1 = { start: base, stop: base + 60 * min, title: '晚场节目·' + a.name, desc: '' };
+      const f2 = { start: base + 120 * min, stop: base + 150 * min, title: '夜间节目·' + a.name, desc: '' };
+      const list = [live, f1, f2];
+      const pick = R.pickDefaultItem(a);
+      map.set(R.normName(pick.ch.name), list);
+      map.set(R.normName(a.name), list);
+    });
+    R.state.epg = { map, fetchedAt: now, from: R.epgAddresses().join('|') };
+    const cats = [];
+    R.state.aggregated.forEach((a) => { if (a.cat && cats.indexOf(a.cat) < 0) cats.push(a.cat); });
+    const miss = R.CATS.find((c) => cats.indexOf(c) < 0) || '';
+    const present = R.CATS.find((c) => cats.indexOf(c) >= 0) || cats[0] || '';
+    const total = R.state.aggregated.length;
+    return { total, cats, miss, present, firstCat: R.state.aggregated[0] ? R.state.aggregated[0].cat : '' };
+  });
+  ok(setup.total > 10, '频道清单已就绪', '聚合 ' + setup.total + ' 个频道，' + setup.cats.length + ' 个分类');
+
+  // ---------- 1. 侧栏节目指南键打开工作区 ----------
+  const entry = await page.evaluate(() => {
+    const b = document.querySelector('#rail [data-guide]');
+    if (!b) return { exists: false };
+    b.click();
+    return { exists: true };
+  });
+  ok(entry.exists === true, '侧栏报文入口 .qbtn[data-guide] 存在且可点');
+  await page.waitForSelector('#guideRoot:not([hidden])', { timeout: 5000 });
+  await sleep(200);
+
+  const head = await page.evaluate(() => {
+    const R = window.__R;
+    const legacy = document.querySelector('#epgGridScrim .epg-grid-panel');
+    const opts = [...document.querySelectorAll('#gCategory option')].map((o) => ({ v: o.value, t: o.textContent }));
+    const scroll = document.getElementById('egScroll');
+    const rows = document.querySelectorAll('#egGrid .eg-row').length;
+    const blocks = document.querySelectorAll('#egGrid .eg-block');
+    const cap = document.getElementById('gCapNote');
+    return {
+      scrimOpen: !document.getElementById('epgGridScrim').hidden,
+      legacyOff: legacy.classList.contains('guide-legacy-off'),
+      legacyDisplay: getComputedStyle(legacy).display,
+      scrollInGuide: scroll && scroll.closest('.guide-gridwrap') !== null,
+      detailDisplay: getComputedStyle(document.getElementById('egDetail')).display,
+      optCount: opts.length, opt0: opts[0], optLast: opts[opts.length - 1],
+      cat: document.getElementById('gCategory').value,
+      count: document.getElementById('gCatCount').textContent,
+      date: document.getElementById('gDateLabel').textContent,
+      day: document.getElementById('gDayLabel').textContent,
+      zoom: document.getElementById('gZoom').textContent,
+      aiPressed: document.getElementById('gAiToggle').getAttribute('aria-pressed'),
+      aiOn: document.getElementById('gAiToggle').classList.contains('on'),
+      rows, blocks: blocks.length,
+      nowBlocks: document.querySelectorAll('#egGrid .eg-block.now').length,
+      selected: document.querySelectorAll('#egGrid .eg-block.selected').length,
+      capHidden: cap.hidden, capText: cap.textContent,
+      capNote: R.state.aggregated.length > 60,
+      aiWidth: Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width),
+      rootW: Math.round(document.getElementById('guideRoot').getBoundingClientRect().width),
+      rowCount: Math.round(document.getElementById('guideRoot').getBoundingClientRect().height),
+    };
+  });
+  ok(head.scrimOpen === true && head.legacyOff === true && head.legacyDisplay === 'none', '工作区复用 #epgGridScrim，旧面板 .guide-legacy-off 隐藏');
+  ok(head.scrollInGuide === true && head.detailDisplay === 'none', '#egScroll 搬到工作区；旧详情条不占位');
+  ok(head.optCount === 12 && head.opt0.v === 'all' && head.opt0.t === '全部频道' && head.optLast.t === '其他',
+    '分类下拉 = 全部频道 + 现有 CATS 11 项（不创新分类）', head.optCount + ' 项：' + head.opt0.t + ' … ' + head.optLast.t);
+  ok(head.cat === 'all' && /^共 \d+ 个频道$/.test(head.count), '默认「全部频道」并显示计数', head.count);
+  ok(/^\d+月\d+日 周[日一二三四五六]$/.test(head.date) && head.day === '今天' && head.zoom === '缩放：粗',
+    '头部日期/今天/缩放文案', `${head.date} · ${head.day} · ${head.zoom}`);
+  ok(head.aiPressed === 'true' && head.aiOn === true, 'AI 栏开关默认展开');
+  ok(head.rows === Math.min(60, setup.total) && head.blocks > 0, '网格行数 = min(60, 有节目表频道数)', `${head.rows} 行 / ${head.blocks} 块`);
+  ok(head.nowBlocks > 0 && head.selected === 1, '打开即选中首播节目（≥1 档正在播，选中恰好 1 块）', `now=${head.nowBlocks} sel=${head.selected}`);
+  ok(head.capHidden === !head.capNote && (!head.capNote || /仅显示前 60 个有节目表的频道（共 \d+ 个）/.test(head.capText)),
+    '>60 行时显示上限提示，否则隐藏', head.capNote ? head.capText : 'hidden');
+  ok(Math.abs(head.aiWidth - 372) <= 1 && head.rootW <= 1440, '1440 宽下 AI 栏 372px、工作区不超视口', `${head.aiWidth}px / root ${head.rootW}px`);
+
+  // ---------- 2. 切到存在的分类：行全部属于该分类、计数换口径、滚动保留、选中跨分类保留 ----------
+  const catRes = await page.evaluate(async (cat) => {
+    const scroll = document.getElementById('egScroll');
+    scroll.scrollLeft = 40; scroll.scrollTop = 20;
+    const sx = scroll.scrollLeft, sy = scroll.scrollTop;
+    const selBefore = document.querySelector('#egGrid .eg-block.selected');
+    const selCat = selBefore ? selBefore.dataset.cat : '';
+    const sl = document.getElementById('gCategory');
+    sl.value = cat;
+    sl.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 120));
+    const blocks = [...document.querySelectorAll('#egGrid .eg-block')];
+    const wrong = blocks.filter((b) => b.dataset.cat !== cat).length;
+    const selAfter = document.querySelector('#egGrid .eg-block.selected');
+    const bar = document.getElementById('gapSel');
+    return {
+      rows: document.querySelectorAll('#egGrid .eg-row').length,
+      blocks: blocks.length, wrong,
+      count: document.getElementById('gCatCount').textContent,
+      sx: scroll.scrollLeft, sy: scroll.scrollTop, before: [sx, sy],
+      selBeforeCat: selCat,
+      selAfter: !!selAfter,
+      stillSelectedAcrossCat: selCat === cat,
+      barVisible: !bar.hidden,
+      barWarn: /当前分类下不显示/.test(bar.textContent),
+      barTitle: (bar.querySelector('.gs-title') || {}).textContent || '',
+    };
+  }, setup.present);
+  ok(catRes.rows > 0 && catRes.blocks > 0 && catRes.wrong === 0, `分类「${setup.present}」下只显示该分类节目块`, `${catRes.blocks} 块，越界 ${catRes.wrong}`);
+  ok(catRes.count === `「${setup.present}」· ${catRes.rows} 个频道`, '分类计数改为「「X」· N 个频道」', catRes.count);
+  ok(catRes.sx === catRes.before[0] && catRes.sy === catRes.before[1], '切换分类保留滚动位置', `${catRes.before.join(',')} → ${catRes.sx},${catRes.sy}`);
+  if (catRes.stillSelectedAcrossCat) {
+    ok(catRes.selAfter === true && catRes.barVisible === true && catRes.barWarn === false, '同分类内选中保持（网格高亮 + 选中条）');
+  } else {
+    ok(catRes.selAfter === false && catRes.barVisible === true && catRes.barWarn === true,
+      '跨分类保留选中：网格不高亮，选中条标注「当前分类下不显示」', catRes.barTitle.trim());
+  }
+
+  // ---------- 3. 空态三件套 + 「查看全部频道」一键切回 ----------
+  if (setup.miss) {
+    const empty = await page.evaluate(async (miss) => {
+      const sl = document.getElementById('gCategory');
+      sl.value = miss;
+      sl.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 120));
+      const box = document.querySelector('#egGrid .g-empty');
+      const btn = document.getElementById('gEmptyAll');
+      const out = {
+        hasEmpty: !!box,
+        ttl: box ? box.querySelector('.g-empty-ttl').textContent : '',
+        desc: box ? box.querySelector('.g-empty-desc').textContent : '',
+        hasBtn: !!btn, btnText: btn ? btn.textContent : '',
+        count: document.getElementById('gCatCount').textContent,
+        barWarn: /当前分类下不显示/.test(document.getElementById('gapSel').textContent),
+      };
+      if (btn) btn.click();
+      await new Promise((r) => setTimeout(r, 120));
+      out.afterRows = document.querySelectorAll('#egGrid .eg-row').length;
+      out.afterCat = sl.value;
+      out.afterCount = document.getElementById('gCatCount').textContent;
+      return out;
+    }, setup.miss);
+    ok(empty.hasEmpty && empty.ttl === `「${setup.miss}」分类下暂无节目单`, `空分类显示空态标题`, empty.ttl);
+    ok(empty.desc.length > 0 && empty.hasBtn && empty.btnText === '查看全部频道', '空态带说明与「查看全部频道」按钮', empty.btnText);
+    ok(empty.count === `「${setup.miss}」· 0 个频道` && empty.barWarn === true, '空分类计数 0，选中条仍保留并提示不显示');
+    ok(empty.afterRows > 0 && empty.afterCat === 'all' && /^共 \d+ 个频道$/.test(empty.afterCount),
+      '点「查看全部频道」切回全部并恢复网格', `${empty.afterRows} 行 · ${empty.afterCount}`);
+  } else {
+    console.log('SKIP 无空分类可用');
+  }
+
+  // ---------- 4. 缩放 / 翻日 / 现在 ----------
+  const zoom = await page.evaluate(async () => {
+    const bw = () => Math.round(parseFloat((document.querySelector('#egGrid .eg-block.next') || { style: {} }).style.width || '0'));
+    const z = document.getElementById('gZoom');
+    const b0 = bw();
+    z.click(); await new Promise((r) => setTimeout(r, 80));
+    const out = { b0, lbl1: z.textContent, b1: bw() };
+    z.click(); await new Promise((r) => setTimeout(r, 80));
+    out.lbl2 = z.textContent; out.b2 = bw();
+    return out;
+  });
+  ok(zoom.lbl1 === '缩放：细' && zoom.b1 > zoom.b0 * 1.5, '点「缩放」切细粒度：同长度节目块变宽（3→6 px/min）', `块宽 ${zoom.b0}→${zoom.b1}`);
+  ok(zoom.lbl2 === '缩放：粗' && zoom.b2 === zoom.b0, '再点切回粗粒度', `${zoom.lbl2} 块宽 ${zoom.b2}`);
+
+  const day = await page.evaluate(async () => {
+    const out = {};
+    document.getElementById('gDayNext').click();
+    await new Promise((r) => setTimeout(r, 120));
+    out.nextLabel = document.getElementById('gDayLabel').textContent;
+    out.nextRows = document.querySelectorAll('#egGrid .eg-row').length;
+    out.nextPastSel = document.querySelectorAll('#egGrid .eg-block.selected').length;
+    document.getElementById('gDayPrev').click();
+    await new Promise((r) => setTimeout(r, 120));
+    out.backLabel = document.getElementById('gDayLabel').textContent;
+    const sc = document.getElementById('egScroll');
+    sc.scrollLeft = 600;
+    document.getElementById('gNow').click();
+    await new Promise((r) => setTimeout(r, 60));
+    out.afterNow = document.getElementById('gDayLabel').textContent;
+    out.scrollLeft = sc.scrollLeft;
+    out.nowVisible = (() => {
+      const n = document.querySelector('#egGrid .eg-nowline');
+      if (!n) return false;
+      const l = parseFloat(n.style.left) || 0;
+      return l >= sc.scrollLeft && l <= sc.scrollLeft + sc.clientWidth;
+    })();
+    return out;
+  });
+  ok(day.nextLabel !== '今天' && day.nextRows > 0, '「后一天」切到明天（行照常渲染）', `${day.nextLabel} · ${day.nextRows} 行`);
+  ok(day.backLabel === '今天' && day.afterNow === '今天' && day.nowVisible === true, '「前一天」回到今天，「现在」把 now 线滚进视口', 'scrollLeft=' + Math.round(day.scrollLeft));
+
+  // ---------- 5. 选中节目：点块 → 选中条；预约 ↔ 取消预约 联动预约表与角标 ----------
+  const sel = await page.evaluate(async () => {
+    // 选一个未来的块（next），避免和正在播的首播块混
+    const blk = document.querySelector('#egGrid .eg-block.next');
+    if (!blk) return { found: false };
+    blk.click();
+    await new Promise((r) => setTimeout(r, 80));
+    const bar = document.getElementById('gapSel');
+    const out = {
+      found: true,
+      t: blk.dataset.t,
+      selected: document.querySelectorAll('#egGrid .eg-block.selected').length,
+      selT: (document.querySelector('#egGrid .eg-block.selected') || { dataset: {} }).dataset.t || '',
+      barVisible: !bar.hidden,
+      barTitle: (bar.querySelector('.gs-title') || {}).textContent || '',
+      barSub: (bar.querySelector('.gs-sub') || {}).textContent || '',
+      bookBtn: (document.getElementById('gapSelBook') || {}).textContent || '',
+    };
+    // 点「问 AI 这个节目」：输入框被预填并聚焦
+    document.getElementById('gapSelAsk').click();
+    out.inputVal = document.getElementById('gapInput').value;
+    out.focusedInput = document.activeElement === document.getElementById('gapInput');
+    // 预约
+    document.getElementById('gapSelBook').click();
+    await new Promise((r) => setTimeout(r, 150));
+    out.afterBookBtn = (document.getElementById('gapSelBook') || {}).textContent || '';
+    out.rows = document.querySelectorAll('#gbtList .bt-row').length;
+    out.rowTitle = (document.querySelector('#gbtList .bt-title') || {}).textContent || '';
+    out.rowSelected = document.querySelectorAll('#gbtList .bt-row.selected').length;
+    out.booked = document.querySelectorAll('#egGrid .eg-block.booked').length;
+    out.badges = document.querySelectorAll('#egGrid .eg-bk').length;
+    out.bookLen = window.__R.loadBook().length;
+    // 取消预约（同一个按钮）
+    document.getElementById('gapSelBook').click();
+    await new Promise((r) => setTimeout(r, 150));
+    out.afterCancelBtn = (document.getElementById('gapSelBook') || {}).textContent || '';
+    out.rows2 = document.querySelectorAll('#gbtList .bt-row').length;
+    out.booked2 = document.querySelectorAll('#egGrid .eg-block.booked').length;
+    out.badges2 = document.querySelectorAll('#egGrid .eg-bk').length;
+    out.bookLen2 = window.__R.loadBook().length;
+    out.emptyShown = !document.getElementById('gbtEmpty').hidden;
+    // 取消选中（✕）
+    document.getElementById('gapSelX').click();
+    await new Promise((r) => setTimeout(r, 60));
+    out.barHidden = bar.hidden;
+    out.selectedAfterX = document.querySelectorAll('#egGrid .eg-block.selected').length;
+    return out;
+  });
+  ok(sel.found && sel.selected === 1 && sel.selT === sel.t && sel.barVisible === true, '点节目块 → 网格高亮该块 + 选中条出现', sel.t);
+  ok(sel.barTitle === `《${sel.t}》` && /·/.test(sel.barSub) && sel.bookBtn === '预约', '选中条显示《片名》/频道·时段/预约按钮');
+  ok(sel.focusedInput === true && sel.inputVal === `《${sel.t}》${sel.barSub.replace(/ · .*$/, '').trim()}`.slice(0, 6) + sel.inputVal.slice(6),
+    '「问 AI 这个节目」预填问题并把焦点移到输入框', sel.inputVal.slice(0, 40));
+  ok(sel.afterBookBtn === '取消预约' && sel.rows === 1 && sel.rowTitle === sel.t && sel.rowSelected === 1,
+    '选中条预约 → 预约表新增 1 行（标题完整）并高亮', `${sel.rowTitle}`);
+  ok(sel.booked >= 1 && sel.badges >= 1 && sel.bookLen === 1, '预约后网格出现 booked 态 + 「约」角标', `booked=${sel.booked} badges=${sel.badges}`);
+  ok(sel.afterCancelBtn === '预约' && sel.rows2 === 0 && sel.booked2 === 0 && sel.badges2 === 0 && sel.bookLen2 === 0 && sel.emptyShown,
+    '再点取消预约 → 预约表清空回到空态、网格角标消失（同一路径）');
+  ok(sel.barHidden === true && sel.selectedAfterX === 0, '选中条 ✕ 取消选中（网格高亮一起撤）');
+
+  // ---------- 5b. 预约表 6 条：梯次缩进 min(i,4)×18、第 5/6 行不再增、长标题完整显示（E-01~03） ----------
+  const table = await page.evaluate(async () => {
+    const R = window.__R;
+    const now = Date.now();
+    const base = Math.ceil((now + 3 * 3600000) / 60000) * 60000;
+    const longTitle = '变形金刚：超能勇士崛起之终极决战特别加长版（导演剪辑）';
+    const entries = [];
+    for (let i = 0; i < 6; i++) {
+      const s = base + i * 10 * 60000;
+      entries.push({
+        id: 'tc' + i, seq: i + 1, channel: 'CCTV' + (i + 1) + '综合', tvgId: '',
+        title: i === 0 ? longTitle : ('测试节目 ' + (i + 1)), startTs: s, stopTs: s + 45 * 60000,
+        created: now, days: 'once', timeHM: '00:00',
+      });
+    }
+    R.saveBook(entries.reverse(), { source: 'other', act: 'sync' });   // 故意乱序写入，验证按开播升序重排
+    await new Promise((r) => setTimeout(r, 160));
+    const rows = [...document.querySelectorAll('#gbtList .bt-row')];
+    const firstTitle = rows[0] ? rows[0].querySelector('.bt-title') : null;
+    const list = document.getElementById('gbtList');
+    const box = list.getBoundingClientRect();
+    return {
+      n: rows.length,
+      indents: rows.map((r) => r.style.marginLeft),
+      starts: rows.map((r) => r.querySelector('.bt-start').textContent),
+      title0: firstTitle ? firstTitle.textContent : '',
+      titleCSS: firstTitle ? {
+        white: getComputedStyle(firstTitle).whiteSpace,
+        overflow: getComputedStyle(firstTitle).textOverflow,
+        fits: firstTitle.scrollWidth <= firstTitle.clientWidth + 1,
+        textOverflowHidden: firstTitle.scrollHeight <= firstTitle.clientHeight + 2,
+      } : null,
+      listOverflowX: list.scrollWidth > list.clientWidth + 1,
+      rowOverflow: rows.some((r) => r.getBoundingClientRect().right > box.right + 1),
+      count: document.getElementById('gbtCount').textContent,
+    };
+  });
+  ok(table.n === 6 && table.count === '6', '一次性写入 6 条预约 → 表内 6 行、计数 6', 'n=' + table.n);
+  ok(table.indents.join(',') === '0px,18px,36px,54px,72px,72px',
+    '梯次缩进 0/18/36/54/72/72（min(i,4)×18，第 5 行起不再增加）', table.indents.join(' '));
+  ok(table.starts.join(',') === [...table.starts].sort().join(','), '乱序写入后按开播时间升序排列', table.starts.join(' '));
+  ok(table.title0.includes('变形金刚：超能勇士崛起') && table.titleCSS && table.titleCSS.overflow !== 'ellipsis' && table.titleCSS.textOverflowHidden === true,
+    '长标题完整显示（不截断…、不溢出卡片）', table.titleCSS ? `white-space=${table.titleCSS.white} text-overflow=${table.titleCSS.overflow}` : '—');
+  ok(table.listOverflowX === false && table.rowOverflow === false, '预约表无横向溢出（行宽自适应）');
+  const clearedAll = await page.evaluate(async () => {
+    document.getElementById('gbtClear').click();
+    await new Promise((r) => setTimeout(r, 150));
+    return { rows: document.querySelectorAll('#gbtList .bt-row').length, len: window.__R.loadBook().length };
+  });
+  ok(clearedAll.rows === 0 && clearedAll.len === 0, '「清空」清掉全部 6 条（写库 + 重画）');
+
+  // ---------- 6. AI 栏折叠：显式操作写回 settings.guideAiCol（不新建存储键） ----------
+  const fold = await page.evaluate(async () => {
+    const R = window.__R;
+    const btn = document.getElementById('gAiToggle');
+    btn.click(); await new Promise((r) => setTimeout(r, 60));
+    const stored1 = JSON.parse(localStorage.getItem('kaitai-settings') || '{}');
+    const out = {
+      off: document.getElementById('guideRoot').classList.contains('ai-col-off'),
+      w: Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width),
+      stored: stored1.guideAiCol,
+      live: R.settings.guideAiCol,
+      pressed: btn.getAttribute('aria-pressed'),
+      keys: Object.keys(stored1).filter((k) => /guide/i.test(k)),
+    };
+    btn.click(); await new Promise((r) => setTimeout(r, 60));
+    out.backW = Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width);
+    out.storedBack = JSON.parse(localStorage.getItem('kaitai-settings') || '{}').guideAiCol;
+    out.offBack = document.getElementById('guideRoot').classList.contains('ai-col-off');
+    return out;
+  });
+  ok(fold.off === true && fold.w === 0 && fold.pressed === 'false' && fold.stored === false && fold.live === false,
+    '折叠 AI 栏：隐藏并写回 settings.guideAiCol=false', JSON.stringify({ stored: fold.stored, pressed: fold.pressed }));
+  ok(fold.keys.sort().join(',') === 'guideAI,guideAiCol',
+    '不新建存储键（settings 里 guide* 仅 guideAI / guideAiCol 两项）', fold.keys.join(','));
+  ok(fold.offBack === false && fold.backW === 372 && fold.storedBack === true, '再点展开：恢复并写回 true', `${fold.backW}px`);
+
+  // ---------- 7. 关闭（× / Esc）与菜单命令重开 ----------
+  await page.click('#gClose');
+  await sleep(100);
+  let closed = await page.evaluate(() => ({ scrim: document.getElementById('epgGridScrim').hidden }));
+  ok(closed.scrim === true, '× 关闭工作区（closeDrawer → scrim 隐藏）');
+  const reopened = await page.evaluate(async () => {
+    const ran = cmds.run('epggrid');
+    await new Promise((r) => setTimeout(r, 150));
+    return { ran, scrim: !document.getElementById('epgGridScrim').hidden, root: !document.getElementById('guideRoot').hidden };
+  });
+  ok(reopened.ran === true && reopened.scrim === true && reopened.root === true, '菜单命令 epggrid 重开工作区（egEntry 分发）');
+  await page.keyboard.press('Escape');
+  await sleep(100);
+  closed = await page.evaluate(() => ({ scrim: document.getElementById('epgGridScrim').hidden }));
+  ok(closed.scrim === true, 'Esc 关闭最上层抽屉');
+
+  // ---------- 8. 窄屏：AI 栏按断点收窄 ----------
+  const reopenAndResize = await page.evaluate(async () => {
+    cmds.run('epggrid');
+    await new Promise((r) => setTimeout(r, 120));
+    return true;
+  });
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await sleep(150);
+  const narrow = await page.evaluate(() => ({
+    aiW: Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width),
+    rootW: Math.round(document.getElementById('guideRoot').getBoundingClientRect().width),
+    overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
+    headWrap: document.getElementById('guideRoot').querySelector('.guide-head').scrollWidth <= document.getElementById('guideRoot').querySelector('.guide-head').clientWidth + 2,
+  }));
+  ok(reopenAndResize && narrow.aiW === 296, '≤1080 断点：AI 栏收窄到 296px', narrow.aiW + 'px');
+  ok(narrow.rootW <= 1000 && narrow.headWrap === true, '窄屏工作区不超视口、头部不溢出', `root=${narrow.rootW}px`);
+  const narrowHead = await page.evaluate(() => {
+    const h = document.querySelector('#guideRoot .bt-head');
+    const r = h.getBoundingClientRect();
+    return { overflow: h.scrollWidth > h.clientWidth + 1, right: r.right <= window.innerWidth + 1, left: r.left >= 0 };
+  });
+  ok(narrowHead.overflow === false && narrowHead.right && narrowHead.left, '窄屏下预约表头（含分享区）不溢出');
+  const a04 = await page.evaluate(async () => {
+    const input = document.getElementById('gapInput');
+    const scroll = document.getElementById('egScroll');
+    const before = { left: scroll.scrollLeft };
+    // 先折叠 AI 栏，再从「顶栏 AI 入口」的入口函数进（已打开 → 不重开，只展开 AI 栏并聚焦）
+    document.getElementById('gAiToggle').click();
+    await new Promise((r) => setTimeout(r, 60));
+    const collapsed = document.getElementById('guideRoot').classList.contains('ai-col-off');
+    const scrim0 = document.getElementById('epgGridScrim').hidden;
+    if (typeof aiEntry === 'function') aiEntry(); else openGuide({ ai: true, focus: true });
+    await new Promise((r) => setTimeout(r, 80));
+    return {
+      collapsed, scrim0,
+      expanded: !document.getElementById('guideRoot').classList.contains('ai-col-off'),
+      focused: document.activeElement === input,
+      reopenedWithoutRehide: !document.getElementById('epgGridScrim').hidden,
+      leftKept: scroll.scrollLeft === before.left,
+    };
+  });
+  ok(a04.collapsed && a04.expanded && a04.focused === true && a04.reopenedWithoutRehide === true,
+    '已打开且 AI 栏折叠时再点 AI 入口：不重开、只展开 AI 栏并聚焦输入框');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await sleep(120);
+  const mid = await page.evaluate(() => {
+    const h = document.querySelector('#guideRoot .bt-head');
+    return { overflow: h.scrollWidth > h.clientWidth + 1, aiW: Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width) };
+  });
+  ok(mid.overflow === false && mid.aiW === 344, '1280 宽：预约表头不溢出、AI 栏 344px', `ai=${mid.aiW}px`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await sleep(100);
+
+  // ---------- 9. 回退开关 guideAI=false：旧单抽屉（openGuide 内部回落 egLegacyOpen） ----------
+  const legacy = await page.evaluate(async () => {
+    const R = window.__R;
+    R.saveSettings({ guideAI: false });
+    document.getElementById('guideRoot').hidden = true;
+    document.getElementById('epgGridScrim').hidden = true;
+    // 侧栏按钮走的是 openGuidePanel → 全局 openGuide({})；这里直接调同名全局函数等价验证
+    openGuide({});
+    await new Promise((r) => setTimeout(r, 150));
+    const panel = document.querySelector('#epgGridScrim .epg-grid-panel');
+    const out = {
+      legacyOff: panel.classList.contains('guide-legacy-off'),
+      legacyDisplay: getComputedStyle(panel).display,
+      rootHidden: document.getElementById('guideRoot').hidden,
+      scrollParentIsPanel: document.getElementById('egScroll').parentNode === panel,
+      catName: document.getElementById('egCatName').textContent,
+      rows: document.querySelectorAll('#egGrid .eg-row').length,
+      scrim: !document.getElementById('epgGridScrim').hidden,
+    };
+    closeEpgGrid();
+    R.saveSettings({ guideAI: true });
+    return out;
+  });
+  ok(legacy.scrim === true && legacy.legacyOff === false && legacy.legacyDisplay !== 'none' && legacy.rootHidden === true,
+    'guideAI=false：回退旧单抽屉面板（#guideRoot 隐藏）');
+  ok(legacy.scrollParentIsPanel === true && legacy.rows > 0 && legacy.catName.length > 0,
+    '#egScroll 搬回旧面板且照旧按侧栏分类渲染', `cat=${legacy.catName} rows=${legacy.rows}`);
+
+  ok(errors.length === 0, 'pageerror 为 0', errors.length || '0');
+  await browser.close();
+  console.log(fail ? 'GUIDE-WORKSPACE: FAIL' : 'GUIDE-WORKSPACE: OK');
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error('GUIDE-WORKSPACE: FAIL', e); process.exit(1); });
