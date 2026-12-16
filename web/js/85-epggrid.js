@@ -46,12 +46,32 @@ function egDayText() {
   return EG.day === 0 ? '今天' : EG.day === 1 ? '明天' : epgDayLabel(EG.day);
 }
 
+/* 视图态（GUIDE-VIEW，2026-12-16）：与设置视图（SET-VIEW 的 body.settings-view）同构 ——
+   节目指南是主界面里的一个视图而不是盖在上面的窗口：CSS 把 #epgGridScrim 从全屏遮罩改成
+   停靠在顶栏下、频道栏右侧的内容区（见 theme.css 的 GUIDE-VIEW 段）。body.guide-view 唯一开关；
+   关闭复位在 00-core 的 closeDrawer('epgGridScrim')（Esc / hideAllDrawers 不经过这里）。 */
+function egApplyView(on) {
+  if (!document.body || !document.body.classList) return;
+  document.body.classList.toggle('guide-view', !!on);
+  const gb = document.querySelector('#rail [data-guide]');
+  if (gb) gb.setAttribute('aria-pressed', on ? 'true' : 'false');
+  if (typeof syncRailbar === 'function') { try { syncRailbar(); } catch (e) {} }
+}
+
+/* 视图互斥：设置视图开着时打开节目指南 → 先收起设置（closeDrawer 会摘 settings-view） */
+function egCloseSettingsView() {
+  const sc = $('settingsScrim');
+  if (sc && !sc.hidden) closeDrawer('settingsScrim');
+}
+
 /* 旧版单抽屉入口（保持原语义；guideAI=false 回退与既有冒烟走这里） */
 function egLegacyOpen() {
+  egCloseSettingsView();
   EG.guideMode = false;
   EG.guideCat = null;
   EG.open = true;
   $('epgGridScrim').hidden = false;
+  egApplyView(true);
   $('egCatName').textContent = state.activeCat || '全部频道';
   $('egDayLabel').textContent = egDayText();
   renderEpgGrid();

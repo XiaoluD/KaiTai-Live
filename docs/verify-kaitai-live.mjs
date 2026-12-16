@@ -139,15 +139,16 @@ check('B5', 'web-next 构建产物（抽屉 / 侧栏 / 舞台 / 主题）存在�
 });
 
 /* ══════════════ C. 关键业务契约 ══════════════ */
-check('C1', '设置面板 7 个分类页签齐全', () => {
+check('C1', '设置面板 6 个分类页签齐全', () => {
+  // SET-VIEW（2026-12-16）：设置去掉「预约」页签（任务清单归侧栏提醒「我的任务」，配置仍留录制页）
   const vue = read('web-next/src/components/drawers/SettingsDrawer.vue');
   const tabs = [...vue.matchAll(/data-stab="([a-z]+)"/g)].map((m) => m[1]);
-  const want = ['general', 'appearance', 'play', 'book', 'rec', 'conn', 'about'];
+  const want = ['general', 'appearance', 'play', 'rec', 'conn', 'about'];
   must(JSON.stringify(tabs) === JSON.stringify(want), `实际页签：${tabs.join(', ')}`);
-  for (const label of ['通用', '外观', '播放', '预约', '录制', '连接', '关于']) {
+  for (const label of ['通用', '外观', '播放', '录制', '连接', '关于']) {
     must(vue.includes(`>${label}</button>`), `页签文案缺「${label}」`);
   }
-  return '通用/外观/播放/预约/录制/连接/关于';
+  return '通用/外观/播放/录制/连接/关于';
 });
 check('C2', '⌘ 快捷键表完整（hotkeys.rs 19 条）', () => {
   const rs = read('src-tauri/src/hotkeys.rs');

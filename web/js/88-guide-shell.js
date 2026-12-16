@@ -200,7 +200,9 @@ function openGuide(opts) {
   EG.guideMode = true;
   if (!EG.guideCat) EG.guideCat = 'all';
   EG.open = true;
+  egCloseSettingsView();          // 视图互斥：设置视图开着先收起（GUIDE-VIEW）
   $('epgGridScrim').hidden = false;
+  egApplyView(true);
   if (!(EG.day >= 0 && EG.day <= 6)) EG.day = 0;
   // AI 栏：显式 opts.ai 优先并持久化；否则按上次保存的展开态
   if (opts.ai != null) guideApplyAiCol(!!opts.ai, opts.ai !== settings.guideAiCol);

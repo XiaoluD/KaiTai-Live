@@ -250,6 +250,14 @@ function closeDrawer(id) {
     const live = $('railLive');
     if (live) live.hidden = true;
   }
+  /* GUIDE-VIEW（2026-12-16）：节目指南同样是主界面视图（body.guide-view 唯一开关，见 85 的
+     egApplyView 与 theme.css）。Esc / hideAllDrawers / 切台互斥都走这里，不经过 openEpgGrid /
+     openGuide，所以摘类名这一步必须跟 closeDrawer 走。 */
+  if (id === 'epgGridScrim') {
+    if (document.body && document.body.classList) document.body.classList.remove('guide-view');
+    const gb = document.querySelector('#rail [data-guide]');
+    if (gb) gb.setAttribute('aria-pressed', 'false');
+  }
   bus.emit(EV.drawerClosed, id);
 }
 
