@@ -12,6 +12,8 @@
     -SwitchUrl 可选：换台目标（默认再用一次 lavfi，但换一个 pattern：smptebars）
     -OutDir   截图/日志输出目录（默认 dist\win-smoke）
     -WaitSec  起播后观察总秒数（默认 22；换台在 14s 左右）
+    -Pip      附带画中画回归：起播后自动进画中画再退出，断言 [pip] 进出日志
+              （走原生 NEMO_SMOKE_PIP 探针；建议 -WaitSec 28 让截图落在画中画期间）
 
   判定（全过才算 PASS）：
     1. tick.log 新增行包含：[mpv] 已加载、[mpv] 首帧、[mpv] 首帧已上屏（且视图
@@ -34,7 +36,8 @@ param(
   [string]$Url = 'av://lavfi:testsrc2=size=1280x720:rate=25',
   [string]$SwitchUrl = 'av://lavfi:smptebars=size=1280x720:rate=25',
   [string]$OutDir = '',
-  [int]$WaitSec = 22
+  [int]$WaitSec = 22,
+  [switch]$Pip
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,8 +56,28 @@ public static class WinSmoke {
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wp, IntPtr lp);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  // 取该进程可见顶层窗口里客户区最大的那个。
+  // 为什么不用 Process.MainWindowHandle：画中画窗口一显示，MainWindowHandle 可能指向它
+  // （480×270），截出来的就是一块小画中画，主窗口没被验到。主窗口 1440×900 永远是最大的。
+  public static IntPtr BiggestWindow(int pid) {
+    IntPtr best = IntPtr.Zero; long bestArea = 0;
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      uint wp; GetWindowThreadProcessId(h, out wp);
+      if (wp != (uint)pid || !IsWindowVisible(h)) return true;
+      RECT rc;
+      if (!GetClientRect(h, out rc)) return true;
+      long a = (long)(rc.Right - rc.Left) * (rc.Bottom - rc.Top);
+      if (a > bestArea) { bestArea = a; best = h; }
+      return true;
+    }, IntPtr.Zero);
+    return best;
+  }
 }
 "@
 
@@ -77,12 +100,16 @@ Write-Host "[smoke] exe: $Exe"
 $appData = Join-Path $env:APPDATA 'top.wusi321.nemo'
 New-Item -ItemType Directory -Force -Path $appData | Out-Null
 $smokeEnv = Join-Path $appData 'smoke.env'
-@(
+$envLines = @(
   "NEMO_SMOKE_PLAY=$Url"
   'NEMO_SMOKE_PLAY_DELAY=6'
   "NEMO_SMOKE_SWITCH=$SwitchUrl"
   'NEMO_SMOKE_SWITCH_DELAY=14'
-) | Set-Content -Path $smokeEnv -Encoding ASCII
+)
+if ($Pip) {
+  $envLines += @('NEMO_SMOKE_PIP=1', 'NEMO_SMOKE_PIP_DELAY=4', 'NEMO_SMOKE_PIP_EXIT_DELAY=9')
+}
+$envLines | Set-Content -Path $smokeEnv -Encoding ASCII
 Write-Host "[smoke] wrote $smokeEnv"
 
 # ---- tick.log 偏移：只看本次启动新增的行 ----
@@ -105,7 +132,8 @@ function Save-WindowShot([string]$Path) {
     $h = [IntPtr]::Zero
     for ($i = 0; $i -lt 20 -and $h -eq [IntPtr]::Zero; $i++) {
       $proc.Refresh()
-      $h = $proc.MainWindowHandle
+      if ($proc.HasExited) { return $false }
+      $h = [WinSmoke]::BiggestWindow($proc.Id)
       if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 500 }
     }
     if ($h -eq [IntPtr]::Zero) { return $false }
@@ -151,10 +179,11 @@ function Get-ShotStats([string]$Path) {
 
 $shot1 = Join-Path $OutDir 'play-1.png'
 $shot2 = Join-Path $OutDir 'play-2.png'
-Start-Sleep -Seconds ([Math]::Max(8, [int]($WaitSec * 0.45)))
+$t1 = if ($Pip) { [int]($WaitSec * 0.55) } else { [int]($WaitSec * 0.45) }
+Start-Sleep -Seconds ([Math]::Max(8, $t1))
 $ok1 = Save-WindowShot $shot1
 Write-Host "[smoke] shot1: $ok1 -> $shot1"
-Start-Sleep -Seconds ([Math]::Max(0, $WaitSec - [int]($WaitSec * 0.45)))
+Start-Sleep -Seconds ([Math]::Max(0, $WaitSec - $t1))
 $ok2 = Save-WindowShot $shot2
 Write-Host "[smoke] shot2: $ok2 -> $shot2"
 
@@ -196,6 +225,12 @@ foreach ($k in $need) {
 }
 if ($newLog -notmatch [regex]::Escape('visible=true')) {
   $fail += "view not visible at first frame (look for 'visible=false' in [mpv] 首帧已上屏)"
+}
+if ($Pip) {
+  $pipIn = '\[pip\] 已进入，播放宿主窗口搬到画中画（.*retarget=true'
+  $pipOut = '\[pip\] 已退出，播放宿主窗口挂回主窗口（retarget=true）'
+  if ($newLog -notmatch $pipIn) { $fail += 'missing log: [pip] 已进入 … retarget=true' }
+  if ($newLog -notmatch $pipOut) { $fail += 'missing log: [pip] 已退出 … retarget=true' }
 }
 
 foreach ($s in @(@{ p = $shot1; ok = $ok1 }, @{ p = $shot2; ok = $ok2 })) {
