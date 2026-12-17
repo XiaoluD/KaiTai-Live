@@ -34,6 +34,20 @@ objc2 = "0.5"
 # 手搓 _NSConcreteStackBlock 会随编译器版本漂，用官方 block2 更稳。
 block2 = "0.5"
 
+[target.'cfg(windows)'.dependencies]
+# Windows 版把 mpv 画面挂进宿主 HWND 的**子窗口**（mpv 选项 `wid`）：子窗口的创建、
+# 摆位（SetWindowPos）、显示/隐藏与 DPI 换算都得直接调 Win32。只引 windows-sys
+# （与 wry / tauri 同一个 crate 家族，版本跟 Cargo.lock 里现有的 0.61 对齐），
+# 不引 webview2-com —— 透明 WebView2 先用 Tauri 的 `.transparent(true)`，
+# 真要退到 `ICoreWebView2Controller2` 再加，见 docs/windows-port.md 的「已核实 / 待真机」。
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_HiDpi",
+  "Win32_System_Console",
+  "Win32_System_Power",
+] }
+
 [profile.release]
 codegen-units = 1
 lto = true

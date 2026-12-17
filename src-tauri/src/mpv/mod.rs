@@ -24,6 +24,9 @@ pub mod ffi;
 #[cfg(target_os = "macos")]
 pub mod gl;
 pub mod view;
+/// Windows：mpv `wid` 子窗口视图（自渲染，不走渲染线程 / 像素回读）。
+#[cfg(windows)]
+pub mod view_win;
 
 use ffi::*;
 use serde_json::{Map, Value};
@@ -323,7 +326,10 @@ impl Player {
         // ---- 视图 ----
         #[cfg(target_os = "macos")]
         let (host, webview) = view::MpvView::split_host_and_webview(ns_window);
-        #[cfg(not(target_os = "macos"))]
+        // Windows：入参就是宿主窗口 HWND（main.rs 用 `win.hwnd()` 取），没有视图树要拆。
+        #[cfg(windows)]
+        let (host, webview) = (ns_window, std::ptr::null_mut());
+        #[cfg(all(not(target_os = "macos"), not(windows)))]
         let (host, webview) = (std::ptr::null_mut(), std::ptr::null_mut());
         let mpv_view = Arc::new(view::MpvView::attach(host, webview)?);
 
@@ -333,7 +339,13 @@ impl Player {
             eprintln!("[mpv] mpv_create 失败");
             return None;
         }
-        unsafe { Self::apply_options(lib, h) };
+        // Windows：`wid` 必须在 mpv_initialize **之前**设好，所以在这里取子窗口句柄。
+        #[cfg(windows)]
+        let wid = view::MpvView::host_hwnd(&mpv_view);
+        #[cfg(not(windows))]
+        let wid: isize = 0;
+        let _ = wid;
+        unsafe { Self::apply_options(lib, h, wid) };
         let rc = unsafe { (lib.mpv_initialize)(h) };
         if rc < 0 {
             eprintln!("[mpv] mpv_initialize 失败: {}", err_str(lib, rc));
@@ -342,12 +354,21 @@ impl Player {
         }
         // 只订阅 width：height 必然同时变，一次事件里两个值一起读，省一半回调。
         unsafe { (lib.mpv_observe_property)(h, 1, ffi::cstr("width").as_ptr(), MPV_FORMAT_NONE) };
+        // Windows 没有渲染线程回读像素，「首帧」改由 mpv 自己的 core-idle 翻转判定
+        // （true → false 表示解复用/解码链路已开始出帧）。id=2 与 width(id=1) 分开。
+        #[cfg(windows)]
+        unsafe { (lib.mpv_observe_property)(h, 2, ffi::cstr("core-idle").as_ptr(), MPV_FORMAT_NONE) };
         // 日志：END_FILE 只说「结束了」，说不清「为什么结束」。真正的原因
         // （HTTP 403 / 不支持的编码 / 清单解析失败 / 连接被拒）只在 log message 里。
         // 默认级别 warn：info 会把每一片分片都打一遍，噪声太大。
         // 默认只要 warn。存在 /tmp/kt-mpv-log.flag 时升到 info —— 起播那几秒到底
         // 卡在 ffmpeg 的哪一步（打开清单 / 读分片 / 探测），只有它自己的日志说得清。
-        let log_lv = if std::path::Path::new("/tmp/kt-mpv-log.flag").exists() {
+        // Windows 没有 /tmp，另开一个环境变量开关（NEMO_MPV_LOG=1）等价于那个 flag 文件。
+        let log_flag = std::path::Path::new("/tmp/kt-mpv-log.flag").exists()
+            || std::env::var("NEMO_MPV_LOG")
+                .map(|v| !v.trim().is_empty() && v.trim() != "0")
+                .unwrap_or(false);
+        let log_lv = if log_flag {
             "v"
         } else {
             "warn"
@@ -375,7 +396,9 @@ impl Player {
             last_w: AtomicI64::new(0),
             last_h: AtomicI64::new(0),
             buf: Mutex::new(Vec::new()),
-            gpu: AtomicBool::new(false),
+            // Windows：mpv 走 `vo=gpu-next` 自渲染，天然是 GPU；直接置 true，
+            // 这样 set_option("hwdec", "videotoolbox") 不会被 sw_render_hwdec 改成 copy-back。
+            gpu: AtomicBool::new(cfg!(windows)),
             geometry: Mutex::new(Geometry {
                 insets: None, host_wh: (0.0, 0.0), epoch: 0, resize_seq: 0,
             }),
@@ -395,7 +418,10 @@ impl Player {
                 .spawn(move || event_loop(handle, shared))
                 .ok();
         }
-        // 渲染线程
+        // 渲染线程（仅 macOS / 非 Windows）：GPU 离屏或软件回读都要它。
+        // Windows 走 mpv `wid` 自渲染，没有像素回读，**不启**这条线程 ——
+        // 启了它会跑软件回读分支、把 gpu 置 false，还会每帧做无用的回读。
+        #[cfg(not(windows))]
         {
             let shared = Arc::clone(&shared);
             let handle = player.handle;
@@ -431,7 +457,9 @@ impl Player {
     }
 
     /// 选项逐条对齐 Swift 的 `setupMPV()`。注释保留，因为每一条都对应一次实测故障。
-    unsafe fn apply_options(lib: &'static Lib, h: *mut c_void) {
+    ///
+    /// `wid`：Windows 的 mpv 子窗口句柄（macOS 恒 0，不用）。
+    unsafe fn apply_options(lib: &'static Lib, h: *mut c_void, wid: isize) {
         let set = |k: &str, v: &str| {
             let (ck, cv) = (ffi::cstr(k), ffi::cstr(v));
             let rc = unsafe { (lib.mpv_set_option_string)(h, ck.as_ptr(), cv.as_ptr()) };
@@ -439,14 +467,49 @@ impl Player {
                 eprintln!("[mpv] set_option {k}={v} 失败: {}", err_str(lib, rc));
             }
         };
-        // vo=libmpv 是 render API 的前提；idle=yes 让 END_FILE 之后句柄还活着，
-        // 可以继续 loadfile 下一个台，不用重建内核。
-        set("vo", "libmpv");
+        // ---- 输出后端：两平台完全不同的渲染路线 ----
+        //
+        // macOS：vo=libmpv 是 render API 的前提（我们离屏渲染再上 CALayer）。
+        // Windows：没有 render API，用 mpv 自己的窗口输出（D3D11 swapchain）画进 `wid`
+        // 给的那块子窗口；掉驱动/老显卡上 gpu-next 起不来时 mpv 会自己报错结束文件，
+        // 不会退回 gpu（退回要设 vo=gpu，作为已知降级开关写在 docs/windows-port.md：
+        // NEMO_MPV_VO=gpu）。
+        #[cfg(not(windows))]
+        {
+            let _ = wid;
+            set("vo", "libmpv");
+        }
+        #[cfg(windows)]
+        {
+            let vo = std::env::var("NEMO_MPV_VO").unwrap_or_else(|_| "gpu-next".into());
+            set("vo", vo.trim());
+            set("gpu-api", "d3d11");
+            if wid != 0 {
+                set("wid", &wid.to_string());
+            } else {
+                eprintln!("[mpv] wid 为空：没有可嵌入的子窗口，画面不会显示");
+            }
+            // force-window：只有音频的流也给窗口，不然子窗口不会被建出来。
+            set("force-window", "yes");
+            // 以下三条与旧 Windows 壳（de692ac^ 的 MpvControl.cs）一致：不让 mpv 画自己的
+            // OSD/控制条、不让它抢键盘 —— 所有交互都归网页层 + 桥。
+            set("osc", "no");
+            set("input-default-bindings", "no");
+            set("input-vo-keyboard", "no");
+            // WASAPI 是 Windows 的默认音频输出；写死可避免 mpv 在某些精简包上退到 sdI。
+            set("ao", "wasapi");
+        }
+        // idle=yes 让 END_FILE 之后句柄还活着，可以继续 loadfile 下一个台，不用重建内核。
         set("idle", "yes");
         set("keep-open", "no");
         set("terminal", "no");
-        // 环境变量 NEMO_HWDEC=no 可强制软解（调试 interop 问题时用）
-        let hwdec = std::env::var("NEMO_HWDEC").unwrap_or_else(|_| "videotoolbox".into());
+        // 环境变量 NEMO_HWDEC=no 可强制软解（调试 interop 问题时用）。
+        // Windows 默认 auto-safe（d3d11va/dxva2 优先，失败退软解）；macOS 默认 videotoolbox。
+        #[cfg(windows)]
+        let default_hwdec = "auto-safe";
+        #[cfg(not(windows))]
+        let default_hwdec = "videotoolbox";
+        let hwdec = std::env::var("NEMO_HWDEC").unwrap_or_else(|_| default_hwdec.into());
         // 先按「GPU 渲染」的原样写进去（videotoolbox = 零拷贝进显存，原版就是这么设的）。
         // 万一 GPU 上下文建不起来，渲染线程会立刻改成 copy-back —— 那件事必须发生在
         // 任何一条流被加载之前，所以它紧跟上下文初始化，不等到第一次 play。
@@ -631,6 +694,21 @@ impl Player {
         //   · 软件上下文里必须落到 copy-back，否则视频链会被改死（见 sw_render_hwdec）。
         // 判据是渲染线程写好的 `shared.gpu`，不是猜。
         let gpu = self.shared.gpu.load(Ordering::SeqCst);
+        // Windows：网页仍按 macOS 的习惯发 hwdec=videotoolbox；Windows 上这个后端不存在，
+        // 统一折算成 auto-safe（mpv 自己会挑 d3d11va / dxva2，失败再退软解）。
+        #[cfg(windows)]
+        let value = {
+            let _ = gpu;
+            if key == "hwdec" {
+                match value.trim() {
+                    "videotoolbox" | "videotoolbox-copy" | "auto" | "auto-copy" | "auto-safe" => "auto-safe",
+                    other => other,
+                }
+            } else {
+                value
+            }
+        };
+        #[cfg(not(windows))]
         let value = if key == "hwdec" && !gpu { Self::sw_render_hwdec(value) } else { value };
         {
             let mut applied = self.shared.applied_options.lock().unwrap();
@@ -1035,6 +1113,42 @@ fn event_loop(handle: usize, shared: Arc<Shared>) {
                 }
             }
             MPV_EVENT_PROPERTY_CHANGE => {
+                // Windows：没有渲染线程回读像素，首帧由 mpv 的 `core-idle` 翻转判定。
+                // 判定条件：core-idle 变 false（开始出帧）+ 当前确实在播（不是 stop 之后的
+                // 空闲翻转）+ 这一场还没报过首帧（换台时 play() 会把 got_first 清掉）。
+                #[cfg(windows)]
+                if !ev.data.is_null() {
+                    let prop = unsafe { &*(ev.data as *const ffi::MpvEventProperty) };
+                    let pname = unsafe { cstr_string(prop.name) };
+                    if pname == "core-idle" {
+                        let idle = reader.flag("core-idle").unwrap_or(true);
+                        if !idle
+                            && shared.playing.load(Ordering::SeqCst)
+                            && !shared.got_first.load(Ordering::SeqCst)
+                        {
+                            shared.got_first.store(true, Ordering::SeqCst);
+                            let since = crate::bridge::now_ms()
+                                - shared.load_started_ms.load(Ordering::SeqCst) as f64;
+                            let hwd = reader.string("hwdec-current").unwrap_or_else(|| "?".into());
+                            let w = reader.i64("width").unwrap_or(0);
+                            let hh = reader.i64("height").unwrap_or(0);
+                            crate::bridge::append_line(
+                                &shared.app,
+                                &format!(
+                                    "[mpv] 首帧 {w}x{hh}（wid 自渲染），loadfile 后 {since:.0}ms · hwdec={hwd}"
+                                ),
+                            );
+                            let view = Arc::clone(&shared.view);
+                            let app = shared.app.clone();
+                            let _ = app.run_on_main_thread(move || view.set_hidden(false));
+                            crate::bridge::append_line(
+                                &shared.app,
+                                &format!("[mpv] 首帧已上屏 · 视图 {}", shared.view.debug_state()),
+                            );
+                            shared.emit("firstframe", String::new());
+                        }
+                    }
+                }
                 if let Some(info) = reader.media_info() {
                     let w = info.get("w").and_then(|v| v.as_i64()).unwrap_or(0);
                     let hh = info.get("h").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -1073,6 +1187,21 @@ impl RawProps {
             )
         };
         (rc >= 0).then_some(v)
+    }
+
+    /// 读布尔属性（MPV_FORMAT_FLAG = int）。Windows 的首帧判定读 `core-idle` 用。
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn flag(&self, name: &str) -> Option<bool> {
+        let mut v: c_int = 0;
+        let rc = unsafe {
+            (self.lib.mpv_get_property)(
+                self.h,
+                ffi::cstr(name).as_ptr(),
+                MPV_FORMAT_FLAG,
+                &mut v as *mut c_int as *mut c_void,
+            )
+        };
+        (rc >= 0).then_some(v != 0)
     }
 
     fn i64(&self, name: &str) -> Option<i64> {

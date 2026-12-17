@@ -38,3 +38,10 @@ commands.allow = ["app_update_check"]
 identifier = "allow-win-zoom-toggle"
 description = "允许网页层触发「双击顶栏最大化/还原」的逐帧动画（只改主窗口 frame）。"
 commands.allow = ["win_zoom_toggle"]
+
+# Windows：无边框窗口没有系统菜单栏，网页顶栏右上角的「菜单」按钮调 menu_popup
+# 弹原生菜单（同一棵菜单树，走 window.popup_menu）。macOS 不使用此命令。
+[[permission]]
+identifier = "allow-menu-popup"
+description = "允许网页层调用 menu_popup —— 在鼠标位置弹出应用原生菜单（Windows 无菜单栏时用）。"
+commands.allow = ["menu_popup"]

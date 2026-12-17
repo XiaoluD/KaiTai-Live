@@ -484,7 +484,9 @@ pub struct MpvView {
     /// 现在由 MpvView 持有，和视频一起由 `apply_geometry` 在同一次提交里落地。
     #[cfg(target_os = "macos")]
     plate: *mut c_void,
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    inner: super::view_win::WinView,
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
     _priv: (),
 }
 
@@ -684,9 +686,20 @@ impl MpvView {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    pub fn attach(host: *mut c_void, _below: *mut c_void) -> Option<MpvView> {
+        super::view_win::WinView::attach(host, _below).map(|inner| MpvView { inner })
+    }
+
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
     pub fn attach(_host: *mut c_void, _below: *mut c_void) -> Option<MpvView> {
         None
+    }
+
+    /// Windows：mpv 的 `wid` 要的子窗口句柄（十进制）。没有窗口时返回 0。
+    #[cfg(windows)]
+    pub fn host_hwnd(&self) -> isize {
+        self.inner.host_hwnd()
     }
 
     /// 位置同步：网页报的是**四边内缩量**（相对网页视口，左上原点，CSS px），
@@ -838,13 +851,18 @@ impl MpvView {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    pub fn fit_host(&self) -> bool {
+        self.inner.fit_host()
+    }
+
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
     pub fn fit_host(&self) -> bool {
         false
     }
 
     /// 非 macOS：没有原生视图可摆（`set_pixels` 也是空操作），几何同步恒为「没动」。
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
     pub fn apply_geometry(
         &self,
         _l: f64,
@@ -856,6 +874,21 @@ impl MpvView {
         _presentation: Option<(f64, f64)>,
     ) -> bool {
         false
+    }
+
+    /// Windows：网页报的 CSS px 内缩量 × DPI → 子窗口物理矩形，落地即返回 true。
+    #[cfg(windows)]
+    pub fn apply_geometry(
+        &self,
+        l: f64,
+        t: f64,
+        right: f64,
+        b: f64,
+        fallback_host_w: f64,
+        fallback_host_h: f64,
+        presentation: Option<(f64, f64)>,
+    ) -> bool {
+        self.inner.apply_geometry(l, t, right, b, fallback_host_w, fallback_host_h, presentation)
     }
 
     /// 已经是 AppKit 坐标的绝对 frame：比对 + 落地。
@@ -945,13 +978,25 @@ impl MpvView {
         true
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
     pub fn reattach(&self, _host: *mut c_void, _below: *mut c_void) -> bool {
         false
     }
 
-    #[cfg(not(target_os = "macos"))]
+    /// Windows：没有「视图搬家」（画中画不支持），恒 false。
+    #[cfg(windows)]
+    pub fn reattach(&self, _host: *mut c_void, _below: *mut c_void) -> bool {
+        false
+    }
+
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
     pub fn set_hidden(&self, _hidden: bool) {}
+
+    /// Windows：首帧前 / 流结束后隐藏子窗口，首帧时显示并再压到底。
+    #[cfg(windows)]
+    pub fn set_hidden(&self, hidden: bool) {
+        self.inner.set_hidden(hidden)
+    }
 
     /// 一次性自述：视图到底可不可见、有没有 layer、在不在宿主可视区内、多大。
     ///
@@ -998,7 +1043,12 @@ impl MpvView {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    pub fn debug_state(&self) -> String {
+        self.inner.debug_state()
+    }
+
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
     pub fn debug_state(&self) -> String {
         "（非 macOS 平台无原生视图）".into()
     }
@@ -1097,7 +1147,14 @@ impl MpvView {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    pub fn snapshot_to(&self, _path: &str) -> Result<String, String> {
+        // Windows 版画面由 mpv 的子窗口自渲染，不经过我们的像素缓冲，没有「图层内容」
+        // 可自拍。外部截图（PowerShell 的 PrintWindow / CopyFromScreen）见 tools/smoke/tauri-win.ps1。
+        Err("Windows 版无视图自拍（画面由 mpv 子窗口直出）".into())
+    }
+
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
     pub fn snapshot_to(&self, _path: &str) -> Result<String, String> {
         Err("非 macOS 平台无原生视图".into())
     }
@@ -1185,7 +1242,11 @@ impl MpvView {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
+    pub fn set_pixels(&self, _w: usize, _h: usize, _stride: usize, _data: &[u8]) {}
+
+    /// Windows：mpv `wid` 自渲染，不经过像素缓冲；渲染线程不启动，这里只为对齐接口。
+    #[cfg(windows)]
     pub fn set_pixels(&self, _w: usize, _h: usize, _stride: usize, _data: &[u8]) {}
 
     /// 窗口的 contentView 与其上的 webview 视图。

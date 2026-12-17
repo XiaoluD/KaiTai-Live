@@ -315,6 +315,157 @@
       }, true);
     })();
 
+    // ---- Windows 专属：无边框窗口的自绘标题栏按钮 + 菜单入口（2026-12-17 Windows 移植）----
+    // 为什么需要：Windows 用 decorations(false) 的无边框窗口（画面由 mpv 子窗口直出，网页层
+    // 必须透明），系统标题栏、最小化/最大化/关闭与菜单栏全都没有了，这几件事必须由网页补回。
+    // 红线：只在 Windows 生效 —— 判据写 navigator.platform 前缀 Win；macOS / 浏览器里整段
+    // 不执行，DOM、样式、事件与原来一字不差。样式用注入的 <style> 且每条都挂 html.native-win，
+    // 不改 theme.css（vendor 产物，改动会触发 b-vendor-fresh 基线）。
+    // （窗口动作优先走 Tauri 全局 window API，拿不到时退回 invoke('plugin:window|…')）
+    (function () {
+      var plat = '';
+      try {
+        plat = (typeof navigator !== 'undefined' && navigator.platform) || '';
+      } catch (_) {}
+      if (plat.indexOf('Win') !== 0) return;
+
+      function wlog(m) {
+        try {
+          bridgeHandler.postMessage({ action: 'jslog', msg: '[win] ' + m }).catch(function () {});
+        } catch (_) {}
+      }
+      try {
+        document.documentElement.classList.add('native-win');
+      } catch (_) {}
+
+      // 禁止 WebView2 的 Chromium 默认右键菜单（刷新/检查/另存为）。
+      // 用捕获阶段 preventDefault：不拦事件传播，网页自己的自定义右键菜单照常能收到 contextmenu。
+      try {
+        document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);
+      } catch (_) {}
+
+      function winApi() {
+        try {
+          var T = window.__TAURI__;
+          if (T && T.window && typeof T.window.getCurrentWindow === 'function') return T.window.getCurrentWindow();
+        } catch (_) {}
+        return null;
+      }
+      function curLabel() {
+        try {
+          var m = internals.metadata && internals.metadata.currentWindow;
+          if (m && m.label) return m.label;
+        } catch (_) {}
+        return 'main';
+      }
+      function winCmd(method, arg) {
+        var w = winApi();
+        if (w && typeof w[method] === 'function') {
+          try { return Promise.resolve(arg === undefined ? w[method]() : w[method](arg)); } catch (e) { return Promise.reject(e); }
+        }
+        return invoke('plugin:window|' + method, { label: curLabel() });
+      }
+
+      var CSS = [
+        'html.native-win #winCtl{position:fixed;top:0;right:0;z-index:950;display:flex;align-items:center;height:44px;user-select:none;-webkit-user-select:none}',
+        'html.native-win #winCtl button{appearance:none;-webkit-appearance:none;border:0;outline:0;margin:0;padding:0;background:transparent;color:inherit;opacity:.82;width:46px;height:44px;display:grid;place-items:center;cursor:default;border-radius:0;box-shadow:none;transition:background .12s ease,opacity .12s ease}',
+        'html.native-win #winCtl button:hover{background:rgba(128,128,128,.18);opacity:1}',
+        'html.native-win #winCtl button:active{background:rgba(128,128,128,.28)}',
+        'html.native-win #winCtl #winMenu{width:40px;height:32px;margin-right:4px;border-radius:8px;cursor:pointer}',
+        'html.native-win #winCtl #winClose:hover{background:#e81123;color:#fff;opacity:1}',
+        'html.native-win #winCtl #winClose:active{background:#bf0f1d;color:#fff}',
+        'html.native-win #winCtl svg{display:block;pointer-events:none}',
+        'html.native-win #winCtl #winMax .wm-rest{display:none}',
+        'html.native-win #winCtl #winMax.is-max .wm-max{display:none}',
+        'html.native-win #winCtl #winMax.is-max .wm-rest{display:block}',
+        'html.native-win body.fs-mode #winCtl,html.native-win[data-layout=tv] #winCtl{display:none}',
+        'html.native-win:is([data-layout=cinema],[data-layout=focus]) #winCtl button:not(#winMenu){display:none}',
+        'html.native-win:is([data-layout=cinema],[data-layout=focus]) #winCtl{top:8px;right:8px;height:36px}',
+        'html.native-win:is([data-layout=cinema],[data-layout=focus]) #winCtl #winMenu{margin-right:0;background:rgba(16,16,18,.55);color:#fff;opacity:1}',
+        'html.native-win:is([data-layout=cinema],[data-layout=focus]) #winCtl #winMenu:hover{background:rgba(16,16,18,.82)}',
+      ].join('\n');
+
+      var ICON = {
+        menu: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>',
+        min: '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" stroke-width="1" fill="none"/></svg>',
+        max: '<svg class="wm-max" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" rx="1.2" fill="none" stroke="currentColor" stroke-width="1"/></svg>'
+          + '<svg class="wm-rest" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1"><path d="M2.5 0.5h7v7"/><rect x="0.5" y="2.5" width="7" height="7" rx="1"/></svg>',
+        close: '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9" stroke="currentColor" stroke-width="1" fill="none"/></svg>',
+      };
+
+      function install() {
+        try {
+          if (!document.body || document.getElementById('winCtl')) return;
+          if (!document.getElementById('winCtlStyle')) {
+            var st = document.createElement('style');
+            st.id = 'winCtlStyle';
+            st.textContent = CSS;
+            (document.head || document.documentElement).appendChild(st);
+          }
+          var box = document.createElement('div');
+          box.id = 'winCtl';
+          box.setAttribute('role', 'group');
+          box.setAttribute('aria-label', '窗口控制');
+          function mk(id, title, inner) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.id = id;
+            b.title = title;
+            b.setAttribute('aria-label', title);
+            b.innerHTML = inner;
+            box.appendChild(b);
+            return b;
+          }
+          var bMenu = mk('winMenu', '菜单', ICON.menu);
+          var bMin = mk('winMin', '最小化', ICON.min);
+          var bMax = mk('winMax', '最大化', ICON.max);
+          var bClose = mk('winClose', '关闭', ICON.close);
+          document.body.appendChild(box);
+
+          bMenu.addEventListener('click', function () {
+            invoke('menu_popup').catch(function (e) { wlog('弹出菜单失败: ' + e); });
+          });
+          bMin.addEventListener('click', function () {
+            winCmd('minimize').catch(function (e) { wlog('最小化失败: ' + e); });
+          });
+          bMax.addEventListener('click', function () {
+            winCmd('toggleMaximize').then(function () { setTimeout(syncMax, 60); }, function (e) { wlog('最大化失败: ' + e); });
+          });
+          bClose.addEventListener('click', function () {
+            winCmd('close').catch(function (e) { wlog('关闭失败: ' + e); });
+          });
+
+          var syncing = false;
+          function syncMax() {
+            if (syncing) return;
+            syncing = true;
+            winCmd('isMaximized').then(function (v) {
+              syncing = false;
+              var on = !!v;
+              bMax.classList.toggle('is-max', on);
+              var t = on ? '还原' : '最大化';
+              bMax.title = t;
+              bMax.setAttribute('aria-label', t);
+            }, function () { syncing = false; });
+          }
+          // 双击顶栏（Tauri 内置 drag.js 的 toggle_maximize）、Win+↑/↓、拖到屏幕上沿都会改最大化状态：
+          // 只认 resize 事件回头再问一次，不猜。
+          if (typeof window.addEventListener === 'function') {
+            window.addEventListener('resize', function () { setTimeout(syncMax, 80); });
+          }
+          syncMax();
+          wlog('标题栏按钮已安装');
+        } catch (e) {
+          wlog('标题栏按钮安装失败: ' + e);
+        }
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', install, { once: true });
+      } else {
+        install();
+      }
+    })();
+
     // ---- 启动自检：IPC 到底通不通 ----
     // 成功会走到 Rust 的 [bridge] jslog；被 capability 拒掉能抓到错误原文。
     // 两样都没有 = invoke 从未 settle，说明请求连 IPC 通道都没出去。

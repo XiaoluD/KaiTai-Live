@@ -35,11 +35,51 @@ use bridge::AppState;
 use std::sync::Arc;
 use tauri::Manager;
 
+/// Windows：GUI 子系统没有控制台，`eprintln!` 在双击启动时是黑洞。
+///
+/// 为什么必须在 `main()` 第一行做：`ffi::load()` 的「已加载 libmpv」、启动自述、
+/// `[boot] 内嵌播放内核已就绪` 以及 panic 全都走 stderr；把这些交给控制台等于
+/// 「真机出问题时一行日志都没有」。这里把 `STD_ERROR_HANDLE` 换成
+/// `%APPDATA%\top.wusi321.nemo\tick.log` 的追加句柄（与 bridge 的 tick.log 同一个文件），
+/// 之后所有 `eprintln!` 自动落盘。Rust 的 `io::stderr()` 每次写都现取 `GetStdHandle`，
+/// 所以只要在任何输出之前换掉即可。
+#[cfg(windows)]
+fn redirect_stderr_to_log() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
+    let base = std::env::var_os("APPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("top.wusi321.nemo");
+    let _ = std::fs::create_dir_all(&base);
+    let path = base.join("tick.log");
+    let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else {
+        return;
+    };
+    let raw = file.as_raw_handle();
+    // 句柄要活到进程结束：把 File 泄掉（不关句柄），stderr 才能一直写进这个文件。
+    std::mem::forget(file);
+    unsafe {
+        SetStdHandle(STD_ERROR_HANDLE, raw as _);
+    }
+}
+
 /// 上一次广播出去的「窗口是否全屏」。`on_window_event` 里只在翻转时 emit，
 /// 所以需要一份进程内的记忆（见那段注释：拖窗口边框会连续触发 Resized）。
 static FS_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn main() {
+    // Windows：先把 stderr 落到 tick.log（GUI 没有控制台；必须在任何输出之前）。
+    #[cfg(windows)]
+    {
+        redirect_stderr_to_log();
+        // panic 默认只打 stderr；这里额外落一行带线程名的标记，方便在 tick.log 里一眼找到。
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            eprintln!("[panic] {info}");
+            prev(info);
+        }));
+    }
     // 改名迁移（旧 bundle id top.wusi321.kaitai → top.wusi321.nemo）：必须在 Builder 建立、
     // WebView 创建之前跑完 —— WebView 一起来就会按新目录读 localStorage，晚了就读到空的了。
     for note in paths::adopt_legacy_data_home() {
@@ -69,7 +109,10 @@ fn main() {
             // 见 `bridge::app_update_check` 头部两条理由。
             bridge::app_update_check,
             // 双击顶栏最大化/还原（逐帧动画，见 win_zoom.rs 头注释）
-            win_zoom::win_zoom_toggle
+            win_zoom::win_zoom_toggle,
+            // Windows：无边框窗口没有系统菜单栏，网页顶栏的「菜单」按钮弹原生菜单
+            // （同一棵菜单树，走 window.popup_menu）。macOS 上不用、也不会被调到。
+            menu::menu_popup
         ])
         .on_menu_event(|app, ev| {
             use tauri::Emitter;
@@ -83,6 +126,22 @@ fn main() {
         })
         .on_window_event(|window, event| {
             use tauri::{Emitter, Manager};
+            // Windows：跨显示器拖动 / 系统改缩放（125% ↔ 150%）时窗口发的是
+            // ScaleFactorChanged 而不是 Resized。mpv 子窗口的矩形是物理像素，
+            // 必须按新 DPI 重算一次，否则画面与网页层差一个缩放比。
+            #[cfg(windows)]
+            if let tauri::WindowEvent::ScaleFactorChanged { .. } = event {
+                if window.label() == "main" {
+                    let app0 = window.app_handle().clone();
+                    let st = app0.state::<crate::bridge::AppState>();
+                    let guard = st.player.lock();
+                    if let Ok(g) = guard {
+                        if let Some(p) = g.as_ref() {
+                            p.on_window_resized();
+                        }
+                    }
+                }
+            }
             // ---- 全屏状态的唯一广播口（2026-12-13）----
             // 三个入口都能改「窗口是否全屏」：菜单 ⌃⌘F、系统绿灯、网页控制条那颗按钮
             // （后者现在走 `window-fs` → set_fullscreen）。网页的 `body.fs-mode` 必须跟着
@@ -306,6 +365,14 @@ fn main() {
                 // + titleVisibility = .hidden：内容延伸进标题栏，红绿灯悬浮在网页顶栏上
                 wb = wb.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
             }
+            #[cfg(windows)]
+            {
+                // 无边框：Windows 没有「透明标题栏 + 悬浮红绿灯」，留着系统标题栏就会在
+                // 顶栏上多出一条浅色系统条。最小化/最大化/关闭由网页层自绘
+                // （00-tauri-bridge.js 在 html.native-win 下建 #winCtl），拖动靠
+                // data-tauri-drag-region（Tauri 的 drag.js 在 Windows 同样生效）。
+                wb = wb.decorations(false);
+            }
 
             let win = wb.build()?;
 
@@ -388,7 +455,51 @@ fn main() {
                     }
                 }
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(windows)]
+            {
+                // Windows：传给 Player 的不是 NSWindow，而是宿主窗口的 HWND（`win.hwnd()`），
+                // 由 mpv/view_win.rs 在里面建一块子窗口交给 mpv 的 `wid` 自渲染。
+                if embedded {
+                    match win.hwnd() {
+                        Ok(h) => {
+                            let app_for_notify = handle.clone();
+                            let notify: Box<dyn Fn(&str, String) + Send + Sync> =
+                                Box::new(move |kind, text| {
+                                    use tauri::Emitter;
+                                    let _ = app_for_notify
+                                        .emit("mpv", serde_json::json!([kind, text]));
+                                });
+                            match mpv::Player::new(
+                                handle.clone(),
+                                h.0 as *mut std::ffi::c_void,
+                                notify,
+                            ) {
+                                Some(p) => {
+                                    *app.state::<AppState>().player.lock().unwrap() =
+                                        Some(Arc::new(p));
+                                    eprintln!("[boot] 内嵌播放内核已就绪");
+                                    bridge::append_line(
+                                        &handle,
+                                        "[boot] 内嵌播放内核已就绪（Windows wid 自渲染）",
+                                    );
+                                }
+                                None => {
+                                    eprintln!("[boot] 内嵌播放内核不可用，降级为外部播放器形态");
+                                    bridge::append_line(
+                                        &handle,
+                                        "[boot] 内嵌播放内核不可用（无子窗口或无 libmpv），降级为外部播放器形态",
+                                    );
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("[boot] 取主窗口 HWND 失败：{e}");
+                            bridge::append_line(&handle, &format!("[boot] 取主窗口 HWND 失败：{e}"));
+                        }
+                    }
+                }
+            }
+            #[cfg(all(not(target_os = "macos"), not(windows)))]
             let _ = (embedded, &win);
 
             // ---- 4. 菜单 / 录制任务 ----
@@ -403,6 +514,9 @@ fn main() {
             spawn_probe_js(handle.clone());
             #[cfg(target_os = "macos")]
             spawn_rec_probe(handle.clone());
+            // Windows 冒烟（真机自检用；正常启动不生效）：见 spawn_smoke_win / tools/smoke/tauri-win.ps1
+            #[cfg(windows)]
+            spawn_smoke_win(handle.clone());
             // 键盘兜底：菜单 keyEquivalent 在真机不派发（原版同样如此），唯一有效的是进程内拦截。
             // 必须在内嵌视图就位之后装，否则拿不到 NSWindow。
             #[cfg(target_os = "macos")]
@@ -423,6 +537,57 @@ fn main() {
         .expect("启动失败：检查 127.0.0.1:39107 是否被占用、libmpv 是否可加载");
 }
 
+/// Windows 冒烟探针：按 smoke.env 里的参数在**真实进程、真实窗口**里起播 / 换台。
+///
+/// 读的键（都从 `%APPDATA%\top.wusi321.nemo\smoke.env` 或环境变量来，见 smoke_param）：
+///   NEMO_SMOKE_PLAY=<url>          启动后 delay 秒调 player.play(url)
+///   NEMO_SMOKE_PLAY_DELAY=<秒>     默认 6（等窗口 + 内核就绪）
+///   NEMO_SMOKE_RECT=l,t,r,b,vw,vh  可选：直接发布一份几何（不等网页 publish，排障用）
+///   NEMO_SMOKE_SWITCH=<url>        换台到第二条流
+///   NEMO_SMOKE_SWITCH_DELAY=<秒>   换台时刻（从进程启动算），默认 14
+///
+/// 判据不在这里做断言：`tools/smoke/tauri-win.ps1` 起进程 → 等 → 截屏（PrintWindow /
+/// CopyFromScreen）→ 读 tick.log 核 `[mpv] 已加载` / `[mpv] 首帧` / `[boot] 内嵌播放内核已就绪`。
+#[cfg(windows)]
+fn spawn_smoke_win(app: tauri::AppHandle) {
+    let Some(url) = smoke_param("NEMO_SMOKE_PLAY") else { return };
+    let delay: u64 = smoke_param("NEMO_SMOKE_PLAY_DELAY")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(6);
+    let rect = smoke_param("NEMO_SMOKE_RECT");
+    let switch = smoke_param("NEMO_SMOKE_SWITCH");
+    let switch_delay: u64 = smoke_param("NEMO_SMOKE_SWITCH_DELAY")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(14);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(delay));
+        let player = {
+            let st = app.state::<AppState>();
+            let g = st.player.lock().unwrap();
+            g.as_ref().map(Arc::clone)
+        };
+        let Some(p) = player else {
+            bridge::append_line(&app, "[smoke] 内嵌播放器未就绪，跳过 NEMO_SMOKE_PLAY");
+            return;
+        };
+        if let Some(r) = rect.as_deref() {
+            let n: Vec<f64> = r.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            if n.len() >= 6 {
+                p.set_rect(n[0], n[1], n[2], n[3], n[4], n[5]);
+                bridge::append_line(&app, &format!("[smoke] rect {}", r));
+            }
+        }
+        bridge::append_line(&app, &format!("[smoke] play {url}"));
+        p.play(&url);
+        if let Some(u2) = switch {
+            let wait = switch_delay.saturating_sub(delay);
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+            bridge::append_line(&app, &format!("[smoke] switch {u2}"));
+            p.play(&u2);
+        }
+    });
+}
+
 /// 冒烟探针的参数信道：环境变量 → `/tmp/kt-smoke.env`。
 ///
 /// 为什么要有文件这一条：macOS 的 LaunchServices 不给 GUI 进程传环境变量
@@ -435,7 +600,17 @@ fn smoke_param(key: &str) -> Option<String> {
             return Some(v);
         }
     }
-    let text = std::fs::read_to_string("/tmp/kt-smoke.env").ok()?;
+    // Windows 没有 /tmp：参数文件落在 %APPDATA%\top.wusi321.nemo\smoke.env
+    // （tools/smoke/tauri-win.ps1 写完再起进程；GUI 子系统的进程拿不到父 shell 的环境）。
+    #[cfg(windows)]
+    let env_file = std::env::var_os("APPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("top.wusi321.nemo")
+        .join("smoke.env");
+    #[cfg(not(windows))]
+    let env_file = std::path::PathBuf::from("/tmp/kt-smoke.env");
+    let text = std::fs::read_to_string(env_file).ok()?;
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {

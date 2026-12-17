@@ -409,6 +409,12 @@ pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
 
     // 顶层 6 个：小丑鱼 / 播放 / 任务 / 外观 / 高级 / 关于（菜单 V2，2026-12-17 用户选定；外观在高级前）。
     let menu = Menu::with_items(app, &[&app_menu, &play, &task, &appear, &adv, &about])?;
+    // Windows：无边框窗口没有系统菜单栏，`set_menu` 只会在窗口顶上挂一条原生菜单栏
+    // （与网页顶栏打架）。改成把建好的菜单存起来，由网页顶栏的「菜单」按钮经
+    // `menu_popup` 命令在鼠标处弹出同一棵树（window.popup_menu）。macOS 维持 set_menu。
+    #[cfg(windows)]
+    remember(menu);
+    #[cfg(not(windows))]
     app.set_menu(menu)?;
     // 每次重建都把「这一轮按哪套勾位建的」记一行，勾位与内核档位是否一致必须能查。
     crate::bridge::append_line(
@@ -474,6 +480,43 @@ pub fn handle_native(app: &AppHandle, id: &str) -> bool {
 pub fn apply_state(app: &AppHandle, state: &Value) {
     if let Err(e) = rebuild(app, state) {
         eprintln!("[menu] 重建失败: {e}");
+    }
+}
+
+/// Windows：最近一次建好的菜单树（每次 `uistate` 变化 `rebuild` 都会换一份新的）。
+///
+/// 为什么不直接 `app.set_menu`：Windows 上的 set_menu 是把 HMENU 挂到窗口菜单栏，
+/// 无边框 + 自绘顶栏的设计里那条系统菜单栏没有位置。弹出式（popup_menu）复用
+/// 同一棵树、同一批 id，`on_menu_event` 的回调路径与 macOS 完全一致。
+#[cfg(windows)]
+static POPUP_MENU: std::sync::Mutex<Option<Menu<tauri::Wry>>> = std::sync::Mutex::new(None);
+
+#[cfg(windows)]
+fn remember(menu: Menu<tauri::Wry>) {
+    *POPUP_MENU.lock().unwrap() = Some(menu);
+}
+
+/// Windows：网页顶栏「菜单」按钮 → 在鼠标处弹出原生菜单。
+///
+/// 注意 popup 出来的菜单**不保证**执行 accelerator（muda 的加速键只在 win32 菜单栏
+/// 的消息环里生效），所以快捷键一律走网页 `keydown`（50-bindings.js / 51-keys.js），
+/// 菜单项只负责发 id。这与 docs/windows-port.md 的「键盘」一节一致。
+#[tauri::command]
+pub fn menu_popup(window: tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let guard = POPUP_MENU.lock().unwrap();
+        match guard.as_ref() {
+            Some(m) => window
+                .popup_menu(m)
+                .map_err(|e| format!("弹出菜单失败：{e}")),
+            None => Err("菜单尚未安装".into()),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        Err("menu_popup 仅在 Windows 使用".into())
     }
 }
 
