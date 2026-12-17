@@ -111,15 +111,15 @@ macOS 2.0.0 起由 Tauri 2 外壳（`src-tauri/`）打包，发版脚本统一�
 
 ```bash
 # 正常发版：推 tag → GitHub Actions 自动构建并发布 Release
-git tag v2.1.0 && git push origin v2.1.0                 # macOS → dist/nemo-full-arm64.zip + 同名 .sha256（另附同内容旧名兼容副本 moyutai-full-arm64.zip、kaitai-full-arm64.zip + 各自 .sha256）
+git tag v2.1.1 && git push origin v2.1.1                 # macOS → dist/nemo-full-arm64.zip + 同名 .sha256（另附同内容旧名兼容副本 moyutai-full-arm64.zip、kaitai-full-arm64.zip + 各自 .sha256）
 
 # 本地出包（版本号 = tag = tauri.conf.json = Cargo.toml，脚本会校验）
-bash scripts/package-macos.sh 2.1.0                      # 构建 → 收拢 libmpv → 签名 → 打包，产物在 dist/
+bash scripts/package-macos.sh 2.1.1                      # 构建 → 收拢 libmpv → 签名 → 打包，产物在 dist/
 ./scripts/release.sh                                     # 版本号取 tauri.conf.json，等价于上一行
 
 # 可选：有 Developer ID 证书时自动硬化运行时 + 公证
 SIGN_IDENTITY="Developer ID Application: …" NOTARY_APPLE_ID=… NOTARY_TEAM_ID=… NOTARY_PASSWORD=… \
-  bash scripts/package-macos.sh 2.1.0
+  bash scripts/package-macos.sh 2.1.1
 ```
 
 测试（三层闸门：单测 → 页面冒烟 → 视觉体检）：
@@ -136,8 +136,8 @@ node tools/audit/visual-metrics.js --deep    # 六项视觉指标 → docs/audit
 
 | 文档 | 内容 |
 |---|---|
-| [docs/nemo-user-manual.md](docs/nemo-user-manual.md) | **用户手册**（v2.1.0）：安装、界面、快捷键、源/EPG、预约录制、AI、一起看、设置、外观、更新、排障 |
-| [docs/nemo-test-cases.md](docs/nemo-test-cases.md) | **测试用例集**：按 L0a 静态 / L0b 单测 / L1 冒烟 / L2 真机 / L3 人工分层（v2.1.0 口径） |
+| [docs/nemo-user-manual.md](docs/nemo-user-manual.md) | **用户手册**（v2.1.1）：安装、界面、快捷键、源/EPG、预约录制、AI、一起看、设置、外观、更新、排障 |
+| [docs/nemo-test-cases.md](docs/nemo-test-cases.md) | **测试用例集**：按 L0a 静态 / L0b 单测 / L1 冒烟 / L2 真机 / L3 人工分层（v2.1.1 口径） |
 | [docs/verify-nemo.mjs](docs/verify-nemo.mjs) | 静态契约 + 单测层自检脚本（`node docs/verify-nemo.mjs`，约 2 秒） |
 | [docs/architecture.md](docs/architecture.md) | 架构契约（Tauri 2）：进程与视图层级、JS→Rust 桥、菜单/快捷键、构建与发布、前端分层 |
 | [docs/ui-contract.md](docs/ui-contract.md) | UI 契约：抽屉、主题、图标表、更新进度、对比度基线 |
