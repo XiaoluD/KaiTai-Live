@@ -49,10 +49,11 @@ window.__L.ok = true;
   const L = (expr) => page.evaluate(`(() => { const L = window.__L; return (${expr}); })()`);
 
   // 0) 分层后的两个文件都真的到位
-  // 菜单命令登记数量：静态测试只比对名字，这里确认真的是 34 个都登记上了
+  // 菜单命令登记数量：静态测试只比对名字，这里确认真的是 56 个都登记上了
   // （某文件加载失败会让它的命令整体缺失，表现为菜单「点了没反应」）
+  // 2026-12-17 菜单 V2：34 → 56（+4 主题档 / +5 配色 / +1 按名称排序 / +4 默认时长 / +3 开播提醒 / +5 设置直达）
   const cmdCount = await page.evaluate('(function(){return (window.__nemoCmdNames||function(){return []})().length})()');
-  ok(cmdCount === 34, '菜单命令登记 34 个（与 menu.rs 菜单项一致）', cmdCount);
+  ok(cmdCount === 56, '菜单命令登记 56 个（与 menu.rs 菜单项一致）', cmdCount);
 
   const wired = await L(`{
     listeners: L.bus.listeners(L.EV.sourcesReloaded) + '/' + L.bus.listeners(L.EV.prefsChanged) + '/' + L.bus.listeners(L.EV.uiToast),

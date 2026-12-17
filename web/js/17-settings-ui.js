@@ -170,7 +170,13 @@ function pushUiState() {
       favOnly: !!settings.favOnly,
       resume: !!settings.resume,
       hwdec: !!settings.hwdec,
-      hq: settings.hq
+      hq: settings.hq,
+      // 2026-12-17 菜单 V2：外观四档 / 五套配色 / 按名称排序 / 录制默认时长 / 开播提醒带勾
+      layout: settings.layout,
+      skin: settings.skin,
+      nameSort: !!settings.nameSort,
+      recDur: Number(settings.recDur) || 0,
+      bookRemind: Number(settings.bookRemind) || 0
     }).catch(() => {});
   } catch (e) {}
 }
@@ -1140,6 +1146,35 @@ cmds.on('density-compact', () => saveSettings({ density: 'compact' }));
 cmds.on('favonly', () => saveSettings({ favOnly: !settings.favOnly }));
 cmds.on('resume', () => saveSettings({ resume: !settings.resume }));
 cmds.on('hwdec', () => saveSettings({ hwdec: !settings.hwdec }));
+// 菜单 V2（2026-12-17）：外观 › 主题 / 配色，播放 › 按名称排序，任务 › 默认时长 / 开播提醒
+cmds.on('layout-classic', () => saveSettings({ layout: 'classic' }));
+cmds.on('layout-focus', () => saveSettings({ layout: 'focus' }));
+cmds.on('layout-cinema', () => saveSettings({ layout: 'cinema' }));
+cmds.on('layout-tv', () => saveSettings({ layout: 'tv' }));
+cmds.on('skin-default', () => saveSettings({ skin: 'default' }));
+cmds.on('skin-graphite', () => saveSettings({ skin: 'graphite' }));
+cmds.on('skin-paper', () => saveSettings({ skin: 'paper' }));
+cmds.on('skin-celadon', () => saveSettings({ skin: 'celadon' }));
+cmds.on('skin-indigo', () => saveSettings({ skin: 'indigo' }));
+cmds.on('name-sort', () => saveSettings({ nameSort: !settings.nameSort }));
+cmds.on('recdur-0', () => saveSettings({ recDur: 0 }));
+cmds.on('recdur-30', () => saveSettings({ recDur: 30 }));
+cmds.on('recdur-60', () => saveSettings({ recDur: 60 }));
+cmds.on('recdur-120', () => saveSettings({ recDur: 120 }));
+cmds.on('remind-0', () => saveSettings({ bookRemind: 0 }));
+cmds.on('remind-3', () => saveSettings({ bookRemind: 3 }));
+cmds.on('remind-5', () => saveSettings({ bookRemind: 5 }));
+
+/* 菜单 V2：各菜单尾部的「…设置…」直达设置面板对应分类（data-stab）。 */
+function openSettingsPane(id) {
+  if (typeof setSettingsOpen === 'function') setSettingsOpen(true);
+  if (typeof showSettingsTab === 'function') showSettingsTab(id);
+}
+cmds.on('settings-appearance', () => openSettingsPane('appearance'));
+cmds.on('settings-play', () => openSettingsPane('play'));
+cmds.on('settings-rec', () => openSettingsPane('rec'));
+cmds.on('settings-smart', () => openSettingsPane('smart'));
+cmds.on('settings-keys', () => openSettingsPane('keys'));
 
 /* ---------- 打开源面板（菜单「设置 → 播放源」入口） ----------
    2026-12-08 从 20-pwa-boot.js 归位到这里：它做的是「打开设置面板 + 滚到源区块」，

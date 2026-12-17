@@ -15,7 +15,13 @@
 //! 子菜单全被摊平。现在的原则只有一条：**以 `mac-app/main.swift` 的 `buildMenu()`
 //! 为准，逐项对齐**（顶层顺序、标题、子菜单层级、文案、快捷键）。逐条对照见下面注释。
 //!
-//! 顶层顺序（原版）：〔应用菜单〕/ 播放 / 频道 / 显示 / 高级 / 关于 —— **完全一致**。
+//! 2026-12-17 菜单 V2（用户选定）：顶层重排为
+//! 〔小丑鱼〕/ 外观 / 播放 / 任务 / 高级 / 关于 —— 与 SET-V2 设置七类对齐：
+//!   外观 = 主题四档 / 五套配色 / 明暗 / 密度 / 重新载入 / 全屏；
+//!   播放 = 原「播放」+「频道」合并；任务 = 我的任务 / 新建预约 / 录制默认时长 / 开播前提醒；
+//!   高级 = AI 节目管家 / 节目指南 / 一起看；关于 = 关于面板 / 检查更新 / 键盘快捷键。
+//!   每个菜单尾部「…设置…」深跳到设置对应分类（data-stab）。
+//! （旧版顶层顺序曾是：〔应用菜单〕/ 播放 / 频道 / 显示 / 高级 / 关于。）
 //! （迁移时曾多出一个「编辑」组，2026-12-13 用户要求删掉，理由与代价见下方注释。）
 //! （也曾多出一个「窗口」组，我注释里还写过"原版是 7 个"—— 那是凭印象，原版就是 6 个。
 //! 2026-12-13 同日删除。这两次都是同一个病因：**拿"一般 macOS 应用该有什么"代替读源码**。）
@@ -38,11 +44,21 @@ struct Flags {
     hwdec: bool,
     /// 画质增强当前档位：off / std / sharp（网页 `pushUiState()` 推上来的）。
     hq: String,
+    /// 外壳骨架：classic / focus / cinema / tv（2026-12-17 菜单 V2 起带勾）。
+    layout: String,
+    /// 配色皮肤：default / graphite / paper / celadon / indigo。
+    skin: String,
+    name_sort: bool,
+    /// 录制默认时长（分钟，0 = 不限）。
+    rec_dur: i64,
+    /// 预约开播前提醒（分钟，0 = 不提醒）。
+    book_remind: i64,
 }
 
 fn flags(state: &Value) -> Flags {
     let get = |k: &str| state.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
     let flag = |k: &str, d: bool| state.get(k).and_then(|v| v.as_bool()).unwrap_or(d);
+    let num = |k: &str, d: i64| state.get(k).and_then(|v| v.as_i64()).unwrap_or(d);
     Flags {
         // 原版 `refreshMenuStates()` 的默认值就是 light / normal（不是 system），
         // 这里照抄 —— 它决定「菜单第一次打开时哪个档位带勾」。
@@ -62,15 +78,27 @@ fn flags(state: &Value) -> Flags {
             let h = get("hq");
             if h.is_empty() { "off".into() } else { h }
         },
+        layout: {
+            let l = get("layout");
+            if l.is_empty() { "classic".into() } else { l }
+        },
+        skin: {
+            let k = get("skin");
+            if k.is_empty() { "default".into() } else { k }
+        },
+        name_sort: flag("nameSort", false),
+        rec_dur: num("recDur", 0),
+        book_remind: num("bookRemind", 3),
     }
 }
 
 pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
     let f = flags(state);
 
-    // ---- 〔应用菜单〕----
-    // 原版只有三项：设置 / 隐藏 / 退出。「关于」和「检查更新」2026-12-02 就被挪到
-    // 一级「关于」菜单里了（见 main.swift 的注释），迁移时却又塞回这里，是错的。
+    // ---- 〔小丑鱼〕应用菜单 ----
+    // 2026-12-17 菜单 V2：关于 / 检查更新 / 键盘快捷键 移到独立一级「关于」菜单，
+    // 这里只留 设置… / 隐藏 / 退出。数据与更新相关（导入配置、恢复全部默认）不进菜单，
+    // 恢复默认是危险项，只在设置 › 数据与更新 里出现。
     let app_menu = Submenu::with_items(
         app,
         "小丑鱼",
@@ -83,129 +111,67 @@ pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
         ],
     )?;
 
-    // ---- 编辑（2026-12-13 用户明确要求：不要这组，与原版保持一致）----
-    //
-    // ⚠️ 代价要记住：macOS 上 ⌘C/⌘V/⌘X/⌘A 走的是**菜单栏动作**（copy:/paste: 由
-    // responder chain 派发）。删掉这组后，网页输入框里的 ⌘V 粘贴会失效
-    // （之前「添加源对话框粘不进去」就是这个原因造成的，那次是漏建、这次是刻意不留）。
-    // Swift 版没有编辑菜单却能用，是因为它拿 `EditingWebView.performKeyEquivalent`
-    // 自己把按键转成了标准动作 —— Tauri 的 WKWebView 由 wry 创建，拿不到那个子类。
-    // 真需要恢复：把下面这段 `let edit = ...` 取消注释，并加回 `Menu::with_items` 里。
+    // ---- 编辑 ----
+    // 用户 2026-12-13 明确要求删掉「编辑」组（原版没有）；⌘C/⌘V/⌘X/⌘A 由 hotkeys.rs
+    // 用 sendAction 转发。gate 在 tools/test/menu-native.js 里反向钉住。
 
-    // ---- 播放 ----
-    // 原版顺序：暂停/重试/画中画 → 画质增强▸ → 收藏 → 音量± → 睡眠定时▸ →
-    //             复制直链/浏览器打开 → 硬件解码。
-    // 迁移时把「画质增强」提成了一级菜单、把上一/下一频道塞进来、把音量±顺序写反、
-    // 丢了睡眠定时与两条直链操作 —— 这里全部按原版还原。
-    //
-    // 画质增强：原版这三档是**普通项**（`refreshMenuStates` 里没有 hq-* 分支，
-    // 因为网页只推 theme/density/favOnly/resume/hwdec，推不出当前档位）。
-    // 2026-12-13 用户要求「带勾」：于是两端各补一处 —— 网页 `pushUiState()` 多推一个
-    // `hq`，这里换成 CheckMenuItem。勾就是「现在真的在用的那一档」。
-    let hq = Submenu::with_items(
+    // ---- 外观（2026-12-17 菜单 V2：原「显示」并入，主题/配色/明暗/密度/窗口） ----
+    let theme = Submenu::with_items(
         app,
-        "画质增强",
+        "主题",
         true,
         &[
-            &CheckMenuItem::with_id(app, "hq-off", "关", true, f.hq == "off", None::<&str>)?,
-            &CheckMenuItem::with_id(app, "hq-std", "标准", true, f.hq == "std", None::<&str>)?,
-            &CheckMenuItem::with_id(app, "hq-sharp", "锐化", true, f.hq == "sharp", None::<&str>)?,
-        ],
-    )?;
-
-    // 睡眠定时：2026-11-30 从「显示」挪到「播放」（属播放控制）。
-    // 原版同样不带勾（refresh 里没有 sleep-* 分支）。
-    let sleep = Submenu::with_items(
-        app,
-        "睡眠定时",
-        true,
-        &[
-            &MenuItem::with_id(app, "sleep-off", "关闭定时", true, None::<&str>)?,
-            &MenuItem::with_id(app, "sleep-30", "30 分钟后暂停", true, None::<&str>)?,
-            &MenuItem::with_id(app, "sleep-60", "60 分钟后暂停", true, None::<&str>)?,
-            &MenuItem::with_id(app, "sleep-90", "90 分钟后暂停", true, None::<&str>)?,
-        ],
-    )?;
-
-    let play = Submenu::with_items(
-        app,
-        "播放",
-        true,
-        &[
-            &MenuItem::with_id(app, "pause", "暂停 / 继续", true, Some("CmdOrCtrl+P"))?,
-            &MenuItem::with_id(app, "retry", "重试当前频道", true, Some("Shift+CmdOrCtrl+R"))?,
-            // 画中画：⇧⌘P 进出，双击面板顶条返回主窗口
-            &MenuItem::with_id(app, "pip", "画中画", true, Some("Shift+CmdOrCtrl+P"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &hq,
-            &MenuItem::with_id(
-                app,
-                "fav",
-                "收藏 / 取消收藏当前频道",
-                true,
-                Some("Shift+CmdOrCtrl+D"),
-            )?,
-            &PredefinedMenuItem::separator(app)?,
-            // 原版就是「音量 +」在前、「音量 −」在后，别按直觉排
-            &MenuItem::with_id(app, "volup", "音量 +", true, Some("CmdOrCtrl+="))?,
-            &MenuItem::with_id(app, "voldown", "音量 −", true, Some("CmdOrCtrl+-"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &sleep,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "copy", "复制当前频道直链", true, Some("Shift+CmdOrCtrl+C"))?,
-            &MenuItem::with_id(
-                app,
-                "openurl",
-                "在浏览器打开当前直链",
-                true,
-                Some("Shift+CmdOrCtrl+O"),
-            )?,
-            &PredefinedMenuItem::separator(app)?,
             &CheckMenuItem::with_id(
                 app,
-                "hwdec",
-                "硬件解码（VideoToolbox）",
+                "layout-classic",
+                "原生",
                 true,
-                f.hwdec,
+                f.layout == "classic",
+                None::<&str>,
+            )?,
+            &CheckMenuItem::with_id(
+                app,
+                "layout-focus",
+                "深色",
+                true,
+                f.layout == "focus",
+                None::<&str>,
+            )?,
+            &CheckMenuItem::with_id(
+                app,
+                "layout-cinema",
+                "影院",
+                true,
+                f.layout == "cinema",
+                None::<&str>,
+            )?,
+            &CheckMenuItem::with_id(
+                app,
+                "layout-tv",
+                "TV",
+                true,
+                f.layout == "tv",
                 None::<&str>,
             )?,
         ],
     )?;
 
-    // ---- 频道（**迁移时整组丢过**）----
-    // 原版是独立一级菜单：切台 / 搜索 / 只看收藏 / 更新清单 / 源管理。
-    // 迁移时这些被拆散塞进「播放」和「工具」，顶层就少了一整组。
-    let ch = Submenu::with_items(
+    let skin = Submenu::with_items(
         app,
-        "频道",
+        "配色",
         true,
         &[
-            &MenuItem::with_id(app, "prev", "上一频道", true, None::<&str>)?,
-            &MenuItem::with_id(app, "next", "下一频道", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "search", "搜索频道", true, Some("CmdOrCtrl+F"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &CheckMenuItem::with_id(app, "favonly", "只看收藏", true, f.fav_only, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(
-                app,
-                "update",
-                "更新播放清单",
-                true,
-                Some("Shift+CmdOrCtrl+U"),
-            )?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "sources", "源管理…", true, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "skin-default", "默认", true, f.skin == "default", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "skin-graphite", "石墨", true, f.skin == "graphite", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "skin-paper", "宣纸", true, f.skin == "paper", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "skin-celadon", "青瓷", true, f.skin == "celadon", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "skin-indigo", "靛蓝", true, f.skin == "indigo", None::<&str>)?,
         ],
     )?;
 
-    // ---- 显示 ----
-    // 原版：主题▸ / 频道列表密度▸ / 启动时恢复上次频道 → 重新载入 → 全屏。
-    // 迁移时把两个子菜单摊平成 5 个平级项，还多出一个 AppKit 自动注入的
-    // 「Enter Full Screen」——那项在 Swift 里是被 stripSystemItems 主动删掉的。
-    let theme = Submenu::with_items(
+    let light = Submenu::with_items(
         app,
-        "主题",
+        "明暗",
         true,
         &[
             &CheckMenuItem::with_id(app, "theme-light", "浅色", true, f.theme == "light", None::<&str>)?,
@@ -245,13 +211,105 @@ pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
         ],
     )?;
 
-    let view = Submenu::with_items(
+    let appear = Submenu::with_items(
         app,
-        "显示",
+        "外观",
         true,
         &[
             &theme,
+            &skin,
+            &light,
+            &PredefinedMenuItem::separator(app)?,
             &density,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "reload", "重新载入", true, Some("CmdOrCtrl+R"))?,
+            // 全屏用 Ctrl+Cmd+F（原版是 .control + .command）。走 handle_native，理由见旧注释。
+            &MenuItem::with_id(app, "fullscreen", "全屏", true, Some("Ctrl+CmdOrCtrl+F"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "settings-appearance", "外观设置…", true, None::<&str>)?,
+        ],
+    )?;
+
+    // ---- 播放（2026-12-17 菜单 V2：原「播放」与「频道」两组并为一级） ----
+    // 画质增强带勾：网页 `pushUiState()` 推 `hq`，这里用 CheckMenuItem。
+    let hq = Submenu::with_items(
+        app,
+        "画质增强",
+        true,
+        &[
+            &CheckMenuItem::with_id(app, "hq-off", "关", true, f.hq == "off", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "hq-std", "标准", true, f.hq == "std", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "hq-sharp", "锐化", true, f.hq == "sharp", None::<&str>)?,
+        ],
+    )?;
+
+    let sleep = Submenu::with_items(
+        app,
+        "睡眠定时",
+        true,
+        &[
+            &MenuItem::with_id(app, "sleep-off", "关闭定时", true, None::<&str>)?,
+            &MenuItem::with_id(app, "sleep-30", "30 分钟后暂停", true, None::<&str>)?,
+            &MenuItem::with_id(app, "sleep-60", "60 分钟后暂停", true, None::<&str>)?,
+            &MenuItem::with_id(app, "sleep-90", "90 分钟后暂停", true, None::<&str>)?,
+        ],
+    )?;
+
+    let play = Submenu::with_items(
+        app,
+        "播放",
+        true,
+        &[
+            &MenuItem::with_id(app, "pause", "暂停 / 继续", true, Some("CmdOrCtrl+P"))?,
+            &MenuItem::with_id(app, "retry", "重试当前频道", true, Some("Shift+CmdOrCtrl+R"))?,
+            &MenuItem::with_id(app, "pip", "画中画", true, Some("Shift+CmdOrCtrl+P"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &hq,
+            &CheckMenuItem::with_id(
+                app,
+                "hwdec",
+                "硬件解码（VideoToolbox）",
+                true,
+                f.hwdec,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "fav",
+                "收藏 / 取消收藏当前频道",
+                true,
+                Some("Shift+CmdOrCtrl+D"),
+            )?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "prev", "上一频道", true, None::<&str>)?,
+            &MenuItem::with_id(app, "next", "下一频道", true, None::<&str>)?,
+            &MenuItem::with_id(app, "search", "搜索频道…", true, Some("CmdOrCtrl+F"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &CheckMenuItem::with_id(app, "favonly", "只看收藏", true, f.fav_only, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "name-sort", "按名称排序", true, f.name_sort, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "volup", "音量 +", true, Some("CmdOrCtrl+="))?,
+            &MenuItem::with_id(app, "voldown", "音量 −", true, Some("CmdOrCtrl+-"))?,
+            &sleep,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "copy", "复制当前频道直链", true, Some("Shift+CmdOrCtrl+C"))?,
+            &MenuItem::with_id(
+                app,
+                "openurl",
+                "在浏览器打开当前直链",
+                true,
+                Some("Shift+CmdOrCtrl+O"),
+            )?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(
+                app,
+                "update",
+                "更新播放清单",
+                true,
+                Some("Shift+CmdOrCtrl+U"),
+            )?,
+            &MenuItem::with_id(app, "sources", "源管理…", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
             &CheckMenuItem::with_id(
                 app,
                 "resume",
@@ -260,73 +318,94 @@ pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
                 f.resume,
                 None::<&str>,
             )?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "reload", "重新载入", true, Some("CmdOrCtrl+R"))?,
-            &PredefinedMenuItem::separator(app)?,
-            // 全屏用 Ctrl+Cmd+F（原版是 .control + .command）。
-            // 注意：不能指望 AppKit 的 toggleFullScreen: —— 它会把这个项「收养」成
-            // 系统项并把修饰键改成 .function，菜单里就显示不出 ⌃⌘F（Swift 2026-11-30 实测）。
-            // 所以这一项走我们自己的 native 处理（handle_native），Menu 不认领它。
-            &MenuItem::with_id(app, "fullscreen", "全屏", true, Some("Ctrl+CmdOrCtrl+F"))?,
+            &MenuItem::with_id(app, "settings-play", "播放与频道设置…", true, None::<&str>)?,
         ],
     )?;
 
-    // ---- 高级 ----
-    // 原版叫「高级」（2026-12-01 由「任务」改名），排在「显示」后面。
-    // 迁移时改名成了「工具」，还把 搜索/源管理/设置 混进来（那几项各有归属）。
+    // ---- 任务（2026-12-17 菜单 V2：原「高级」里的预约/录制重命名并独立成组） ----
+    let rec_dur = Submenu::with_items(
+        app,
+        "录制默认时长",
+        true,
+        &[
+            &CheckMenuItem::with_id(app, "recdur-0", "不限", true, f.rec_dur == 0, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "recdur-30", "30 分钟", true, f.rec_dur == 30, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "recdur-60", "60 分钟", true, f.rec_dur == 60, None::<&str>)?,
+            &CheckMenuItem::with_id(
+                app,
+                "recdur-120",
+                "120 分钟",
+                true,
+                f.rec_dur == 120,
+                None::<&str>,
+            )?,
+        ],
+    )?;
+
+    let remind = Submenu::with_items(
+        app,
+        "开播前提醒",
+        true,
+        &[
+            &CheckMenuItem::with_id(app, "remind-0", "不提醒", true, f.book_remind == 0, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "remind-3", "3 分钟", true, f.book_remind == 3, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "remind-5", "5 分钟", true, f.book_remind == 5, None::<&str>)?,
+        ],
+    )?;
+
+    let task = Submenu::with_items(
+        app,
+        "任务",
+        true,
+        &[
+            &MenuItem::with_id(app, "rec", "我的任务…", true, Some("Shift+CmdOrCtrl+T"))?,
+            &MenuItem::with_id(app, "book", "新建预约…", true, Some("Shift+CmdOrCtrl+B"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &rec_dur,
+            &remind,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "recfolder", "打开录制文件夹", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "settings-rec", "录制与预约设置…", true, None::<&str>)?,
+        ],
+    )?;
+
+    // ---- 高级（2026-12-17 菜单 V2：原「高级」里的 AI / 节目指南 / 一起看 归入此组） ----
     let adv = Submenu::with_items(
         app,
         "高级",
         true,
         &[
-            &MenuItem::with_id(app, "book", "预约节目…", true, Some("Shift+CmdOrCtrl+B"))?,
-            &MenuItem::with_id(app, "rec", "录制任务…", true, Some("Shift+CmdOrCtrl+T"))?,
             &MenuItem::with_id(app, "ai", "AI 节目管家…", true, Some("Shift+CmdOrCtrl+A"))?,
-            &MenuItem::with_id(app, "watch", "一起看…", true, Some("Shift+CmdOrCtrl+W"))?,
             &MenuItem::with_id(app, "epggrid", "节目指南…", true, Some("Shift+CmdOrCtrl+G"))?,
+            &MenuItem::with_id(app, "watch", "一起看…", true, Some("Shift+CmdOrCtrl+W"))?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "recfolder", "打开录制文件夹", true, None::<&str>)?,
+            &MenuItem::with_id(app, "settings-smart", "高级设置…", true, None::<&str>)?,
         ],
     )?;
 
-    // ---- 关于 ----
-    // 原版是独立一级菜单（2026-12-02 用户指定，放在「显示」右边一档）。
+    // ---- 关于（2026-12-17 菜单 V2 用户指定：独立一级菜单） ----
     let about = Submenu::with_items(
         app,
         "关于",
         true,
         &[
-            // 用系统标准关于面板，不自己造窗口（Swift 也是 orderFrontStandardAboutPanel）
             &PredefinedMenuItem::about(app, Some("关于小丑鱼"), None)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "checkupd", "检查更新", true, Some("CmdOrCtrl+U"))?,
+            &MenuItem::with_id(app, "checkupd", "检查更新…", true, Some("CmdOrCtrl+U"))?,
+            &MenuItem::with_id(app, "settings-keys", "键盘快捷键…", true, None::<&str>)?,
         ],
     )?;
 
-    // 顶层 6 个，与 `main.swift` 的 `buildMenu()` 一一对应。
-    //
-    // 2026-12-13 更正：这里一度多过一个「窗口」组，我当时在注释里写「原版是 7 个」——
-    // **那是凭印象写的，原版就是 6 个**（重读 buildMenu() 逐项数过：应用/播放/频道/
-    // 显示/高级/关于，没有窗口菜单）。判断依据不该是"macOS 应用通常有窗口菜单"，
-    // 而是那一行的源码。已删。
-    //
-    // 代价说清楚：删掉之后 ⌘M 最小化也不响了 —— 原版本来就没有，这是**对齐**不是退步。
-    // 若哪天想要 ⌘M，正确做法是加进 hotkeys.rs 的 CMD_KEYS（那里才是真机生效的入口），
-    // 而不是靠菜单的 keyEquivalent —— 它在这台机器上根本不派发。
-    let menu = Menu::with_items(app, &[&app_menu, &play, &ch, &view, &adv, &about])?;
+    // 顶层 6 个：小丑鱼 / 外观 / 播放 / 任务 / 高级 / 关于（菜单 V2，2026-12-17 用户选定）。
+    let menu = Menu::with_items(app, &[&app_menu, &appear, &play, &task, &adv, &about])?;
     app.set_menu(menu)?;
-    // 每次重建都把「这一轮按哪套勾位建的」记一行（2026-12-14）。
-    //
-    // 起因：`log_top_titles()` 只在 `install()` 里调，「✓关」那行是**开机时**的，
-    // 之后 uistate 一到就会重建，但日志里再也看不到 —— 于是「菜单显示关、内核跑标准」
-    // 这个结论被一条陈旧的日志撑着，真假分不清。勾位和内核档位是否一致（画质三档那次
-    // 翻过车）必须每次都能查，所以这里无条件记一行：
-    //   `[menu] 勾位 theme=… density=… hq=… hwdec=… favOnly=… resume=…`
+    // 每次重建都把「这一轮按哪套勾位建的」记一行，勾位与内核档位是否一致必须能查。
     crate::bridge::append_line(
         app,
         &format!(
-            "[menu] 勾位 theme={} density={} hq={} hwdec={} favOnly={} resume={}",
-            f.theme, f.density, f.hq, f.hwdec, f.fav_only, f.resume
+            "[menu] 勾位 layout={} skin={} theme={} density={} hq={} hwdec={} favOnly={} resume={} nameSort={} recDur={} bookRemind={}",
+            f.layout, f.skin, f.theme, f.density, f.hq, f.hwdec, f.fav_only, f.resume, f.name_sort, f.rec_dur, f.book_remind
         ),
     );
     Ok(())
