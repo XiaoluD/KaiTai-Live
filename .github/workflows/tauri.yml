@@ -7,6 +7,9 @@ name: tauri-check
 
 on:
   push:
+    # 只在分支推送时跑：v* tag 由 release.yml 负责（tag 推送会同时起 release 构建，
+    # 再叠一个 tauri-check 只是抢 macOS 槽位，且排队过久会被平台取消）。
+    branches: ['**']
     paths:
       - 'src-tauri/**'
       - 'web/js/00-tauri-bridge.js'
