@@ -200,6 +200,26 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
   `[mpv] 首帧已上屏` → 客户区截图（均值/标准差非纯色）→ `NEMO_SMOKE_SWITCH` 换台 → 退出。
 - `src-tauri/src/win_zoom.rs`：仅做平台分支收口，Windows 最大化/还原走系统与 wry `drag.js`。
 
+### 画中画收口（2026-12-17，真机定位）
+
+- 根因：Windows 上**运行期**（tao 消息派发里）再建第二个 WebView2 控制器永不完成 —— 12 秒里消息泵转了 1262 条消息，
+  `CreateCoreWebView2ControllerWithOptions` 的完成回调就是不来；超时后回调才以「Operation aborted」迟到。
+  不共享环境会直接 0x8007139F；共享环境只去掉这个报错，照样挂死。同一份建窗代码放进 `setup`（还没进消息循环）立刻成功。
+- `src-tauri/src/main.rs`：`BROWSER_ARGS` 提为常量（主窗与画中画共用同一份 WebView2 环境，参数只给一次）；
+  `capture_webview2_env()` 把主窗口的 `ICoreWebView2Environment` 存进主线程 `thread_local`（COM 接口 `!Send`），
+  `main_webview2_env()` 供 `setup` 里预建画中画窗口复用；主窗建好后调用 `bridge::precreate_pip_window()`；
+  `on_window_event` 末尾拦 `pip` 窗口的 `CloseRequested` → `api.prevent_close()` + `bridge::pip_exit_from_window()`。
+- `src-tauri/src/bridge.rs`：Windows 画中画改成「启动预建 + show/hide」：`precreate_pip_window()` 在 `setup` 里以
+  `visible(false)` + `with_environment(主窗环境)` 建一次 `pip` 窗口；`pip_set_main()` 进入 = 摆到主屏右上角 +
+  `ShowWindow(SW_SHOWNOACTIVATE)` + `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE)` + 宿主 `retarget_view_now(pip_hwnd, true)`；
+  退出 = 宿主 `retarget_view_now(main_hwnd, false)` + `ShowWindow(SW_HIDE)`。窗口不销毁，所以关闭请求改成「退出画中画」。
+  `Cargo.toml` 新增 `webview2-com = "0.39"`（与 Cargo.lock 里 tauri/wry 已在用的版本一致，无新增下载）。
+- `src-tauri/src/main.rs` 冒烟探针新增 `NEMO_SMOKE_PIP=1/2`（`NEMO_SMOKE_PIP_DELAY` / `NEMO_SMOKE_PIP_EXIT_DELAY`）：
+  走与网页按钮同一条 `pip_set` 原生路径，自动进出一次/两次。
+- `tools/smoke/tauri-win.ps1`：新增 `-Pip`（断言 `[pip] 已进入 … retarget=true` 与 `[pip] 已退出…（retarget=true）`）；
+  截图找窗口从 `Process.MainWindowHandle` 改为 `EnumWindows` 取该进程**客户区最大的可见顶层窗口**
+  （画中画一显示，MainWindowHandle 可能指向 480×270 的小窗，截出来验不到主窗口）。
+
 ## 5. 已知坑（Windows）
 
 | # | 坑 | 现状 / 对策 |
@@ -225,6 +245,7 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 19 | TS→MP4 的 `mdat` 64 位长度偏移写错 | `largesize` 字段从 `ftyp` 结束处（`ftyp.len()+8`）写，不是从文件头 +8；错位时普通播放器还能猜，libmpv 直接解不出。`remux_win.rs` 有单测 + 真机产物用 libmpv 解码校验 |
 | 20 | `cfg` 分支把变量定义也删了（mac 交叉检查才暴露） | `recording.rs` 的 `before` 只在非 Windows 匹配臂用：定义加 `#[cfg(not(windows))]`，别整体删。mac 交叉检查是硬门禁 |
 | 21 | 网页跨脚本改 `mpvPaused` | `mpvPaused` 是 10-mpv-pip.js 顶层 `let`（全局词法环境，不在 `window` 上）；`00-tauri-bridge.js` 里直接 `mpvPaused = …` 并调全局 `setPauseUI()` 可行，但要 `try/catch` 兜住加载顺序 |
+| 22 | 运行期建第二个 WebView2 窗口挂死（画中画） | 在 tao 派发 / `run_on_main_thread` 里 `WebviewWindowBuilder::build()` 第二个窗口时，`CreateCoreWebView2ControllerWithOptions` 的完成回调永不到（消息泵照常转）；不共享主窗环境报 0x8007139F，共享后仍挂死。对策：`setup` 里预建 `pip`（`visible(false)` + `with_environment(主窗环境)`），进出只 show/hide；窗口不销毁 → 拦 `CloseRequested` 转成退出画中画 |
 
 ## 6. 待决 / 待办（滚动更新）
 
@@ -236,7 +257,7 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 
 - HDR（mpv `target-colorspace-hint`）、Win11 Snap Layouts（`WM_NCHITTEST`→`HTMAXBUTTON`）、Win11 圆角/DWM 属性：未做。
 - 录制「压缩」开关：Windows 走无损转封装并在任务备注里说明；HEVC 重编码不打包 ffmpeg。
-- 画中画：功能已实现（主窗口 ↔ `pip` 窗口切换、宿主跟随、退出还原）；完整人工走查（多显示器/全屏下进出）留给人工。
+- 画中画：真机已验证进出（含连续两次、关窗转退出、网页按钮点击进入，见 §9.4）；多显示器/全屏下的进出走查留给人工。
 - 主题 × 皮肤 × 浅深 × 密度仅由 `run.sh` 的页面层闸门锁定，未逐项人工看观感。
 - `probe` 的 `players` 仍为 `[]`；Windows ARM64、MSIX/商店、`nemo://` 协议与文件关联、便携模式、WebView2 Fixed Version 分发：仅评估未做。
 - D3D11VA 4K CPU 占用与首帧耗时：未系统量测（`NEMO_HWDEC`/`NEMO_MPV_VO` 可做对照实验）。
@@ -270,11 +291,11 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 频道/源/收藏/EPG/预约/录制/AI 管家/一起看 | ✅ | ⚠️ | 复用 `web/` + `bridge.rs`；`run.sh`/`verify-nemo`/`cargo test` 绿；IPTV 源可播性依赖上游 |
 | 录制 | ✅ mp4 转封装 | ✅ | 默认 `视频\小丑鱼`；选 mp4 走 `remux_win.rs` 纯 Rust 转封装（真机 2 条成功 + libmpv 解码校验）；压缩开关降级为无损并备注 |
 | 录制通知 | ✅ 系统通知 | ⚠️ | `tauri-plugin-notification`；WinRT toast 失败落日志 + 任务 `error` 文案 |
-| 画中画 | ✅ | ⚠️ | `bridge.rs pip_set`（线程绕行防死锁）+ 宿主 `retarget`；进出逻辑已实现，多显示器/全屏下人工走查未做完 |
+| 画中画 | ✅ | ✅ | Windows「启动预建 + show/hide」：`precreate_pip_window`（setup、共享主窗 WebView2 环境）+ `pip_set_main`（置顶摆右上角、宿主 `retarget_view_now`）；真机进出两次 + 关窗守护 + DOM 点击进入，见 §9.4 |
 | 应用内更新 | ✅ | ✅（检查真机验证，安装路径单测） | `updater.rs`：真实联网检查到 v2.1.2 缺 Windows 资产并给出人话原因；`install_windows` 下载/校验/解包/换包脚本 + `swap_cmd` 单测；端到端升级需等远端发布 Windows 资产 |
 | 路径安全 `safe_join` | ✅ | ✅（单测） | Windows 单测覆盖遍历/盘符/UNC/ADS/保留名/尾点尾空格/junction 逃逸 |
 | 数据目录与旧版接管 | ✅ | ✅ | 录制根 `Videos\小丑鱼`；`adopt_legacy_win_shell()` 只拷不删 + `.legacy-adopted-win` 标记 |
-| 单实例 | ✅ | ⚠️ | 插件沿用；真机第二次启动聚焦未专门复测 |
+| 单实例 | ✅ | ✅ | 插件沿用；真机再启动一次：第二个进程约 1 s 内退出、第一个继续在跑（`tasklist` 只剩一个 `nemo.exe`），聚焦置前未单独观测 |
 | 安装/卸载 | ✅ `.app` | ✅ | NSIS per-user；资源含 `mpv-2.dll`/`LICENSE-GPL-2.0.txt`/`web/`；静默装 `/S /D=` + 安装版冒烟 + 卸载残留见 §9 |
 | 启动前 WebView2 Runtime 探测 | — | ✅ | 注册表 `pv` 判定 + `MessageBoxW` 中文提示；`downloadBootstrapper` |
 | 防休眠 | ✅（mac 机制） | ✅ | `stop-screensaver=yes`（mpv 在 Windows 调 `SetThreadExecutionState`） |
@@ -300,10 +321,10 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 
 | 项 | 数值 |
 |---|---|
-| 发布版 `nemo.exe` | 11,085,824 字节 |
-| Tauri NSIS 包 `小丑鱼_2.1.1_x64-setup.exe` | 46,139,240 字节（44.00 MiB） |
-| `dist/nemo-full-x64-setup.exe` | 46,139,240 字节 |
-| SHA256 | `594e02a9ab715ba3c0d074841d6d454f7b59aef1cb0d38229ca7eca4c83ff9ba` |
+| 发布版 `nemo.exe` | 11,088,896 字节 |
+| Tauri NSIS 包 `小丑鱼_2.1.1_x64-setup.exe` | 46,146,139 字节（44.01 MiB） |
+| `dist/nemo-full-x64-setup.exe` | 46,146,139 字节 |
+| SHA256 | `b0714f06c05f9c7906401c1c2061d70eaff3301e7a4f0cb695e87cf14c5cbb24` |
 | 包内 mpv | `mpv-2.dll` 123,267,584 字节 |
 | 7z 内容断言 | `nemo.exe`、`mpv-2.dll`、`LICENSE-GPL-2.0.txt`、`web/index.html`、`web/js/*.js` 全在 |
 
@@ -312,8 +333,8 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 ### 9.3 静默安装 → 安装版冒烟 → 卸载
 
 1. 安装：`dist\nemo-full-x64-setup.exe /S /D=C:/Users/seanw/AppData/Local/Nemo`（`/D=` 放最后且不加引号），退出码 0。
-   安装目录 13 个条目：`nemo.exe` 11,085,312、`mpv-2.dll` 123,267,584、`LICENSE-GPL-2.0.txt` 17,984、`uninstall.exe` 84,715、`web\`（`index.html` 18,218 + 53 个 js + vendor/logo/icons/playlists）、VC143 运行时 DLL 8 个（`msvcp140*.dll`、`vcruntime140*.dll`、`concrt140.dll`）。开始菜单出现 `小丑鱼.lnk`。
-2. 安装版冒烟：`tools\smoke\tauri-win.ps1 -Exe %LOCALAPPDATA%\Nemo\nemo.exe` → **PASS**，退出码 0。
+   安装目录 13 个条目：`nemo.exe` 11,088,896、`mpv-2.dll` 123,267,584、`LICENSE-GPL-2.0.txt` 17,984、`uninstall.exe` 84,715、`web\`（`index.html` 18,218 + 53 个 js + vendor/logo/icons/playlists）、VC143 运行时 DLL 8 个（`msvcp140*.dll`、`vcruntime140*.dll`、`concrt140.dll`）。开始菜单出现 `小丑鱼.lnk`。
+2. 安装版冒烟：`tools\smoke\tauri-win.ps1 -Exe %LOCALAPPDATA%\Nemo\nemo.exe -Pip -WaitSec 28` → **PASS**，退出码 0（含画中画进出断言：`[pip] 已进入 … retarget=true`、`[mpv] 首帧已上屏 … host=0xd60e20 target=0x1620d52 … rect=(3093,18,720,405)`、`[pip] 已退出…（retarget=true）`）。
    - `[mpv] 已加载 C:/Users/seanw/AppData/Local/Nemo/mpv-2.dll（client api 2.7）`；站点根 `\\?\C:/Users/seanw/AppData/Local/Nemo/web`；静态服务退到 `127.0.0.2:39107`。
    - 托盘 `[tray] 托盘图标已创建`、媒体键 `[media] 媒体键已挂钩（播放/暂停、上一台、下一台）`、窗口几何恢复 `rect=(114,114,2160,1350)`。
    - lavfi 起播到首帧 354 ms，换台到首帧 104 ms，`[mpv] 首帧已上屏 … visible=true shown=true rect=(689,212,1578,1161) scale=1.50`。
@@ -325,3 +346,29 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
    - 录制 mp4 转封装：`[rec] … 转封装完成（passthrough）… 2,107,038 字节`。
    - 应用内更新检查：`[upd] … v2.1.2 还没有发布 Windows 安装包（nemo-full-x64.zip），请到 Releases 页面查看`。
    - 媒体键/托盘暂停：`[mpv] pause=true（媒体键原生直切，网页按钮随事件同步）`（暂停态截屏 mean=97.45 std=111.12）。
+
+### 9.4 画中画 / 单实例真机验证（2026-12-17）
+
+1. 冒烟 `-Pip`（三处构建全部 **PASS**）：
+   - debug（`src-tauri\target\debug\nemo.exe`，源码恢复为原版 wry / webview2-com 之后重编）：`play-1.png` mean=111.21 std=106.65；
+     `play-2.png` mean=139.14 std=102.37；截图 2160×1350。
+   - release（`src-tauri\target\release\nemo.exe`）：`play-1.png` mean=111.21 std=106.65；`play-2.png` mean=139.13 std=102.37。
+   - 安装版（`%LOCALAPPDATA%\Nemo\nemo.exe`）：`play-1.png` mean=111.21 std=106.65；`play-2.png` mean=139.16 std=102.35。
+   - 日志同一条链路：`[pip] 画中画窗口已预建（隐藏待用）` → `[mpv] 首帧已上屏 … rect=(689,212,1578,1161)` →
+     `[pip] 已进入，播放宿主窗口搬到画中画（初始位置 右上角 (3082,16)（屏 3840×2160 @(0,0)，窗 742×418） retarget=true）` →
+     `[mpv] 首帧已上屏 · 视图 win host=0xd60e20 target=0x1620d52 visible=true shown=true rect=(3093,18,720,405)` →
+     `[pip] 已退出，播放宿主窗口挂回主窗口（retarget=true）`。
+2. 连续两次进出（`NEMO_SMOKE_PIP=2`，逐步等日志再抓窗 + 抓屏）：
+   - ON #1：`画中画` 窗口 (3082,16)-(3824,434) 742×418；`NemoMpvHost` (3093,18)-(3813,423) 720×405；主窗口 (114,114) 2182×1363；
+     该区域截图 mean=235.44 std=35.08（画面内容）。
+   - OFF #1：`画中画` 不在可见窗口里；`NemoMpvHost` 回到 (689,212)-(2267,1373) 1578×1161；同位截图 mean=250.72 std=8.13（桌面底色）。
+   - ON #2：`画中画` 复现同一矩形，宿主 720×405；OFF #2 再次隐藏。日志 4 条 `[pip]` 进出全为 `retarget=true`。
+3. 关窗守护：对 `画中画` 窗口 `PostMessage(WM_CLOSE)` → `[pip] 画中画窗口被要求关闭，改为退出画中画（retarget=true）`，
+   画中画隐藏、宿主回到主窗口 (689,212)、进程仍存活（下次还能再进）。
+4. 网页按钮路径：向主窗口页面注入一次性探针，DOM 点 `#pipBtn` → `[probe] clicked enter`（1797529470872）→
+   `[pip] 已进入，播放宿主窗口搬到画中画（… (3082,16) … 窗 742×418） retarget=true`（1797529470881），窗口枚举可见 `画中画`
+   （DPI 未感知调用取到的是虚拟化矩形 (2055,11) 495×279 = 物理 (3082,16) 742×418）。探针脚本只落在 `target/` 产物里，未入库，验后已用 `web/` 覆盖还原。
+   注：本机该窗口不在前台时 WebView2 会把页面定时器压后到 1~3 分钟一批，故探针里「再点一次退出」没落在等待窗口内；
+   退出分支由上面 1/3 两条（同一条 `pip_set` 原生路径）验证。
+5. 单实例：运行中再 `explorer.exe <nemo.exe>` 一次，第二个进程约 1 s 内自行退出，第一个继续在跑（之后 `tasklist` 只剩一个 `nemo.exe`）；
+   「置前聚焦」这一动作本身没有可断言的观测点，只能确认第一个实例仍在。
