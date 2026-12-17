@@ -498,6 +498,9 @@ impl Player {
             set("input-vo-keyboard", "no");
             // WASAPI 是 Windows 的默认音频输出；写死可避免 mpv 在某些精简包上退到 sdI。
             set("ao", "wasapi");
+            // 播放/录制期间不锁屏不进睡眠：mpv 在 Windows 上用 SetThreadExecutionState 实现
+            // （默认就是 yes，这里写明以防上游改默认值）。退出播放后 mpv 自己恢复。
+            set("stop-screensaver", "yes");
         }
         // idle=yes 让 END_FILE 之后句柄还活着，可以继续 loadfile 下一个台，不用重建内核。
         set("idle", "yes");
