@@ -238,10 +238,13 @@ function renderEpgGrid() {
       const w = right - left;
       if (w < 3) continue;
       const cls = p.stop <= now ? 'past' : (p.start <= now ? 'now' : 'next');
-      const live = cls === 'now' && w > 110 ? '<span class="eg-live">直播</span>' : '';
-      // 快捷图标常显：预约 / 录制（块 >72px 即放，图标区 46px 常态预留，点击直接执行）
+      // 宽块（>120px）才放直播标 / 快捷图标并预留占位：这些占位是常驻 padding（ops 36 + live 46），
+      // 窄块挂上会把节目标题挤成 0 宽（实测第一排 now 块 108px → 标题完全不可见），宁可不要标也要露出名字
+      const wide = w > 120;
+      const live = cls === 'now' && wide ? '<span class="eg-live">直播</span>' : '';
+      // 快捷图标常显：预约 / 录制（块 >120px 即放，图标区 36px 常态预留，点击直接执行）
       const booked = egIsBooked(pick.ch.name, p.start);
-      const ops = cls !== 'past' && w > 72 ? '<span class="eg-ops">' +
+      const ops = cls !== 'past' && wide ? '<span class="eg-ops">' +
         '<button class="eg-ic' + (booked ? ' on' : '') + '" data-act="book" title="' + (booked ? '已预约' : '预约：到点自动切台播放') + '">' + IC_CAL + '</button>' +
         (recSupport() ? '<button class="eg-ic" data-act="rec" title="录制这一档节目">' + IC_REC + '</button>' : '') +
         '</span>' : '';
@@ -253,10 +256,20 @@ function renderEpgGrid() {
         gExtra += '" data-cat="' + escapeHtml(a.cat || '其他');
       }
       const bk = EG.guideMode && bookedSet.has(egBookKey(a.name, p.start)) ? '<span class="eg-bk">约</span>' : '';
-      blocks += '<div class="eg-block ' + cls + (ops ? ' has-ops' : '') + gExtra + '" style="left:' + left.toFixed(1) + 'px;width:' + Math.max(3, w - 3).toFixed(1) + 'px"' +
+      // 12 号方案「时间前置」（2026-12-17 选型）：块内最左起播时间 + 标题。
+      // 时间前缀要占位（11px 等宽数字 ≈ 27px + gap 4），只在内容区还剩 ≥86px（放下时间后标题还有 ~55px）时才放；
+      // 否则窄块（如第一排正在播 102px）只留标题，不让刚修好的「看不到节目名」回流。
+      const bw = Math.max(3, w - 3);
+      const tmRoom = bw - 2 - (ops ? 36 : 8) - (live ? 46 : 8);
+      const tm = tmRoom >= 86 ? '<span class="eg-tm">' + hm(p.start) + '</span>' : '';
+      // 04 进度底线（2026-12-17 合入）：正在播块底 2px 进度条按已播比例实心（--eg-prog；30s 定时器推进）
+      const prog = cls === 'now'
+        ? Math.max(0, Math.min(100, (now - p.start) / Math.max(1, p.stop - p.start) * 100)).toFixed(1) + '%'
+        : '';
+      blocks += '<div class="eg-block ' + cls + (ops ? ' has-ops' : '') + (live ? ' has-live' : '') + gExtra + '" style="left:' + left.toFixed(1) + 'px;width:' + bw.toFixed(1) + 'px' + (prog ? ';--eg-prog:' + prog : '') + '"' +
         ' data-s="' + p.start + '" data-e="' + p.stop + '" data-t="' + escapeHtml(p.title || '') + '"' +
         ' data-row="' + idx + '" title="' + escapeHtml(a.name + ' ' + hm(p.start) + '–' + hm(p.stop) + ' ' + (p.title || '')) + '">' +
-        live + ops + bk + '<span class="eg-bt">' + (p.title || '') + '</span></div>';
+        live + ops + bk + tm + '<span class="eg-bt">' + (p.title || '') + '</span></div>';
     }
     rowsHtml += '<div class="eg-row" data-idx="' + idx + '">' +
       '<div class="eg-chan"><span class="eg-no">' + (idx + 1) + '</span>' +
@@ -286,6 +299,10 @@ function renderEpgGrid() {
       const n = Date.now();
       if (n < EG.winStart || n >= EG.winEnd) { clearInterval(window.__egTimer); return; }
       line.style.left = (216 + 10 + (n - EG.winStart) / 60000 * egPxPerMin()).toFixed(1) + 'px';
+      document.querySelectorAll('#egGrid .eg-block.now').forEach((b) => {
+        const s = +b.dataset.s, e = +b.dataset.e;
+        if (e > s) b.style.setProperty('--eg-prog', Math.max(0, Math.min(100, (n - s) / (e - s) * 100)).toFixed(1) + '%');
+      });
     }, 30000);
   }
 
@@ -333,25 +350,31 @@ function egIsBooked(chName, start) {
   } catch (e) { return false; }
 }
 
-/* 点节目块 → 底部详情条（频道/时段/简介 + 预约/录制） */
+/* 点节目块 → 底部/左下详情条（频道 · 时段 · 状态 + 预约/切台/录制/回看）。
+   2026-12-17：恢复工作区里的详情条；正在播的节目把「预约」换成「切台」（原来两处都是「预约」，
+   对已经在播的节目没意义）。预约只给未开播的档，已播完只留回看。 */
 function egShowDetail(start, stop, title, rowIdx) {
   const row = EG.rows[rowIdx];
   const det = $('egDetail');
   if (!row) { det.hidden = true; return; }
   const ch = row.pick.ch;
-  const past = stop <= Date.now();
-  const booked = !past && egIsBooked(ch.name, start);
+  const now = Date.now();
+  const past = stop <= now;
+  const live = !past && start <= now;
+  const booked = !live && !past && egIsBooked(ch.name, start);
   det.innerHTML =
     '<div class="egd-main"><div class="egd-title">' + escapeHtml(title) +
     '<span class="egd-sub">' + escapeHtml(row.a.name) + ' · ' + hm(start) + '–' + hm(stop) +
-    (past ? ' · 已播完' : '') + '</span></div>' +
+    (past ? ' · 已播完' : (live ? ' · 正在播' : '')) + '</span></div>' +
     '<div class="egd-ops">' +
     (past ? '<button class="ec-btn" id="egReplay">回看</button>' : '') +
-    (!past ? '<button class="ec-btn book' + (booked ? ' on' : '') + '" id="egBook">' + (booked ? '已预约' : '预约') + '</button>' : '') +
+    /* 2026-12-17：预约/切台不再用品牌实心（和录制同一档中性按钮） */
+    (live ? '<button class="ec-btn" id="egWatch">切台</button>' : '') +
+    (!past && !live ? '<button class="ec-btn" id="egBook">' + (booked ? '已预约' : '预约') + '</button>' : '') +
     (recSupport() && !past ? '<button class="ec-btn" id="egRec">录制</button>' : '') +
-    '<button class="ec-btn" id="egWatch">看这个台</button>' +
     '</div></div>';
   det.hidden = false;
+  det.dataset.s = start; det.dataset.stop = stop;
   const q = (id) => det.querySelector('#' + id);
   if (q('egReplay')) q('egReplay').addEventListener('click', () => {
     closeEpgGrid();
@@ -362,7 +385,6 @@ function egShowDetail(start, stop, title, rowIdx) {
     if (egIsBooked(ch.name, start)) return;   // 已预约：不重复弹「已有预约」
     if (bookQuick(ch, { start, stop, title })) {
       e.currentTarget.textContent = '已预约';
-      e.currentTarget.classList.add('on');
     }
   });
   if (q('egRec')) q('egRec').addEventListener('click', async () => {
@@ -374,6 +396,21 @@ function egShowDetail(start, stop, title, rowIdx) {
     closeEpgGrid();
     playChannel(ch, row.pick.src);
   });
+}
+
+/* 工作区选中（88 调）：按频道名 + 开播时刻在 EG.rows 里找到那一档再刷详情条；
+   传空 / 当前分类里找不到（行被过滤掉了）→ 收起详情条。 */
+function egShowDetailBySel(channel, start) {
+  const det = $('egDetail');
+  if (!channel || !start) { if (det) det.hidden = true; return; }
+  const key = normName(channel);
+  for (let i = 0; i < EG.rows.length; i++) {
+    const r = EG.rows[i];
+    if (normName(r.a.name) !== key) continue;
+    const p = r.list.find((x) => Math.abs(x.start - start) < 60000);
+    if (p) { egShowDetail(p.start, p.stop, p.title || '', i); return; }
+  }
+  if (det) det.hidden = true;
 }
 
 /* 日期/缩放/回到现在的公共动作：旧版工具条与工作区工具条共用（88 直接调这些函数） */
@@ -438,6 +475,12 @@ function setupEpgGrid() {
       if (!block) return;
       const info = { rowIdx: +block.dataset.row, start: +block.dataset.s, stop: +block.dataset.e, title: block.dataset.t || '' };
       if (EG.guideMode && egHooks.onSelect) { try { egHooks.onSelect(info); } catch (err) {} return; }
+      // 旧面板路径同样支持「再次点击同一节目 → 收起详情条」
+      const detEl = $('egDetail');
+      if (detEl && !detEl.hidden && detEl.dataset.s === String(info.start) && detEl.dataset.stop === String(info.stop)) {
+        detEl.hidden = true;
+        return;
+      }
       egShowDetail(info.start, info.stop, info.title, info.rowIdx);
     });
   } catch (e) {

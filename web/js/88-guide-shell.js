@@ -24,6 +24,7 @@
 let guideBuilt = false;
 let guideRootEl = null;
 let guideSel = null;   // 当前选中节目 {channel,start,stop,title,cat}（shell 唯一真源）
+let guideNoAuto = false; // 用户手动点掉详情条后，重绘不再自动选首播（打开/重新选中时复位）
 
 function guidePid(channel, start) { return normName(channel) + '-' + start; }
 
@@ -280,6 +281,7 @@ function openGuide(opts) {
     return;
   }
   guideRelocate(true);
+  guideNoAuto = false;
   EG.guideMode = true;
   if (!EG.guideCat) EG.guideCat = 'all';
   EG.open = true;
@@ -322,8 +324,10 @@ function guideSetSel(p) {
     egSetSelected(null);
     gapSetSelected(null);
     gbtSetSel(null, 0);
+    if (typeof egShowDetailBySel === 'function') egShowDetailBySel(null);
     return;
   }
+  guideNoAuto = false;
   guideSel = {
     channel: p.channel || '', start: p.start || 0, stop: p.stop || 0,
     title: p.title || '', cat: p.cat || '',
@@ -333,12 +337,22 @@ function guideSetSel(p) {
   egSetSelected(inCat ? guidePid(guideSel.channel, guideSel.start) : null);
   gapSetSelected(inCat ? guideSel : Object.assign({}, guideSel, { inCat: false }));
   gbtSetSel(guideSel.channel, guideSel.start);
+  // 详情条（泳道图左下角，2026-12-17 恢复）：选中即刷新；分类过滤后不在表里 → 收起
+  if (typeof egShowDetailBySel === 'function') {
+    egShowDetailBySel(inCat ? guideSel.channel : null, inCat ? guideSel.start : 0);
+  }
 }
 
 /* 网格块被点击（85 通过 egHooks.onSelect 通知） */
 function guideOnGridSelect(info) {
   const row = info && EG.rows[info.rowIdx];
   if (!row) return;
+  // 再次点击同一档节目（2026-12-17）：收起左下详情条与选中态（等价取消选中）
+  if (guideSel && guidePid(guideSel.channel, guideSel.start) === guidePid(row.a.name, info.start)) {
+    guideSetSel(null);
+    guideNoAuto = true;
+    return;
+  }
   guideSetSel({
     channel: row.a.name, start: info.start, stop: info.stop,
     title: info.title, cat: row.a.cat,
@@ -363,11 +377,15 @@ function guideAfterRows() {
     const inCat = cat === 'all' || guideSel.cat === cat;
     egSetSelected(inCat ? guidePid(guideSel.channel, guideSel.start) : null);
     gapSetSelected(inCat ? guideSel : Object.assign({}, guideSel, { inCat: false }));
+    if (typeof egShowDetailBySel === 'function') {
+      egShowDetailBySel(inCat ? guideSel.channel : null, inCat ? guideSel.start : 0);
+    }
     return;
   }
-  // 首次/无选中：自动选第一个「正在播」的节目（与旧版打开即选首播一致）
+  // 首次/无选中：自动选第一个「正在播」的节目（与旧版打开即选首播一致）；
+  // 用户手动关掉详情条后（guideNoAuto）不再自动弹回
   const grid = $('egGrid');
-  const firstNow = grid && grid.querySelector ? grid.querySelector('.eg-block.now') : null;
+  const firstNow = !guideNoAuto && grid && grid.querySelector ? grid.querySelector('.eg-block.now') : null;
   if (firstNow) {
     const row = EG.rows[+firstNow.dataset.row];
     if (row) {
