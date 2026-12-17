@@ -147,7 +147,7 @@ ECS 路径需外网可达；Worker 路径只需 Worker 本身可达。
 bash tools/smoke/tauri-shell.sh --hotkey-test     # debug 包 + 上屏 + ⌘ 全表 + Esc 三态
 ```
 
-菜单结构由 `tauri-shell.sh` 核对自述行（顶层 6 组：小丑鱼 / 播放 / 频道 / 显示 / 高级 / 关于）；
+菜单结构由 `tauri-shell.sh` 核对自述行（菜单 V2：顶层 6 组 小丑鱼 / 外观 / 播放 / 任务 / 高级 / 关于）；
 菜单项与 `cmds.on` 的对应由 `node tools/test/menu-wiring.js` 静态校验。
 判定标准：网页状态真的变了（不是菜单能点）。
 
@@ -998,7 +998,7 @@ node tools/smoke/app-update.js        # 16 条（挂在 run-all，紧跟 health�
 ```bash
 PORT=39197 bash tools/smoke/run-web.sh   # 全清单；只跑这两个也能用下面的直连法
 node tools/smoke/layout-themes.js http://127.0.0.1:39197  # 三个老主题（classic/focus/cinema）+ 主题行四档按钮
-node tools/smoke/tv-mode.js       http://127.0.0.1:39197  # 主题 TV（四档里的第 4 档）：40 条断言
+node tools/smoke/tv-mode.js       http://127.0.0.1:39197  # 主题 TV（四档里的第 4 档）：65 条断言
 ```
 
 起静态服务：`python3 -m http.server 39197 --bind 127.0.0.1 --directory "$PWD/web"`（或直接跑 `run-web.sh`）。
@@ -1010,7 +1010,7 @@ node tools/smoke/tv-mode.js       http://127.0.0.1:39197  # 主题 TV（四档�
 `layout-themes.js` 的「05 卡片」段整段删除，主题行断言改回
 `classic:原生,focus:深色,cinema:影院,tv:TV`（`ok(segBtns.join(',') === '…')`）；切回 `.cat-sel` 为 `''`（全部频道）后进影院段。
 
-**`tv-mode.js` 守的 10 组**（`data-layout=tv`，原型 `card-tv-flow` 用户选型 V2 同列版）：
+**`tv-mode.js` 守的 12 组**（`data-layout=tv`，原型 `card-tv-flow` 用户选型 V2 同列版）：
 
 | 断言组 | 守的是什么 |
 |---|---|
@@ -1020,29 +1020,35 @@ node tools/smoke/tv-mode.js       http://127.0.0.1:39197  # 主题 TV（四档�
 | ↓ 选台 → 防抖后 `state.current` 同步；↑ 回退；→ 焦点上预览窗（`tv-pvfoc`）；← 回左列 | 首页遥控闭环 + 真换台（不是只挪高亮） |
 | 回车 → 播放态 `#screen` `[0,0,1280,800]`；3.2s 后 HUD 淡出；鼠标移动 HUD 回来 | 铺满整窗；HUD 唤醒监听挂 `window`（挂 `#tvRoot` 不触发，它是 `pointer-events:none`） |
 | 播放态 ↓ → 换台抽屉 `[0,0,430,800]`、右上浮卡在右半、右下胶囊有内容；↓ 浮卡变「即将切换」；回车切台 + OSD「已切到 X」 | V2 同列版三件套（抽屉 / 浮卡 / 当前台胶囊）与切台确认 |
-| 播放态 Esc → 首页且当前台高亮跟新台；首页 Esc → 回 classic 且存储写回 | Esc 三层 + 退出回 `TV.prev`（冷启动无 oldValue 兜底 `'classic'`） |
+| 播放态 Esc → 首页且当前台高亮跟新台；首页 Esc → 弹「退出 TV 模式？」确认框（否/是，默认焦点「否」，Esc 留下；选「否」留 TV、选「是」退出回 classic 且存储写回） | Esc 分层 + `TV.ovl='exit'` 确认框（`#tvOvl` 在舞台外）；退出回 `TV.prev`（冷启动无 oldValue 兜底 `'classic'`） |
 | 刷新（重启）从 localStorage 直接恢复 TV 首页 | 冷启动冷恢复（`initTvMode` 读到 `data-layout=tv` 要自动激活） |
 | ≤960 窗口：TV 层 `hidden` + 非 active；拉回 >960 恢复且预览窗仍同框 | 窄窗降级不盖原生界面 |
 | **8. 分组浮层**（换台抽屉里按 ←）：`#tvGrp` 打开且行数 ≥4；当前分组（央视频）带「当前」且焦点落在它；`grpRect.x+grpRect.w <= peek.x` 不压浮卡；↓ 选到末项「全部频道」回车 → `state.activeCat===''`、`visibleRows>30`、卡片数＝`visibleRows`、抽屉标题 `换台 \| 全部频道 · N 个台`、OSD「分组：全部频道」；再按 ← 浮层打开且 `on==='全部频道'`；↑ 后 ← / Esc 只关浮层不关抽屉；再 Esc 回播放态 | 分组与侧栏同源（`railParts()`）；切换走 `stateW.activeCat + renderList()` 同一条路；切完重算 `TV.rowSig` 让 1s tick 不把列表当外部变脸重建；键位层级 play→switch→groups；浮层不压右上浮卡 |
+| **9. 主题面板**（按 M）：播放态 `M` → `#tvOvl` 可见、4 行（原生 / 深色 / 影院 / TV）、当前档 `TV` 标「当前」且焦点在它、面板头「当前：TV」；↑ 选到「影院」；Esc 只关面板（仍 `tv-play`）；再按 `M` 焦点回当前档；回车选「影院」→ `data-layout=cinema`、`theme=dark`、TV 层卸下、存储 `layout=cinema`；重新进 TV 选当前「TV」自己 → 只关面板 + OSD「已经是「TV」主题」；鼠标点「深色」行 → `data-layout=focus`、存储 `layout=focus` | 主题面板同样在 `#tvOvl`；`tvApplyTheme` 走 `saveSettings({layout})` 同一条路（不直接改 dataset）；`tvMapKey` 把 `m`/`M` 映射成 `theme`，原生裸键表已含 `m`；选当前档不重复保存 |
+| **10. 原生裸键路径**（`window.__nemoKey`）：`ArrowDown` 挪焦点；首页 `Escape` 弹退出确认框；确认框 `Escape` 留下；回车进播放（Enter 不在裸键表里，走 keydown）；播放 `Escape` 回首页；`ArrowDown` 呼出换台抽屉；`Escape` 回播放；`m` 弹主题面板；`Escape` 只关面板 | 原生壳 `hotkeys.rs` 裸键表吞掉 Esc/方向键/m 后只调 `__nemoKey`，网页 keydown 到不了；`__nemoKey` 的 Escape 分支必须转给 `tvKey`（2026-12-17 真机踩坑：没有这行 TV 里 Esc 全失效） |
 
 **`drawers.json` 重采过两次**（每次 diff 都逐项核过）：
 1. 加 TV：只有新增 `<button data-v="tv">TV</button>` 与主题行说明文案；
-2. 删卡片（2026-12-17 本轮）：只三处 —— 说明文案少「卡片＝频道墙；」、删掉 `{"tag":"button","text":"卡片"}`、
-   并行会话改的「功能一览」文案（`四档主题 × 五套配色` → `五档主题 × 五套配色`，来自 `SettingsDrawer.vue`，经
-   `build:all` 进 `b-drawers.js`）。重采后总计 777 节点（`settingsScrim:595 notifyScrim:80 aiScrim:27 epgGridScrim:17 watchScrim:58`）。
+2. 删卡片（2026-12-17）：只三处 —— 说明文案少「卡片＝频道墙；」、删掉 `{"tag":"button","text":"卡片"}`、
+   并行会话改的「功能一览」文案（`四档主题 × 五套配色` → `五档主题 × 五套配色`，来自 `SettingsDrawer.vue`）；
+   随后 `865e5d2` 已把「功能一览」改回「四档主题」并同步 `drawers.json`（1 行）。总计 777 节点
+   （`settingsScrim:595 notifyScrim:80 aiScrim:27 epgGridScrim:17 watchScrim:58`）。
 
-**`face-style-drawers.json` / `face-style-rail.json` 的 1 行变更**（工作树里已有）：来自并行会话对
-`SettingsDrawer.vue` 的「功能一览」文案（theme 行标签变宽 420→512、按钮整体右移 9px、TV 按钮宽 48→39）与
-`about-mark` 字符（摸→鱼）——与本轮删卡片无关，主题行仍是 4 颗按钮（HEAD 基线本来就只有 4 颗）。
+**`face-style-drawers.json` / `face-style-rail.json` 的 1 行变更**（已被 v2.1.0 收进提交，工作树现已干净）：
+来自并行会话对 `SettingsDrawer.vue` 的文案（theme 行标签变宽 420→512、按钮整体右移 9px）与 `about-mark` 字符（摸→鱼），
+与本轮无关，主题行仍是 4 颗按钮。
 
 **改了 TV 必须连带跑的**：`bash tools/test/run.sh`（169 项 + coupling + 四道词汇表 lint）、
 `node tools/smoke/layer-probe.js`（`EV.sourcesReloaded` 恰 1 个订阅者 —— TV 改用 1s tick 对签名，不订阅它）、
 `node tools/smoke/drawers-shape.js`、`node tools/smoke/responsive.js`、`node tools/smoke/contrast.js --deep`、
 `node tools/smoke/focus-ring.js --deep`、`node tools/smoke/rail-manage.js`。
 
-**没验的**：真机 Tauri 壳里 `#screen` 背后有 mpv —— 预览窗 mpv 跟随（`VideoGeometry` 的 ResizeObserver
-上报）只能在真包上看；静态服务里只验到了网页盒几何。发版前真机切一次 TV 看预览窗是否真出画面。
-
+**真机（Tauri 壳 / `/tmp/NemoDev.app`）已验（2026-12-17）**：
+- 画面：`html[data-layout=tv] body` 曾把 body 刷成不透明底色 —— 原生壳 mpv 在网页**下面**，TV 下画面被整块盖死
+  （用户：「tv 模式下，看不到画面」）。改成 `html[data-layout=tv]:not(.native) body` 后，日志
+  `[geom] 内缩 l568 t86 r58 b72` + `首帧已上屏 frame=(568,72 814x742)` 证明首页预览窗出画面，播放态 `frame=(0,0 1440x900)`。
+- 按键：`__nemoKey('Escape')` 原先没接 `tvKey` → 真机 Esc 全失效；已补（见上面第 10 组）并在真机上确认播放态按 Esc 能回首页。
+- 真机只验了单屏 1440×900；窗口缩放随动、4K 屏与 960 边界仍是静态服务验的。
 
 ### 2.7 一起看音视频链路
 

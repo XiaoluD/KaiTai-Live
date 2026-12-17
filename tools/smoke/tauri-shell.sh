@@ -209,10 +209,10 @@ if [ -n "$MENU" ]; then
   # 两次都是同一个病因：拿"一般 macOS 应用该有什么"代替读源码。
   # 所以这里不做"个数"断言，只钉**完整序列**：6 个名字按顺序都在，才通过。
   case "$MENU" in
-    *小丑鱼/播放/频道/显示/高级/关于*)
-      ok "菜单顶层与原版一致：${MENU#\[menu\] 顶层=}" ;;
+    *小丑鱼/外观/播放/任务/高级/关于*)
+      ok "菜单顶层与菜单 V2 一致：${MENU#\[menu\] 顶层=}" ;;
     *)
-      bad "菜单顶层与原版不一致（应为 小丑鱼/播放/频道/显示/高级/关于，6 组）：$MENU" ;;
+      bad "菜单顶层与菜单 V2 不一致（应为 小丑鱼/外观/播放/任务/高级/关于，6 组）：$MENU" ;;
   esac
 else
   bad "没有菜单自述行（menu::install 可能没跑）"
@@ -230,11 +230,19 @@ if [ -n "$STRUCT" ]; then
   case "$STRUCT" in *"在浏览器打开当前直链"*) ;; *) MISS="$MISS 浏览器打开直链";; esac
   case "$STRUCT" in *"全屏"*) ;; *) MISS="$MISS 全屏";; esac
   case "$STRUCT" in *"打开录制文件夹"*) ;; *) MISS="$MISS 打开录制文件夹";; esac
+  # 菜单 V2（2026-12-17）：外观三子菜单 + 任务两个子菜单 + 按名称排序
+  case "$STRUCT" in *"配色{"*) ;; *) MISS="$MISS 配色子菜单";; esac
+  case "$STRUCT" in *"明暗{"*) ;; *) MISS="$MISS 明暗子菜单";; esac
+  case "$STRUCT" in *"录制默认时长{"*) ;; *) MISS="$MISS 录制默认时长子菜单";; esac
+  case "$STRUCT" in *"开播前提醒{"*) ;; *) MISS="$MISS 开播前提醒子菜单";; esac
+  case "$STRUCT" in *"按名称排序"*) ;; *) MISS="$MISS 按名称排序";; esac
+  case "$STRUCT" in *"检查更新…"*) ;; *) MISS="$MISS 检查更新";; esac
+  case "$STRUCT" in *"键盘快捷键…"*) ;; *) MISS="$MISS 键盘快捷键";; esac
   # 反向断言：**不该有**「窗口」组（原版没有，2026-12-13 已删）。
   # 上一条只钉"该有的都在"，钉不住"多出来的"—— 我这一天正好栽在"多"上。
   case "$STRUCT" in *"窗口{"*) MISS="$MISS 多出来的窗口组（原版没有）";; esac
   if [ -z "$MISS" ]; then
-    ok "菜单结构关键项齐全（4 个子菜单 + 直链/浏览器 + 全屏 + 录制文件夹，且无多余组）"
+    ok "菜单结构关键项齐全（主题/配色/明暗/密度/画质/睡眠/录制时长/提醒 + 直链/浏览器 + 全屏 + 录制文件夹，且无多余组）"
   else
     bad "菜单结构缺：$MISS"
     echo "     结构自述：$STRUCT"
