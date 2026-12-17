@@ -114,7 +114,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     };
   });
   ok(head.scrimOpen === true && head.legacyOff === true && head.legacyDisplay === 'none', '工作区复用 #epgGridScrim，旧面板 .guide-legacy-off 隐藏');
-  ok(head.scrollInGuide === true && head.detailDisplay === 'none', '#egScroll 搬到工作区；旧详情条不占位');
+  ok(head.scrollInGuide === true && head.detailDisplay !== 'none', '#egScroll 搬到工作区；详情条恢复为左下悬浮卡（不占网格布局位）');
   ok(head.optCount === 12 && head.opt0.v === 'all' && head.opt0.t === '全部频道' && head.optLast.t === '其他',
     '分类下拉 = 全部频道 + 现有 CATS 11 项（不创新分类）', head.optCount + ' 项：' + head.opt0.t + ' … ' + head.optLast.t);
   ok(head.cat === 'all' && /^共 \d+ 个频道$/.test(head.count), '默认「全部频道」并显示计数', head.count);

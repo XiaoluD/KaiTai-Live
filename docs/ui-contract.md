@@ -245,6 +245,11 @@ data-skin  = default | graphite | paper  ← 配色（中性灰 / 冷灰 / 米�
   **坑**：`html[data-theme='dark'] .eg-block { background: surface-2 }` 这类 0,2,1
   的深色覆盖会压过 `.eg-block.now/.next`（0,2,0）—— 已删；以后再给 `.eg-*` 加深色
   规则先看特异性，否则深色「正在播」渐变会整条变纯色。
+- **节目单泳道 12 号方案「时间前置」（2026-12-17 用户选型）+ 详情条恢复**：
+  - `#egGrid .eg-block` 改 flex 横排：`<span class="eg-tm">起播时间</span>` 在标题前（11px 等宽数字、品牌 72%+墨 3，正在播用品牌实色）。**时间前缀只在放得下时才输出**（`85-epggrid.js` 算 `tmRoom = bw-2-(ops?36:8)-(live?46:8) >= 86`），否则窄块（第一排 now ≈100px）会重演「标题宽 0」的坑。`.eg-tm` 样式不作用于时间线视图（只 `#egGrid` 内）。
+  - `#egGrid .eg-block.next`：透明边 + `border-left: 2px brand 26%` + 底 `surface-2`。
+  - 直播标 / 快捷图标仍只在 `w > 120` 的宽块出现（窄块不预留占位）。
+  - 工作区详情条 `#egDetail` **恢复**（GUIDE-AI 改写时曾 `#guideRoot .eg-detail{display:none}`，选中信息只在 AI 栏选中条）：现为 `.guide-gridwrap` 内 `position:absolute; left:12px; bottom:12px` 的悬浮卡（surface 94% + blur、左 3px 品牌竖条、圆角 `--radius-card`），不占网格布局位。选中即刷新（`88 guideSetSel → egShowDetailBySel`）；内容 = 标题 + `频道 · 起止 · 状态（正在播/已播完）`；按钮：**正在播 → 切台（`#egWatch`）+ 录制；未开播 → 预约（已预约则置灰态）+ 录制；已播完 → 回看**。「看这个台」已并入「切台」。
 
 #### 已知未清理项（2026-12-08 盘点：15 处硬编码 `color:#…`，其中 9 处 `#fff`）
 

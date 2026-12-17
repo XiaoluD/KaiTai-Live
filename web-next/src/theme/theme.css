@@ -1873,11 +1873,16 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   --epg-live-fg: color-mix(in srgb, var(--color-brand) 78%, var(--color-ink));
   --epg-live-bg: var(--color-surface);
   --epg-live-ring: color-mix(in srgb, var(--color-brand) 28%, transparent);
+  --eg-prog: 0%;                               /* 正在播块底进度条宽度：每块内联覆盖（JS 按已播比例写） */
 
   /* ---- 频道列表 ---- */
-  --chan-bg: linear-gradient(135deg, color-mix(in srgb, var(--color-brand) 6%, var(--color-surface)), var(--color-surface) 72%);
-  --chan-edge: color-mix(in srgb, var(--color-brand) 18%, var(--color-line));
-  --chan-on-bg: linear-gradient(135deg, color-mix(in srgb, var(--color-brand) 12%, var(--color-surface)), color-mix(in srgb, var(--color-brand) 7%, var(--color-surface)) 72%);
+  /* 频道行 04「淡描边轻卡」（2026-12-17 用户选型，原型 guide-ai-preview/chan-list-20.html #04）：
+     底 = surface（不渐变）、边 = line 55%、选中 = 品牌 55% 边 + 品牌 5% surface 实底。
+     选中底必须是实色不是渐变：gradient 只写 background-image，backgroundColor 仍透明，
+     layout-themes 的「选中态品牌淡底」断言会挂（2026-12-17 归位）。 */
+  --chan-bg: var(--color-surface);
+  --chan-edge: color-mix(in srgb, var(--color-line) 55%, transparent);
+  --chan-on-bg: color-mix(in srgb, var(--color-brand) 5%, var(--color-surface));
   --chan-on-edge: color-mix(in srgb, var(--color-brand) 55%, transparent);
   --chan-on-ink: color-mix(in srgb, var(--color-brand) 78%, var(--color-ink));
   --chan-prog-bg: color-mix(in srgb, var(--color-brand) 14%, var(--color-line));
@@ -1988,7 +1993,39 @@ html[data-theme='dark'] {
   color: var(--color-ink); font-weight: 600;
   border-color: var(--epg-now-edge);
   box-shadow: inset 3px 0 0 var(--epg-now-line), 0 1px 4px var(--epg-now-shadow);
-  padding-right: 70px;
+  /* 直播标占位只在真有标时给（.has-live）：无条件 70px + ops 36px 会把窄 now 块文字区挤成 0
+     （实测第一排 now 块 108px → 节目标题完全不可见，2026-12-17 修） */
+  padding-right: 8px;
+}
+.eg-block.now.has-live { padding-right: 46px; }
+/* 04 进度底线（2026-12-17 合入 12 号方案）：
+   - 正在播块底 2px 实心进度条，宽度 = --eg-prog（JS 按已播比例写入，30s 定时器推进）
+   - 下一档块底 2px 品牌淡轨（inset 阴影，不占布局）
+   只挂 #egGrid（网格），时间线视图 .epg-tl 不受影响 */
+#egGrid .eg-block.now::after {
+  content: ''; position: absolute; left: 0; bottom: 0; height: 2px;
+  width: var(--eg-prog); background: var(--color-brand);
+  pointer-events: none;
+}
+/* 12 号方案「时间前置」（2026-12-17 用户选型）：块内最左起播时间 + 标题。
+   - 只作用于网格 (#egGrid)：时间线视图的 .epg-tl .eg-block 是纵向两行，不能变 flex 横排
+   - 时间前缀用 --text-micro（11px 档，等宽数字、品牌 72%+墨 3），正在播用品牌实色
+   - next 块：2px 品牌淡竖条 + 底回 surface-2；时间前缀是否出现由 JS 按块宽决定（宽块才放） */
+#egGrid .eg-block { display: flex; align-items: center; gap: 4px; }
+#egGrid .eg-bt { flex: 1 1 auto; min-width: 0; }
+.eg-tm {
+  flex: none;
+  font-size: var(--text-micro); font-weight: 600;
+  font-variant-numeric: tabular-nums; letter-spacing: 0;
+  color: color-mix(in srgb, var(--color-brand) 72%, var(--color-ink-3));
+}
+.eg-block.now .eg-tm { color: var(--epg-now-line); }
+.eg-block.past .eg-tm { color: var(--color-ink-3); }
+#egGrid .eg-block.next {
+  border-color: transparent;
+  border-left: 2px solid color-mix(in srgb, var(--color-brand) 26%, transparent);
+  background: var(--color-surface-2);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--color-brand) 18%, transparent);
 }
 /* 正在播 + 选中：2px 品牌环要替换外阴影，左竖条并进同一串 box-shadow 才不丢 */
 .eg-block.now.selected {
@@ -4991,9 +5028,31 @@ body.guide-resizing { cursor: col-resize; user-select: none; }
 #guideRoot .guide-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 #guideRoot .guide-gridwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
-/* 网格接管工作区弹性高度：滚动仍归 .eg-scroll，详情条在工作区不使用（选中信息在 AI 栏选中条） */
+/* 网格接管工作区弹性高度：滚动仍归 .eg-scroll */
 #guideRoot .eg-scroll { flex: 1; min-height: 0; max-height: none; border-top: none; }
-#guideRoot .eg-detail { display: none; }
+
+/* 详情条恢复（2026-12-17 用户）：选中节目时在泳道图左下角悬浮一张详情卡 ——
+   标题 / 频道 · 起止时间 · 状态（正在播 / 已播完）+ 预约（正在播换「切台」）/ 录制 / 回看。
+   GUIDE-AI 工作区改写时把它藏了（当时选中信息只在 AI 栏选中条），现在放回左下角；
+   绝对定位不占网格布局位，盖在网格左下角上方。 */
+#guideRoot .guide-gridwrap { position: relative; }
+#guideRoot .eg-detail {
+  position: absolute; left: 12px; bottom: 12px; z-index: 5;
+  display: block;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 10px 14px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 24%, var(--color-line));
+  border-left: 3px solid var(--color-brand);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-card-hover);
+}
+#guideRoot .eg-detail[hidden] { display: none; }
+#guideRoot .eg-detail .egd-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+#guideRoot .eg-detail .egd-sub { margin-left: 0; }
+#guideRoot .eg-detail .egd-ops { margin-top: 8px; }
 
 /* 工作区网格块四态：past/live 沿用 .eg-*, selected=选中高亮，booked=已预约角标 */
 #guideRoot .eg-block.selected {

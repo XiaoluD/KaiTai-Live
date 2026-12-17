@@ -188,7 +188,7 @@ function gapSetSelected(p) {
     '<div class="gs-sub">' + escapeHtml(gapSel.channel || '') + ' · ' + hm(start) + '–' + hm(stop) +
       (gapSel.inCat === false ? ' · <span class="gs-warn">当前分类下不显示</span>' : '') + '</div>' +
     '<div class="gs-ops">' +
-      '<button class="ec-btn' + (booked ? '' : ' book') + '" id="gapSelBook" type="button">' + (booked ? '取消预约' : '预约') + '</button>' +
+      '<button class="ec-btn" id="gapSelBook" type="button">' + (booked ? '取消预约' : '预约') + '</button>' +
       '<button class="ec-btn" id="gapSelAsk" type="button">问 AI 这个节目</button>' +
       '<button class="iconbtn gs-x" id="gapSelX" type="button" title="取消选中" aria-label="取消选中">' + icon('close', 12) + '</button>' +
     '</div>';
