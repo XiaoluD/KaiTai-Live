@@ -85,15 +85,18 @@ $cmd7z = Get-Command 7z.exe -ErrorAction SilentlyContinue
 if ($cmd7z) { $sevenZip = $cmd7z.Source }
 elseif (Test-Path 'C:\Program Files\7-Zip\7z.exe') { $sevenZip = 'C:\Program Files\7-Zip\7z.exe' }
 if ($sevenZip) {
-  $listing = & $sevenZip l -slt $installer.FullName 2>$null | Out-String
+  $listing = ((& $sevenZip l -slt $installer.FullName 2>$null | Out-String) -replace "`r", '')
   $need = @('mpv-2.dll', 'LICENSE-GPL-2.0.txt', 'web\index.html')
   $missing = @()
   foreach ($n in $need) {
-    # NSIS 里路径分隔符可能是 \ 或 /，统一看结尾
-    $pat = [regex]::Escape($n) + '$'
-    if ($listing -notmatch "(?mi)(Path|FileName)\s*=\s*.*$pat" -and $listing -notmatch "(?mi)(Path|FileName)\s*=\s*.*" + [regex]::Escape(($n -replace '\\','/')) + '$') {
-      $missing += $n
+    # NSIS 里路径分隔符可能是 \ 或 /，统一看结尾；先去掉 CR 再匹配行尾锚点
+    $lines = $listing -split "`n" | Where-Object { $_ -match '^(Path|FileName)\s*=\s*.*' }
+    $hit = $false
+    foreach ($l in $lines) {
+      $v = ($l -replace '^(Path|FileName)\s*=\s*', '').Trim()
+      if ($v.EndsWith($n) -or $v.EndsWith(($n -replace '\\', '/'))) { $hit = $true; break }
     }
+    if (-not $hit) { $missing += $n }
   }
   if ($missing.Count -gt 0) {
     Write-Error "installer content check failed, missing: $($missing -join ', ')"
