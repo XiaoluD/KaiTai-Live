@@ -203,6 +203,13 @@ unsafe impl Sync for Lib {}
 static LIB: once_cell::sync::OnceCell<Option<Lib>> = once_cell::sync::OnceCell::new();
 
 /// 候选路径。带 `NEMO_MPV` 环境变量时只认它——调试换库时不该被别的路径抢走。
+///
+/// Windows（2026-12-17 移植）：
+///   1. `NEMO_MPV`（同上）
+///   2. `<exe 所在目录>/mpv-2.dll`、`libmpv-2.dll`、`libmpv.dll`（安装包：dll 与 exe 同目录）
+///   3. 开发树：`<exe>/../../../third_party/mpv-win64/` 与 `$CARGO_MANIFEST_DIR/../third_party/mpv-win64/`
+///      （`scripts/setup-mpv-win.ps1` 拉下来的 shinchiro 包，gitignore；三种 dll 名都试）
+/// 不再走 macOS 的 `.app/Contents/Frameworks` 与 Homebrew 路径。
 fn candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Ok(p) = std::env::var("NEMO_MPV") {
@@ -211,26 +218,65 @@ fn candidates() -> Vec<PathBuf> {
             return out;
         }
     }
-    if let Ok(exe) = std::env::current_exe() {
-        // .../Foo.app/Contents/MacOS/foo → .../Foo.app/Contents/Frameworks/libmpv.dylib
-        if let Some(macos) = exe.parent() {
-            if let Some(contents) = macos.parent() {
-                out.push(contents.join("Frameworks/libmpv.dylib"));
-                out.push(contents.join("Frameworks/libmpv.2.dylib"));
+    #[cfg(windows)]
+    {
+        let mut roots: Vec<PathBuf> = Vec::new();
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                roots.push(dir.to_path_buf());
+                // 开发树：Nemo/src-tauri/target/debug/nemo.exe → Nemo/third_party/mpv-win64
+                roots.push(dir.join("../../../third_party/mpv-win64"));
+                roots.push(dir.join("../../../../third_party/mpv-win64"));
             }
         }
-    }
-    if let Some(home) = std::env::var_os("HOME") {
-        let cellar = PathBuf::from(home).join(".nemo/mpv/Cellar/mpv");
-        if let Ok(rd) = std::fs::read_dir(&cellar) {
-            for e in rd.flatten() {
-                out.push(e.path().join("lib/libmpv.dylib"));
+        if let Some(m) = std::env::var_os("CARGO_MANIFEST_DIR") {
+            roots.push(PathBuf::from(&m).join("../third_party/mpv-win64"));
+            roots.push(PathBuf::from(&m).join("third_party/mpv-win64"));
+        }
+        for r in roots {
+            for name in ["mpv-2.dll", "libmpv-2.dll", "libmpv.dll"] {
+                out.push(r.join(name));
             }
         }
+        return out;
     }
-    out.push(PathBuf::from("/opt/homebrew/lib/libmpv.dylib"));
-    out.push(PathBuf::from("/usr/local/lib/libmpv.dylib"));
-    out
+    #[cfg(not(windows))]
+    {
+        if let Ok(exe) = std::env::current_exe() {
+            // .../Foo.app/Contents/MacOS/foo → .../Foo.app/Contents/Frameworks/libmpv.dylib
+            if let Some(macos) = exe.parent() {
+                if let Some(contents) = macos.parent() {
+                    out.push(contents.join("Frameworks/libmpv.dylib"));
+                    out.push(contents.join("Frameworks/libmpv.2.dylib"));
+                }
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            let cellar = PathBuf::from(home).join(".nemo/mpv/Cellar/mpv");
+            if let Ok(rd) = std::fs::read_dir(&cellar) {
+                for e in rd.flatten() {
+                    out.push(e.path().join("lib/libmpv.dylib"));
+                }
+            }
+        }
+        out.push(PathBuf::from("/opt/homebrew/lib/libmpv.dylib"));
+        out.push(PathBuf::from("/usr/local/lib/libmpv.dylib"));
+        out
+    }
+}
+
+/// Windows：把 dll 所在目录加进 DLL 搜索路径。
+/// 为什么需要：LoadLibrary 解析**依赖 dll**（libplacebo / ffmpeg 等，若所取包是拆开的）
+/// 时不会自动搜「被加载 dll 自己的目录」，只搜 exe 目录 / System32 / PATH；
+/// 开发树里 dll 不在 exe 目录，不加这一步会报 ERROR_MOD_NOT_FOUND(126)。
+#[cfg(windows)]
+fn add_dll_dir(dir: &std::path::Path) {
+    use std::os::windows::ffi::OsStrExt;
+    let mut w: Vec<u16> = dir.as_os_str().encode_wide().collect();
+    w.push(0);
+    unsafe {
+        windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW(w.as_ptr());
+    }
 }
 
 /// 加载结果（含失败原因，便于在日志里说清「为什么没有内嵌播放器」）。
@@ -239,6 +285,10 @@ pub fn load() -> Option<&'static Lib> {
         for path in candidates() {
             if !path.is_file() {
                 continue;
+            }
+            #[cfg(windows)]
+            if let Some(dir) = path.parent() {
+                add_dll_dir(dir);
             }
             match unsafe { Lib::open(&path) } {
                 Ok(lib) => {

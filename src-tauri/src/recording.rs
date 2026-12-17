@@ -408,6 +408,7 @@ fn fail(app: &AppHandle, id: &str, msg: &str) -> Result<(), String> {
 /// 那把锁被网页每 2 秒的 `rec-list` 抢着用，卡住它等于录制面板整页失去响应。
 fn finish(app: &AppHandle, id: &str, err: Option<String>) {
     // 要转封装的话，这里带出三个路径参数
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     struct Job {
         ts: PathBuf,
         mp4: PathBuf,
@@ -416,7 +417,8 @@ fn finish(app: &AppHandle, id: &str, err: Option<String>) {
     }
     let mut notify_text = "录制完成";
     let notify_body;
-    let job = {
+    // 非 macOS 上没有任何分支构造 `Some(Job)`，显式标注类型让 `None` 可推断。
+    let job: Option<Job> = {
         let mut st = STATE.lock().unwrap();
         st.running.retain(|(tid, _, _)| tid != id);
         let Some(t) = st.tasks.iter_mut().find(|t| t.id == id) else {
@@ -446,11 +448,31 @@ fn finish(app: &AppHandle, id: &str, err: Option<String>) {
             // ③ 选了 mp4 就走一次转封装
             let is_ts = t.file.ends_with(".ts");
             if t.format == "mp4" && is_ts {
-                let ts = PathBuf::from(&t.file);
-                let mp4 = ts.with_extension("mp4");
-                t.status = "remuxing".into();
-                append(app, &format!("[rec] {} 录完 {} 字节，开始转封装 → {}", t.id, t.size, mp4.display()));
-                Some(Job { ts, mp4, compress: t.compress == Some(true), title: t.title.clone() })
+                #[cfg(target_os = "macos")]
+                {
+                    let ts = PathBuf::from(&t.file);
+                    let mp4 = ts.with_extension("mp4");
+                    t.status = "remuxing".into();
+                    append(app, &format!("[rec] {} 录完 {} 字节，开始转封装 → {}", t.id, t.size, mp4.display()));
+                    Some(Job { ts, mp4, compress: t.compress == Some(true), title: t.title.clone() })
+                }
+                // Windows（阶段 1，2026-12-17 移植）：remux.rs 整文件 cfg(macos) 走 AVFoundation，
+                // Windows 上不做转封装 —— 直接以 .ts 收口（文件本身可直接播放），并写明原因。
+                // 不能让任务先进 remuxing 再失败：面板上会闪一下「转封装中」再跳出错。
+                #[cfg(not(target_os = "macos"))]
+                {
+                    if t.status == "recording" {
+                        t.status = "done".into();
+                    }
+                    if t.error.is_empty() {
+                        t.error = "Windows 版暂不支持 mp4 转封装，已保存为 .ts（可正常播放）".into();
+                    }
+                    append(
+                        app,
+                        &format!("[rec] {} 选择了 mp4：Windows 版暂不支持转封装，已降级为 .ts（{}）", t.id, t.file),
+                    );
+                    None
+                }
             } else {
                 if t.status == "recording" {
                     t.status = "done".into();
@@ -579,11 +601,26 @@ pub fn reveal(_app: &AppHandle, id: &str) -> Result<(), String> {
         .find(|t| t.id == id)
         .map(|t| t.file.clone())
         .ok_or("任务不存在")?;
+    #[cfg(target_os = "macos")]
     std::process::Command::new("open")
         .args(["-R"])
         .arg(&file)
         .spawn()
         .map_err(|e| e.to_string())?;
+    // Windows：explorer 用原始命令行 /select,"路径" 才能带空格且选中文件
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer")
+            .raw_arg(format!("/select,\"{file}\""))
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
+    {
+        let _ = file;
+        return Err("当前平台未实现打开录制文件".into());
+    }
     Ok(())
 }
 
@@ -592,8 +629,16 @@ pub fn open_root(app: &AppHandle) -> Result<(), String> {
 }
 
 fn open_path(p: &str) -> Result<(), String> {
-    // 仅 macOS 发版（2026-12-16 起 Windows 不再支持，explorer / xdg-open 分支已删）
+    // macOS 走 open；Windows 走 explorer（打开目录）
+    #[cfg(target_os = "macos")]
     std::process::Command::new("open").arg(p).spawn().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    std::process::Command::new("explorer").arg(p).spawn().map_err(|e| e.to_string())?;
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
+    {
+        let _ = p;
+        return Err("当前平台未实现打开目录".into());
+    }
     Ok(())
 }
 
@@ -625,7 +670,12 @@ pub fn send_test_notification(app: &AppHandle) {
 
 fn notify(app: &AppHandle, title: &str, body: &str) {
     use tauri_plugin_notification::NotificationExt;
-    let _ = app.notification().builder().title(title).body(body).show();
+    // Windows 的 toast 需要系统已注册通知（便携/无快捷方式时可能静默失败）：
+    // 失败不能一声不吭 —— 落一行 tick.log，录制面板里同样能看到任务结果。
+    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+        eprintln!("[rec] 通知发送失败: {e}");
+        append(app, &format!("[rec] 通知发送失败：{e}（{title}：{body}）"));
+    }
 }
 
 // ---------------- 小工具 ----------------
@@ -649,7 +699,29 @@ fn free_bytes(path: &std::path::Path) -> u64 {
         }
         u64::MAX
     }
-    #[cfg(not(unix))]
+    // Windows（P2）：没有 df，直接问 GetDiskFreeSpaceExW。传目录路径即可。
+    // 失败同样退回 u64::MAX —— 余量检查只是提前拦截，不是录制的前置条件。
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let mut w: Vec<u16> = path.as_os_str().encode_wide().collect();
+        w.push(0);
+        let mut free: u64 = 0;
+        let ok = unsafe {
+            windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+                w.as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if ok != 0 {
+            free
+        } else {
+            u64::MAX
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = path;
         u64::MAX
@@ -669,6 +741,28 @@ fn chrono_like(ms: f64) -> String {
             let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
             if !s.is_empty() {
                 return s;
+            }
+        }
+    }
+    // Windows（P2）：没有 `date -r`。ms → FILETIME → UTC SYSTEMTIME → 本地 SYSTEMTIME，
+    // 全部走 Win32（GetLocalTime 系），不引 chrono / time。
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+        use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+        const EPOCH_DIFF_MS: i64 = 11_644_473_600_000; // 1601-01-01 → 1970-01-01
+        let ticks = (ms.round() as i64 + EPOCH_DIFF_MS).max(0) as u64 * 10_000;
+        let ft = FILETIME { dwLowDateTime: (ticks & 0xFFFF_FFFF) as u32, dwHighDateTime: (ticks >> 32) as u32 };
+        let mut utc = SYSTEMTIME { wYear: 0, wMonth: 0, wDayOfWeek: 0, wDay: 0, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
+        let mut local = utc;
+        unsafe {
+            if FileTimeToSystemTime(&ft, &mut utc) != 0
+                && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) != 0
+            {
+                return format!(
+                    "{:04}{:02}{:02}-{:02}{:02}{:02}",
+                    local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute, local.wSecond
+                );
             }
         }
     }

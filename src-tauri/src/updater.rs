@@ -225,23 +225,35 @@ fn latest_tag_via_api() -> Result<String, String> {
 }
 
 /// 查最新版本；没有更新返回 Ok(None)。
+///
+/// Windows（2026-12-17 移植，阶段 1）：发版资产只有 macOS 的 `nemo-*-arm64.zip`，
+/// 因此 Windows 上**不发网络请求、也不产出任何升级信息**（恒 Ok(None)）——
+/// 绝不能让 Windows 端拿到 mac 包的下载地址。界面层的「暂不支持」文案由 bridge 给。
 pub fn check(local_version: &str) -> Result<Option<serde_json::Value>, String> {
-    let tag = match latest_tag_via_redirect() {
-        Ok(t) => t,
-        Err(_) => latest_tag_via_api()?,
-    };
-    if !is_newer(&tag, local_version) {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = local_version;
         return Ok(None);
     }
-    // 资产名固定 ASCII：GitHub 上传中文资产名会丢前缀（v1.0.2 实测）
-    // 改名「小丑鱼 / Nemo」后主资产叫 nemo-full-arm64.zip；同一个 Release 里还放着
-    // 两份同内容的旧名兼容包（moyutai-full-arm64.zip、kaitai-full-arm64.zip），
-    // 给还没升级的旧客户端用（旧版 updater 按旧名拼 URL），别删。
-    let zip_url = format!(
-        "https://github.com/{REPO}/releases/download/{tag}/nemo-{}-arm64.zip",
-        variant()
-    );
-    Ok(Some(json!({ "tag": tag, "zipURL": zip_url, "version": tag.trim_start_matches('v') })))
+    #[cfg(target_os = "macos")]
+    {
+        let tag = match latest_tag_via_redirect() {
+            Ok(t) => t,
+            Err(_) => latest_tag_via_api()?,
+        };
+        if !is_newer(&tag, local_version) {
+            return Ok(None);
+        }
+        // 资产名固定 ASCII：GitHub 上传中文资产名会丢前缀（v1.0.2 实测）
+        // 改名「小丑鱼 / Nemo」后主资产叫 nemo-full-arm64.zip；同一个 Release 里还放着
+        // 两份同内容的旧名兼容包（moyutai-full-arm64.zip、kaitai-full-arm64.zip），
+        // 给还没升级的旧客户端用（旧版 updater 按旧名拼 URL），别删。
+        let zip_url = format!(
+            "https://github.com/{REPO}/releases/download/{tag}/nemo-{}-arm64.zip",
+            variant()
+        );
+        Ok(Some(json!({ "tag": tag, "zipURL": zip_url, "version": tag.trim_start_matches('v') })))
+    }
 }
 
 /// `codesign --verify --deep --strict <app>`（与 Swift 版 `Updater.swift::verifySignature` 同参）。
@@ -339,7 +351,25 @@ pub fn download_with_progress(
 ///
 /// 换包必须离开本进程做：正在运行的 .app 不能自己替换自己。
 /// 脚本逻辑与 Swift 版 `swapScript` 同构：等父进程退出 → 备份旧包 → 换入 → 重启 → 失败回滚。
+/// Windows（阶段 1）：整条链路只面向 macOS `.app` 包（codesign / ditto / /bin/sh 换包脚本），
+/// Windows 端明确拒绝、不下载任何东西；Windows 自更新设计见 docs/windows-port.md（阶段 2）。
 pub fn install(
+    info: &serde_json::Value,
+    on_progress: impl FnMut(&'static str, i64, i64),
+) -> Result<(), String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (info, on_progress);
+        Err("Windows 版暂不支持应用内更新（请手动下载新版安装包）".into())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        install_macos(info, on_progress)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn install_macos(
     info: &serde_json::Value,
     on_progress: impl FnMut(&'static str, i64, i64),
 ) -> Result<(), String> {

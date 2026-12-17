@@ -46,6 +46,10 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_HiDpi",
   "Win32_System_Console",
   "Win32_System_Power",
+  "Win32_System_LibraryLoader",
+  # recording.rs: 磁盘余量（GetDiskFreeSpaceExW）+ 本地时间戳（FileTimeToSystemTime / SystemTimeToTzSpecificLocalTime）
+  "Win32_Storage_FileSystem",
+  "Win32_System_Time",
 ] }
 
 [profile.release]
