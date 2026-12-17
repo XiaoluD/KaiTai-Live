@@ -26,7 +26,7 @@
 | 顶层桥 action | ~27 | **29**（`docs/bridge-actions.json` 为唯一真值；`bridge.rs` match 分支由 `tools/test/bridge-contract.test.js` 三方比对锁死） | 网页发出的 action 在 Rust 侧均有分支，无「点了没反应」的静默空壳；`fullscreen` / `logo` 保留为**明确报错**（分别改用 `window-fs` 与网页层叠加）；旧壳 `rec-open` / `rec-folder` / `mpv fullscreen` 已清（`c729fee`） |
 | `mpv` 子操作 | 10 | **13**（清单 `mpvOps`） | 覆盖对齐（`geometry` / `render` / `getopt` / `close` 为 Tauri 侧新增） |
 | `watch-win` / `appupdate` 子操作 | — | 各 **2**（`watchWinOps` / `appupdateOps`） | `appupdate.check` 由垫片拦截改走 `app_update_check` 命令 |
-| 菜单 | `buildMenu()` 顶层 6 组 | `menu.rs` 顶层 6 组（2026-12-17 菜单 V2 起：小丑鱼/外观/播放/任务/高级/关于，与设置七类对齐） | 旧版曾逐项对齐 Swift 原版；V2 按用户选定重排（原「频道」「显示」并入 播放/外观，「录制与预约」「智能」改名 任务/高级）；「编辑」组按用户要求 12-13 删除，⌘C/V/X/A 由 `hotkeys.rs` 转发 |
+| 菜单 | `buildMenu()` 顶层 6 组 | `menu.rs` 顶层 6 组（2026-12-17 菜单 V2 起：小丑鱼/播放/任务/外观/高级/关于，与设置七类对齐） | 旧版曾逐项对齐 Swift 原版；V2 按用户选定重排（原「频道」「显示」并入 播放/外观，「录制与预约」「智能」改名 任务/高级）；「编辑」组按用户要求 12-13 删除，⌘C/V/X/A 由 `hotkeys.rs` 转发 |
 | ⌘ 快捷键 | `cmdKeys` 19 条 | `hotkeys.rs` `CMD_KEYS` 19 条 + 裸键 19 条 | 逐字照搬，注释自述一致 |
 | 自更新闸门 | 版本比较 → `.sha256` → `ditto` → **`codesign --verify`** → swap | 版本比较 → `.sha256` → `ditto` → **`verify_signature`（`codesign --verify --deep --strict`）** → swap | ✅ 已对齐（12-16 补） |
 | 渲染 | GPU（OpenGL 离屏 FBO） | `mpv/gl.rs`（296 行，12-14 落地）+ 软件回退（`sws-scaler` + `lavfi`） | 已闭环 |

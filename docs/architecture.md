@@ -77,7 +77,7 @@ nemo 进程（Rust / Tauri 2，代码在 src-tauri/）
 
 - `node tools/test/menu-wiring.js`：静态比对 `menu.rs` 的 action 与 `cmds.on` 登记（Rust `handle_native` 自处理项除外），当前一一对应
 - `bash tools/smoke/tauri-shell.sh --hotkey-test`：debug 二进制包成 `/tmp/NemoDev.app` 上屏后，把整张 ⌘ 表逐条投递 + Esc 三态（没在输入 / 正在输入 / 焦点被抢走），环境变量 `NEMO_SMOKE_HOTKEY=1`，自动判通过数
-- `tauri-shell.sh` 同时核对菜单自述行（菜单 V2，2026-12-17 起顶层 6 组：小丑鱼 / 外观 / 播放 / 任务 / 高级 / 关于），菜单结构写错会直接报红
+- `tauri-shell.sh` 同时核对菜单自述行（菜单 V2，2026-12-17 起顶层 6 组：小丑鱼 / 播放 / 任务 / 外观 / 高级 / 关于），菜单结构写错会直接报红
 
 ## 四、构建与发布（Tauri 2，v2.0.0 起）
 
