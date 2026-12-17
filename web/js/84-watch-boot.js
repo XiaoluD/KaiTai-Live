@@ -12,6 +12,9 @@ function setupWatch() {
   try {
     $('watchBtn').addEventListener('click', openWatchDrawer);
     $('watchClose').addEventListener('click', () => closeDrawer('watchScrim'));
+    // WATCH-VIEW（2026-12-17）：左上角「返回播放」胶囊 = 同一条关闭路径（closeDrawer）
+    const wBack = $('watchBack');
+    if (wBack) wBack.addEventListener('click', () => closeDrawer('watchScrim'));
     // 点遮罩关闭（与其他抽屉同款；Escape 走 closeTopDrawer）：一起看抽屉原先只能点 X 关，
     // 是「关闭一起看设置后界面灰掉」事故里那个关不掉的入口
     $('watchScrim').addEventListener('click', (e) => {

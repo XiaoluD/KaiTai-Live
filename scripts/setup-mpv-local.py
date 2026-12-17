@@ -20,9 +20,9 @@ sandbox-exec，这一步在当前环境被系统拒掉（sandbox_apply: Operatio
 用法:
     python3 scripts/setup-mpv-local.py                  # 装/补齐
     python3 scripts/setup-mpv-local.py --clean          # 删掉整个前缀
-    KAITAI_MPV_PREFIX=/path python3 ...                 # 换前缀位置
+    NEMO_MPV_PREFIX=/path python3 ...                 # 换前缀位置
 
-默认前缀 ~/.kaitai/mpv。整条链（含 ffmpeg 全家桶）约 330 MB。
+默认前缀 ~/.nemo/mpv。整条链（含 ffmpeg 全家桶）约 330 MB。
 """
 
 import os
@@ -31,7 +31,7 @@ import shutil
 import subprocess
 import sys
 
-PREFIX = os.environ.get("KAITAI_MPV_PREFIX") or os.path.expanduser("~/.kaitai/mpv")
+PREFIX = os.environ.get("NEMO_MPV_PREFIX") or os.path.expanduser("~/.nemo/mpv")
 SYSTEM_BREW = "/opt/homebrew"
 CACHE_DIR = os.path.expanduser("~/Library/Caches/Homebrew/downloads")
 

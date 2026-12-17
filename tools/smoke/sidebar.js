@@ -21,7 +21,7 @@ const skip = (label, why) => console.log(`SKIP ${label} — ${why}`);
   });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await ctx.addInitScript(() => {
-    try { document.cookie = 'kaitai-auth-ok=ok; path=/'; } catch (_) { /* 隐私模式：下面会如实失败 */ }
+    try { document.cookie = 'nemo-auth-ok=ok; path=/'; } catch (_) { /* 隐私模式：下面会如实失败 */ }
   });
   const page = await ctx.newPage();
   const errs = [];

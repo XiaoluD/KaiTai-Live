@@ -101,7 +101,7 @@ function configPayload() {
     history: state.history,
     settings: settings,      // 01-settings 的全局对象，键全集见其默认值
     /* 「上一次看的节目」也进配置文件（用户要求「支持自动打开上一次观看的节目」）。
-       它本来只在 localStorage 的 kaitai-last 里，而 localStorage 是 WKWebView 的
+       它本来只在 localStorage 的 nemo-last 里，而 localStorage 是 WKWebView 的
        data store —— 换 bundle id / 清缓存就没了，正好是「更新后还想续播」这个场景。 */
     last: (() => {
       try { return store.json(STORE_KEYS.last, null); } catch (e) { return null; }

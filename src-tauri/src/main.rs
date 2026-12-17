@@ -1,4 +1,4 @@
-//! 摸鱼台 · Tauri 2 外壳。
+//! 小丑鱼 · Tauri 2 外壳。
 //!
 //! 启动顺序是有讲究的，别随手调换：
 //!
@@ -40,6 +40,11 @@ use tauri::Manager;
 static FS_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn main() {
+    // 改名迁移（旧 bundle id top.wusi321.kaitai → top.wusi321.nemo）：必须在 Builder 建立、
+    // WebView 创建之前跑完 —— WebView 一起来就会按新目录读 localStorage，晚了就读到空的了。
+    for note in paths::adopt_legacy_data_home() {
+        eprintln!("{note}");
+    }
     let mut builder = tauri::Builder::default();
 
     // 单实例：第二次启动只把已有窗口拉到前面，不新开一份（否则两个进程抢 39107）
@@ -253,7 +258,7 @@ fn main() {
             let init_script = format!(
                 "window.__appVersion = '{version}';window.__yspRelay = true;\
                  window.__recSupport = {embedded};window.__aiSupport = true;\
-                 window.__kaitaiShell = 'tauri2';"
+                 window.__nemoShell = 'tauri2';"
             );
 
             let mut wb = tauri::WebviewWindowBuilder::new(
@@ -261,10 +266,10 @@ fn main() {
                 "main",
                 tauri::WebviewUrl::External(url.parse()?),
             )
-            .title("摸鱼台")
+            .title("小丑鱼")
             // 默认窗口 1440×900（2026-12-15 实测后从 1280×840 改上来）。
             //
-            // 这个值**只在首次启动生效** —— 下面 `setFrameAutosaveName("KaiTaiMainWindow")`
+            // 这个值**只在首次启动生效** —— 下面 `setFrameAutosaveName("NemoMainWindow")`
             // 会把用户调过的尺寸记进 defaults，之后每次启动恢复上次的 frame。
             // 所以它决定的是「新用户第一眼看到的比例」，不是"每台机器都一样大"。
             //
@@ -404,11 +409,11 @@ fn main() {
             hotkeys::install(handle.clone(), win.clone());
             // 窗口位置/大小记忆：原版 main.swift:859 就一行 setFrameAutosaveName。
             #[cfg(target_os = "macos")]
-            hotkeys::autosave_frame(&win, "KaiTaiMainWindow");
+            hotkeys::autosave_frame(&win, "NemoMainWindow");
             // 自检：造 keyDown 事件喂给监视器，逐条核对 ⌘ 表（见 hotkeys.rs 末尾）。
             // 只能在 reviewed 的冒烟里跑：它会真的触发动作（暂停、开抽屉、加音量）。
             #[cfg(target_os = "macos")]
-            if smoke_param("KAITAI_SMOKE_HOTKEY").is_some() {
+            if smoke_param("NEMO_SMOKE_HOTKEY").is_some() {
                 hotkeys::self_test(handle.clone(), win.clone());
             }
 
@@ -423,7 +428,7 @@ fn main() {
 /// 为什么要有文件这一条：macOS 的 LaunchServices 不给 GUI 进程传环境变量
 /// （`open --env` 实测完全不生效），而点台/点按钮都没法脚本化（System Events 要
 /// 辅助功能授权，本机实测直接 -10004 权限违例）。文件是唯一能在真机进程里递参数的通道：
-///   echo "KAITAI_SMOKE_SWITCH=http://…/b.m3u8" > /tmp/kt-smoke.env
+///   echo "NEMO_SMOKE_SWITCH=http://…/b.m3u8" > /tmp/kt-smoke.env
 fn smoke_param(key: &str) -> Option<String> {
     if let Ok(v) = std::env::var(key) {
         if !v.trim().is_empty() {
@@ -451,16 +456,16 @@ fn smoke_param(key: &str) -> Option<String> {
 /// 点台才复现，而点台这件事没法脚本化（System Events 要辅助功能授权）。所以留一个
 /// 环境变量口子，让冒烟脚本能在**真实进程、真实窗口**里做一次 loadfile 换台：
 ///
-///   KAITAI_SMOKE_SWITCH=http://…/b.m3u8 KAITAI_SMOKE_SWITCH_DELAY=10 \
-///     open -a /tmp/KaiTaiDev.app
+///   NEMO_SMOKE_SWITCH=http://…/b.m3u8 NEMO_SMOKE_SWITCH_DELAY=10 \
+///     open -a /tmp/NemoDev.app
 ///
 /// 判据写在 tools/smoke/tauri-shell.sh：换台后 tick.log 里必须有
 /// `end-file reason=STOP(自己停/换台)` 和新的 `[mpv] 首帧`，且不得出现
 /// `end-file reason=EOF`（那会让网页盖上「播放已结束」）。
 #[cfg(target_os = "macos")]
 fn spawn_switch_probe(app: tauri::AppHandle) {
-    let Some(url) = smoke_param("KAITAI_SMOKE_SWITCH") else { return };
-    let delay: u64 = smoke_param("KAITAI_SMOKE_SWITCH_DELAY")
+    let Some(url) = smoke_param("NEMO_SMOKE_SWITCH") else { return };
+    let delay: u64 = smoke_param("NEMO_SMOKE_SWITCH_DELAY")
         .and_then(|v| v.parse().ok())
         .unwrap_or(10);
     std::thread::spawn(move || {
@@ -489,12 +494,12 @@ fn spawn_switch_probe(app: tauri::AppHandle) {
 /// 退出链路（Esc / 再点一次）走的是另一条返回值。
 ///
 /// 用法（沿用换台探针的文件信道，原因见 smoke_param 的注释）：
-///   echo "KAITAI_SMOKE_FS=8" > /tmp/kt-smoke.env
+///   echo "NEMO_SMOKE_FS=8" > /tmp/kt-smoke.env
 /// 判据：tick.log 里依次出现 `[web] fs-mode=1` 和 `[web] fs-mode=0`
 /// —— 这两行只可能由 applyFsMode 写出，也就是 winfs 这条反向通道真的通了。
 #[cfg(target_os = "macos")]
 fn spawn_fs_probe(app: tauri::AppHandle) {
-    let Some(delay) = smoke_param("KAITAI_SMOKE_FS").and_then(|v| v.parse::<u64>().ok()) else {
+    let Some(delay) = smoke_param("NEMO_SMOKE_FS").and_then(|v| v.parse::<u64>().ok()) else {
         return;
     };
     std::thread::spawn(move || {
@@ -528,15 +533,15 @@ fn spawn_fs_probe(app: tauri::AppHandle) {
 /// 那句话的落点在**状态机**上，不在转封装函数里。
 ///
 /// 用法（沿用换台探针的文件信道，原因见 smoke_param 的注释）：
-///   KAITAI_SMOKE_REC=http://127.0.0.1:8099/kt-test.ts KAITAI_SMOKE_REC_SECS=6
+///   NEMO_SMOKE_REC=http://127.0.0.1:8099/kt-test.ts NEMO_SMOKE_REC_SECS=6
 /// 判据：tick.log 里出现 `[rec-probe] 通过 status=done 后缀=mp4 ftyp=yes 源已删=yes`
 #[cfg(target_os = "macos")]
 fn spawn_rec_probe(app: tauri::AppHandle) {
-    let Some(url) = smoke_param("KAITAI_SMOKE_REC") else { return };
-    let secs: f64 = smoke_param("KAITAI_SMOKE_REC_SECS")
+    let Some(url) = smoke_param("NEMO_SMOKE_REC") else { return };
+    let secs: f64 = smoke_param("NEMO_SMOKE_REC_SECS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(6.0);
-    let keep = smoke_param("KAITAI_SMOKE_REC_KEEP").is_some();
+    let keep = smoke_param("NEMO_SMOKE_REC_KEEP").is_some();
     std::thread::spawn(move || {
         // 等内嵌内核就位（Player::new 在 setup 里跑，几秒内完成）
         std::thread::sleep(std::time::Duration::from_secs(3));
@@ -609,13 +614,13 @@ fn spawn_rec_probe(app: tauri::AppHandle) {
 /// 原生日志里一个字都看不到。有了这个口子，任何网页侧假设都能在**真实 WKWebView、
 /// 真实 ATS、真实 origin** 下验一次。
 ///
-///   echo "KAITAI_SMOKE_FETCH=http://example.com/x" > /tmp/kt-smoke.env
-///   echo "KAITAI_SMOKE_JS=6" >> /tmp/kt-smoke.env     # 可选：延迟秒数
+///   echo "NEMO_SMOKE_FETCH=http://example.com/x" > /tmp/kt-smoke.env
+///   echo "NEMO_SMOKE_JS=6" >> /tmp/kt-smoke.env     # 可选：延迟秒数
 /// 结果写成 `[probe] fetch → 200 len=…` 或 `… → FAIL <原文>`。
 #[cfg(target_os = "macos")]
 fn spawn_probe_js(app: tauri::AppHandle) {
-    let Some(target) = smoke_param("KAITAI_SMOKE_FETCH") else { return };
-    let delay: u64 = smoke_param("KAITAI_SMOKE_JS")
+    let Some(target) = smoke_param("NEMO_SMOKE_FETCH") else { return };
+    let delay: u64 = smoke_param("NEMO_SMOKE_JS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(6);
     std::thread::spawn(move || {

@@ -48,7 +48,7 @@ since: v1.9.1
 
 ## 四、加载期副作用收进 `bindAll()`
 
-`50-bindings.js` 原有 28 个顶层执行块（18 个 `addEventListener`、DOM 写入、`window.__kaitaiKey`），
+`50-bindings.js` 原有 28 个顶层执行块（18 个 `addEventListener`、DOM 写入、`window.__nemoKey`），
 与函数声明交错排列。**加载期副作用比声明依赖更硬**：声明可以晚到，执行不能。
 现在该文件只声明，全部绑定收进末尾 `bindAll()`，由 `99-boot.js` 在 `boot()` 前调用一次。
 

@@ -4,8 +4,8 @@ name: release
 # runner 是原生 arm64 macOS，Homebrew 安装 mpv 走正常流程（无本机沙箱问题）。
 #
 # 打包的全部步骤都在 scripts/package-macos.sh 里（构建 → 收拢 libmpv 与依赖链 → 拷 web 资源
-# → 签名 → 公证/装订 → 自检 → dist/moyutai-full-arm64.zip + .sha256；同内容另附旧名
-# dist/kaitai-full-arm64.zip + .sha256 兼容还没换新名的旧客户端）。本地 scripts/release.sh
+# → 签名 → 公证/装订 → 自检 → dist/nemo-full-arm64.zip + .sha256；同内容另附两份旧名兼容副本
+# （dist/moyutai-full-arm64.zip、dist/kaitai-full-arm64.zip + .sha256）兼容还没升级的旧客户端）。本地 scripts/release.sh
 # 调的也是它 —— 两条路同一份代码，别在这里内联打包逻辑。
 #
 # v2.0.0 起对外发版的壳是 **Tauri 2**（src-tauri/）；旧 Swift 壳（mac-app/）已于 2026-12-16 移除。
@@ -112,17 +112,20 @@ jobs:
           set -euo pipefail
           ls -lh dist
           VER="${GITHUB_REF_NAME#v}"
-          PL="src-tauri/target/release/bundle/macos/摸鱼台.app/Contents/Info.plist"
+          PL="src-tauri/target/release/bundle/macos/小丑鱼.app/Contents/Info.plist"
           GOT=$(plutil -extract CFBundleShortVersionString raw "$PL")
           [ "$GOT" = "$VER" ] || { echo "::error::Info.plist 版本 $GOT 与 tag v$VER 不一致"; exit 1; }
-          WANT=$(cat dist/moyutai-full-arm64.zip.sha256)
-          HAVE=$(shasum -a 256 dist/moyutai-full-arm64.zip | awk '{print $1}')
-          [ "$WANT" = "$HAVE" ] || { echo "::error::moyutai .sha256 与 zip 不一致"; exit 1; }
-          # 旧名兼容副本：必须存在、与主资产逐字节同内容、自带 .sha256 也一致
-          OLD=$(shasum -a 256 dist/kaitai-full-arm64.zip | awk '{print $1}')
-          [ "$OLD" = "$HAVE" ] || { echo "::error::旧名兼容副本 kaitai-full-arm64.zip 与主资产不一致"; exit 1; }
-          [ "$(cat dist/kaitai-full-arm64.zip.sha256)" = "$OLD" ] || { echo "::error::旧名 .sha256 与 zip 不一致"; exit 1; }
-          echo "资产与 tag 一致：v$VER · $(wc -c < dist/moyutai-full-arm64.zip) B · sha256 ${HAVE:0:16}…（另附同内容 kaitai-full-arm64.zip 兼容旧客户端）"
+          WANT=$(cat dist/nemo-full-arm64.zip.sha256)
+          HAVE=$(shasum -a 256 dist/nemo-full-arm64.zip | awk '{print $1}')
+          [ "$WANT" = "$HAVE" ] || { echo "::error::nemo .sha256 与 zip 不一致"; exit 1; }
+          # 旧名兼容副本：moyutai-（上一代摸鱼台）与 kaitai-（更早的 KaiTai）都必须存在、
+          # 与主资产逐字节同内容、自带 .sha256 也一致 —— 旧客户端按旧名检查更新，少一份就 404
+          for LA in moyutai-full-arm64 kaitai-full-arm64; do
+            OLD=$(shasum -a 256 "dist/$LA.zip" | awk '{print $1}')
+            [ "$OLD" = "$HAVE" ] || { echo "::error::旧名兼容副本 $LA.zip 与主资产不一致"; exit 1; }
+            [ "$(cat "dist/$LA.zip.sha256")" = "$OLD" ] || { echo "::error::旧名 $LA .sha256 与 zip 不一致"; exit 1; }
+          done
+          echo "资产与 tag 一致：v$VER · $(wc -c < dist/nemo-full-arm64.zip) B · sha256 ${HAVE:0:16}…（另附同内容 moyutai-full-arm64.zip、kaitai-full-arm64.zip 兼容旧客户端）"
 
       - name: 发布 Release
         uses: softprops/action-gh-release@v2

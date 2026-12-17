@@ -136,7 +136,7 @@ pub fn restore(app: &AppHandle) {
 /// 定时器：每 5 秒看一次「到点该起的任务」。
 fn schedule(app: AppHandle) {
     std::thread::Builder::new()
-        .name("kaitai.rec.sched".into())
+        .name("nemo.rec.sched".into())
         .spawn(move || loop {
             std::thread::sleep(Duration::from_secs(5));
             let due: Vec<String> = {
@@ -289,7 +289,7 @@ fn start_task(app: &AppHandle, id: &str) -> Result<(), String> {
     let id3 = id.to_string();
     let handle = h as usize;
     std::thread::Builder::new()
-        .name(format!("kaitai.rec.{id}"))
+        .name(format!("nemo.rec.{id}"))
         .spawn(move || {
             let h = handle as *mut c_void;
             // END_FILE 的"原因"先攒着，不收口 —— 收口要看文件大小，那是 finish 的事。
@@ -473,7 +473,7 @@ fn finish(app: &AppHandle, id: &str, err: Option<String>) {
 /// 只有在转封装**明确成功**之后才删 —— 顺序反了（先删再转）遇到失败就是一个文件都没有。
 fn remux_async(app: AppHandle, id: String, ts: PathBuf, mp4: PathBuf, compress: bool, title: String) {
     std::thread::Builder::new()
-        .name(format!("kaitai.remux.{id}"))
+        .name(format!("nemo.remux.{id}"))
         .spawn(move || {
             let t0 = std::time::Instant::now();
             // 转封装实现只有 macOS 有（remux.rs 整文件 cfg(macos)，走 AVFoundation）。
@@ -620,7 +620,7 @@ pub fn request_permission(app: &AppHandle) -> bool {
 }
 
 pub fn send_test_notification(app: &AppHandle) {
-    notify(app, "摸鱼台", "通知链路正常，录制完成会这样提醒你");
+    notify(app, "小丑鱼", "通知链路正常，录制完成会这样提醒你");
 }
 
 fn notify(app: &AppHandle, title: &str, body: &str) {

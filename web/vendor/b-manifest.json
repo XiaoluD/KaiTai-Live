@@ -3,75 +3,79 @@
   "generator": "web-next/scripts/stamp-manifest.mjs",
   "artifacts": {
     "b-topbar.js": {
-      "sha256": "51a267f569f762c2c22f420de8133a25771637a900ea767196583c7339aeff8d",
-      "bytes": 878,
+      "sha256": "1aad0eae5d84f431b6f7d63e626aca966eca20d5e1882a51d7c5ffa5b52810ac",
+      "bytes": 1011,
       "inputs": {
-        "web-next/package-lock.json": "5190b85f3c13f7931ca8377bfa5a9397a5532f7215a1ea1d766a2cec16e1e56e",
-        "web-next/package.json": "0013d3b02575b227fd509bc1d093006ba31d9554585d203b4e296383dfc7a230",
-        "web-next/src/components/TopBar.vue": "3dc7de08424075e8f10a8189d10654ec9c6f70d41df106ab9684b8733237d036",
+        "src-tauri/tauri.conf.json": "623ebb3e6ab80b42387ffdea1aa603140c6661def996c84482ee2b0df23974b4",
+        "web-next/package-lock.json": "07df8b7055ff4a3f009b867beb620f984ebe56e00781d55665376b51547a97b8",
+        "web-next/package.json": "63f972ca50b8972f5fc76ff992ab82bca4e92468ad6ede03e0b843c83be1276e",
+        "web-next/src/components/TopBar.vue": "3a1769ab5188584cdd0026c624310b592f595985c08a329b3580d5186b3f17b2",
         "web-next/src/entries/topbar.js": "738f76039a4c71cf5713d265cfb4eb7a676ed38bdec1daec6e40af3ef84f33dc",
-        "web-next/vite.lib.config.js": "59ca5d794477ac097c9b2ba71eee2e5fd16935db3ea78d015946e78b345532c4"
+        "web-next/vite.lib.config.js": "e9757de978c77dbeca52adf25a232f6e1b6c15a1fd0e3277c00b8beee71d8094"
       }
     },
     "b-sidebar.js": {
-      "sha256": "b3c4a5e384493b3c0fc3fa3156325633b49d654d5989c1875bd1313ae282e8cf",
-      "bytes": 13976,
+      "sha256": "c313f27b90962409eb2503c220423a9622932dcc36606901fc0ecc4f149690d7",
+      "bytes": 16867,
       "inputs": {
-        "web-next/package-lock.json": "5190b85f3c13f7931ca8377bfa5a9397a5532f7215a1ea1d766a2cec16e1e56e",
-        "web-next/package.json": "0013d3b02575b227fd509bc1d093006ba31d9554585d203b4e296383dfc7a230",
+        "src-tauri/tauri.conf.json": "623ebb3e6ab80b42387ffdea1aa603140c6661def996c84482ee2b0df23974b4",
+        "web-next/package-lock.json": "07df8b7055ff4a3f009b867beb620f984ebe56e00781d55665376b51547a97b8",
+        "web-next/package.json": "63f972ca50b8972f5fc76ff992ab82bca4e92468ad6ede03e0b843c83be1276e",
         "web-next/src/components/ChanLogo.vue": "80ea1a6b25704fe890fd28e98ae746923a7284c73d73d2d447ac9fc832846fb0",
-        "web-next/src/components/Sidebar.vue": "8cc6edb4780cf977b6ff2364fdc608b757a336d28ffbf0dbce9557999974083f",
+        "web-next/src/components/Sidebar.vue": "cf7ded0836e86e8a2be5b65820cc5bf4710a1fd3bf0784aae7c09c3267cf19ce",
         "web-next/src/entries/sidebar.js": "2264e3ae3a8526442e38bc9256f10dc3271ef04bd809cff4c7f6c5d4e6126a0a",
         "web-next/src/lib/ink.js": "10c10fe9df717d19ce734fed1d41703dfbec001a161ea495ed015068899da317",
         "web-next/src/lib/theme.js": "049d1ffec1ff926c7b16eb40e3c3ca0fd1ffb924704a42b19bc0a276b706dbc1",
-        "web-next/vite.lib.config.js": "59ca5d794477ac097c9b2ba71eee2e5fd16935db3ea78d015946e78b345532c4"
+        "web-next/vite.lib.config.js": "e9757de978c77dbeca52adf25a232f6e1b6c15a1fd0e3277c00b8beee71d8094"
       }
     },
     "b-stage.js": {
       "sha256": "0af49029bf5b4a91ca6036fb48f648e019cb35e30d62af0ccebeb4047f18cd8c",
       "bytes": 8092,
       "inputs": {
-        "web-next/package-lock.json": "5190b85f3c13f7931ca8377bfa5a9397a5532f7215a1ea1d766a2cec16e1e56e",
-        "web-next/package.json": "0013d3b02575b227fd509bc1d093006ba31d9554585d203b4e296383dfc7a230",
+        "src-tauri/tauri.conf.json": "623ebb3e6ab80b42387ffdea1aa603140c6661def996c84482ee2b0df23974b4",
+        "web-next/package-lock.json": "07df8b7055ff4a3f009b867beb620f984ebe56e00781d55665376b51547a97b8",
+        "web-next/package.json": "63f972ca50b8972f5fc76ff992ab82bca4e92468ad6ede03e0b843c83be1276e",
         "web-next/src/components/NowBar.vue": "1c7eb7b2da6a33b1bbed1a4af661967ace748b78a81d16ccb40ac56c36c42311",
         "web-next/src/components/Screen.vue": "c57a9ea051d848e97b193d37f1eec27628f89f1e5bf3a35c1e844b39d0eef031",
         "web-next/src/entries/stage.js": "f6a452134d95d4c705ab5c41497d30b1917a7331021f0c4a697e2b410fe20084",
-        "web-next/vite.lib.config.js": "59ca5d794477ac097c9b2ba71eee2e5fd16935db3ea78d015946e78b345532c4"
+        "web-next/vite.lib.config.js": "e9757de978c77dbeca52adf25a232f6e1b6c15a1fd0e3277c00b8beee71d8094"
       }
     },
     "b-drawers.js": {
-      "sha256": "40afb9b3bba3d61753627d17a2384b285141fd22282080b8d7a8fce48cc351b8",
-      "bytes": 53058,
+      "sha256": "cbd39e3bc300357555ebe51c8224c720dc463994ca3d46621021420faf984709",
+      "bytes": 53688,
       "inputs": {
-        "web-next/package-lock.json": "5190b85f3c13f7931ca8377bfa5a9397a5532f7215a1ea1d766a2cec16e1e56e",
-        "web-next/package.json": "0013d3b02575b227fd509bc1d093006ba31d9554585d203b4e296383dfc7a230",
+        "src-tauri/tauri.conf.json": "623ebb3e6ab80b42387ffdea1aa603140c6661def996c84482ee2b0df23974b4",
+        "web-next/package-lock.json": "07df8b7055ff4a3f009b867beb620f984ebe56e00781d55665376b51547a97b8",
+        "web-next/package.json": "63f972ca50b8972f5fc76ff992ab82bca4e92468ad6ede03e0b843c83be1276e",
         "web-next/src/components/drawers/AiDrawer.vue": "a256034da772bfebfa8abb88c2f777f6e6361a79441584be1761842724d7808f",
         "web-next/src/components/drawers/EpgGridDrawer.vue": "d85d2b97522f956c88cc40e5c12903a018924f58d30b61d78bc5d90756600463",
-        "web-next/src/components/drawers/NotifyDrawer.vue": "4eb0bfafc6a64879a292ca59cdc0076b44e79646326a4bd7cb28fb20898f2378",
-        "web-next/src/components/drawers/SettingsDrawer.vue": "3e13688fb4ed7fc87a441ae175135d50539eb91e70a62666ae9ce172cef98397",
-        "web-next/src/components/drawers/WatchDrawer.vue": "6984569813659b69438e65b32338726986698bedc212b394800286f9f7c97b5f",
+        "web-next/src/components/drawers/NotifyDrawer.vue": "922b19baa68d41987ad1ef348a9a80d3e4eeaf9d729bc97b025c493cfd75aa28",
+        "web-next/src/components/drawers/SettingsDrawer.vue": "4bf37982bf297c898d1aca45ba7ca73324ef750a3e1ea801a3f4f7da829af926",
+        "web-next/src/components/drawers/WatchDrawer.vue": "9b9c5fefd45c62d28b26a88c37c3f907a8a8e4f7967e848b09834991f46c9d4c",
         "web-next/src/entries/drawers.js": "d6ba61bdfd5ada58ee0f5048a320d101ccf503a55f3923d13ae263024be5374c",
-        "web-next/vite.lib.config.js": "59ca5d794477ac097c9b2ba71eee2e5fd16935db3ea78d015946e78b345532c4"
+        "web-next/vite.lib.config.js": "e9757de978c77dbeca52adf25a232f6e1b6c15a1fd0e3277c00b8beee71d8094"
       }
     },
     "b-theme.css": {
-      "sha256": "ff652cc74ccaeda71ea9163e060c5f7f0af567a5ddd1c7c9d446aebee9f41284",
-      "bytes": 134070,
+      "sha256": "07ea27aab6e33414efc9fe70e9c1b31179bd50599c898c3d2fafe623c4fc3b0b",
+      "bytes": 182201,
       "inputs": {
-        "web-next/index.html": "95cdffbd2231aa1ba81f8956d0db52c0c0a52fa1785ba185fdd4fdc8af729a18",
-        "web-next/package-lock.json": "5190b85f3c13f7931ca8377bfa5a9397a5532f7215a1ea1d766a2cec16e1e56e",
-        "web-next/package.json": "0013d3b02575b227fd509bc1d093006ba31d9554585d203b4e296383dfc7a230",
-        "web-next/src/App.vue": "b3d8d63d1dbc6fd44093dac359650549ca7b15d3d5a7bb8ee137e593a20a50ab",
+        "web-next/index.html": "cdb4674b35c4e9e754fdc1100678e67a21872f01d8f4c439f02e63d1caca885e",
+        "web-next/package-lock.json": "07df8b7055ff4a3f009b867beb620f984ebe56e00781d55665376b51547a97b8",
+        "web-next/package.json": "63f972ca50b8972f5fc76ff992ab82bca4e92468ad6ede03e0b843c83be1276e",
+        "web-next/src/App.vue": "5455497de0683a53b147ab6e4dfaa53f8e9461afcded19548cfe265539531db5",
         "web-next/src/components/ChanLogo.vue": "80ea1a6b25704fe890fd28e98ae746923a7284c73d73d2d447ac9fc832846fb0",
         "web-next/src/components/NowBar.vue": "1c7eb7b2da6a33b1bbed1a4af661967ace748b78a81d16ccb40ac56c36c42311",
         "web-next/src/components/Screen.vue": "c57a9ea051d848e97b193d37f1eec27628f89f1e5bf3a35c1e844b39d0eef031",
-        "web-next/src/components/Sidebar.vue": "8cc6edb4780cf977b6ff2364fdc608b757a336d28ffbf0dbce9557999974083f",
-        "web-next/src/components/TopBar.vue": "3dc7de08424075e8f10a8189d10654ec9c6f70d41df106ab9684b8733237d036",
+        "web-next/src/components/Sidebar.vue": "cf7ded0836e86e8a2be5b65820cc5bf4710a1fd3bf0784aae7c09c3267cf19ce",
+        "web-next/src/components/TopBar.vue": "3a1769ab5188584cdd0026c624310b592f595985c08a329b3580d5186b3f17b2",
         "web-next/src/components/drawers/AiDrawer.vue": "a256034da772bfebfa8abb88c2f777f6e6361a79441584be1761842724d7808f",
         "web-next/src/components/drawers/EpgGridDrawer.vue": "d85d2b97522f956c88cc40e5c12903a018924f58d30b61d78bc5d90756600463",
-        "web-next/src/components/drawers/NotifyDrawer.vue": "4eb0bfafc6a64879a292ca59cdc0076b44e79646326a4bd7cb28fb20898f2378",
-        "web-next/src/components/drawers/SettingsDrawer.vue": "3e13688fb4ed7fc87a441ae175135d50539eb91e70a62666ae9ce172cef98397",
-        "web-next/src/components/drawers/WatchDrawer.vue": "6984569813659b69438e65b32338726986698bedc212b394800286f9f7c97b5f",
+        "web-next/src/components/drawers/NotifyDrawer.vue": "922b19baa68d41987ad1ef348a9a80d3e4eeaf9d729bc97b025c493cfd75aa28",
+        "web-next/src/components/drawers/SettingsDrawer.vue": "4bf37982bf297c898d1aca45ba7ca73324ef750a3e1ea801a3f4f7da829af926",
+        "web-next/src/components/drawers/WatchDrawer.vue": "9b9c5fefd45c62d28b26a88c37c3f907a8a8e4f7967e848b09834991f46c9d4c",
         "web-next/src/components/ui/badge/Badge.vue": "0bac92fc7be25b694806dcd1fd0bc37c96e883a77d6738efb924d0fb61f70a00",
         "web-next/src/components/ui/badge/index.ts": "f2b297030434460b8280ddee4b58fcab828d12d934ae4721732507888c8c0416",
         "web-next/src/components/ui/button/Button.vue": "73015e73b2c23b3a1b3aa24468a0977dd1f6fe987e92c1402f3528335f9b9f09",
@@ -89,8 +93,8 @@
         "web-next/src/lib/theme.js": "049d1ffec1ff926c7b16eb40e3c3ca0fd1ffb924704a42b19bc0a276b706dbc1",
         "web-next/src/lib/utils.ts": "14300d758170c270c75b057f38fedb3793a5920ea872f0477e29fb131185e8a7",
         "web-next/src/main.js": "ae6eb9de53e72b97ee4c88fe88d2e982bf060266b2b82a0aa29ec859fa342019",
-        "web-next/src/style.css": "84aa40c32f9a17f6447fa755c0adcdb31b041e6048b997c454e88ca7c604b29d",
-        "web-next/src/theme/theme.css": "96699d2e0197346cb58c7327008840d4032f174dc593ad4ff0fe4fab87a7b21f",
+        "web-next/src/style.css": "8729d1b4236a78d4e7fa1c8189448b7790a0563f64f510a18aab59fbbe1232d6",
+        "web-next/src/theme/theme.css": "0c24a04699f472f68d2abddfb5e180674025dfb1a8b4bb39bdaff6f75b9eeb22",
         "web-next/vite.theme.config.js": "652a657a628424d778c91dc2ce4132d256fa4254c6bfee53dceb72568068718f"
       }
     }

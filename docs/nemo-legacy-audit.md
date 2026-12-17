@@ -1,7 +1,7 @@
-# 摸鱼台 KaiTai-Live · 代码层遗留系统梳理（v2.0.0）
+# 小丑鱼 Nemo · 代码层遗留系统梳理（v2.0.0）
 
 > 审计日期：2026-12-16　基线：`04558ec`（origin/main，14:21；含 13:50 的 `a7d878c`、12:19 的 `c729fee`）　对象：`src-tauri/`（Rust，约 13.6k 行）对照 `mac-app/`（Swift 旧壳，5,534 行，同日 `763a43e` 退役删除）
-> 方法：源码对照 + 集合对账 + 实测（`docs/verify-kaitai-live.mjs`、`tools/test/run.sh`、`tools/smoke/run-web.sh`、`gh run view`）
+> 方法：源码对照 + 集合对账 + 实测（`docs/verify-nemo.mjs`、`tools/test/run.sh`、`tools/smoke/run-web.sh`、`gh run view`）
 > 实测：`cargo check`（macOS）通过；`cargo test updater` 5/5；未做真机录播/自更新换包复测。推送前远端新合入 3 个提交（`763a43e` 退役 mac-app、`e7d56e8` vendor 指纹、`04558ec` 删除 Windows 支持），本轮已 rebase 并按其结论改写 R2 / R6。
 
 ## 0. 结论
@@ -26,7 +26,7 @@
 | 顶层桥 action | ~27 | **29**（`docs/bridge-actions.json` 为唯一真值；`bridge.rs` match 分支由 `tools/test/bridge-contract.test.js` 三方比对锁死） | 网页发出的 action 在 Rust 侧均有分支，无「点了没反应」的静默空壳；`fullscreen` / `logo` 保留为**明确报错**（分别改用 `window-fs` 与网页层叠加）；旧壳 `rec-open` / `rec-folder` / `mpv fullscreen` 已清（`c729fee`） |
 | `mpv` 子操作 | 10 | **13**（清单 `mpvOps`） | 覆盖对齐（`geometry` / `render` / `getopt` / `close` 为 Tauri 侧新增） |
 | `watch-win` / `appupdate` 子操作 | — | 各 **2**（`watchWinOps` / `appupdateOps`） | `appupdate.check` 由垫片拦截改走 `app_update_check` 命令 |
-| 菜单 | `buildMenu()` 顶层 6 组 | `menu.rs` 顶层 6 组（摸鱼台/播放/频道/显示/高级/关于） | 逐项对齐；「编辑」组按用户要求 12-13 删除，⌘C/V/X/A 由 `hotkeys.rs` 转发 |
+| 菜单 | `buildMenu()` 顶层 6 组 | `menu.rs` 顶层 6 组（小丑鱼/播放/频道/显示/高级/关于） | 逐项对齐；「编辑」组按用户要求 12-13 删除，⌘C/V/X/A 由 `hotkeys.rs` 转发 |
 | ⌘ 快捷键 | `cmdKeys` 19 条 | `hotkeys.rs` `CMD_KEYS` 19 条 + 裸键 19 条 | 逐字照搬，注释自述一致 |
 | 自更新闸门 | 版本比较 → `.sha256` → `ditto` → **`codesign --verify`** → swap | 版本比较 → `.sha256` → `ditto` → **`verify_signature`（`codesign --verify --deep --strict`）** → swap | ✅ 已对齐（12-16 补） |
 | 渲染 | GPU（OpenGL 离屏 FBO） | `mpv/gl.rs`（296 行，12-14 落地）+ 软件回退（`sws-scaler` + `lavfi`） | 已闭环 |
@@ -44,7 +44,7 @@
 | 4 | 台标叠加未迁（P1） | 改由网页 DOM 叠加层 `web/js/11-overlay.js` 实现；原生 `logo` op 保留为明确报错 | ✅（换实现，非缺失） |
 | 5 | 连续换台越换越慢（P1） | 原审计页自述已修；本轮未复测（无真机播流环境） | ⏸ 未回归 |
 | 6 | 画质增强三档不生效（P1） | GPU 路径 `mpv/gl.rs`（12-14）；软件回退走 `mpv/ffi.rs` 的 `sws-scaler` + `lavfi=[deband,…,unsharp]` | ✅ |
-| 7 | 窗口位置/大小不记忆（P1） | `hotkeys.rs::install_frame_autosave` → `setFrameAutosaveName("KaiTaiMainWindow")` | ✅ |
+| 7 | 窗口位置/大小不记忆（P1） | `hotkeys.rs::install_frame_autosave` → `setFrameAutosaveName("NemoMainWindow")` | ✅ |
 | 8 | 红绿灯位置未对齐（P1） | `mpv/view.rs::lower_traffic_lights(ns, 12.0)`，`main.rs` 启动与退出全屏后调用（12-14） | ✅（迁移文档 §5/§8 滞后，本轮已改） |
 | 9 | 多余的「窗口」菜单（P2） | `menu.rs` 顶层恰为 6 组；注释记录了这次教训 | ✅ |
 | 10 | 录制选 mp4 实际落 `.ts`（P2） | `recording.rs` 录完按 `format` 触发 `remux_async`（`remux.rs`，12-14） | ✅ |
@@ -96,7 +96,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 证据 | 脚本打开页面后固定 `await sleep(1600)`，随后按 `document.elementFromPoint(...)` 的坐标拖拽 `.rail-resizer`。实测（headless Chrome，带 `kaitai-auth-ok` cookie）：1600ms 时 `#boot` 仍为 `display:flex; opacity:1` 且遮住热区（`elementFromPoint` 返回 `#boot`），约 3s 后才露出 `railResizer`；拖拽事件全打在 `#boot` 上 → 5 条拖拽断言失败（宽度不变/存储 `undefined`） |
+| 证据 | 脚本打开页面后固定 `await sleep(1600)`，随后按 `document.elementFromPoint(...)` 的坐标拖拽 `.rail-resizer`。实测（headless Chrome，带 `nemo-auth-ok` cookie）：1600ms 时 `#boot` 仍为 `display:flex; opacity:1` 且遮住热区（`elementFromPoint` 返回 `#boot`），约 3s 后才露出 `railResizer`；拖拽事件全打在 `#boot` 上 → 5 条拖拽断言失败（宽度不变/存储 `undefined`） |
 | 性质 | 测试脆弱（硬编码 sleep），**不是拖拽功能回归**：在 3.4s 后同一拖拽可正常改宽（临时复现脚本已验证；本机实测；未写入仓库） |
 | CI 证据 | run `49717314648`：`RAIL-MANAGE: FAIL（5 条）`（同 R4，CI 机器上也复现） |
 | 本轮处置 | 新增 `waitBootGone(page)`：`page.waitForFunction(() => !document.getElementById('boot'))` 上限 5s + 120ms 落定；`goto` 与 `reload` 两处 `sleep(1600)` 均替换。实测 `RAIL-MANAGE: OK` |
@@ -105,14 +105,14 @@
 
 | 项 | 内容 |
 |---|---|
-| 原问题 | 默认 App 路径 `mac-app/build/摸鱼台.app`、依赖 `IPTV_BRIDGE_TEST` + `IPTV_EVAL`（Tauri 壳无此注入开关），v2.0.0 起无法运行；`docs/validation-map.md` §2.6e 仍把它列为真机复核命令 |
+| 原问题 | 默认 App 路径 `mac-app/build/小丑鱼.app`、依赖 `IPTV_BRIDGE_TEST` + `IPTV_EVAL`（Tauri 壳无此注入开关），v2.0.0 起无法运行；`docs/validation-map.md` §2.6e 仍把它列为真机复核命令 |
 | 本轮处置 | 本地曾改为「文件头标注 Swift-only + `validation-map.md` 指向 `tauri-shell.sh`」；rebase 时发现远端 `763a43e` 退役 `mac-app/` 并已删除 `tools/smoke/topbar-style-app.js`、同步改写 `validation-map.md` §2.6e（真机统一走 `tauri-shell.sh`）——**采纳远端删除**，本地该文件的标注不再保留 |
 
 ### R7 · P3 · 19 条 `#[ignore]` Rust 测试（✅ 已写入发版清单）
 
 `cargo test` 默认不跑，分布在：`bridge.rs`×1（真开外部播放器）、`mpv/ffi.rs`×10（需 libmpv / 本地视频 / 联网流 / .ts）、`relay/ysp.rs`×6（联网）、`remux.rs`×1（.ts）。属设计内（需手工环境/网络），不是缺陷。
 
-| 本轮处置 | `docs/kaitai-live-test-cases.md` 新增 **TC-REL-09**（发版段 8→9 条，总计 141→142，P2 29→30）：「有网络时手动跑 `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored`，19 条逐条记录通过/失败」；`AGENTS.md` 工具链一节补命令与条数说明 |
+| 本轮处置 | `docs/nemo-test-cases.md` 新增 **TC-REL-09**（发版段 8→9 条，总计 141→142，P2 29→30）：「有网络时手动跑 `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored`，19 条逐条记录通过/失败」；`AGENTS.md` 工具链一节补命令与条数说明 |
 
 ---
 
@@ -134,18 +134,18 @@
 
 | 文件 | 改动 |
 |---|---|
-| `AGENTS.md` | 重写为 Tauri 2 入口：路由表 `src-tauri/`（含新桥 action 必登记 `docs/bridge-actions.json` + 三方比对）；脚本 42 个；验证命令改为 `tools/test/run.sh` / `run-web.sh` / `tauri-shell.sh` / `verify-kaitai-live.mjs`；仓库速览补 `web-next/` `scripts/` `deploy/` 等，删 `windows-app/` 并注明 12-16 移除 |
+| `AGENTS.md` | 重写为 Tauri 2 入口：路由表 `src-tauri/`（含新桥 action 必登记 `docs/bridge-actions.json` + 三方比对）；脚本 42 个；验证命令改为 `tools/test/run.sh` / `run-web.sh` / `tauri-shell.sh` / `verify-nemo.mjs`；仓库速览补 `web-next/` `scripts/` `deploy/` 等，删 `windows-app/` 并注明 12-16 移除 |
 | `README.md` | 已知限制补「应用内更新只校验版本号 + `.sha256`，不做代码签名校验」；Windows 行统一为「原 C# 壳已于 12-16 移除，Windows 包自 v1.9.7 停发，待 Tauri 2 壳迁移」 |
 | `docs/architecture.md` | 脚本数 38→42；GPU 渲染改为已落地（`gl.rs` + SW 回退 + lavfi 等效），并注明 `mpv/mod.rs` 头注释已过时；菜单改为 `tauri::menu` 构建（非「手搓 AppKit」）；桥一段 42 个脚本 |
 | `docs/tauri2-capability-map.md` | 原生菜单行改为 `tauri::menu` API 实现 |
 | `docs/tauri2-migration.md` | 头注、§4 状态矩阵与计数（改为以 `bridge-actions.json` 为准：29 action / 13 mpvOps / 2 watchWinOps / 2 appupdateOps；清理 `rec-open`/`rec-folder`/`mpv fullscreen`）、§5 红绿灯行、§6 GPU 段、§7 转封装条、§8 未迁移清单（Windows 现状改写为已停发、待 Tauri 壳迁移）、§9 冒烟项数（29 项） |
 | `docs/tauri2-parity-audit.html` | 顶部加「12-16 校订」提示条：12 行问题已闭环，余 1 项代码差异 |
-| `docs/kaitai-live-user-manual.md` | 覆盖范围、§2.1 Windows 资产行、§2.3 Windows（改为「v2.0.0 起不提供 Windows 版，停发说明 + 待 Tauri 2 迁移」）、§14 数据目录行、排障第 14 条、§16 已知限制 |
-| `docs/kaitai-live-test-cases.md` | 单测 110→124、verify PASS 26→27（D3 已转 PASS）、`.changes` 131→132；TC-REL-08 由「Windows 工作流」改为「Windows 停发状态核对」；回归注意第 8 条改「Windows 无新包属预期」 |
-| `docs/verify-kaitai-live.mjs` | C6 断言跟随 `1ec3895`：由检查 `const ENDPOINT_STORE` 改为检查 `STORE_KEYS.endpointStore`（`00-store.js` 定义 + `00-config.js` 使用）——修复远端重构后 C6 假红 |
-| `docs/kaitai-live-legacy-audit.md` | 本文件 |
+| `docs/nemo-user-manual.md` | 覆盖范围、§2.1 Windows 资产行、§2.3 Windows（改为「v2.0.0 起不提供 Windows 版，停发说明 + 待 Tauri 2 迁移」）、§14 数据目录行、排障第 14 条、§16 已知限制 |
+| `docs/nemo-test-cases.md` | 单测 110→124、verify PASS 26→27（D3 已转 PASS）、`.changes` 131→132；TC-REL-08 由「Windows 工作流」改为「Windows 停发状态核对」；回归注意第 8 条改「Windows 无新包属预期」 |
+| `docs/verify-nemo.mjs` | C6 断言跟随 `1ec3895`：由检查 `const ENDPOINT_STORE` 改为检查 `STORE_KEYS.endpointStore`（`00-store.js` 定义 + `00-config.js` 使用）——修复远端重构后 C6 假红 |
+| `docs/nemo-legacy-audit.md` | 本文件 |
 | `src-tauri/src/updater.rs` | 新增 `verify_signature`（macOS `codesign --verify --deep --strict`，非 macOS 空操作）；`install` 在解包后、换包前调用，失败清临时目录并拒装 |
-| `README.md` / `docs/architecture.md` / `docs/tauri2-migration.md` / `docs/tauri2-parity-audit.html` / `docs/kaitai-live-user-manual.md` | 应用内更新闸门描述由「无签名校验」改为「哈希 → 解包 → `codesign --verify --deep --strict`（12-16 补 `verify_signature`）」 |
+| `README.md` / `docs/architecture.md` / `docs/tauri2-migration.md` / `docs/tauri2-parity-audit.html` / `docs/nemo-user-manual.md` | 应用内更新闸门描述由「无签名校验」改为「哈希 → 解包 → `codesign --verify --deep --strict`（12-16 补 `verify_signature`）」 |
 | `tools/smoke/stage.js` | R4：4 条断言跟上 12-15 界面（11 子节点含 `muteBadge`、浮层 5 块、控制条 40×40） |
 | `tools/smoke/rail-manage.js` | R5：`sleep(1600)` → `waitBootGone(page)` 轮询 `#boot` 摘除（上限 5s） |
 | `tools/test/fixtures/face-style-*.json` | R3：5 面重采（`rail` / `now` / `drawers` / `stage` / `chrome`）；`drawers` 需在主设置界面改动落库后再采 |
@@ -153,7 +153,7 @@
 | `src-tauri/src/recording.rs` | R2：非 macOS 下不走 `crate::remux`，如实报错并保留 `.ts`（转封装仅 macOS 有 AVFoundation 路线） |
 | `src-tauri/src/mpv/view.rs` | R2：补 `#[cfg(not(target_os = "macos"))]` 的 `apply_geometry` / `split_host_and_webview` 桩 |
 | `src-tauri/src/main.rs` | R2：画中画「窗口被外部销毁 → 视图挂回主窗口」分支整块 `#[cfg(target_os = "macos")]` |
-| `docs/kaitai-live-test-cases.md` | R7：新增 TC-REL-09（`--ignored` 手动跑）；发版段 8→9、合计 141→142（P2 29→30） |
+| `docs/nemo-test-cases.md` | R7：新增 TC-REL-09（`--ignored` 手动跑）；发版段 8→9、合计 141→142（P2 29→30） |
 | `AGENTS.md` | 工具链补：`--ignored` 测试命令（19 条，发版前有网补跑） |
 | `tools/smoke/topbar-style-app.js`、`docs/validation-map.md` | R6：远端 `763a43e` 已删文件并改写 §2.6e（本地标 Swift-only 的改法被删除取代，rebase 时采纳远端） |
 | `src-tauri/src/bridge.rs`、`src-tauri/src/mpv/mod.rs`、`web/js/00-tauri-bridge.js` | §4 五处源码过时注释修正 |
@@ -166,7 +166,7 @@
 
 | 命令 | 结果 |
 |---|---|
-| `node docs/verify-kaitai-live.mjs` | **PASS 27 · FAIL 0 · SKIP 0**（修 C6 后；装 `playwright-core` 后 D3 由 SKIP 转 PASS） |
+| `node docs/verify-nemo.mjs` | **PASS 27 · FAIL 0 · SKIP 0**（修 C6 后；装 `playwright-core` 后 D3 由 SKIP 转 PASS） |
 | `bash tools/test/run.sh` | **124 例通过 / 0 失败** + 耦合/菜单/图标/桥·state·存储契约闸门全过 |
 | `bash tools/smoke/run-web.sh`（修 R4/R5 前） | 22/29 通过，7 项失败：`stage.js`（R4）、`rail-manage.js`（R5）、5 项 `face-style`（R3） |
 | `bash tools/smoke/run-web.sh`（修 R4/R5 + 重采基线后） | **28/29 通过**：`STAGE: OK`、`RAIL-MANAGE: OK`、`rail/now/stage/chrome` 四面 `FACE-STYLE: OK`；`drawers` 因 13:39–13:40 并发的「主设置界面」未提交改动而 FAIL（非本轮改动所致，待其落库后重采） |
@@ -178,7 +178,7 @@
 | `cargo check`（macOS，R2 改动后） | 通过（3.2s） |
 | `cargo check --target x86_64-pc-windows-msvc --all-targets` | 未跑完：`rustup target add` 成功，但 windows 依赖 crates 下载经代理约 26 KB/s，数分钟无进展后放弃；rebase 后 CI matrix 已去 windows-latest，不再作为闸门 |
 | `bash tools/test/run.sh`（clean worktree @ `56f7a83`） | **128 passed / 0 failed**（`e7d56e8` 新增 4 条 B 版 vendor 指纹用例）；主工作区跑会有 2 条失败，原因仅在工作区未提交的 `web/vendor/b-theme.css` 原型改动与指纹清单不一致 |
-| `node docs/verify-kaitai-live.mjs`（clean worktree @ `56f7a83`） | **PASS 26 · FAIL 0 · SKIP 1**（worktree 无 `node_modules` → D3 SKIP；主工作区装了 `playwright-core` 时 D3 为 PASS → PASS 27） |
+| `node docs/verify-nemo.mjs`（clean worktree @ `56f7a83`） | **PASS 26 · FAIL 0 · SKIP 1**（worktree 无 `node_modules` → D3 SKIP；主工作区装了 `playwright-core` 时 D3 为 PASS → PASS 27） |
 | GitHub Actions `smoke-web`（rebased 后） | `49734670346`（56f7a83）→ **success**；此前 `763a43e` / `e7d56e8` 亦 success |
 | GitHub Actions `tauri-check`（rebased 后） | `49734670376`（56f7a83）→ **cancelled**：`cargo check + test (macos-14)` 与 `bundle` 两个 job 在创建后 1 秒内被 cancelled、0 个 step 执行；`49734089728`（04558ec）同样形态。属账号/平台侧 macOS runner 问题（配额或调度），非代码失败——本轮本机 `cargo check`（macOS）通过 |
 | `face-style --face drawers`（干净 HEAD worktree `a7d878c`） | **OK**：10 个视形（light/dark × settings/notify/ai/epggrid/watch）0 差异 |
@@ -186,5 +186,5 @@
 ### 附：工作区临时状态说明
 - `node_modules/`（`playwright-core`，14MB）保留，`.gitignore` 已加 `node_modules/`；删除后 `D3` 回到 SKIP（`rm -rf node_modules`）。
 - **并发改动提醒（截至本次收尾仍在工作区、未提交、未纳入提交）**：`web/js/17-settings-ui.js`、`web-next/src/theme/theme.css`、`web/vendor/b-theme.css` 的「主设置界面」原型改动（`body.settings-view`，把设置从模态改为右侧视图），非本轮所写；它改变了 settings 抽屉的计算样式，故其落库时须同时重采 `face-style-drawers.json`（`node tools/smoke/face-style.js --face drawers --write`）。
-- **rebase 记录**：推送 `bbb9eee` 被拒，远端新合入 `763a43e`（退役 `mac-app/` 并删 `topbar-style-app.js` 等）、`e7d56e8`（vendor 指纹清单）、`04558ec`（删除 Windows 支持）；本轮 `git rebase origin/main` 后解决冲突（`docs/kaitai-live-test-cases.md` 取远端 TC-REL-08 + 本地 TC-REL-09；`docs/validation-map.md` 取远端；`topbar-style-app.js` 取删除），并按远端结论改写 §0 / R2 / R6。
+- **rebase 记录**：推送 `bbb9eee` 被拒，远端新合入 `763a43e`（退役 `mac-app/` 并删 `topbar-style-app.js` 等）、`e7d56e8`（vendor 指纹清单）、`04558ec`（删除 Windows 支持）；本轮 `git rebase origin/main` 后解决冲突（`docs/nemo-test-cases.md` 取远端 TC-REL-08 + 本地 TC-REL-09；`docs/validation-map.md` 取远端；`topbar-style-app.js` 取删除），并按远端结论改写 §0 / R2 / R6。
 - 本机现在多了两个 Rust 目标相关产物：`~/.rustup` 下 `x86_64-pc-windows-msvc` 标准库、`src-tauri/target/x86_64-pc-windows-msvc/` 未完成构建产物（如要清理：`rustup target remove x86_64-pc-windows-msvc` + 删对应 target 子目录）。

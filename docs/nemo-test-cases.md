@@ -1,8 +1,8 @@
-# 摸鱼台（KaiTai-Live）· 完整测试用例
+# 小丑鱼（Nemo）· 完整测试用例
 
 > **被测版本**：v2.0.0（commit `602b660`，tag `v2.0.0`）
 > **编写日期**：2026-12-16
-> **配套自检**：`docs/verify-kaitai-live.mjs`（静态契约 + 项目单测层，27 项检查：26 通过 + 1 条件跳过，约 2 秒）
+> **配套自检**：`docs/verify-nemo.mjs`（静态契约 + 项目单测层，27 项检查：26 通过 + 1 条件跳过，约 2 秒）
 > **用途**：改动后按本表逐层验收；AI 助手每次改 `web/`、`src-tauri/`、`web-next/`、构建脚本后，至少跑完 **L0 + L1 自动化层**，涉及原生 / 真机能力再补 L2。
 
 ---
@@ -11,7 +11,7 @@
 
 | 层 | 名称 | 怎么跑 | 依赖 | 耗时 |
 |---|---|---|---|---|
-| **L0a** | 仓库契约静态自检 | `node docs/verify-kaitai-live.mjs` | Node ≥18 | ~2 秒 |
+| **L0a** | 仓库契约静态自检 | `node docs/verify-nemo.mjs` | Node ≥18 | ~2 秒 |
 | **L0b** | 单测 + 分层耦合闸门 | `bash tools/test/run.sh` | Node（固定 TZ=Asia/Shanghai） | ~1 秒 |
 | **L1** | 浏览器页面契约冒烟 | `npm i --no-save playwright-core` → `bash tools/smoke/run-web.sh` | 系统 Chrome / Chromium；**必须在 macOS** | ~4 分钟 |
 | **L2** | 真机壳冒烟 | `bash tools/smoke/tauri-shell.sh [--hotkey-test] [--rec-probe] [--fs-probe] [--play-probe]` | Rust + tauri CLI + mpv 依赖；macOS | 数分钟 |
@@ -19,7 +19,7 @@
 
 **用例优先级**：`P0` 阻断级（核心路径 / 发版必验）· `P1` 主要功能 · `P2` 边界与体验。
 **执行状态**：`PASS` / `FAIL` / `SKIP`（环境或依赖不具备）/ `BLOCKED`（前置未满足）。
-**编号规则**：`TC-<模块>-<序号>`。**自动化**列中 `自检 A1` 等指 `docs/verify-kaitai-live.mjs` 的检查项，`run-web.sh — xxx` 指项目自带冒烟脚本，`人工` 表示 L3 手工执行。
+**编号规则**：`TC-<模块>-<序号>`。**自动化**列中 `自检 A1` 等指 `docs/verify-nemo.mjs` 的检查项，`run-web.sh — xxx` 指项目自带冒烟脚本，`人工` 表示 L3 手工执行。
 
 > ⚠️ 通用前置
 > 1. 所有命令从仓库根目录执行；L1 不依赖原生壳（`03-bridge.js` 有浏览器分支）。
@@ -61,13 +61,13 @@
 
 | 编号 | P | 前置与步骤 | 期望结果 | 自动化 |
 |---|---|---|---|---|
-| TC-ENV-01 | P0 | 查看仓库根 `src-tauri/tauri.conf.json`、`README.md` | `productName=摸鱼台`、`identifier=top.wusi321.kaitai`、版本号 semver 且与 `git tag` 的 `v<ver>` 一致；LICENSE 为 GPL-2.0 | 自检 A1–A3 |
-| TC-ENV-02 | P0 | 下载 `moyutai-full-arm64.zip` 与 `kaitai-full-arm64.zip`，各算 SHA-256 并对照同名 `.sha256` | 两个 zip 逐字节同内容；各自哈希与 `.sha256` 文件一致；文件非空 | 自检 A4（口径）+ 人工（L3 下载） |
-| TC-ENV-03 | P0 | macOS 新机首次双击「摸鱼台.app」→ 按提示被拦 → 右键 → 打开 → 再点打开 | 系统提示「无法验证开发者」属 adhoc 签名预期；右键流程后成功启动；`xattr -dr com.apple.quarantine` 方案同样有效 | 人工（L3） |
+| TC-ENV-01 | P0 | 查看仓库根 `src-tauri/tauri.conf.json`、`README.md` | `productName=小丑鱼`、`identifier=top.wusi321.nemo`、版本号 semver 且与 `git tag` 的 `v<ver>` 一致；LICENSE 为 GPL-2.0 | 自检 A1–A3 |
+| TC-ENV-02 | P0 | 下载 `nemo-full-arm64.zip` 与 `nemo-full-arm64.zip`，各算 SHA-256 并对照同名 `.sha256` | 两个 zip 逐字节同内容；各自哈希与 `.sha256` 文件一致；文件非空 | 自检 A4（口径）+ 人工（L3 下载） |
+| TC-ENV-03 | P0 | macOS 新机首次双击「小丑鱼.app」→ 按提示被拦 → 右键 → 打开 → 再点打开 | 系统提示「无法验证开发者」属 adhoc 签名预期；右键流程后成功启动；`xattr -dr com.apple.quarantine` 方案同样有效 | 人工（L3） |
 | TC-ENV-04 | P1 | 解压后 `Contents/` 检查 | 存在 `Resources/web/`、`Frameworks/libmpv*.dylib`（含依赖链）、`Resources/LICENSE-GPL-2.0.txt`；`codesign --verify --deep --strict` 通过 | 人工（L3，发版包） |
 | TC-ENV-05 | P1 | 结束进程后冷启动（⌘Q 再开），录屏 / 观察窗口 | 1–2.4s 内显示启动页（标记 + 2px 循环光条 + 一行小字）；首帧上屏后约 180ms 淡出并从 DOM 移除；超过 2.6s 必有兜底，不永久锁死 | 人工（L3） |
 | TC-ENV-06 | P2 | 应用已运行状态下 cmd+tab 切回 / 再点 Dock，不退出 | 启动页不重播；画面直接可用 | 人工（L3） |
-| TC-ENV-07 | P1 | 首次启动后检查 `~/Library/Application Support/top.wusi321.kaitai/` 与 `playlists/` | 目录自动创建；含 `user-prefs.json`（或首次写入后生成）、`tick.log` 等；不出现要求用户手动建目录 | 人工（L3） |
+| TC-ENV-07 | P1 | 首次启动后检查 `~/Library/Application Support/top.wusi321.nemo/` 与 `playlists/` | 目录自动创建；含 `user-prefs.json`（或首次写入后生成）、`tick.log` 等；不出现要求用户手动建目录 | 人工（L3） |
 | TC-ENV-08 | P2 | 准备旧版数据 `~/Library/Application Support/IPTVWeb/playlists/user-prefs.json`，清空新目录后首次启动新版 | 新目录 `playlists/` 出现复制过来的旧数据 + `.legacy-adopted` 标记；收藏/设置保留 | 人工（L3） |
 | TC-ENV-09 | P2 | 新目录已有数据时再启动（旧目录同时存在旧配置） | 不覆盖新目录；`.legacy-adopted` 记录 skipped | 人工（L3） |
 | TC-BOOT-01 | P0 | `web/index.html` 与 `web/js/*.js` 对照 | 45 个脚本全部被 `index.html` 引用、无重复、无缺失；45 个 `node --check` 通过 | 自检 B1、B2 |
@@ -160,9 +160,9 @@
 | TC-REC-01 | P0 | `设置 › 录制` → 立即录制（不限时长）→ 开始；10 秒后点停止 | 开始产生任务并出现在铃铛提醒；停止后生成录制文件；无残留进程 | 人工（L3） |
 | TC-REC-02 | P1 | 立即录制选 30 分钟档（可用短档验证逻辑） | 到时长自动停止；任务标完成 | 人工（L3） |
 | TC-REC-03 | P1 | 保存格式切 `mp4` 与 `ts` 各录一段 | mp4 为无损转封装可播；ts 为原样流拷贝（低 CPU）；两种文件均可被常见播放器打开 | 人工（L3） |
-| TC-REC-04 | P1 | 更改保存位置到自定义目录 → 录制 → 恢复默认 | 新目录生成按频道分的子目录与文件；恢复默认后写回 `~/Movies/摸鱼台` | 人工（L3） |
+| TC-REC-04 | P1 | 更改保存位置到自定义目录 → 录制 → 恢复默认 | 新目录生成按频道分的子目录与文件；恢复默认后写回 `~/Movies/小丑鱼` | 人工（L3） |
 | TC-REC-05 | P1 | 打开「录制后压缩」，录制完成 | HEVC 1080p 硬件转码执行；体积约减半；需等待转码完成，期间状态可见；产物可播 | L2 `--rec-probe`（.ts→.mp4 路径）+ 人工 |
-| TC-REC-06 | P0 | 检查 `paths.rs` 默认录制目录常量 | 新默认 `~/Movies/摸鱼台`；旧目录 `~/Movies/KaiTai` 存在且新目录未建时沿用旧目录 | 自检 C8 |
+| TC-REC-06 | P0 | 检查 `paths.rs` 默认录制目录常量 | 新默认 `~/Movies/小丑鱼`；旧目录 `~/Movies/Nemo` 存在且新目录未建时沿用旧目录 | 自检 C8 |
 | TC-REC-07 | P0 | 定时录制：按节目单对齐的时间录制（可用节目单点行自动填） | 开播前 **±2 分钟**对齐掐头去尾；到点 App 运行时自动开始 | L2 `--rec-probe` + 人工 |
 | TC-REC-08 | P1 | 在一档节目已开播 30% 时添加定时录制 | 自动补录剩余时长（不从头空等），产物从当前时刻开始 | 人工（L3） |
 | TC-REC-09 | P1 | 四种重复方式各建一条定时录制 | 仅一次仅触发一次；每天 / 工作日 / 周末按日期规则触发 | 人工（L3） |
@@ -195,7 +195,7 @@
 
 | 编号 | P | 前置与步骤 | 期望结果 | 自动化 |
 |---|---|---|---|---|
-| TC-WATCH-01 | P0 | 源码核对：端点存储与默认值 | 端点只来自 `localStorage['kaitai-endpoints']`（用户设置）或部署注入 `window.KAITAI_ENDPOINTS`；`00-config.js`、`80-watch.js`、`84-watch-boot.js` 非注释行无硬编码 URL；两层皆空 = 停用 | 自检 C6 |
+| TC-WATCH-01 | P0 | 源码核对：端点存储与默认值 | 端点只来自 `localStorage['nemo-endpoints']`（用户设置）或部署注入 `window.NEMO_ENDPOINTS`；`00-config.js`、`80-watch.js`、`84-watch-boot.js` 非注释行无硬编码 URL；两层皆空 = 停用 | 自检 C6 |
 | TC-WATCH-02 | P0 | 未配置端点时点「一起看」 | 不打开空抽屉；给出提示说明去哪里配置（设置 › 连接） | L1 `buttons` + 人工 |
 | TC-WATCH-03 | P0 | `设置 › 连接` 填服务地址 → 保存 → 立即点「一起看」；再清除 → 再点 | 保存后立即可用（无需重启）；清除后回到不可用/提示；`sourceOf` 正确区分「用户值 / 注入值 / 未配置」 | L1 `buttons` + 人工 |
 | TC-WATCH-04 | P0 | 输入昵称 → 创建房间并邀请 | 生成 6 位房间码；可复制邀请链接；房主进入房间状态（成员列表含自己） | 人工（L3，联网+端点） |
@@ -264,12 +264,12 @@
 
 | 编号 | P | 前置与步骤 | 期望结果 | 自动化 |
 |---|---|---|---|---|
-| TC-REL-01 | P0 | `.github/workflows/release.yml` 核对 | tag `v*` 触发；产 `moyutai-full-arm64.zip` + `.sha256`；另附同内容旧名 `kaitai-full-arm64.zip` + `.sha256`；「出厂自检」校验版本与哈希后才发布 | 自检 A4 |
+| TC-REL-01 | P0 | `.github/workflows/release.yml` 核对 | tag `v*` 触发；产 `nemo-full-arm64.zip` + `.sha256`；另附同内容旧名 `nemo-full-arm64.zip` + `.sha256`；「出厂自检」校验版本与哈希后才发布 | 自检 A4 |
 | TC-REL-02 | P0 | 打包脚本核对 `scripts/package-macos.sh` | Info.plist 版本 == tag；逐库签名 + 整包签名 + `codesign --verify`；带 GPL 许可证与 web 资源、libmpv 依赖链 | 人工（代码核对） |
 | TC-REL-03 | P0 | 扫描仓库凭据与跟踪文件 | 源码无 `sk-...`/私钥；`.dev.vars`、`web/config.js`、`src-tauri/target/` 未被 git 跟踪 | 自检 E1、E2 |
 | TC-REL-04 | P0 | 文档齐全性 | README / DESIGN / AGENTS / CHANGELOG / docs 五件套 / tauri2-migration 均存在且非空；CHANGELOG 顶层 = 当前版本 v2.0.0；README 含改名声明、Gatekeeper、测试命令 | 自检 E3–E5 |
 | TC-REL-05 | P0 | 跑 `bash tools/test/run.sh` | 133 例全通过、`fail 0`、退出码 0 | 自检 D1 |
-| TC-REL-06 | P1 | 跑 `node docs/verify-kaitai-live.mjs` | PASS 27 / FAIL 0 / SKIP 0（装 playwright-core 后 D3 转 PASS） | 本次实测 |
+| TC-REL-06 | P1 | 跑 `node docs/verify-nemo.mjs` | PASS 27 / FAIL 0 / SKIP 0（装 playwright-core 后 D3 转 PASS） | 本次实测 |
 | TC-REL-07 | P2 | 每个用户可见改动有 `.changes/<area>-<slug>.md` 记录 | 存在对应变更记录（当前 132 份） | 自检 E6 |
 | TC-REL-08 | P2 | Windows 支持已移除状态核对 | 无 Windows 资产与构建：`windows-app/`、`windows-build.yml`、`windows-latest` CI runner、`cfg(windows)` 分支、`icon.ico` 等均已删除；Release 仅 macOS 包；README / 手册已声明不再支持（最后版本 v1.9.7） | 人工（Release 核对 + `git grep`） |
 | TC-REL-09 | P2 | 有网络时手动跑 `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored` | 19 条 `#[ignore]` 测试（`bridge`×1、`mpv/ffi`×10、`relay/ysp`×6、`remux`×1；需 libmpv / 本地视频 / 联网流 / .ts）逐条记录通过或失败；`cargo test` 默认不跑它们，发版前有网环境补跑一次 | 人工（发版清单） |
@@ -298,7 +298,7 @@
 | **合计** | **142** | **52** | **60** | **30** |
 
 **准出标准**：
-- **日常改动**：D1 单测 0 失败 + `docs/verify-kaitai-live.mjs` 0 失败；改网页层追加 L1 全绿（至少 `health` + 相关脚本）；改原生 / 打包追加 L2 对应脚本。
+- **日常改动**：D1 单测 0 失败 + `docs/verify-nemo.mjs` 0 失败；改网页层追加 L1 全绿（至少 `health` + 相关脚本）；改原生 / 打包追加 L2 对应脚本。
 - **发版前**：L0 + L1（`SMOKE_VISUAL=0` 与全量分别跑）+ L2 全项 + 上表全部 P0 用例 PASS 或明确豁免（豁免需写明原因与影响面）。
 - **阻断项**：任何 P0 FAIL、单测任何 fail、对比度 / 焦点环失败、发版哈希或版本自检失败。
 
@@ -319,4 +319,4 @@
 
 ---
 
-*配套文档：`kaitai-live-user-manual.md`（功能口径与操作路径）；`docs/verify-kaitai-live.mjs`（L0a 自动化实现）。*
+*配套文档：`nemo-user-manual.md`（功能口径与操作路径）；`docs/verify-nemo.mjs`（L0a 自动化实现）。*

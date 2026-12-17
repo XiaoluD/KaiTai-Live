@@ -62,6 +62,11 @@ function egApplyView(on) {
 function egCloseSettingsView() {
   const sc = $('settingsScrim');
   if (sc && !sc.hidden) closeDrawer('settingsScrim');
+  // 视图互斥（TASK-VIEW / WATCH-VIEW，2026-12-17）：内容区同一时刻只停靠一个视图
+  ['notifyScrim', 'watchScrim'].forEach(function (id) {
+    const o = $(id);
+    if (o && !o.hidden) closeDrawer(id);
+  });
 }
 
 /* 旧版单抽屉入口（保持原语义；guideAI=false 回退与既有冒烟走这里） */

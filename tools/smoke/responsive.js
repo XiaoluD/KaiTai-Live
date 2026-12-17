@@ -48,7 +48,8 @@ const ANCHORS = [
   // 搜索框从顶栏搬进侧栏（2026-12-12），锚点跟着搬 —— 留在 .top-search-wrap 上等于
   // 每条断点都报「现在没有」，而真正会压坏移动端布局的是侧栏里这一行。
   '.rail-search',
-  '.layout', '.rail', '.rail-head', '.rail-notify', '.rail-title-sub',
+  /* 2026-12-17：`.rail-title-sub`（源更新按钮 + 「频道」行头）已删，锚点一并撤掉 */
+  '.layout', '.rail', '.rail-head', '.rail-notify',
   '.stage', '.screen', '.chans', '.groups', 'aside',
 ];
 
@@ -76,9 +77,9 @@ async function snap(browser, url, width) {
   const ctx = await browser.newContext({ viewport: { width, height: HEIGHT } });
   await ctx.addInitScript(() => {
     try {
-      document.cookie = 'kaitai-auth-ok=ok; path=/';
-      localStorage.setItem('kaitai-theme', 'light');
-      localStorage.setItem('kaitai-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' }));
+      document.cookie = 'nemo-auth-ok=ok; path=/';
+      localStorage.setItem('nemo-theme', 'light');
+      localStorage.setItem('nemo-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' }));
     } catch (e) { /* 隐私模式：下面如实失败 */ }
   });
   const page = await ctx.newPage();

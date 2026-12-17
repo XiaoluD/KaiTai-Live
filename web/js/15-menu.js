@@ -1,7 +1,7 @@
 'use strict';
 /* ===== 原生菜单栏 → 网页 的入口 =====
  *
- * main.swift 用 evaluateJavaScript 调 `window.__kaitaiMenu(action)`，
+ * main.swift 用 evaluateJavaScript 调 `window.__nemoMenu(action)`，
  * action 就是 buildMenu 里 menuItem(action: "同名") 的那个字符串。
  *
  * 本文件只做一件事：把 action 转成一次命令执行（cmds.run）。
@@ -13,10 +13,10 @@
  *    ② 对应功能文件里 `cmds.on('cmdName', 处理函数)`
  * 漏掉 ② 的症状是「菜单能点、什么都不发生」——为了不静默，这里查不到命令会写一条
  * jslog 到 native 日志。改完跑 `IPTV_MENU_ACT=1 <app>` 做端到端自检，
- * 判定标准是**网页状态真的变了**（报告在 ~/Library/Application Support/KaiTai/selfcheck.txt）。
+ * 判定标准是**网页状态真的变了**（报告在 ~/Library/Application Support/Nemo/selfcheck.txt）。
  */
 
-window.__kaitaiMenu = function (action) {
+window.__nemoMenu = function (action) {
   // 容错：原生侧历史版本传的是数组 ["fav"]，统一拆成字符串，
   // 免得两边签名对不上时「什么都不发生」又没有任何报错（2026-11-30 踩过）
   if (Array.isArray(action)) action = action[0];
@@ -26,7 +26,7 @@ window.__kaitaiMenu = function (action) {
 
   // 没登记：大声记一笔，别让它变成无声的空点击
   const msg = 'menu: 未登记的命令「' + action + '」（main.swift 有菜单项但没人 cmds.on）';
-  if (typeof console !== 'undefined') console.warn('[KaiTai] ' + msg);
+  if (typeof console !== 'undefined') console.warn('[Nemo] ' + msg);
   try {
     if (typeof nativeBridge !== 'undefined' && nativeBridge && nativeBridge.postMessage) {
       nativeBridge.postMessage({ action: 'jslog', msg });
@@ -35,6 +35,6 @@ window.__kaitaiMenu = function (action) {
 };
 
 /* 自检辅助：列出当前已登记的命令名。菜单项与命令名对不上时一眼看出来 */
-window.__kaitaiCmdNames = function () {
+window.__nemoCmdNames = function () {
   return cmds.names();
 };

@@ -8,7 +8,7 @@ since: v2.0.0
 
 用户：「你测试一下，打开应用默认窗口大小多少比较好。」
 
-**这个值只在首次启动生效** —— `setFrameAutosaveName("KaiTaiMainWindow")` 会把用户
+**这个值只在首次启动生效** —— `setFrameAutosaveName("NemoMainWindow")` 会把用户
 调过的尺寸记进 defaults，之后每次启动恢复上次的 frame。所以它决定的是
 「新用户第一眼看到的比例」。
 

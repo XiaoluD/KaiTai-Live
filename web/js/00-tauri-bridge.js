@@ -199,7 +199,7 @@
       });
       listen('menu', function (e) {
         var p = e.payload || {};
-        if (typeof window.__kaitaiMenu === 'function') window.__kaitaiMenu(p.id);
+        if (typeof window.__nemoMenu === 'function') window.__nemoMenu(p.id);
       });
       // 画中画状态由原生广播（2026-12-14）：窗口被用户直接关掉时，网页这一侧的
       // `pipOn` 是唯一的真相来源，不广播它就会一直以为还在画中画里，
@@ -210,7 +210,7 @@
       // 窗口进出全屏（来源不限：菜单 ⌃⌘F / 系统绿灯 / 网页那颗按钮）。
       // 网页只跟随，不自己猜 —— 详见 js/52-fs.js 里 applyFsMode 的说明。
       listen('winfs', function (e) {
-        if (typeof window.__kaitaiWinFs === 'function') window.__kaitaiWinFs(!!e.payload);
+        if (typeof window.__nemoWinFs === 'function') window.__nemoWinFs(!!e.payload);
       });
       beacon('events-ok');
     }
@@ -226,7 +226,21 @@
     // 平时 `display:none` 不占位也不拦点击。全屏时同样隐藏。
     function markDragRegion() {
       var bar = document.getElementById('topbar');
-      if (bar) bar.setAttribute('data-tauri-drag-region', '');
+      // deep：顶栏里任何非可点击子元素（A01 面包屑的圆徽 / 台名 / 节目名 / 胶囊）按下
+      // 都能拖窗口。bare 只认命中顶栏本身，A01 让 .brand 撑满整条顶栏后点哪都落在
+      // 子节点上 → 顶栏拖不动（2026-12-17 用户：「鼠标选中界面，不能移动」）。
+      // Tauri 2.13 drag.js 的 isDragRegion 原生支持 'deep'，按钮等可点击元素仍会先拦截。
+      if (bar) bar.setAttribute('data-tauri-drag-region', 'deep');
+      // 2026-12-17 13:54 用户：「只有上边栏是正常的，最左边栏，和中间栏仍然拖不动」。
+      // 左 64px 图标轨与中间频道库列也是外壳的空白面，按下空白处都该能拖窗口：
+      //   · 中间栏 aside#rail：这里只打 deep。真正不能拖的子区域（搜索行 / 分类行 /
+      //     频道列表 #list / 宽度拖拽条 #railResizer）由 Sidebar.vue 模板直接写好
+      //     data-tauri-drag-region="false" 拦住 —— 那些是输入、滚动、指针拖拽区，
+      //     跟着 deep 走会把点搜索框、抓滚动条、拉宽度都误判成拖窗口。
+      //   · 左图标轨 .rb-railbar：deep 写在 19-railbar.js 建节点那行（它比本函数晚建）。
+      // deep 语义与顶栏一致：按钮 / 输入等可点击元素先拦截，点它们不会变成拖窗口。
+      var rail = document.getElementById('rail');
+      if (rail) rail.setAttribute('data-tauri-drag-region', 'deep');
       if (!document.getElementById('ktDragStrip') && document.body) {
         var strip = document.createElement('div');
         strip.id = 'ktDragStrip';
@@ -314,7 +328,7 @@
     );
 
     // ---- 诊断：设置面板/CLI 都能看到当前跑在哪个壳里 ----
-    window.__kaitaiShell = 'tauri2';
+    window.__nemoShell = 'tauri2';
     beacon('shim-done');
   } catch (e) {
     // 兜底：任何一步抛了都把原文送回去，而不是让整段桥人间蒸发

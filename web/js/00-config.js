@@ -6,8 +6,8 @@
  * 换 SFU 服务商、换 token 服务只改这一处，源导入逻辑一行都不用动。
  *
  * 生效优先级（2026-12-08 修订，原先写的是注入优先）：
- *   localStorage['kaitai-endpoints']（设置面板里显式填的）
- *     > window.KAITAI_ENDPOINTS（部署默认值，如 web/config.js 注入）
+ *   localStorage['nemo-endpoints']（设置面板里显式填的）
+ *     > window.NEMO_ENDPOINTS（部署默认值，如 web/config.js 注入）
  *     > 空 = 该功能禁用并明确提示，**绝不回落到某个写死的地址**。
  *
  * 为什么用户值压过部署值：桌面 App 里用户就是运维。上一版是注入优先，
@@ -35,7 +35,7 @@ const ENDPOINTS = (function () {
     return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
   };
   const readInjected = () => {
-    const v = window.KAITAI_ENDPOINTS;
+    const v = window.NEMO_ENDPOINTS;
     return (v && typeof v === 'object') ? v : {};
   };
 

@@ -147,7 +147,7 @@ jobs:
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: kaitai-tauri-app
+          name: nemo-tauri-app
           path: src-tauri/target/release/bundle/macos/*.app
           if-no-files-found: error
           retention-days: 7

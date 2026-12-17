@@ -1,11 +1,11 @@
-# 摸鱼台 · 架构总览
+# 小丑鱼 · 架构总览
 
 > 本文档是 AI 与人改代码前的必读入口。改动涉及任何一层，请先读对应章节的"坑位清单"。
 
 ## 一、进程与视图层级（Tauri 2 外壳，2026-12-15 v2.0.0 起）
 
 ```
-kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
+nemo 进程（Rust / Tauri 2，代码在 src-tauri/）
 ├─ static_server.rs   本地静态服务 127.0.0.1:39107（被占退回随机端口）
 │    ├─ web/          站点根（45 个经典 script，非 module；顺序见 web/index.html）
 │    └─ playlists/    overlay 用户数据（user-prefs / 自定义源 / 录制任务）
@@ -26,10 +26,10 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 2. **固定端口 39107 是 origin 稳定的前提**（`static_server.rs` 的 `PREFERRED_PORT`）：端口一变 origin 就变，localStorage 里的设置整片回默认。被占用时退回随机端口——功能照常，但设置重新开始记。只用本地 HTTP 服务而不走 Tauri 资源协议，还因为 `/ysp` `/seg` `/epgrelay` 中继需要能改 `Access-Control-Allow-Origin` 的端点。只绑 loopback，路径经 `paths::safe_join` 不许跳出根目录。
 3. **透明网页层叠在画面上**：窗口 `.transparent(true)`，macOS 加 `.title_bar_style(Overlay).hidden_title(true)`（内容伸进标题栏，红绿灯悬浮在网页顶栏上）；网页 `html.native` 透明，视频帧经 `MpvView::set_pixels`（CFData→CGImage）贴到网页层下方。渲染优先走 GPU：`mpv/gl.rs` 在渲染线程建离屏 OpenGL 3.2 core 上下文 + FBO，scale/deband/sharpen 为着色器、末尾 `glReadPixels` 读回；建不起来自动回退软件渲染（`MPV_RENDER_API_TYPE_SW`，画质档位改走 `sws-scaler` + `lavfi=[deband,…,unsharp]` 等效滤镜，代价见 `mpv/ffi.rs` §10）。注：`mpv/mod.rs` 头注释仍写「GPU 先不迁」，已过时（2026-12-14 已落地 `gl.rs`）。
 4. **桥只有一条契约**：网页 `postMessage({action,…})` → 垫片 `web/js/00-tauri-bridge.js` 转 `invoke('bridge', {msg})` → `bridge.rs::bridge()` 返回 JSON 或字符串错误。反向通道走 `emit("mpv", [kind, text])` → 网页 `window.__mpv(kind, text)`。42 个前端脚本一行不用改。
-5. **启动注入常量**（`initialization_script`，等价 Swift 版 `WKUserScript`）：`window.__appVersion` / `__yspRelay = true` / `__recSupport = mpv::available()` / `__aiSupport = true` / `__kaitaiShell = 'tauri2'`。前端 `capOn` 据此决定录制、AI、中继是否启用。
-6. **窗口几何**：默认 1440×900、最小 900×600（只影响首次启动）；`setFrameAutosaveName("KaiTaiMainWindow")` 记忆用户调整后的 frame。`tauri-plugin-single-instance` 保证二次启动只唤醒已有窗口。画中画、一起看会议窗是额外的 webview 窗口（`pip` / `watch-win` 桥）。
+5. **启动注入常量**（`initialization_script`，等价 Swift 版 `WKUserScript`）：`window.__appVersion` / `__yspRelay = true` / `__recSupport = mpv::available()` / `__aiSupport = true` / `__nemoShell = 'tauri2'`。前端 `capOn` 据此决定录制、AI、中继是否启用。
+6. **窗口几何**：默认 1440×900、最小 900×600（只影响首次启动）；`setFrameAutosaveName("NemoMainWindow")` 记忆用户调整后的 frame。`tauri-plugin-single-instance` 保证二次启动只唤醒已有窗口。画中画、一起看会议窗是额外的 webview 窗口（`pip` / `watch-win` 桥）。
 7. **顶栏拖动**改走 `data-tauri-drag-region`：wry 只在命中元素本身时触发拖动，垫片给 `.topbar` / 滚动条条带补属性；`headerrects` 桥仍保留，但只作诊断记录，不再承担 Swift 版 `DragStripView.hitTest` 的穿透判断。
-8. **数据目录**以 `src-tauri/src/paths.rs` 为准（macOS `~/Library/Application Support/top.wusi321.kaitai/`，旧 `IPTVWeb` / `KaiTai` 目录由 `adopt_legacy_playlists` 沿用）。
+8. **数据目录**以 `src-tauri/src/paths.rs` 为准（macOS `~/Library/Application Support/top.wusi321.nemo/`，旧 `IPTVWeb` / `Nemo` 目录由 `adopt_legacy_playlists` 沿用）。
 
 ## 二、JS ↔ 原生桥（action 清单唯一真值：`docs/bridge-actions.json`）
 
@@ -76,16 +76,16 @@ kaitai 进程（Rust / Tauri 2，代码在 src-tauri/）
 漏掉第 2 步的症状：菜单能点但什么都不发生。两道防线：
 
 - `node tools/test/menu-wiring.js`：静态比对 `menu.rs` 的 action 与 `cmds.on` 登记（Rust `handle_native` 自处理项除外），当前一一对应
-- `bash tools/smoke/tauri-shell.sh --hotkey-test`：debug 二进制包成 `/tmp/KaiTaiDev.app` 上屏后，把整张 ⌘ 表逐条投递 + Esc 三态（没在输入 / 正在输入 / 焦点被抢走），环境变量 `KAITAI_SMOKE_HOTKEY=1`，自动判通过数
-- `tauri-shell.sh` 同时核对菜单自述行（顶层 6 组：摸鱼台 / 播放 / 频道 / 显示 / 高级 / 关于），菜单结构写错会直接报红
+- `bash tools/smoke/tauri-shell.sh --hotkey-test`：debug 二进制包成 `/tmp/NemoDev.app` 上屏后，把整张 ⌘ 表逐条投递 + Esc 三态（没在输入 / 正在输入 / 焦点被抢走），环境变量 `NEMO_SMOKE_HOTKEY=1`，自动判通过数
+- `tauri-shell.sh` 同时核对菜单自述行（顶层 6 组：小丑鱼 / 播放 / 频道 / 显示 / 高级 / 关于），菜单结构写错会直接报红
 
 ## 四、构建与发布（Tauri 2，v2.0.0 起）
 
 - **发版唯一路径**：`bash scripts/package-macos.sh <version>`（`scripts/release.sh` 是它的一层壳，版本号取 `tauri.conf.json`）；CI 推 `v*` tag 触发 `.github/workflows/release.yml` 调同一脚本
 - **版本号三处必须一致**：tag = `src-tauri/tauri.conf.json` = `src-tauri/Cargo.toml`（脚本第 0 步校验，不一致直接退出）
-- **产物**：`dist/moyutai-full-arm64.zip` + 同名 `.sha256`；同一 Release 另放逐字节相同的 `kaitai-full-arm64.zip` + `.sha256` 兼容旧客户端（改名后资产名固定 ASCII，updater 按 variant 拼 `moyutai-{full|lite}-arm64.zip`）
+- **产物**：`dist/nemo-full-arm64.zip` + 同名 `.sha256`；同一 Release 另放逐字节相同的 `nemo-full-arm64.zip` + `.sha256` 兼容旧客户端（改名后资产名固定 ASCII，updater 按 variant 拼 `nemo-{full|lite}-arm64.zip`）
 - **打包必做四件事**（漏一件就是白屏或起不来）：libmpv 与依赖链收进 `Contents/Frameworks`（dlopen 运行时加载）；`web/` 拷进 `Contents/Resources/web`（静态服务按文件系统起）；Resources 放 GPL 许可；逐库 + 整包 `codesign` 并 `codesign --verify --deep --strict` 自检
-- **本地调试 / 真机冒烟**：`bash tools/smoke/tauri-shell.sh`（构建 debug 二进制 `src-tauri/target/debug/kaitai` 并包成 `/tmp/KaiTaiDev.app` 上屏；可加 `--hotkey-test` / `--fs-probe` / `--rec-probe` / `--play-probe` / `--keep` / `--no-build`）
+- **本地调试 / 真机冒烟**：`bash tools/smoke/tauri-shell.sh`（构建 debug 二进制 `src-tauri/target/debug/nemo` 并包成 `/tmp/NemoDev.app` 上屏；可加 `--hotkey-test` / `--fs-probe` / `--rec-probe` / `--play-probe` / `--keep` / `--no-build`）
 - **Windows**：**不再支持**（2026-12-16 决定）。原 C# WebView2 壳（`windows-app/`，431 行）与 `windows-build.yml` 已删除；Rust/脚本/CI 里的 Windows 专属代码同日清除：`recording.rs` 的 `explorer` 与 `updater.rs` 的 `certutil` 分支、`main.rs` 的 `windows_subsystem`、`tauri.yml` 的 `windows-latest` runner、`icon.ico` / `Square*Logo.png` / `StoreLogo.png`、`pw-launch.js` 的 win32 Chrome 路径。CI 与发版只面向 macOS；最后 Windows 版本 v1.9.7
 - **条件启用的签名/公证**：`SIGN_IDENTITY` 未设时仍 adhoc（`codesign --force --sign -`）；设了则逐库 `--options runtime --timestamp` 重签 → 用 `src-tauri/entitlements.plist`（五条 key：allow-jit / allow-unsigned-executable-memory / disable-library-validation / device.audio-input / device.camera）签 app → `notarytool submit --wait` → `stapler staple` → `spctl -a -vvv --type execute`。CI secrets：`MAC_CERT_P12_BASE64`、`MAC_CERT_PASSWORD`、`MAC_SIGN_IDENTITY`、`NOTARY_APPLE_ID`、`NOTARY_TEAM_ID`、`NOTARY_PASSWORD`；缺任意一个静默回落到 adhoc
 
@@ -186,7 +186,7 @@ domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，
 ### 加载期副作用：`bindAll()`
 
 `50-bindings.js` 原先有 28 个顶层执行块（18 个 `addEventListener`、DOM 写入、
-`window.__kaitaiKey` 桥），和 24 个函数声明交错排列。**加载期副作用比声明依赖更硬**：
+`window.__nemoKey` 桥），和 24 个函数声明交错排列。**加载期副作用比声明依赖更硬**：
 声明可以晚到，执行不能——文件在「被加载的那一刻」就必须跑，谁都拦不住。
 
 现在它只声明，全部绑定收进末尾的 `bindAll()`，由 `99-boot.js` 在 `boot()` 之前调用一次。
@@ -197,7 +197,7 @@ domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，
 |---|---|---|
 | `50-bindings.js` | 297 | `bindAll()` 编排、`cmds.on` 菜单命令登记、搜索节流 `onSearchInput`/`focusSearch`、`favCurrent`、`setSleep` |
 | `51-keys.js` | 146 | `normKey` → `handleShortcut`、数字台号缓冲与 OSD（`chanBuf*`/`chanOsd*`）、`stepChannel`/`playNth`、`toggleMute` |
-| `52-fs.js` | 120 | 窗口全屏（`applyFsMode`/`enterFsMode`/`exitFsMode`/`toggleFullscreen`、`window.__kaitaiWinFs`）与空闲淡出（`fsWake`/`pbWake`） |
+| `52-fs.js` | 120 | 窗口全屏（`applyFsMode`/`enterFsMode`/`exitFsMode`/`toggleFullscreen`、`window.__nemoWinFs`）与空闲淡出（`fsWake`/`pbWake`） |
 | `53-streaminfo.js` | 180 | 流信息浮层（`streamInfoRows`/`mediaText`/`renderStreamInfo`/`setStreamInfo`）与图标 5s 淡出（`siWake`） |
 
 拆分口径：`bindAll` 编排者引用各片，各片不反向引用 50（否则 50 ↔ 51 双向依赖会被闸门拦下）；
@@ -238,7 +238,7 @@ domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，
 > 「完成后的布尔」。布尔只挡第二次**之后**的调用，挡不住同一帧里的并发。
 
 验证这类竞态要注意：**全新 profile 不算数**。没有「上次频道」时 `restoreLastChannel`
-会提前 return，竞态根本不触发；必须先写入 `localStorage['kaitai-last']` 再二次启动。
+会提前 return，竞态根本不触发；必须先写入 `localStorage['nemo-last']` 再二次启动。
 
 另外，`setup*` 函数一律自带 `try-catch` + jslog（契约 `docs/ui-contract.md` §6）：
 它们跑在 `initApp` 中途，抛出去会连带后面几个 setup 与首屏渲染全不执行，
@@ -278,8 +278,8 @@ catch 补上 jslog（原先只 toast 给用户看，排查时没有任何线索�
 
 | 生效顺序 | 来源 | 说明 |
 |---|---|---|
-| 1（最高） | `localStorage['kaitai-endpoints']` | **设置 › 服务端点** 里填的；用户显式操作 |
-| 2 | `window.KAITAI_ENDPOINTS` | 部署默认值，由 `web/config.js`（不入库）或宿主注入 |
+| 1（最高） | `localStorage['nemo-endpoints']` | **设置 › 服务端点** 里填的；用户显式操作 |
+| 2 | `window.NEMO_ENDPOINTS` | 部署默认值，由 `web/config.js`（不入库）或宿主注入 |
 | 3（最低） | 空 | 语义 = **功能禁用并提示**，绝不回落到写死的地址 |
 
 **优先级 2026-12-08 晚修订：原来是「注入 > 本地」，反了。**
@@ -395,9 +395,9 @@ emit `book:changed`，由本文件末尾订阅重画——与录制模块同一�
 
 - `docs/validation-map.md`：改了什么，最低成本跑什么验证
 - `docs/ui-contract.md`：网页 UI 的结构约定（抽屉同构/选中态/响应式降级）
-- `docs/kaitai-live-user-manual.md`：面向使用者的完整功能手册（v2.0.0）
-- `docs/kaitai-live-test-cases.md`：分层测试用例集（L0a/L0b/L1/L2/L3）
-- `docs/verify-kaitai-live.mjs`：静态契约 + 单测层的可执行自检（`node docs/verify-kaitai-live.mjs`）
+- `docs/nemo-user-manual.md`：面向使用者的完整功能手册（v2.0.0）
+- `docs/nemo-test-cases.md`：分层测试用例集（L0a/L0b/L1/L2/L3）
+- `docs/verify-nemo.mjs`：静态契约 + 单测层的可执行自检（`node docs/verify-nemo.mjs`）
 - `docs/tauri2-migration.md` / `docs/tauri2-capability-map.md` / `docs/tauri2-parity-audit.html`：Tauri 2 迁移记录、能力边界与对等审计
 - `docs/B-MIGRATION.md`：B 版前端（Vite + Vue）迁移存档（v1.9.3）
 - `.changes/`：发布笔记（每个用户可见改动一份，发版汇总）

@@ -1,6 +1,6 @@
 {
-  "name": "摸鱼台 · 网络电视",
-  "short_name": "摸鱼台",
+  "name": "小丑鱼 · 网络电视",
+  "short_name": "小丑鱼",
   "description": "内置 libmpv 的 IPTV 直播：AI 节目管家、定时录制、预约播放",
   "lang": "zh-CN",
   "start_url": "./index.html?view=channels",

@@ -68,7 +68,8 @@ function railParts() {
 
   const item = (label, val, n, ico) => ({ label, val, n, ico: ico || '', on: state.activeCat === val });
   const quick = [
-    item(FAV_CAT, FAV_CAT, state.favs.length, 'star'),
+    // 2026-12-17 用户定：收藏图标改爱心（heart）——图标轨的爱心也是从这颗快捷件克隆的
+    item(FAV_CAT, FAV_CAT, state.favs.length, 'heart'),
     item(HIS_CAT, HIS_CAT, nOf(historyRows()), 'history'),
   ];
   const cats = order.filter((c) => counts.get(c) > 0).map((c) => item(c, c, counts.get(c) || 0));
@@ -186,7 +187,45 @@ function listModel(qRaw) {
     countText = '显示 ' + rows.length + ' / ' + state.aggregated.length + ' 个频道';
   }
 
-  return { rows: out, countText: __countNote || countText };
+  /* 2026-12-17 中间栏重排（用户选型 12 分组吸顶 + 15 正在播放置顶卡）：
+     groups = 按出现顺序把同分类的连续行归成一组（全部频道/收藏/最近 跨分类时
+     groups.length > 1 → 每组带吸顶小标题；单一分类时只有一组 → 不画小标题，保持扁平）。
+     now = 正在播放置顶卡的数据（搜索时不显示，避免挤占搜索结果）。 */
+  const groups = [];
+  for (const r of out) {
+    const last = groups[groups.length - 1];
+    if (last && last.cat === r.cat) last.rows.push(r);
+    else groups.push({ cat: r.cat, rows: [r] });
+  }
+  const multi = groups.length > 1;
+  for (const g of groups) g.showHead = multi;
+
+  let now = null;
+  if (state.current && !q) {
+    const curUrl = state.current.url;
+    const a = state.aggregated.find((x) => x.items.some((it) => it.ch.url === curUrl));
+    if (a) {
+      const np = state.epg ? nowProgram(state.current) : null;
+      let pct = null;
+      let prog = '';
+      if (np && np.stop > np.start) {
+        pct = Math.max(0, Math.min(100, ((nowTs - np.start) / (np.stop - np.start)) * 100));
+        prog = np.title + '  ' + hm(np.start) + '–' + hm(np.stop);
+      }
+      now = {
+        name: a.name, cat: a.cat, logo: a.logo || '', fallback: a.fallbackLogo || '',
+        meta: a.cat, pct,
+        line: prog ? '正在播 · ' + prog : '正在播放 · ' + a.cat,
+      };
+    } else if (state.current.name) {
+      now = {
+        name: state.current.name, cat: state.current.group || '', logo: '', fallback: '',
+        meta: state.current.group || '正在播放', pct: null, line: '正在播放',
+      };
+    }
+  }
+
+  return { rows: out, groups, now, countText: __countNote || countText };
 }
 
 /* ---------- 重算入口（名字与调用点全部保留） ---------- */
@@ -245,7 +284,42 @@ function renderNowFav() {
    短节目名静止不动，不做无意义的抖动；长节目名滚完一圈的时间与长度成正比。 */
 const PROG_PAD = 48;      // 两份副本之间的间隔，必须与 .prog-run .pt 的 padding-right 一致
 const PROG_SPEED = 40;    // px/s
+/* ---------- 顶栏在播面包屑（A01，2026-12-17 晚 用户选型） ----------
+ * 顶栏 .topbar 空着（只剩空 .brand）—— 这里把「当前台 / 当前节目 / 已播%」
+ * 写进 TopBar.vue 里那四个静态节点（#tbChan / #tbSep / #tbProg / #tbPct）。
+ * （右上角时钟/星期/日期 2026-12-17 晚 用户「拿掉」→ 已移除，不再有 tickTopClock。）
+ * 数据与信息条（#now / #nowProgA / .now-card）同源：state.current + nowProgram() + 同一份 pct 公式。
+ * 写入点挂在 renderNowProg() 入口 —— 切台（channelSwitched→renderNowMeta）、EPG 到达
+ * （epgUpdated）与 30s ticker 三条路都经过它，不用给顶栏单开订阅。
+ * 只读、不绑事件：顶栏没有新增按钮，原生拖动条（顶部 52px）的命中区不受影响。 */
+function renderTopNow() {
+  const chan = $('tbChan'), prog = $('tbProg'), pctEl = $('tbPct'), sep = $('tbSep');
+  if (!chan || !prog) return;
+  const ch = state.current;
+  const name = ch && ch.name ? ch.name : '未播放';
+  if (chan.textContent !== name) chan.textContent = name;
+  let title = '';
+  let pct = null;
+  if (ch) {
+    const p = state.epg ? nowProgram(ch) : null;
+    title = p ? p.title : '暂无节目信息';
+    if (p && p.stop > p.start) {
+      pct = Math.max(0, Math.min(100, ((Date.now() - p.start) / (p.stop - p.start)) * 100));
+    }
+  }
+  if (prog.textContent !== title) prog.textContent = title;
+  if (sep) sep.hidden = !title;
+  if (pctEl) {
+    pctEl.hidden = pct === null;
+    if (pct !== null) {
+      const txt = '已播 ' + Math.round(pct) + '%';
+      if (pctEl.textContent !== txt) pctEl.textContent = txt;
+    }
+  }
+}
+
 function renderNowProg() {
+  renderTopNow();   // 顶栏在播面包屑与信息条共源（切台 / EPG 到达 / 30s ticker 都经过这里）
   const run = $('nowProgRun'), a = $('nowProgA'), b = $('nowProgB'), box = $('nowProgText');
   if (!run || !a || !b || !box) return;
   const ch = state.current;

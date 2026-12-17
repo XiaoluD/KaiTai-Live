@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>摸鱼台 · 代码说明与二次开发指南</title>
+<title>小丑鱼 · 代码说明与二次开发指南</title>
 <style>
 :root{
   --bg:#f6f7f9; --surface:#fff; --surface2:#f0f2f5; --line:#d8dce3; --line2:#b9bfc9;
@@ -77,11 +77,11 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 </style>
 </head>
 <body>
-<div class="callout bad" style="margin:16px auto;max-width:1180px"><b>⚠️ 版本提示（2026-12-16）：</b>本页是 Swift 壳时期（v1.9.x）生成的快照，其中外壳架构、构建命令与快捷键自检等章节已过时。当前 v2.0.0（Tauri 2）请以 <code>docs/architecture.md</code> / <code>docs/tauri2-migration.md</code> 为准；面向使用者见 <code>docs/kaitai-live-user-manual.md</code>，测试用例见 <code>docs/kaitai-live-test-cases.md</code>。</div>
+<div class="callout bad" style="margin:16px auto;max-width:1180px"><b>⚠️ 版本提示（2026-12-16）：</b>本页是 Swift 壳时期（v1.9.x）生成的快照，其中外壳架构、构建命令与快捷键自检等章节已过时。当前 v2.0.0（Tauri 2）请以 <code>docs/architecture.md</code> / <code>docs/tauri2-migration.md</code> 为准；面向使用者见 <code>docs/nemo-user-manual.md</code>，测试用例见 <code>docs/nemo-test-cases.md</code>。</div>
 <div class="layout">
 <nav>
   <div class="navtitle">代码说明 · CODEMAP</div>
-  <div class="navsub">摸鱼台 MoYuTai · 2026-12-08</div>
+  <div class="navsub">小丑鱼 Nemo · 2026-12-08</div>
   <a href="#s0">0 · 一页速览</a>
   <a href="#s1">1 · 系统架构</a>
   <a href="#s1-1" class="lv2">1.1 全景图</a>
@@ -107,7 +107,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 
 <main>
 <header class="hero">
-  <h1>摸鱼台 · 代码说明与二次开发指南</h1>
+  <h1>小丑鱼 · 代码说明与二次开发指南</h1>
   <p class="lead">一份「总图 + 导航 + 批注索引」：把架构、功能、代码职责和改代码时的边界串起来。细则仍以 <code>docs/architecture.md</code> / <code>ui-contract.md</code> / <code>validation-map.md</code> 为准，本文负责指路和解释「为什么」。</p>
   <div class="badges">
     <span class="badge hi">零构建 · 经典 script</span>
@@ -148,7 +148,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 
 <h3 id="s1-1">1.1 全景图</h3>
 <figure>
-<svg viewBox="0 0 1000 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="摸鱼台四层架构图">
+<svg viewBox="0 0 1000 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="小丑鱼四层架构图">
   <defs>
     <marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#8b95a5"/></marker>
   </defs>
@@ -226,7 +226,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 </figure>
 
 <h3 id="s1-2">1.2 原生壳与视图层（macOS）</h3>
-<pre><code>NSWindow (KaiTaiMainWindow, fullSizeContentView)
+<pre><code>NSWindow (NemoMainWindow, fullSizeContentView)
 └─ HostContainerView
    ├─ EditingWebView (WKWebView, 铺满)
    │   ├─ 127.0.0.1:&lt;动态端口&gt; 本地 HTTP 服务（StaticServer，进程退出即消失）
@@ -269,7 +269,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
         │  ├─ await restoreLastChannel() → 复用同一个 promise（不再抓两遍）
         │  └─ setupXxx() …              ← 每个都自带 try-catch + jslog
         └─ EPG 静默预载与源加载并行（TTL 30min，ticker 30s 后补上「正在播」）</code></pre>
-<div class="callout"><b>启动期铁律：</b>可能被两条路径调用的加载函数，守卫必须是「进行中的 promise」而不是「完成后的布尔」。布尔档不住同一帧里的并发。验证这类竞态要先写入 <code>localStorage['kaitai-last']</code> 再二次启动——全新 profile 下竞态不触发，会假绿。</div>
+<div class="callout"><b>启动期铁律：</b>可能被两条路径调用的加载函数，守卫必须是「进行中的 promise」而不是「完成后的布尔」。布尔档不住同一帧里的并发。验证这类竞态要先写入 <code>localStorage['nemo-last']</code> 再二次启动——全新 profile 下竞态不触发，会假绿。</div>
 
 <h3 id="s1-5">1.5 数据主链路</h3>
 <table>
@@ -289,19 +289,19 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <table>
 <thead><tr><th>功能</th><th>用户入口</th><th>主实现</th><th>数据 / 存储</th><th>验证</th></tr></thead>
 <tbody>
-<tr><td>播放内核</td><td>点频道 / 控制条</td><td><code>40-playback.js</code> + <code>10-mpv-pip.js</code> + <code>MpvPlayer.swift</code></td><td><code>kaitai-last</code> / <code>kaitai-vol</code></td><td>health + 人工点播</td></tr>
-<tr><td>播放源管理</td><td>设置 › 播放源</td><td><code>30-sources-domain</code> / <code>35-source-panel-ui</code></td><td><code>kaitai-sources-local-v1</code> + playlists/</td><td>layer-probe 16</td></tr>
-<tr><td>频道列表 / 收藏</td><td>侧栏分类</td><td><code>31-sources-ui</code> / <code>32-prefs-domain</code></td><td><code>kaitai-favs-v1</code> / <code>kaitai-history-v1</code></td><td>layer-probe 16</td></tr>
+<tr><td>播放内核</td><td>点频道 / 控制条</td><td><code>40-playback.js</code> + <code>10-mpv-pip.js</code> + <code>MpvPlayer.swift</code></td><td><code>nemo-last</code> / <code>nemo-vol</code></td><td>health + 人工点播</td></tr>
+<tr><td>播放源管理</td><td>设置 › 播放源</td><td><code>30-sources-domain</code> / <code>35-source-panel-ui</code></td><td><code>nemo-sources-local-v1</code> + playlists/</td><td>layer-probe 16</td></tr>
+<tr><td>频道列表 / 收藏</td><td>侧栏分类</td><td><code>31-sources-ui</code> / <code>32-prefs-domain</code></td><td><code>nemo-favs-v1</code> / <code>nemo-history-v1</code></td><td>layer-probe 16</td></tr>
 <tr><td>EPG 节目单</td><td>频道行 / 节目单面板</td><td><code>33-epg-domain</code> / <code>36-epg-ui</code></td><td>内存 + TTL 30min</td><td>单测 EPG 别名</td></tr>
 <tr><td>节目指南（多频道）</td><td>⇧⌘G</td><td><code>85-epggrid.js</code></td><td>同上</td><td>手检</td></tr>
-<tr><td>回看</td><td>节目块角标</td><td><code>34-catchup-domain.js</code></td><td><code>kaitai-catchup-probe-v1</code>（7 天）</td><td>单测 URL 模板</td></tr>
-<tr><td>定时录制</td><td>⇧⌘T / 录制抽屉</td><td><code>60-rec.js</code> + <code>RecordingManager.swift</code></td><td><code>kaitai-rec-rules</code> 等 4 键</td><td>drawer-probe 13</td></tr>
-<tr><td>预约播放</td><td>⇧⌘B / 甘特图</td><td><code>62-book.js</code></td><td><code>kaitai-book-list</code></td><td>drawer-probe 13</td></tr>
-<tr><td>AI 管家</td><td>⇧⌘A</td><td><code>70-epg-ai.js</code> + 原生 <code>ai</code> 桥</td><td><code>kaitai-ai-cfg</code> / <code>kaitai-ai-chat</code></td><td>drawer-probe 13</td></tr>
-<tr><td>一起看</td><td>⇧⌘W</td><td><code>80-watch.js</code> + Worker + LiveKit</td><td>端点存 <code>kaitai-endpoints</code>（不在 STORE_KEYS）</td><td>buttons 5 条 + watch-pair 6 条</td></tr>
-<tr><td>设置面板</td><td>⌘,</td><td><code>17-settings-ui.js</code></td><td><code>kaitai-settings</code> + 端点键</td><td>buttons + 视觉复验</td></tr>
-<tr><td>密码门</td><td>网页 / PWA</td><td><code>16-auth.js</code>（SHA-256，App 内免密）</td><td><code>kaitai-auth-ok</code> + cookie</td><td>4 条路径探针</td></tr>
-<tr><td>应用自更新</td><td>设置 › 关于</td><td><code>18-app-update.js</code> + <code>Updater.swift</code></td><td><code>kaitai-settings.autoInstall</code></td><td>手检 + 版本号陷阱</td></tr>
+<tr><td>回看</td><td>节目块角标</td><td><code>34-catchup-domain.js</code></td><td><code>nemo-catchup-probe-v1</code>（7 天）</td><td>单测 URL 模板</td></tr>
+<tr><td>定时录制</td><td>⇧⌘T / 录制抽屉</td><td><code>60-rec.js</code> + <code>RecordingManager.swift</code></td><td><code>nemo-rec-rules</code> 等 4 键</td><td>drawer-probe 13</td></tr>
+<tr><td>预约播放</td><td>⇧⌘B / 甘特图</td><td><code>62-book.js</code></td><td><code>nemo-book-list</code></td><td>drawer-probe 13</td></tr>
+<tr><td>AI 管家</td><td>⇧⌘A</td><td><code>70-epg-ai.js</code> + 原生 <code>ai</code> 桥</td><td><code>nemo-ai-cfg</code> / <code>nemo-ai-chat</code></td><td>drawer-probe 13</td></tr>
+<tr><td>一起看</td><td>⇧⌘W</td><td><code>80-watch.js</code> + Worker + LiveKit</td><td>端点存 <code>nemo-endpoints</code>（不在 STORE_KEYS）</td><td>buttons 5 条 + watch-pair 6 条</td></tr>
+<tr><td>设置面板</td><td>⌘,</td><td><code>17-settings-ui.js</code></td><td><code>nemo-settings</code> + 端点键</td><td>buttons + 视觉复验</td></tr>
+<tr><td>密码门</td><td>网页 / PWA</td><td><code>16-auth.js</code>（SHA-256，App 内免密）</td><td><code>nemo-auth-ok</code> + cookie</td><td>4 条路径探针</td></tr>
+<tr><td>应用自更新</td><td>设置 › 关于</td><td><code>18-app-update.js</code> + <code>Updater.swift</code></td><td><code>nemo-settings.autoInstall</code></td><td>手检 + 版本号陷阱</td></tr>
 <tr><td>移动壳 / PWA</td><td>iPhone/iPad</td><td><code>14-shell-mobile.js</code> + <code>manifest.json</code></td><td>同上</td><td>手检</td></tr>
 <tr><td>快捷键 / 菜单</td><td>原生菜单栏</td><td><code>15-menu.js</code>（只 <code>cmds.run</code>）</td><td>—</td><td>menu-wiring 34↔34 + IPTV_MENU_ACT</td></tr>
 </tbody>
@@ -342,7 +342,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <tr><td><code>40-playback.js</code></td><td>345</td><td>播放</td><td>播放调度、换线、失败补救</td><td><code>hls/timer/failedUrls</code> 是模块私有，不要搬回 state；函数级环 3 条全在这里，是刻意保留的重试链</td></tr>
 <tr><td><code>50-bindings.js</code></td><td>297</td><td>绑定</td><td>编排：<code>bindAll()</code>、<code>cmds.on</code> 菜单命令、搜索 120ms 节流、<code>favCurrent</code>/<code>setSleep</code></td><td>顶层只声明不执行；新增绑定必须挂进 bindAll，否则按钮全死；不反向引用 51~53</td></tr>
 <tr><td><code>51-keys.js</code></td><td>146</td><td>绑定</td><td>键盘：<code>normKey</code>→<code>handleShortcut</code>、数字台号缓冲/OSD、<code>stepChannel</code>/<code>playNth</code>、<code>toggleMute</code></td><td>2026-12-16 从 50 拆出；<code>toggleMute</code> 归这里是为了避免 50↔51 双向依赖</td></tr>
-<tr><td><code>52-fs.js</code></td><td>120</td><td>绑定</td><td>全屏状态（<code>applyFsMode</code> 等，<code>window.__kaitaiWinFs</code>）+ 空闲淡出（<code>fsWake</code>/<code>pbWake</code>）</td><td>窗口全屏是唯一事实来源，只有 <code>applyFsMode</code> 能加减 <code>fs-mode</code></td></tr>
+<tr><td><code>52-fs.js</code></td><td>120</td><td>绑定</td><td>全屏状态（<code>applyFsMode</code> 等，<code>window.__nemoWinFs</code>）+ 空闲淡出（<code>fsWake</code>/<code>pbWake</code>）</td><td>窗口全屏是唯一事实来源，只有 <code>applyFsMode</code> 能加减 <code>fs-mode</code></td></tr>
 <tr><td><code>53-streaminfo.js</code></td><td>180</td><td>绑定</td><td>流信息浮层（<code>streamInfoRows</code>/<code>mediaText</code>/<code>setStreamInfo</code>）+ 图标 5s 淡出</td><td>打开时现算、取不到写「—」不猜；内容一律走 <code>esc()</code></td></tr>
 <tr><td><code>55-epg-picker.js</code></td><td>85</td><td>共享</td><td>「选频道 + 今日节目」选择器</td><td>录制与预约共用，不属于任何一方；别把业务塞进来</td></tr>
 <tr><td><code>60-rec.js</code></td><td>649</td><td>功能</td><td>录制任务 + EPG 定时规则 + 录制抽屉</td><td>规则在网页层、60s tick；原生每路独立 headless mpv，上限 5 并发 / 10GB 余量</td></tr>
@@ -362,7 +362,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <tr><td><code>StaticServer.swift</code>（236）</td><td>只绑回环的随机端口静态服务</td><td>内容根固定取包内 <code>Resources/web</code>；<code>playlists/</code> 是可写 overlay</td></tr>
 <tr><td><code>PlayerBridge.swift</code> / <code>MpvPlayer.swift</code></td><td>JS↔mpv 控制、视图合成</td><td><code>mpv</code> action 按 op 分发；视图在网页之上</td></tr>
 <tr><td><code>RecordingManager.swift</code></td><td>每路任务独立 headless mpv，字节级流拷贝</td><td>mp4 走 AVFoundation 无损转封装；并发/磁盘闸不能去掉</td></tr>
-<tr><td><code>Updater.swift</code>（232）</td><td>检查 Releases + 下载 + 换包重启</td><td>资产名固定 <code>kaitai-full-arm64.zip</code>；版本号陷阱的源头</td></tr>
+<tr><td><code>Updater.swift</code>（232）</td><td>检查 Releases + 下载 + 换包重启</td><td>资产名固定 <code>nemo-full-arm64.zip</code>；版本号陷阱的源头</td></tr>
 <tr><td><code>YspTicket.swift</code> / <code>YspRelay.swift</code> / <code>YspChannels.swift</code></td><td>央视票据与换票中继</td><td>与源解析相关；改动需验证央视频频道能否出流</td></tr>
 <tr><td><code>server/livekit-token/src/worker.mjs</code></td><td>零依赖 CF Worker：HS256 JWT、6 位房间码、hostKey、KV 房间</td><td>不用 livekit-server-sdk（依赖 Node crypto/stream）；CORS 不许 <code>*</code>；secret 走 <code>wrangler secret put</code></td></tr>
 </tbody>
@@ -465,7 +465,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 
 <div class="pit"><div class="pith">⑥ 首屏源清单抓两遍、结果互相覆盖</div>
 <div class="pitrow"><b>根因：</b><code>aggLoaded</code> 布尔在函数末尾才置位，两条启动路径都能穿过。</div>
-<div class="pitrow"><b>对策：</b>缓存进行中的 promise（单飞）。验证前要先写 <code>kaitai-last</code>，全新 profile 会假绿。</div></div>
+<div class="pitrow"><b>对策：</b>缓存进行中的 promise（单飞）。验证前要先写 <code>nemo-last</code>，全新 profile 会假绿。</div></div>
 
 <div class="pit"><div class="pith">⑦ 冒烟脚本里 <code>page.evaluate</code> 取不到 <code>state/bus/EV</code></div>
 <div class="pitrow"><b>根因：</b>顶层 <code>const</code> 落在全局词法环境，不挂 <code>window</code>；evaluate 的字符串被包进局部 <code>eval</code>。</div>
@@ -512,19 +512,19 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 <table>
 <thead><tr><th>常量</th><th>实际键</th><th>用途</th></tr></thead>
 <tbody>
-<tr><td><code>sourcesLocal</code></td><td><code>kaitai-sources-local-v1</code></td><td>自定义源元数据</td></tr>
-<tr><td><code>playlistOverrides</code></td><td><code>kaitai-playlist-overrides-v2</code></td><td>内置源启停 / 线路覆盖</td></tr>
-<tr><td><code>settings</code></td><td><code>kaitai-settings</code></td><td>主题/密度/画质/更新开关等</td></tr>
-<tr><td><code>authOk</code></td><td><code>kaitai-auth-ok</code></td><td>密码门放行标记（另有 cookie 备份）</td></tr>
-<tr><td><code>vol</code></td><td><code>kaitai-vol</code></td><td>音量</td></tr>
-<tr><td><code>favs</code> / <code>history</code></td><td><code>kaitai-favs-v1</code> / <code>kaitai-history-v1</code></td><td>收藏 / 最近观看</td></tr>
-<tr><td><code>last</code> / <code>lastdayMig</code></td><td><code>kaitai-last</code> / <code>kaitai-lastday-mig</code></td><td>上次频道 / 日期迁移标记</td></tr>
-<tr><td><code>epgOpen</code></td><td><code>kaitai-epg-open</code></td><td>节目单面板状态</td></tr>
-<tr><td><code>catchupProbe</code></td><td><code>kaitai-catchup-probe-v1</code></td><td>回看探测缓存（7 天）</td></tr>
-<tr><td><code>recFormat</code> / <code>recRules</code> / <code>recCompress</code> / <code>recErr</code></td><td><code>kaitai-rec-*</code></td><td>录制格式、定时规则、压缩、错误</td></tr>
-<tr><td><code>bookList</code></td><td><code>kaitai-book-list</code></td><td>预约列表</td></tr>
-<tr><td><code>aiCfg</code> / <code>aiChat</code></td><td><code>kaitai-ai-cfg</code> / <code>kaitai-ai-chat</code></td><td>AI 服务商配置 / 会话</td></tr>
-<tr><td colspan="3"><b>独立键（不在 STORE_KEYS）</b>：<code>kaitai-endpoints</code> —— 端点配置，由 <code>00-config.js</code> 直接读写，因为它在 <code>00-store.js</code> 之前加载。</td></tr>
+<tr><td><code>sourcesLocal</code></td><td><code>nemo-sources-local-v1</code></td><td>自定义源元数据</td></tr>
+<tr><td><code>playlistOverrides</code></td><td><code>nemo-playlist-overrides-v2</code></td><td>内置源启停 / 线路覆盖</td></tr>
+<tr><td><code>settings</code></td><td><code>nemo-settings</code></td><td>主题/密度/画质/更新开关等</td></tr>
+<tr><td><code>authOk</code></td><td><code>nemo-auth-ok</code></td><td>密码门放行标记（另有 cookie 备份）</td></tr>
+<tr><td><code>vol</code></td><td><code>nemo-vol</code></td><td>音量</td></tr>
+<tr><td><code>favs</code> / <code>history</code></td><td><code>nemo-favs-v1</code> / <code>nemo-history-v1</code></td><td>收藏 / 最近观看</td></tr>
+<tr><td><code>last</code> / <code>lastdayMig</code></td><td><code>nemo-last</code> / <code>nemo-lastday-mig</code></td><td>上次频道 / 日期迁移标记</td></tr>
+<tr><td><code>epgOpen</code></td><td><code>nemo-epg-open</code></td><td>节目单面板状态</td></tr>
+<tr><td><code>catchupProbe</code></td><td><code>nemo-catchup-probe-v1</code></td><td>回看探测缓存（7 天）</td></tr>
+<tr><td><code>recFormat</code> / <code>recRules</code> / <code>recCompress</code> / <code>recErr</code></td><td><code>nemo-rec-*</code></td><td>录制格式、定时规则、压缩、错误</td></tr>
+<tr><td><code>bookList</code></td><td><code>nemo-book-list</code></td><td>预约列表</td></tr>
+<tr><td><code>aiCfg</code> / <code>aiChat</code></td><td><code>nemo-ai-cfg</code> / <code>nemo-ai-chat</code></td><td>AI 服务商配置 / 会话</td></tr>
+<tr><td colspan="3"><b>独立键（不在 STORE_KEYS）</b>：<code>nemo-endpoints</code> —— 端点配置，由 <code>00-config.js</code> 直接读写，因为它在 <code>00-store.js</code> 之前加载。</td></tr>
 </tbody>
 </table>
 <h3>磁盘文件</h3>
@@ -551,8 +551,8 @@ node tools/test/menu-wiring.js               # main.swift action ↔ cmds.on，3
 
 # 本地构建（务必显式版本号，否则自更新回滚）
 APP_VERSION=9.9.9 ./mac-app/build.sh
-diff -r web "mac-app/build/摸鱼台.app/Contents/Resources/web"   # 必做
-open "mac-app/build/摸鱼台.app"
+diff -r web "mac-app/build/小丑鱼.app/Contents/Resources/web"   # 必做
+open "mac-app/build/小丑鱼.app"
 
 # 真浏览器冒烟（App 在 39107 时）
 bash tools/smoke/run-all.sh                  # health + buttons(5) + layer(16) + drawer(13) + perf
@@ -560,7 +560,7 @@ node tools/smoke/watch-pair.js               # 依赖外网服务
 
 # 发版
 ./scripts/release.sh                         # 或 push v* tag 走 GitHub Actions
-# 资产名固定 kaitai-full-arm64.zip —— 自更新按 variant 拼，改名会让所有人 404</code></pre>
+# 资产名固定 nemo-full-arm64.zip —— 自更新按 variant 拼，改名会让所有人 404</code></pre>
 <div class="callout ok"><b>本次交付时的实测基线：</b>单测 64/64；32 文件 / 173 边 / 0 双向 / 0 SCC / 0 简单环；菜单 34↔34；真 App health 30 台、pageerror 0、首屏 109ms；buttons 5 条、layer 16 条、drawer 13 条全绿。</div>
 </section>
 

@@ -17,7 +17,7 @@
 	     所以缺了它功能也不会坏 —— 补上是为了和原版一致：原版就是从这个键读的，
 	     将来若改回"从 plist 动态读"，这里不用再改一遍。 -->
 	<key>GitHubRepo</key>
-	<string>XiaoluD/KaiTai-Live</string>
+	<string>XiaoluD/Nemo</string>
 
 	<!-- 一起看（视频会议）要用。缺这两条时用户点「开麦」不是弹窗拒绝，
 	     而是 **SIGABRT 直接把进程崩掉** —— TCC 对未声明用途的媒体权限就是这个处理。

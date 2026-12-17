@@ -18,7 +18,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const REPO: &str = "XiaoluD/KaiTai-Live";
+pub const REPO: &str = "XiaoluD/Nemo";
 
 /// 打包变体。Tauri 版按「有没有把 libmpv 打进包」区分，与 Swift 版 `-D EMBEDDED` 同义。
 pub fn variant() -> &'static str {
@@ -30,7 +30,7 @@ pub fn variant() -> &'static str {
 }
 
 pub fn user_agent() -> String {
-    format!("KaiTai/{} (tauri)", env!("CARGO_PKG_VERSION"))
+    format!("Nemo/{} (tauri)", env!("CARGO_PKG_VERSION"))
 }
 
 /// 拉一段文本，带上限（默认 16 MB，播放列表上万条时 4 MB 不够）。超限即报错，
@@ -234,10 +234,11 @@ pub fn check(local_version: &str) -> Result<Option<serde_json::Value>, String> {
         return Ok(None);
     }
     // 资产名固定 ASCII：GitHub 上传中文资产名会丢前缀（v1.0.2 实测）
-    // 2.0.0 改名「摸鱼台」后主资产叫 moyutai-full-arm64.zip；同一个 Release 里还放着
-    // 一份同内容的 kaitai-full-arm64.zip 给改名前（含 Swift 壳）的客户端用，别删。
+    // 改名「小丑鱼 / Nemo」后主资产叫 nemo-full-arm64.zip；同一个 Release 里还放着
+    // 两份同内容的旧名兼容包（moyutai-full-arm64.zip、kaitai-full-arm64.zip），
+    // 给还没升级的旧客户端用（旧版 updater 按旧名拼 URL），别删。
     let zip_url = format!(
-        "https://github.com/{REPO}/releases/download/{tag}/moyutai-{}-arm64.zip",
+        "https://github.com/{REPO}/releases/download/{tag}/nemo-{}-arm64.zip",
         variant()
     );
     Ok(Some(json!({ "tag": tag, "zipURL": zip_url, "version": tag.trim_start_matches('v') })))
@@ -346,7 +347,7 @@ pub fn install(
     let tag = info.get("tag").and_then(|v| v.as_str()).ok_or("缺少 tag")?;
     let zip_url = info.get("zipURL").and_then(|v| v.as_str()).ok_or("缺少 zipURL")?;
 
-    let tmp = std::env::temp_dir().join(format!("kaitai-update-{tag}"));
+    let tmp = std::env::temp_dir().join(format!("nemo-update-{tag}"));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let zip = tmp.join("app.zip");
@@ -434,8 +435,8 @@ fn current_app_bundle() -> Option<PathBuf> {
 }
 
 fn swap_script(cur: &Path, new: &Path) -> String {
-    // 落点取「旧包所在目录 + 新包的 .app 名」：2.0.0 改名「摸鱼台」后，旧用户机器上
-    // 仍是 开台直播.app，新包是 摸鱼台.app。若照旧 `cp -R new cur`，内容换新了但
+    // 落点取「旧包所在目录 + 新包的 .app 名」：改名后旧用户机器上仍是旧名 .app
+    // （摸鱼台.app，更早是 开台直播.app），新包是 小丑鱼.app。若照旧 `cp -R new cur`，内容换新了但
     // 名字永远卡在旧名上；改为换到新名字，旧包进备份，失败按原路径回滚。
     let dest = match (cur.parent(), new.file_name()) {
         (Some(parent), Some(name)) => parent.join(name),
@@ -450,7 +451,8 @@ fn swap_script(cur: &Path, new: &Path) -> String {
 set -e
 PID={pid}
 while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done
-BACKUP="$HOME/Library/Application Support/KaiTai/app-backup.app"
+BACKUP="$HOME/Library/Application Support/top.wusi321.nemo/app-backup.app"
+mkdir -p "$(dirname "$BACKUP")"
 rm -rf "$BACKUP"
 if [ -d "{cur}" ]; then mv "{cur}" "$BACKUP"; fi
 if ! cp -R "{new}" "{dest}"; then
@@ -472,27 +474,28 @@ open "{dest}"
 mod tests {
     use super::*;
 
-    /// 换包脚本落点：同名替换原地换；改名迁移（开台直播.app → 摸鱼台.app）时
+    /// 换包脚本落点：同名替换原地换；改名迁移（摸鱼台.app → 小丑鱼.app，更早的 开台直播.app 同理）时
     /// 旧包进备份、新包放到新名字路径并在新路径启动。
     #[test]
     fn swap_script_handles_renamed_bundle() {
-        let cur = Path::new("/Applications/开台直播.app");
-        let new = Path::new("/tmp/kaitai-update-v2.0.2/摸鱼台.app");
+        let cur = Path::new("/Applications/摸鱼台.app");
+        let new = Path::new("/tmp/nemo-update-v2.1.0/小丑鱼.app");
         let s = swap_script(cur, new);
-        assert!(s.contains("mv \"/Applications/开台直播.app\" \"$BACKUP\""), "{s}");
+        assert!(s.contains("mkdir -p \"$(dirname \"$BACKUP\")\""), "{s}");
+        assert!(s.contains("mv \"/Applications/摸鱼台.app\" \"$BACKUP\""), "{s}");
         assert!(
-            s.contains("cp -R \"/tmp/kaitai-update-v2.0.2/摸鱼台.app\" \"/Applications/摸鱼台.app\""),
+            s.contains("cp -R \"/tmp/nemo-update-v2.1.0/小丑鱼.app\" \"/Applications/小丑鱼.app\""),
             "{s}"
         );
-        assert!(s.contains("open \"/Applications/摸鱼台.app\""), "{s}");
-        assert!(!s.contains("open \"/Applications/开台直播.app\""), "{s}");
+        assert!(s.contains("open \"/Applications/小丑鱼.app\""), "{s}");
+        assert!(!s.contains("open \"/Applications/摸鱼台.app\""), "{s}");
 
         let same = swap_script(
-            Path::new("/Applications/摸鱼台.app"),
-            Path::new("/tmp/kaitai-update-v2.0.2/摸鱼台.app"),
+            Path::new("/Applications/小丑鱼.app"),
+            Path::new("/tmp/nemo-update-v2.1.0/小丑鱼.app"),
         );
         assert!(
-            same.contains("cp -R \"/tmp/kaitai-update-v2.0.2/摸鱼台.app\" \"/Applications/摸鱼台.app\""),
+            same.contains("cp -R \"/tmp/nemo-update-v2.1.0/小丑鱼.app\" \"/Applications/小丑鱼.app\""),
             "{same}"
         );
     }
@@ -510,7 +513,7 @@ mod tests {
     /// 网页真正发过来的三种写法都必须落得下去 —— 这是用户点「添加源」时走的那条路。
     #[test]
     fn save_accepts_the_payloads_the_web_actually_sends() {
-        let dir = std::env::temp_dir().join("kaitai-test-save-ok");
+        let dir = std::env::temp_dir().join("nemo-test-save-ok");
         let _ = std::fs::remove_dir_all(&dir);
         // 添加自定义源：带前缀、带 id
         assert!(save("playlists/custom-l3f9a.m3u", "#EXTM3U\n", &dir).is_ok());
@@ -528,7 +531,7 @@ mod tests {
     /// 安全目标（写不出 playlists 目录）不变，但合法输入不会被误伤。
     #[test]
     fn save_flattens_traversal_instead_of_rejecting() {
-        let dir = std::env::temp_dir().join("kaitai-test-save-flat");
+        let dir = std::env::temp_dir().join("nemo-test-save-flat");
         let _ = std::fs::remove_dir_all(&dir);
         let p = save("../etc/passwd", "x", &dir).expect("应摊平成 passwd");
         assert_eq!(

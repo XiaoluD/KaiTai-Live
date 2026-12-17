@@ -15,10 +15,10 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
       '--autoplay-policy=no-user-gesture-required', '--auto-select-desktop-capture-source=Entire screen'],
   });
   // 端点配置化适配（2026-12-08）：源码零硬编码地址，冒烟用测试夹具注入。
-  // 默认 ECS watch-svc；可用 KAITAI_WATCH_API 覆盖（如 LiveKit Cloud Worker）。
-  const WATCH_API = process.env.KAITAI_WATCH_API || 'http://101.132.78.110:7882';
+  // 默认 ECS watch-svc；可用 NEMO_WATCH_API 覆盖（如 LiveKit Cloud Worker）。
+  const WATCH_API = process.env.NEMO_WATCH_API || 'http://101.132.78.110:7882';
   const injectEp = (ctx) => ctx.addInitScript((api) => {
-    localStorage.setItem('kaitai-endpoints', JSON.stringify({ watchApi: api }));
+    localStorage.setItem('nemo-endpoints', JSON.stringify({ watchApi: api }));
   }, WATCH_API);
   const ctxA = await browser.newContext(); const ctxB = await browser.newContext();
   await injectEp(ctxA); await injectEp(ctxB);
@@ -51,7 +51,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
   for (const p of [A, B]) {
     await p.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await p.evaluate(() => localStorage.setItem('kaitai-auth-ok', 'ok'));
+    await p.evaluate(() => localStorage.setItem('nemo-auth-ok', 'ok'));
     await p.reload({ waitUntil: 'domcontentloaded' });
   }
   await sleep(2500);

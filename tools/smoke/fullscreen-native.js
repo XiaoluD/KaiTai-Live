@@ -14,7 +14,7 @@
 //       node tools/smoke/fullscreen-native.js http://127.0.0.1:39199
 const { chromium, executablePath } = require('./pw-launch.js');
 
-const BASE = process.argv[2] || process.env.KAITAI_BASE || 'http://127.0.0.1:39199';
+const BASE = process.argv[2] || process.env.NEMO_BASE || 'http://127.0.0.1:39199';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fail = 0;
 const ok = (cond, label, extra) => {
@@ -27,7 +27,7 @@ const ok = (cond, label, extra) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 840 } });
 
   // 注入一个最小的 Tauri IPC：契约是 invoke(cmd, args) → Promise。
-  // 垫片看到它就会装桥、标 __kaitaiShell='tauri2'，并注册 listen('winfs')。
+  // 垫片看到它就会装桥、标 __nemoShell='tauri2'，并注册 listen('winfs')。
   await ctx.addInitScript(() => {
     window.__ipc = [];
     window.__winfs = {};
@@ -55,15 +55,15 @@ const ok = (cond, label, extra) => {
 
   // ---- 0. 前提：桥装上了、壳标对了 ----
   const boot = await page.evaluate(() => ({
-    shell: window.__kaitaiShell,
+    shell: window.__nemoShell,
     hasBridge: !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iptv),
     hasWinfs: typeof (window.__winfs || {}).winfs === 'function',
-    hasApply: typeof window.__kaitaiWinFs === 'function',
+    hasApply: typeof window.__nemoWinFs === 'function',
   }));
-  ok(boot.shell === 'tauri2', '垫片标出 Tauri 壳（__kaitaiShell=tauri2）', String(boot.shell));
+  ok(boot.shell === 'tauri2', '垫片标出 Tauri 壳（__nemoShell=tauri2）', String(boot.shell));
   ok(boot.hasBridge, 'nativeBridge 就位（window.webkit.messageHandlers.iptv）');
   ok(boot.hasWinfs, '注册了 winfs 事件监听');
-  ok(boot.hasApply, '暴露了 window.__kaitaiWinFs（fs-mode 的唯一写入口）');
+  ok(boot.hasApply, '暴露了 window.__nemoWinFs（fs-mode 的唯一写入口）');
 
   // ---- 1. 点全屏：只发请求，不自己加类名 ----
   const click = await page.evaluate(async () => {

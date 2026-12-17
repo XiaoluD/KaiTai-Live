@@ -23,13 +23,13 @@
  * 服务端只签 token，同步全走 LiveKit DataChannel。
  * 端点不写死在源码（2026-12-08）：由 00-config.js 的 ENDPOINTS 提供，源码内零 IP、
  *   零域名；换 SFU / 换 token 服务只改配置。配置入口是「设置 › 服务端点」，
- *   也可由部署注入 window.KAITAI_ENDPOINTS。 */
+ *   也可由部署注入 window.NEMO_ENDPOINTS。 */
 
 const WATCH = {
   // 公网托管版（https://watch.wusi321.top）走同源 nginx 反代 /api → watch-svc，
   // 避开 https 页面调 http 接口的 mixed content；App/本地环境仍直连 ECS http 接口
   /* 端点配置化：每次现取 ENDPOINTS.get('watchApi')，源码零 IP/域名。
-     在「设置 › 服务端点」填地址或部署注入 window.KAITAI_ENDPOINTS；未配置时提示去设置。 */
+     在「设置 › 服务端点」填地址或部署注入 window.NEMO_ENDPOINTS；未配置时提示去设置。 */
   get api() { return ENDPOINTS.get('watchApi'); },
   joined: false, isHost: false, room: null,
   code: '', identity: '', micOn: false,

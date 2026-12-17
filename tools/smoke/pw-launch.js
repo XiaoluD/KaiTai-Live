@@ -6,8 +6,8 @@
 // 结果是「三层闸门」的第二层只有原作者这一台机器能跑：换机器、上 CI、删掉旧工程，
 // 全都报「找不到 playwright-core」或「ENOENT Chrome」。现在改为：
 //
-//   playwright-core：KAITAI_PW_CORE → 仓库 node_modules → 全局 npm root → 本机历史位置
-//   Chrome        ：KAITAI_CHROME → 平台默认安装位置（mac/linux/win）
+//   playwright-core：NEMO_PW_CORE → 仓库 node_modules → 全局 npm root → 本机历史位置
+//   Chrome        ：NEMO_CHROME → 平台默认安装位置（mac/linux/win）
 //
 // 探到哪一个都往 stderr 打一行，冒烟日志里能直接看出「这次用的是谁的内核」——
 // 排查「CI 上绿、本机红」时这是第一条要看的信息。
@@ -26,7 +26,7 @@ const exists = (p) => {
 // ---------- playwright-core ----------
 function pwCandidates() {
   const list = [];
-  if (process.env.KAITAI_PW_CORE) list.push(process.env.KAITAI_PW_CORE);
+  if (process.env.NEMO_PW_CORE) list.push(process.env.NEMO_PW_CORE);
   // 仓库自带依赖是首选（版本可随仓库锁定，CI 上 npm i 后必然命中）
   list.push(path.join(ROOT, 'node_modules/playwright-core'));
   list.push(path.join(process.cwd(), 'node_modules/playwright-core'));
@@ -60,7 +60,7 @@ if (!PW) {
   console.error('修法（任选其一）：\n'
     + '  · 在仓库根目录 npm i -D playwright-core\n'
     + '  · npm i -g playwright-core\n'
-    + '  · 设 KAITAI_PW_CORE=/绝对路径/to/playwright-core');
+    + '  · 设 NEMO_PW_CORE=/绝对路径/to/playwright-core');
   process.exit(3);
 }
 
@@ -70,7 +70,7 @@ if (!PW) {
 // 时会回落到自带内核（playwright install chromium 提供）。
 function chromeCandidates() {
   const list = [];
-  if (process.env.KAITAI_CHROME) list.push(process.env.KAITAI_CHROME);
+  if (process.env.NEMO_CHROME) list.push(process.env.NEMO_CHROME);
   if (process.platform === 'darwin') {
     list.push(
       '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -94,7 +94,7 @@ const CHROME = chromeCandidates().find(exists) || '';
 if (!CHROME) {
   console.error('[pw-launch] 没找到系统 Chrome，将回落到 playwright 自带 chromium'
     + '（本机实测自带内核对 WebKit 媒体栈不稳，CI 上可接受）。'
-    + '要指定内核：设 KAITAI_CHROME=/path/to/chrome');
+    + '要指定内核：设 NEMO_CHROME=/path/to/chrome');
 }
 
 const PW_DESC = 'playwright-core via system Chrome ('

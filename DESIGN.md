@@ -1,7 +1,7 @@
 ---
 version: alpha
-name: KaiTai Day Glass
-description: 摸鱼台（网络电视直播）的产品化设计系统。浅色为默认（Apple 风格），深色可选、可跟随系统；橙粉渐变品牌色（继承应用图标）。
+name: Nemo Day Glass
+description: 小丑鱼（网络电视直播）的产品化设计系统。浅色为默认（Apple 风格），深色可选、可跟随系统；橙粉渐变品牌色（继承应用图标）。
 ---
 
 ## 设计理念

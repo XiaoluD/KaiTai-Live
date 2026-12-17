@@ -24,8 +24,8 @@ FAILED=()
 
 # 脚本一律从这两个变量取地址：有的脚本读 argv[2]、有的读 argv 末位、drawer-hidden 只读
 # 环境变量（2026-12-12 首次进 CI 就因为它写死 39107 而 ERR_CONNECTION_REFUSED）。
-export KAITAI_BASE="$BASE"
-export KAITAI_URL="$BASE/index.html"
+export NEMO_BASE="$BASE"
+export NEMO_URL="$BASE/index.html"
 
 # 清单：实测于 2026-12-12 全部通过（macOS + 系统 Chrome，静态服务，无原生桥）
 SCRIPTS=(
@@ -51,6 +51,8 @@ SCRIPTS=(
   "rec-bridge"
   "stream-info"
   "rail-manage"
+  # 三个可选主题：深色 focus / 卡片 card / 沉浸 ambient（2026-12-17）
+  "layout-themes"
   "responsive"
   "contrast --deep"
   "focus-ring --deep"
@@ -90,7 +92,7 @@ if curl -s -o /dev/null --max-time 1 "$BASE/" 2>/dev/null; then
   exit 2
 fi
 
-python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$PWD/web" >/tmp/kaitai-smoke-web.log 2>&1 &
+python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$PWD/web" >/tmp/nemo-smoke-web.log 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null' EXIT
 
@@ -105,7 +107,7 @@ for _ in $(seq 1 60); do
 done
 if [ "$READY" != "1" ]; then
   echo "静态服务没起来（$BASE/js/00-config.js 非 200），日志："
-  tail -20 /tmp/kaitai-smoke-web.log 2>/dev/null
+  tail -20 /tmp/nemo-smoke-web.log 2>/dev/null
   exit 3
 fi
 

@@ -210,7 +210,7 @@ const ok = (cond, label, extra) => {
     const v = document.getElementById('vol');
     v.value = '30';
     v.dispatchEvent(new Event('input', { bubbles: true }));
-    return { ui: v.value, stored: (function () { try { return JSON.parse(localStorage.getItem('kaitai-settings') || '{}').vol; } catch (e) { return 'n/a'; } })() };
+    return { ui: v.value, stored: (function () { try { return JSON.parse(localStorage.getItem('nemo-settings') || '{}').vol; } catch (e) { return 'n/a'; } })() };
   });
   ok(vol.ui === '30', '音量滑条可交互', vol.ui);
 

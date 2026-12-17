@@ -33,8 +33,9 @@ const SETTINGS_DEFAULTS = Object.freeze({
     // **与 theme 正交**：theme 管明暗（light/dark/system），skin 管色相与冷暖。
     // 合成一档的话「跟随系统」就没法回答「系统切深色时用哪个皮肤」，见 theme.css 的皮肤块。
     skin: 'default',
-    // layout：外壳骨架（2026-12-12 布局变体），'classic'（现在这样）| 'cinema'（影院）。
-    // **与 theme / skin 第三条正交轴**：theme 管明暗，skin 管色相，layout 管顶栏/侧栏/舞台怎么摆。
+    // layout：外壳骨架（2026-12-12 布局变体），'classic'（原生）| 'focus'（深色）
+    // | 'cinema'（影院）| 'card'（卡片）。**与 theme / skin 第三条正交轴**：theme 管明暗，
+    // skin 管色相，layout 管顶栏/侧栏/舞台怎么摆。
     // 缺省 classic 就是零改动的那一套，所以旧配置文件里没有这个键也一切照旧。
     layout: 'classic',
     // chanView：频道区形态，'list'（一列大卡，带节目行）| 'grid'（两列小卡，只有台名+分类）。
@@ -59,6 +60,9 @@ const SETTINGS_DEFAULTS = Object.freeze({
     // 默认 3 分钟：旧版写死开播前 2 分钟提醒，默认必须保留「会提醒」的行为（可关成 0）。
     recDur: 0, bookRemind: 3,
     railWidth: 300, railCollapsed: false,
+    // railPinned：中间栏是否「钉住」（2026-12-17 用户定）。true = 钉住常驻（点空白不会收）；
+    // false = 未钉住（点中间栏以外的空白处自动隐藏中间栏）。只影响 classic / card ≥961。
+    railPinned: true,
     // guideAI / guideAiCol：节目指南工作区（GUIDE-AI，2026-12-16）。
     // guideAI=false 退回旧版独立抽屉 + 旧 AI 对话抽屉（回退开关，见 02-架构 §6）；
     // guideAiCol 记 AI 常驻栏是否展开（FR-1.3：折叠态进 settings，不新建存储键）。
@@ -85,7 +89,12 @@ if (SKINS.indexOf(settings.skin) < 0) settings.skin = 'default';
    数组里没有 'glass'，所以①界面不再出现这颗按钮 ②旧配置里存着 glass 的用户
    会被下一行的归一化自动落回 classic，不会卡在一个不存在的布局上。
    CSS 那 250 行已整体挪进 patches/glass.removed.css，要恢复照文件头的说明贴回。 */
-const LAYOUTS = ['classic', 'cinema'];
+/* 2026-12-17 用户定：三个单独主题里保留两个，07 沉浸（ambient）已移除（用户：「去掉沉浸主题」）——
+ *   'focus' = 03 深色主题（石墨深色 + 图标轨 + 频道库浮层抽屉）
+ *   'card'  = 05 卡片主题（频道库变卡片墙：当前频道主卡 + 双列小卡），排在最后
+ * classic 仍是第一项（缺省值）；样式见 theme.css 末尾「03 深色 / 05 卡片」段。
+ * 旧配置里存着的 'ambient' 由下一行归一落回 classic。 */
+const LAYOUTS = ['classic', 'focus', 'cinema', 'card'];
 if (LAYOUTS.indexOf(settings.layout) < 0) settings.layout = 'classic';
 
 /* 应用图标图稿（2026-12-15 自选；2026-12-16 起 4 组 × 浅/深 = 8 张都可选）：

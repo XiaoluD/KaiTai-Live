@@ -572,7 +572,7 @@ function renderHTML(data) {
   };
 
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
-<title>摸鱼台 · 视觉体检</title>
+<title>小丑鱼 · 视觉体检</title>
 <style>
   :root { color-scheme: light; }
   body { margin:0; padding:32px 28px 64px; background:#f6f4f1; color:#26221e;
@@ -617,8 +617,8 @@ ${data.surfaces.map(surfaceBlock).join('')}
   const ctx = await browser.newContext({ viewport: VIEWPORT });
   await ctx.addInitScript(() => {
     try {
-      localStorage.setItem('kaitai-auth-ok', 'ok');
-      localStorage.setItem('kaitai-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__audit' }));
+      localStorage.setItem('nemo-auth-ok', 'ok');
+      localStorage.setItem('nemo-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__audit' }));
     } catch (e) { /* 隐私模式下忽略 */ }
   });
   const page = await ctx.newPage();

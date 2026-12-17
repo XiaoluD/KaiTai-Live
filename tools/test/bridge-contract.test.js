@@ -72,7 +72,7 @@ function diffSets(label, declared, actual) {
 /* ---------- ① 清单自身合法 ---------- */
 
 test('清单结构合法：四段齐全、名字唯一、callers 取值受限', () => {
-  assert.strictEqual(MANIFEST.schema, 'kaitai-bridge-actions/1');
+  assert.strictEqual(MANIFEST.schema, 'nemo-bridge-actions/1');
   assert.ok(MANIFEST.summary && MANIFEST.summary.length > 10);
   const validCallers = new Set(['js', 'native', 'none', 'legacy']);
   for (const section of ['actions', 'mpvOps', 'watchWinOps', 'appupdateOps']) {

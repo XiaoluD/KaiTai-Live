@@ -2,20 +2,20 @@
 //!
 //! 三类目录要分清，混淆会出两类事故：
 //!   * **root（只读站点）**：打包后在 `Contents/Resources/web`，改不了。
-//!   * **overlay（可写覆盖层）**：`~/Library/Application Support/KaiTai/playlists`，
+//!   * **overlay（可写覆盖层）**：`~/Library/Application Support/top.wusi321.nemo/playlists`，
 //!     静态服务对 `/playlists/*` 先查这里 —— 更新下来的列表才有地方落。
-//!   * **recording（录制产物）**：用户可改，默认落在 Movies/摸鱼台（老用户沿用 Movies/KaiTai）。
+//!   * **recording（录制产物）**：用户可改，默认落在 Movies/小丑鱼（老用户沿用 Movies/摸鱼台 或 Movies/KaiTai）。
 
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-/// 应用数据根目录（macOS: ~/Library/Application Support/KaiTai）。
+/// 应用数据根目录（macOS: ~/Library/Application Support/top.wusi321.nemo）。
 pub fn data_root(app: &AppHandle) -> PathBuf {
     if let Ok(dir) = app.path().app_data_dir() {
         return dir;
     }
     // 极端情况下（没有 HOME）退到临时目录，宁可设置存不住也不要 panic。
-    std::env::temp_dir().join("KaiTai")
+    std::env::temp_dir().join("Nemo")
 }
 
 /// 可写覆盖层：`/playlists/*` 优先从这里读。
@@ -25,7 +25,7 @@ pub fn playlists_dir(app: &AppHandle) -> PathBuf {
     d
 }
 
-/// 录制根目录，默认 `~/Movies/摸鱼台`；`rec-dir` 可以把偏好写到 prefs 里。
+/// 录制根目录，默认 `~/Movies/小丑鱼`；`rec-dir` 可以把偏好写到 prefs 里。
 pub fn recording_root(app: &AppHandle) -> PathBuf {
     let custom = crate::prefs::get(app, "recRootDir")
         .and_then(|v| v.as_str().map(|s| s.to_string()))
@@ -38,19 +38,103 @@ pub fn recording_root(app: &AppHandle) -> PathBuf {
     dir
 }
 
-/// 默认录制根目录：2.0.0 改名「摸鱼台」后是 `~/Movies/摸鱼台`。
+/// 默认录制根目录：改名「小丑鱼 / Nemo」后是 `~/Movies/小丑鱼`。
 ///
-/// 改名兼容：老版本默认目录 `~/Movies/KaiTai` 已经存在、而新目录还没建时继续沿用旧目录 ——
-/// 否则升级后设置里显示的保存位置一变，用户会以为以前录的东西「没了」。
-/// 新装的机器（旧目录不存在）直接用新名字。
+/// 改名兼容（两级）：老版本默认目录 `~/Movies/摸鱼台`（以及更早的 `~/Movies/KaiTai`）
+/// 已经存在、而新目录还没建时继续沿用旧目录 —— 否则升级后设置里显示的保存位置一变，
+/// 用户会以为以前录的东西「没了」。新装的机器（旧目录都不存在）直接用新名字。
 pub fn default_recording_root() -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let new = home.join("Movies").join("摸鱼台");
-    let old = home.join("Movies").join("KaiTai");
-    if !new.exists() && old.exists() {
-        return old;
+    let movies = home.join("Movies");
+    let new = movies.join("小丑鱼");
+    if new.exists() {
+        return new;
+    }
+    for legacy in ["摸鱼台", "KaiTai"] {
+        let old = movies.join(legacy);
+        if old.exists() {
+            return old;
+        }
     }
     new
+}
+
+/// 改名接管：把旧 bundle 标识（`top.wusi321.kaitai`）名下的应用数据与 WebView 存储
+/// 复制到新标识（`top.wusi321.nemo`）名下。**必须在 `tauri::Builder` 启动、
+/// WebView 创建之前调用**（见 `main()` 第一行）。
+///
+/// 为什么需要：Tauri 的 `app_data_dir()` 与 WKWebView 的 localStorage 都按 bundle 标识落盘。
+/// 2026-12 改名「小丑鱼 / Nemo」时 bundle id 从 `top.wusi321.kaitai` 换成 `top.wusi321.nemo`，
+/// 不迁的话偏好、自定义源、收藏、观看记录、预约、AI 配置在新版里全部是空的。
+///
+/// 边界（与 `adopt_legacy_playlists` 同思路）：
+///   * 只拷不删：旧目录原样保留，回退到旧版不受影响；
+///   * 只补新目录里还没有的文件，不覆盖新版已经写下的数据；
+///   * WebKit 目录只在新目录还没有 WebsiteData 时整体复制，避免半新半旧；
+///   * 任何一步失败都不影响启动（只在 stderr 留一行）。
+pub fn adopt_legacy_data_home() -> Vec<String> {
+    let mut notes = Vec::new();
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return notes;
+    };
+    let old_data = home
+        .join("Library")
+        .join("Application Support")
+        .join("top.wusi321.kaitai");
+    let new_data = home
+        .join("Library")
+        .join("Application Support")
+        .join("top.wusi321.nemo");
+    if old_data.is_dir() {
+        let marker = new_data.join(".legacy-adopted-nemo");
+        if !marker.exists() {
+            let n = copy_missing_tree(&old_data, &new_data);
+            if n > 0 {
+                let _ = std::fs::write(
+                    &marker,
+                    format!("copied {n} files from {}\n", old_data.display()),
+                );
+                notes.push(format!(
+                    "[paths] 已接管旧版应用数据 {n} 个文件（源：{}）",
+                    old_data.display()
+                ));
+            }
+        }
+    }
+    let old_webkit = home.join("Library").join("WebKit").join("top.wusi321.kaitai");
+    let new_webkit = home.join("Library").join("WebKit").join("top.wusi321.nemo");
+    // 新 WebKit 目录可能已被系统提前建出空壳，所以判据看 WebsiteData 在不在。
+    if old_webkit.is_dir() && !new_webkit.join("WebsiteData").exists() {
+        let n = copy_missing_tree(&old_webkit, &new_webkit);
+        if n > 0 {
+            notes.push(format!(
+                "[paths] 已接管旧版 WebView 存储 {n} 个文件（源：{}）",
+                old_webkit.display()
+            ));
+        }
+    }
+    notes
+}
+
+/// 递归复制 `src` 到 `dst`：只补 `dst` 里不存在的文件（已有的一律不覆盖）。返回复制个数。
+fn copy_missing_tree(src: &Path, dst: &Path) -> usize {
+    let Ok(rd) = std::fs::read_dir(src) else { return 0 };
+    let _ = std::fs::create_dir_all(dst);
+    let mut n = 0usize;
+    for e in rd.flatten() {
+        let p = e.path();
+        let target = dst.join(e.file_name());
+        match e.file_type() {
+            Ok(t) if t.is_dir() => n += copy_missing_tree(&p, &target),
+            Ok(t) if t.is_file() => {
+                if !target.exists() && std::fs::copy(&p, &target).is_ok() {
+                    n += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    n
 }
 
 /// 站点根目录。开发态是仓库里的 `web/`，打包后是 `Contents/Resources/web`。
@@ -99,7 +183,7 @@ pub fn safe_join(root: &Path, rel: &str) -> Option<PathBuf> {
 /// 一次性接管 Swift 版（Tauri 迁移之前）的用户数据。
 ///
 /// 为什么需要：Swift 版把用户数据写在 `~/Library/Application Support/IPTVWeb/playlists`，
-/// Tauri 版按 bundle 标识走 `app_data_dir()` → `…/top.wusi321.kaitai/playlists`。
+/// Tauri 版按 bundle 标识走 `app_data_dir()` → `…/top.wusi321.nemo/playlists`。
 /// 目录一换，**自定义源、收藏、历史、设置在新版里就全部「凭空消失」**——用户看到的
 /// 是「我的源没了、收藏没了」，而不是「换了个外壳」（2026-12-13 实锤：旧目录里躺着
 /// 3 个自定义源 + 6KB 偏好，新目录只有 1.6KB）。
@@ -140,6 +224,7 @@ pub fn adopt_legacy_playlists(app: &AppHandle) -> Option<String> {
         let wanted = name == "user-prefs.json"
             || name == "sources-local.json"
             || (name.starts_with("custom-") && name.ends_with(".m3u"))
+            // Swift 版落盘的自定义清单叫 kaitai-*.m3u：这是旧文件在磁盘上的真实名字，不能跟着改名。
             || (name.starts_with("kaitai-") && name.ends_with(".m3u"));
         if !wanted {
             continue;

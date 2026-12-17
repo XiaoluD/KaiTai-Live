@@ -1,9 +1,9 @@
 'use strict';
 /* ---------- 全屏模式与空闲淡出（2026-12-16 从 50-bindings.js 拆出） ----------
  * 内容：窗口全屏（applyFsMode / enterFsMode / exitFsMode / toggleFullscreen / isTauriShell，
- * window.__kaitaiWinFs 的落点）与两枚 2.6s 空闲计时器（fs-idle 隐藏鼠标/控件、pb-idle 淡出控制条）。
+ * window.__nemoWinFs 的落点）与两枚 2.6s 空闲计时器（fs-idle 隐藏鼠标/控件、pb-idle 淡出控制条）。
  * 窗口是否全屏是唯一事实来源：Tauri 壳只发 window-fs 请求，原生 emit winfs → applyFsMode 改类名。
- * 本文件只声明不执行（仅一行 window.__kaitaiWinFs 赋值）；监听仍在 50-bindings.js 的 bindAll()。 */
+ * 本文件只声明不执行（仅一行 window.__nemoWinFs 赋值）；监听仍在 50-bindings.js 的 bindAll()。 */
 
 /* ---------- 播放器全屏：隐藏侧边栏/顶栏，画面铺满整个屏幕 ---------- */
 let fsIdleTimer = null;
@@ -53,9 +53,9 @@ function pbWake() {
  *       Tauri 壳从未实现该 op，见 bridge.rs 的 `"fullscreen" => Err(..)` 墓碑。）
  */
 function isTauriShell() {
-  // 优先用垫片打的标（js/00-tauri-bridge.js 末尾 `window.__kaitaiShell = 'tauri2'`），
+  // 优先用垫片打的标（js/00-tauri-bridge.js 末尾 `window.__nemoShell = 'tauri2'`），
   // 它比直接探测 `__TAURI_INTERNALS__` 稳：垫片装失败时不会误判成 Tauri 壳。
-  return window.__kaitaiShell === 'tauri2' || !!window.__TAURI_INTERNALS__;
+  return window.__nemoShell === 'tauri2' || !!window.__TAURI_INTERNALS__;
 }
 
 /* 原生侧窗口全屏状态变了的唯一落点（来源不限：菜单 / 绿灯 / 网页按钮）。
@@ -78,7 +78,7 @@ function applyFsMode(on) {
     nativeBridge.postMessage({ action: 'jslog', msg: '[web] fs-mode=' + (on ? 1 : 0) });
   } catch (_) {}
 }
-window.__kaitaiWinFs = applyFsMode;
+window.__nemoWinFs = applyFsMode;
 
 function enterFsMode() {
   if (isTauriShell()) {

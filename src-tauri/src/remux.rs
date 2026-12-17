@@ -224,7 +224,7 @@ pub fn to_mp4(
 /// 这一条曾经把"依赖外部 ffmpeg"这个方案直接否掉，其实否掉的是"盲调命令"。
 fn ffmpeg_bin() -> Option<std::path::PathBuf> {
     let mut cands: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(p) = std::env::var("KAITAI_FFMPEG") {
+    if let Ok(p) = std::env::var("NEMO_FFMPEG") {
         if !p.trim().is_empty() {
             cands.push(p.into());
         }
@@ -383,25 +383,25 @@ mod tests {
     /// ts→mp4 真机探针：拿一段真的 MPEG-TS 跑一遍，按三条判据验收。
     ///
     /// 跑法：
-    ///   KAITAI_TEST_TS=/tmp/kt-test.ts cargo test -- --ignored --nocapture probe_remux_avf
+    ///   NEMO_TEST_TS=/tmp/kt-test.ts cargo test -- --ignored --nocapture probe_remux_avf
     ///
     /// 这条和 `mpv::ffi::tests::probe_remux_in_process` 是一对：
     /// 那条证明了「借 libmpv 编码模式做 copy 走不通」，这条证明「AVFoundation 走得通」。
     /// 保留失败的那条不是留念 —— 它是"为什么不用那个看起来更省事的方案"的唯一凭证。
     #[test]
-    #[ignore = "需要 KAITAI_TEST_TS=本地 .ts 路径"]
+    #[ignore = "需要 NEMO_TEST_TS=本地 .ts 路径"]
     fn probe_remux_avf() {
-        let Ok(src) = std::env::var("KAITAI_TEST_TS") else {
-            eprintln!("跳过：没设 KAITAI_TEST_TS");
+        let Ok(src) = std::env::var("NEMO_TEST_TS") else {
+            eprintln!("跳过：没设 NEMO_TEST_TS");
             return;
         };
-        let out = std::env::var("KAITAI_TEST_OUT").unwrap_or_else(|_| "/tmp/kt-remux-avf.mp4".into());
+        let out = std::env::var("NEMO_TEST_OUT").unwrap_or_else(|_| "/tmp/kt-remux-avf.mp4".into());
         let _ = std::fs::remove_file(&out);
         let ts = std::path::PathBuf::from(&src);
         let mp4 = std::path::PathBuf::from(&out);
-        // KAITAI_TEST_COMPRESS=1 走 HEVC 重编码那条（网页「压缩」开关对应的路）。
+        // NEMO_TEST_COMPRESS=1 走 HEVC 重编码那条（网页「压缩」开关对应的路）。
         // 两条都得单独跑一遍：passthrough 通了不代表压缩路通，反之亦然。
-        let compress = std::env::var("KAITAI_TEST_COMPRESS").map(|v| v == "1").unwrap_or(false);
+        let compress = std::env::var("NEMO_TEST_COMPRESS").map(|v| v == "1").unwrap_or(false);
         let mode = super::to_mp4(&ts, &mp4, compress, &|s| eprintln!("{s}")).expect("转封装失败");
 
         let size = std::fs::metadata(&mp4).map(|m| m.len()).unwrap_or(0);

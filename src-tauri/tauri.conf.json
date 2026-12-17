@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "摸鱼台",
+  "productName": "小丑鱼",
   "version": "2.0.2",
-  "identifier": "top.wusi321.kaitai",
+  "identifier": "top.wusi321.nemo",
   "build": {
     "frontendDist": "../web"
   },

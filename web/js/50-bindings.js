@@ -186,7 +186,7 @@ function bindAll() {
     }, true);
   })();
 
-  window.__kaitaiKey = function (key) {
+  window.__nemoKey = function (key) {
     key = String(key || '');
     if (key === 'Escape') {
       if (siOpen) { setStreamInfo(false); return true; }   // 流信息面板是最轻的一层，先关它

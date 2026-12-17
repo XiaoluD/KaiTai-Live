@@ -25,12 +25,12 @@ const nativeBridge =
  *   const REC_SUPPORT = !!(nativeBridge && window.__recSupport);
  * 两个毛病：① 同一条判据抄两遍，加第三个能力就得抄第三遍；② 算出来就定死，
  * 于是冒烟测试要验证「有桥」那条分支，只能在页面脚本之前伪造整个 window.webkit。
- * 收成一个查询口：**调用时**才判定，并允许 window.__kaitaiCaps 显式覆盖
+ * 收成一个查询口：**调用时**才判定，并允许 window.__nemoCaps 显式覆盖
  * （部署环境想关掉某个能力时不必去改原生注入）。
  * 注意：这只解决「判据」的注入，不解决「绑定时机」—— setupAI/setupRecording 仍是
  * 启动时跑一次，运行中打开能力要等网页版那一轮把绑定做成可重入。 */
 function capOn(name) {
-  const over = window.__kaitaiCaps;
+  const over = window.__nemoCaps;
   if (over && typeof over[name] === 'boolean') return over[name];
   if (!nativeBridge) return false;
   if (name === 'ai') return !!window.__aiSupport;

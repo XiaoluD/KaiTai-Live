@@ -1,4 +1,4 @@
-# 摸鱼台 · UI 契约（网页层）
+# 小丑鱼 · UI 契约（网页层）
 
 > 改 UI 前必读。规则分"必须"与"禁止"，违反的典型症状附在每条后面。
 > **2026-12-16 校订（v2.0.0）**：外壳已换 Tauri 2；下文提及的「原生 / Swift 壳 / DragStripView / Updater.swift」是历史沿革或 Swift 时期命名，当前实现位置在 `src-tauri/src/`。
@@ -202,8 +202,20 @@ data-skin  = default | graphite | paper  ← 配色（中性灰 / 冷灰 / 米�
   | 档 | 浅色 bg / sidebar / brand | 深色 bg / surface / brand |
   |---|---|---|
   | 默认 | `#f5f5f7` / `#eeeff2` / `#b8400a` | `#0e1014` / `#171b22` / `#ff7a54` |
-  | 石墨 | `#e4e9f1` / `#dde3ec` / `#a83a0f` | `#1a1d22` / `#242830` / `#ff8a5c` |
+  | 石墨 | `#e4e9f1` / `#dde3ec` / `#3f5b86` | `#1a1d22` / `#242830` / `#93b4e0` |
   | 宣纸 | `#faf3e4` / `#f4ebda` / `#9a3412` | `#221a0d` / `#2b2114` / `#e8834a` |
+
+  （2026-12-17 二十改：石墨 brand 由暖赭红 `#a83a0f`/`#ff8a5c` 换成与框线同源的冷钢青 `#3f5b86`/`#93b4e0`，
+  渐变 `#5f84b8→#2e4668` / `#b8d0f2→#7396c6`；ΔE 与对比度口径不变，闸门重跑仍过。另两档
+  青瓷 `celadon` / 靛蓝 `indigo` 只在 `theme.css` 里覆盖品牌四件套（不在设置三颗按钮里，由
+  `SKINS` 校验合法值），浅色 `--color-on-brand` 必须写实值 `#ffffff`——**不能引
+  `var(--kt-on-dark)`**：它只定义在 `html[data-layout=cinema]` 块内，classic/focus/card 下取空，
+  品牌底上的白字会退回继承色（靛蓝实测 2.4:1）。
+  **品牌 token 是五个**：`--color-brand` / `--color-on-brand` / `--color-brand-soft` /
+  `--color-brand-from` / `--color-brand-to`。皮肤块漏写 `from/to` 就继承默认档的橙→粉
+  （石墨、宣纸 2026-12-17 前都中招：圆徽、主按钮、开关、声波、录制徽标全是橙粉）。
+  `skin-palette.test.js` 的 C 组只保证深色块覆盖浅色块，**不查「皮肤块是否覆盖默认档」**——
+  写皮肤必须五个一起写。）
 
   两档之间 bg 的 ΔE 实测最小 5.6（默认↔石墨浅色），整屏截图逐像素比对：六种组合两两之间
   **93% 以上的像素变化超过 12/255**。
@@ -211,7 +223,8 @@ data-skin  = default | graphite | paper  ← 配色（中性灰 / 冷灰 / 米�
   深色下侧栏 `#12151b → #15181d` 已经是「明显不一样」的取值，ΔE 却只有 1.6 —— 暗部 L 值域只有
   0–15，ΔE 在这个区间被压扁。拿它当判据只会逼人去调一个看不出来的数（同 §「量了眼睛看不见的东西」）。
 - **对比度判据必须对准真实落点**：`danger on bg` / `danger on surface-2` 两条都是凭想象写的，
-  实测 4.38 / 4.20，而 `danger` 作前景的四处（`.eg-live` / `.src-msg` / `.rec-err` / `.notif-ico.bad`）
+  实测 4.38 / 4.20，而 `danger` 作前景的四处（`.src-msg` / `.rec-err` / `.notif-ico.bad`；
+`.eg-live` 已于 2026-12-17 改走品牌墨字 `--epg-live-fg`）
   全落在 surface 或卡片面上，没有一处在页面底。造一条没有落点的判据，结果只会是
   「为了让它变绿去改一个看不出来的数」。
 - **入口只有设置 → 外观里的 `#setSkin`**（默认 / 石墨 / 宣纸），走通用的 `seg(id,key)`
@@ -220,6 +233,18 @@ data-skin  = default | graphite | paper  ← 配色（中性灰 / 冷灰 / 米�
   写一个没有任何 CSS 块匹配的值，症状是「点了一下什么都没发生」。
 - 持久化不需要额外代码：`settings` 整个对象进配置文件（`v:2` 的 `settings` 键），
   `skin` 跟着一起落盘。
+- **节目单与频道列表的原生配色走 `EPG-SKIN` 派生令牌（2026-12-17 二十一改）**：
+  `theme.css` 里 `.eg-*` / `.chan` 规则只引用 `--epg-*` / `--chan-*` / `--grp-hd-bg`，
+  这些令牌在 `:root` 由 `--color-brand` / `--color-surface` / `--color-line` /
+  `--color-ink` / `--color-bg` 经 `color-mix()` 推导 —— **不按皮肤写覆盖块**，换皮肤
+  （html 上的 `--color-brand` 等）整组自动切换；深浅差异只在
+  `html[data-theme='dark']` 里换 `--epg-now-from/to/edge` 三个变量；影院布局的侧栏
+  浮卡底不同，只在 `html[data-layout=cinema]` 里换 `--grp-hd-bg`（品牌 5% 混 `--color-bg`）。
+  节目单「正在播」块不再引用 `--color-danger` / `--color-danger-weak-*`：底是品牌
+  14%→8%（深 26%→16%）混 surface、字 `--color-ink`、左竖条/时间线/圆点/直播标走品牌色。
+  **坑**：`html[data-theme='dark'] .eg-block { background: surface-2 }` 这类 0,2,1
+  的深色覆盖会压过 `.eg-block.now/.next`（0,2,0）—— 已删；以后再给 `.eg-*` 加深色
+  规则先看特异性，否则深色「正在播」渐变会整条变纯色。
 
 #### 已知未清理项（2026-12-08 盘点：15 处硬编码 `color:#…`，其中 9 处 `#fff`）
 

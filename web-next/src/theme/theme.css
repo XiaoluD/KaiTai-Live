@@ -28,6 +28,11 @@
   /* 侧栏宽度（2026-12-12 四改）：**唯一**的宽度源，侧栏 / 顶栏左让位 / 舞台左让位都读它。
      拖拽时 Sidebar.vue 往 documentElement 写内联值（内联压过这里的默认与媒体查询）。 */
   --rail-w: 300px;
+  /* 日常双轨导航的 64px 图标轨宽（2026-12-16）：默认 0 —— 只有 ≥961px 的 classic 布局
+     在文件末尾「日常双轨」段把它设成 64；影院布局保持 0（影院那条 64px 轨的偏移由
+     影院自己的规则按 64 写死，不叠第二份）。消费方：.topbar / .layout 的 margin-left、
+     .rail 的 left、设置视图与节目指南视图的左缘。 */
+  --vrail-w: 0px;
   /* 原来这里有个 --glass-coat（毛玻璃罩子的不透明度，78% → 55% → 38% 调过三轮）。
      2026-12-14 晚整套材质被移除，这个令牌没有消费点了，一并删掉 —— 留着一个
      "只有注释里提到它"的变量，下一个人会以为材质还在，只是没生效。 */
@@ -80,6 +85,8 @@
      深色块另给了 rgba 版本，所以这里只补浅色、深色不覆盖。 */
   --color-danger-weak-from: #fff1f1;
   --color-danger-weak-to: #ffe3e3;
+  /* 2026-12-17：.eg-block.now 改用 EPG-SKIN 派生令牌（品牌淡底）后，上面这两个
+     weak 令牌已无消费方；保留定义防外部/旧构建引用，别再拿它当节目单底色。 */
 
   --radius-btn: 10px;
   --radius-card: 14px;
@@ -222,7 +229,15 @@ html[data-theme='dark'] {
  * ink-2 on sidebar ≥6.4、ink-3 on surface-2 ≥4.6、on-brand on brand ≥4.5），
  * 四组 20 条读数全过。改任何一个值都要重跑那份脚本，别看"差不多了"。
  * 石墨＝去掉暖调、把灰阶压冷并把层次拉开（weak 更弱、strong 更亮）；宣纸＝底色带
- * 米黄（bg/sidebar/surface-2 三档纸感），文字偏棕黑而不是纯黑，品牌色换成赭红。 */
+ * 米黄（bg/sidebar/surface-2 三档纸感），文字偏棕黑而不是纯黑，品牌色换成赭红。
+ *
+ * 2026-12-17 14:10 用户：「石墨原生配色，还是有好些内容颜色与预期不符」→ 选「冷钢青」：
+ * 石墨的品牌四件套（brand / brand-soft / brand-from / brand-to）整体换成与材质同源的钢青 ——
+ * 正把 --skin-frame-color 的两个值拿来当 brand（浅 #3F5B86 / 深 #93B4E0），from/to 取同色相
+ * 的浅/深两档。原先 brand-from/to 不覆盖 → 沿用默认皮肤的 #ff9f45 → #ff4e6b 橙→粉，
+ * 顶栏圆徽 / 开关 / 主按钮 / 开场声波在石墨里全是粉橙。宣纸同轮补齐 brand-from/to（赭红
+ * 同色相两档），理由相同。对比度：石墨 brand on surface/sidebar ≥5.3、on-brand on brand ≥6.8；
+ * 宣纸沿用原品牌值只补渐变两端。 */
 html[data-skin='graphite'] {
   --color-bg: #E4E9F1;
   --color-surface: #FFFFFF;
@@ -233,9 +248,11 @@ html[data-skin='graphite'] {
   --color-ink: #0E1218;
   --color-ink-2: #444C58;
   --color-ink-3: #5C6470;
-  --color-brand: #A83A0F;
+  --color-brand: #3F5B86;
   --color-on-brand: #FFFFFF;
-  --color-brand-soft: rgba(168, 58, 15, 0.09);
+  --color-brand-soft: rgba(63, 91, 134, 0.1);
+  --color-brand-from: #5F84B8;
+  --color-brand-to: #2E4668;
   --color-ok: #0B6B4B;
   --color-warn: #7A5200;
   --color-danger: #B52419;
@@ -255,9 +272,11 @@ html[data-skin='graphite'][data-theme='dark'] {
   --color-ink: #F0F3F7;
   --color-ink-2: #A6AFBC;
   --color-ink-3: #9BA4B2;
-  --color-brand: #FF8A5C;
+  --color-brand: #93B4E0;
   --color-on-brand: #1A1D22;
-  --color-brand-soft: rgba(255, 138, 92, 0.15);
+  --color-brand-soft: rgba(147, 180, 224, 0.15);
+  --color-brand-from: #B8D0F2;
+  --color-brand-to: #7396C6;
   --color-ok: #3DD68C;
   --color-warn: #E8A33D;
   --color-danger: #FF5C5C;
@@ -280,6 +299,8 @@ html[data-skin='paper'] {
   --color-brand: #9A3412;
   --color-on-brand: #FFFFFF;
   --color-brand-soft: rgba(154, 52, 18, 0.1);
+  --color-brand-from: #B85A30;
+  --color-brand-to: #6E230A;
   --color-ok: #3D6B35;
   --color-warn: #8A5A00;
   --color-danger: #B5342A;
@@ -302,6 +323,8 @@ html[data-skin='paper'][data-theme='dark'] {
   --color-brand: #E8834A;
   --color-on-brand: #221A0D;
   --color-brand-soft: rgba(232, 131, 74, 0.15);
+  --color-brand-from: #EE9A68;
+  --color-brand-to: #D96F36;
   --color-ok: #7BC47F;
   --color-warn: #E0A94F;
   --color-danger: #FF6B5E;
@@ -317,7 +340,7 @@ html[data-skin='paper'][data-theme='dark'] {
    换成 var(--color-surface)。所以它不该带来任何视觉变化——P5a 的闸门就是
    「顶栏 40 个元素的计算样式与 P4 逐字相等」。 */
 
-/* 品牌区：2026-12-12 三改**整块删除**。左上角的台标 img 与「摸鱼台」四个字被用户要求
+/* 品牌区：2026-12-12 三改**整块删除**。左上角的台标 img 与「小丑鱼」四个字被用户要求
    一起去掉（理由：窗口里已经满是频道，左上角再写一遍产品名是重复标识），品牌区只剩抽屉开关。
    ⚠️ 别再按「以前有」的印象把 .brand-mark / .brand-name 加回来 —— topbar.js 里有一条
    断言反过来守着「这两样不存在」。 */
@@ -369,7 +392,7 @@ html[data-skin='paper'][data-theme='dark'] {
   font-weight: 700;
   line-height: 16px;
   text-align: center;
-  box-shadow: 0 1px 4px rgba(255, 78, 107, 0.5);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-brand-to) 50%, transparent);
 }
 
 /* ---------- P5b：侧栏（分类行 / 频道卡片 / 页脚） ----------
@@ -387,7 +410,8 @@ html[data-skin='paper'][data-theme='dark'] {
      挪动它等于同时改三处挂载与冒烟里的所有选择器。fixed + margin 的效果一模一样，
      改动面只有这一处 CSS 加两条 margin。 */
   position: fixed;
-  left: 0; top: 0; bottom: 0;
+  /* 2026-12-16 日常双轨：侧栏列让开 64px 图标轨（classic ≥961 时 --vrail-w=64；影院另有 left:72 覆盖）。 */
+  left: var(--vrail-w); top: 0; bottom: 0;
   z-index: 6;
   width: var(--rail-w);
   flex: none;
@@ -458,13 +482,9 @@ html[data-skin='paper'][data-theme='dark'] {
   pointer-events: none;
 }
 .dot-badge[hidden] { display: none; }
-/* 收起侧栏后 .rail 整块 display:none，这颗键也跟着没了 ——
-   顶栏左上角的 #railExpand 是回程（见 TopBar.vue 与下面 .rail-expand）。
-   两档互斥，所以永远只有一个可见：不会出现「两个收起键」的错乱。
-   ⚠️ 选择器必须带 .brand：`.iconbtn` 的 display:grid 在文件后段，
-   单写 `.rail-expand{display:none}` 会被它按「同特异性、后者胜」压掉。 */
-.brand .rail-expand { display: none; }
-body.rail-collapsed .brand .rail-expand { display: grid; }
+/* 2026-12-17 晚：顶栏左上角的回程键 #railExpand 已按用户要求删除（TopBar.vue 里那颗
+   「边栏按钮」）。收起后的展开路径仍然存在：图标轨「频道库」键（#rb-list → toggleRailCollapse）。
+   原 `.brand .rail-expand{display:none} / body.rail-collapsed ...` 两条规则一并撤掉。 */
 .rail-title {
   font-size: 11px; font-weight: 600;
   letter-spacing: .08em;
@@ -799,36 +819,168 @@ html[data-theme='dark'] .cat-sel { color-scheme: dark; }
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  /* 2026-12-17 中间栏重排：行距 10 → 8，给分组吸顶小标题腾出呼吸（组头自己带内边距）。 */
+  gap: 8px;
   padding: 2px 2px 10px;
 }
+
+/* ---------- 中间栏重排（2026-12-17 用户选型 12 分组吸顶 + 15 正在播放置顶卡）----------
+   .now-card  钉在搜索行与 #list 之间的「正在播放」卡（flex:0 0 auto，不随列表滚动）
+   .grp-hd    列表内的分类小标题（品牌短条 + 类名 + 条数），position:sticky 吸顶。
+              sticky 的参照物是最近的滚动祖先 #list（padding 2px），top:0 贴到滚动口上沿；
+              左右 -2px 把 #list 的 2px 内衬也盖住，背景不透明（= 侧栏底色），
+              滚动时卡片从它下面穿过而不是从缝里透出来。 */
+/* 2026-12-17 定稿：12 渐变声波 + 05 顶沿单扫（用户从 10 版流光里先选 07 落光、再改定 05；
+   原型 guide-ai-preview/now-card-12-topflow-10.html #05）。卡本体 = 4 根 brand-from→to
+   渐变声波 + 淡红 LIVE 胶囊；装饰 = .now-card::before 一条 2px 橙→粉渐隐光带贴着卡顶边
+   2.4s 匀速单向扫过（left -34% → 100%），带 9px 同色微辉光（brand-to 55%）。
+   相比 07 落光：光只走顶边一条线，完全不碰卡内文字，也不再有 --sh 局部流光色。 */
+.now-card {
+  position: relative;
+  overflow: hidden;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 10px 11px 9px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 30%, var(--color-line));
+  border-radius: var(--radius-card);
+  background: linear-gradient(135deg, var(--color-brand-soft), var(--color-surface) 62%);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+/* 05 顶沿单扫：2px 橙→粉渐隐光带贴卡顶边匀速扫过（-34% → 100%），带同色微辉光；纯装饰层不拦点击 */
+.now-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -34%;
+  width: 34%;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--color-brand-from) 40%, var(--color-brand-to) 70%, transparent);
+  box-shadow: 0 0 9px 0 color-mix(in srgb, var(--color-brand-to) 55%, transparent);
+  animation: nowEdgeScan 2.4s linear infinite;
+  pointer-events: none;
+}
+@keyframes nowEdgeScan {
+  0% { left: -34%; }
+  100% { left: 100%; }
+}
+.now-card:hover { border-color: var(--color-brand); box-shadow: var(--shadow-card); }
+.now-card:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.now-r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.now-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.now-nm { font-size: 14px; font-weight: 650; line-height: 1.25; color: var(--color-ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-card:hover .now-nm { color: var(--color-brand); }
+.now-meta { font-size: 11px; color: var(--color-ink-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 12 声波（4 根渐变竖条交替缩放）+ 淡红 LIVE 胶囊：整组靠右 */
+.now-livewrap { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--color-danger); }
+.now-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+.now-eq i { display: block; width: 3px; height: 14px; border-radius: 999px;
+  background: linear-gradient(180deg, var(--color-brand-from), var(--color-brand-to));
+  transform-origin: 50% 100%; animation: nowEq .9s ease-in-out infinite alternate; }
+.now-eq i:nth-child(2) { animation-duration: .72s; animation-delay: -.25s; }
+.now-eq i:nth-child(3) { animation-duration: 1.02s; animation-delay: -.5s; }
+.now-eq i:nth-child(4) { animation-duration: .8s; animation-delay: -.12s; }
+@keyframes nowEq {
+  0% { transform: scaleY(.3); }
+  100% { transform: scaleY(1); }
+}
+.now-live { flex: none; display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent); color: var(--color-danger);
+  font-size: 11px; font-weight: 750; letter-spacing: .04em; line-height: 1.45; }
+.now-bar { display: block; height: 4px; border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--color-ink) 10%, transparent); }
+.now-bar i { display: block; height: 100%; border-radius: 999px; background: var(--color-brand);
+  transition: width var(--dur-slow) var(--ease-out); }
+.now-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 11px; color: var(--color-ink-3); font-variant-numeric: tabular-nums; }
+.now-line { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-pct { flex: none; }
+/* 减少动态：顶沿流光与声波停住（声波保留静态形态；光带停在卡外不可见，纯装饰） */
+@media (prefers-reduced-motion: reduce) {
+  .now-card::before, .now-eq i { animation: none; }
+}
+/* 台标在置顶卡里比列表行小一档（行 40 / 置顶 30；央视长条 60×30 → 52×26） */
+.now-card img { flex: 0 0 auto; width: auto; height: 30px; max-width: 58px;
+  object-fit: contain; object-position: left center; }
+.now-card img.wide { width: 52px; height: 26px; margin: 2px 0; }
+
+/* 分组包裹层：列表形态是一列（组内行距 8，组与组之间由 .chans 的 gap 8 隔开）；
+   网格形态 / 卡片主题改用 display:contents —— 让 .chan 直接成为 grid 的单元格
+   （否则卡片主题的 2 列墙会把每组挤成一列）。 */
+.grp {
+  flex: none;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chans.grid-mode .grp,
+html[data-layout=card] .grp { display: contents; }
+
+.grp-hd {
+  position: sticky;
+  /* top:-2 而不是 0：#list 有 2px 上内衬，sticky 的 0 是贴着内容盒上沿（会停在 192），
+     往上提 2px 才贴在滚动口上沿 190，卡片从它下面穿过时不会在顶上露 2px 缝。 */
+  top: -2px;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 -2px -2px;
+  padding: 5px 4px 4px;
+  background: var(--grp-hd-bg);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--color-ink-2);
+  user-select: none;
+}
+.grp-bar { flex: none; width: 3px; height: 10px; border-radius: 999px; background: var(--color-brand); }
+.grp-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grp-n { flex: none; font-weight: 500; font-size: 11px; color: var(--color-ink-3);
+  font-variant-numeric: tabular-nums; }
+/* 影院主题里侧栏浮卡底色是 --color-bg，不是 --color-surface：吸顶头背景变量在
+   html[data-layout=cinema] 块里换成「品牌 5% 混 bg」（变量切换，规则仍是 var(--grp-hd-bg)） */
 .chan {
   position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--color-line);
+  /* 2026-12-17 用户选型 04 淡描边轻卡（原型 guide-ai-preview/chan-list-20.html #04）：
+     保留圆角卡但**去掉投影**（box-shadow: none），边框降到 line 55% 混色，
+     行高 56（文字列撑 42 + 上下内边距 6 + 边框 2；原型口径 padding 6px 10px），
+     视觉比原来的浮卡轻一档、仍留卡片边界；hover 只把边框提到 brand 40%
+     （不再 translateY 抬 2px，轻卡不该有浮起感）。 */
+  padding: 6px 10px;
+  border: 1px solid var(--chan-edge);
   border-radius: var(--radius-card);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
+  background: var(--chan-bg);
+  box-shadow: none;
   cursor: pointer;
   text-align: left;
   width: 100%;
-  transition: transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
+  transition: border-color var(--dur-base) var(--ease-out);
 }
 body.compact .chan { padding: 4px 10px; }
 .chan:hover {
-  transform: translateY(-2px);
-  border-color: var(--color-brand);
-  box-shadow: var(--shadow-card-hover);
+  border-color: color-mix(in srgb, var(--color-brand) 40%, transparent);
 }
 .chan.on {
-  background: var(--color-brand-soft);
-  border-color: var(--color-brand);
-  box-shadow: 0 0 0 1px var(--color-brand), var(--shadow-card-hover);
+  /* 选中 = 边框品牌 55% + 品牌 12%→7% 微染（EPG-SKIN 令牌，随皮肤切换） */
+  background: var(--chan-on-bg);
+  border-color: var(--chan-on-edge);
 }
-.chan.on .nm { color: var(--color-brand); font-weight: 600; }
+.chan.on .nm { color: var(--chan-on-ink); font-weight: 600; }
 
 /* 「直播」角标（2026-12-11 从卡片外侧挪进卡片内 → 2026-12-12 挪到右上角 →
    2026-12-12 二改改成**贴着卡片转角的角标**）
@@ -922,11 +1074,11 @@ body.compact .chan img.wide { width: 44px; height: 22px; margin: 4px 0; }
   font-size: var(--text-micro); color: var(--color-ink-3);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.chan.on .meta { color: var(--color-brand); opacity: .75; }
+.chan.on .meta { color: var(--chan-on-ink); opacity: .85; }
 .chan .prog {
   height: 2px; margin-top: 4px;
   border-radius: var(--radius-btn); overflow: hidden;
-  background: var(--color-line);
+  background: var(--chan-prog-bg);
 }
 .chan .prog-fill {
   height: 100%; width: 0%;
@@ -1666,7 +1818,7 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
 .ec-btn:disabled { opacity: .35; cursor: default; }
 .ec-btn.day-nav { padding: 4px 8px; }
 .epg-tag { flex: 0 0 auto; font-size: var(--text-micro); padding: 1px 6px; border-radius: 999px; margin-left: 6px; vertical-align: 1px; }
-.epg-tag.live { background: var(--color-danger); color: var(--color-on-danger); }
+.epg-tag.live { background: var(--epg-now-line); color: var(--color-on-brand); }
 .epg-tag.re { background: var(--color-brand-soft); color: var(--color-brand); }
 /* 日期胶囊（‹ 今天 ›）。它同时出现在画面下方那块 #epg 面板的头部和 EPG 网格抽屉里
    （抽屉的 #egDayLabel 复用了同一个 class），所以必须归主题层——否则抽屉的这一角
@@ -1687,10 +1839,62 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   overflow: hidden;   /* 滚动交给 .eg-scroll，面板自身不滚 */
 }
 .epg-grid-panel .eg-tools { display: flex; align-items: center; gap: 6px; margin-right: 8px; }
+
+/* ==========================================================================
+   EPG-SKIN：节目单（.eg-*）与频道列表（.chan / .grp-hd）的原生配色令牌
+   （2026-12-17 用户：「节目单和频道列表也加上原生配色…要系统的改，找到统一变量，
+   直接进行变量切换」；原型 epg-chan-skins/epg-chan-skins.html 提案 A）
+
+   做法：下游规则只引用这里的派生令牌，**不写任何皮肤专属色值**；每个令牌都由
+   --color-brand / --color-surface / --color-line / --color-ink / --color-bg 经
+   color-mix() 在 :root 上推导。五套皮肤（default / graphite / paper / celadon /
+   indigo）换的是 html 上的上游令牌（--color-brand 等），这组派生值随之自动切换 ——
+   不需要、也不要按皮肤写覆盖块。
+   深浅差异只有「正在播块」三处（底 14%→8% / 深 26%→16%、描边 45% / 52%），
+   在 html[data-theme='dark'] 里只换这三个变量（变量切换，下游规则一行不动）。
+   ⚠️ 别再往 .eg-* / .chan 规则里写死 hex 或 rgba：裸 hex 会被 tokens.lint 拦下，
+   写死 rgb 虽能过 lint，但会像 12-17 之前的 --color-danger 一样脱皮肤（石墨出红块）。
+   ========================================================================== */
+:root {
+  /* ---- 节目单 ---- */
+  --epg-head-bg: linear-gradient(180deg, color-mix(in srgb, var(--color-brand) 7%, var(--color-surface)), color-mix(in srgb, var(--color-brand) 3%, var(--color-surface)));
+  --epg-chan-bg: color-mix(in srgb, var(--color-brand) 4%, var(--color-surface));
+  --epg-chan-head-bg: linear-gradient(180deg, color-mix(in srgb, var(--color-brand) 8%, var(--color-surface)), color-mix(in srgb, var(--color-brand) 4%, var(--color-surface)));
+  --epg-grid-bg: color-mix(in srgb, var(--color-brand) 3%, var(--color-surface));
+  --epg-next-bg: color-mix(in srgb, var(--color-brand) 6%, var(--color-surface));
+  --epg-next-edge: color-mix(in srgb, var(--color-brand) 22%, transparent);
+  --epg-now-from: color-mix(in srgb, var(--color-brand) 14%, var(--color-surface));
+  --epg-now-to: color-mix(in srgb, var(--color-brand) 8%, var(--color-surface));
+  --epg-now-edge: color-mix(in srgb, var(--color-brand) 45%, transparent);
+  --epg-now-shadow: color-mix(in srgb, var(--color-brand) 18%, transparent);
+  --epg-now-line: var(--color-brand);          /* 左竖条 / 时间线 / 圆点 / 直播标圆点 */
+  --epg-now-halo: color-mix(in srgb, var(--color-brand) 20%, transparent);
+  --epg-now-track: color-mix(in srgb, var(--color-brand) 15%, transparent);  /* 时间轴 .tl-bar 进度槽 */
+  --epg-live-fg: color-mix(in srgb, var(--color-brand) 78%, var(--color-ink));
+  --epg-live-bg: var(--color-surface);
+  --epg-live-ring: color-mix(in srgb, var(--color-brand) 28%, transparent);
+
+  /* ---- 频道列表 ---- */
+  --chan-bg: linear-gradient(135deg, color-mix(in srgb, var(--color-brand) 6%, var(--color-surface)), var(--color-surface) 72%);
+  --chan-edge: color-mix(in srgb, var(--color-brand) 18%, var(--color-line));
+  --chan-on-bg: linear-gradient(135deg, color-mix(in srgb, var(--color-brand) 12%, var(--color-surface)), color-mix(in srgb, var(--color-brand) 7%, var(--color-surface)) 72%);
+  --chan-on-edge: color-mix(in srgb, var(--color-brand) 55%, transparent);
+  --chan-on-ink: color-mix(in srgb, var(--color-brand) 78%, var(--color-ink));
+  --chan-prog-bg: color-mix(in srgb, var(--color-brand) 14%, var(--color-line));
+  --grp-hd-bg: color-mix(in srgb, var(--color-brand) 5%, var(--color-surface));
+}
+/* 深色：只换「正在播」块的三处变量（底更深、描边更亮），其余深浅共用 */
+html[data-theme='dark'] {
+  --epg-now-from: color-mix(in srgb, var(--color-brand) 26%, var(--color-surface));
+  --epg-now-to: color-mix(in srgb, var(--color-brand) 16%, var(--color-surface));
+  --epg-now-edge: color-mix(in srgb, var(--color-brand) 52%, transparent);
+}
+
 .eg-scroll {
   overflow: auto;                 /* 唯一滚动区：横向（时间）+ 纵向（频道） */
   overscroll-behavior: contain;
   border-top: 1px solid var(--color-line);
+  background: var(--epg-grid-bg);
   flex: 1;
   min-height: 360px;
   max-height: 62vh;
@@ -1700,7 +1904,7 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
 .eg-headrow {
   display: flex; align-items: flex-end;
   position: sticky; top: 0; z-index: 3;
-  background: var(--color-surface);
+  background: var(--epg-head-bg);
   border-bottom: 1px solid var(--color-line);
 }
 /* EPG 三处半像素字号（12.5 / 11.5 / 13.5）2026-12-10 归位到六档，**统一向下取整**：
@@ -1714,10 +1918,12 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   font-size: 12px; font-weight: 600; color: var(--color-ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   border-right: 1px solid var(--color-line);
-  background: var(--color-surface);
+  background: var(--epg-chan-bg);
   text-align: left;
 }
 .eg-chan-head { font-size: 11px; font-weight: 400; color: var(--color-ink-3); }
+/* 表头里的频道列（「频道 / 时间」）比行内频道列再深一档微染，与表头渐变衔接 */
+.eg-headrow .eg-chan { background: var(--epg-chan-head-bg); }
 .eg-no {
   display: inline-block; min-width: 20px; margin-right: 4px;
   font-size: var(--text-micro); font-weight: 400; color: var(--color-ink-3);
@@ -1767,7 +1973,10 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
   transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .eg-bt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-html[data-theme='dark'] .eg-block { background: var(--color-surface-2); }
+/* 这里原本有一条 `html[data-theme='dark'] .eg-block { background: var(--color-surface-2) }`：
+   基础规则本来就吃 --color-surface-2（深色自动跟着变），它是空操作，但特异性 0,2,1
+   压过 .eg-block.now / .eg-block.next 的 0,2,0 —— 2026-12-17 改 EPG-SKIN 时实测深色的
+   「正在播」渐变被它整条换成 surface-2 纯色（backgroundImage: none）。已删。 */
 .eg-block:hover {
   border-color: var(--color-brand);
   transform: translateY(-1px);
@@ -1775,19 +1984,19 @@ html[data-theme='dark'] .eg-block { background: var(--color-surface-2); }
   z-index: 2;
 }
 .eg-block.now {
-  background: linear-gradient(180deg, var(--color-danger-weak-from), var(--color-danger-weak-to));
-  color: var(--color-danger); font-weight: 600;
-  border-color: rgba(229,72,77,.55);
-  box-shadow: 0 1px 6px rgba(229,72,77,.22);
+  background: linear-gradient(180deg, var(--epg-now-from), var(--epg-now-to));
+  color: var(--color-ink); font-weight: 600;
+  border-color: var(--epg-now-edge);
+  box-shadow: inset 3px 0 0 var(--epg-now-line), 0 1px 4px var(--epg-now-shadow);
   padding-right: 70px;
 }
-html[data-theme='dark'] .eg-block.now {
-  background: linear-gradient(180deg, rgba(229,72,77,.26), rgba(229,72,77,.14));
-  color: var(--color-danger);
+/* 正在播 + 选中：2px 品牌环要替换外阴影，左竖条并进同一串 box-shadow 才不丢 */
+.eg-block.now.selected {
+  box-shadow: inset 3px 0 0 var(--epg-now-line), 0 0 0 2px var(--color-brand), var(--shadow-card-hover);
 }
 .eg-block.past { opacity: .45; }
 .eg-block.past:hover { opacity: .8; }
-.eg-block.next { background: var(--color-brand-soft); color: var(--color-ink-2); }
+.eg-block.next { background: var(--epg-next-bg); border-color: var(--epg-next-edge); color: var(--color-ink-2); }
 .eg-ops {
   position: absolute; left: 4px; top: 50%;
   transform: translateY(-50%);
@@ -1799,22 +2008,23 @@ html[data-theme='dark'] .eg-block.now {
 .eg-block:hover .eg-ops { opacity: 1; }
 .eg-live {
   position: absolute; top: 1px; right: 5px;
-  font-size: var(--text-micro); font-weight: 600; color: var(--color-danger);
-  background: var(--color-surface);
+  font-size: var(--text-micro); font-weight: 600; color: var(--epg-live-fg);
+  background: var(--epg-live-bg);
   border-radius: var(--radius-btn); padding: 0 4px;
   line-height: 1.5;
+  box-shadow: 0 0 0 1px var(--epg-live-ring);
 }
 .eg-nowline {
   position: absolute; top: 30px; bottom: 0; width: 2px;
-  background: var(--color-danger); z-index: 2;
+  background: var(--epg-now-line); z-index: 2;
   pointer-events: none;
 }
 .eg-nowline::before {
   content: '';
   position: absolute; top: -3px; left: -3px;
   width: 8px; height: 8px; border-radius: 50%;
-  background: var(--color-danger);
-  box-shadow: 0 0 0 3px rgba(229,72,77,.18);
+  background: var(--epg-now-line);
+  box-shadow: 0 0 0 3px var(--epg-now-halo);
 }
 .eg-detail {
   border-top: 1px solid var(--color-line);
@@ -2308,8 +2518,8 @@ html[data-theme='dark'] .eg-block.now {
 .watch-mode-card b { font-size: 13px; display: block; margin-bottom: 4px; }
 .watch-mode-card p { font-size: 11px; color: var(--color-ink-2); line-height: 1.6; margin: 0; }
 .tag-g, .tag-o { font-size: var(--text-micro); border-radius: var(--radius-player); padding: 1px 8px; margin-left: 4px; vertical-align: 1px; }
-.tag-g { background: rgba(63,185,111,.18); color: var(--color-ok); }
-.tag-o { background: rgba(232,163,61,.18); color: var(--color-warn); }
+.tag-g { background: color-mix(in srgb, var(--color-ok) 18%, transparent); color: var(--color-ok); }
+.tag-o { background: color-mix(in srgb, var(--color-warn) 18%, transparent); color: var(--color-warn); }
 .watch-room-sub {
   display: flex; align-items: center; gap: 10px;
   font-size: 12px; color: var(--color-ink-2); margin-bottom: 10px;
@@ -3036,10 +3246,10 @@ dialog.kt-help-dlg:not([open]) { display: none; }
 .tl-block .eg-live { top: 3px; right: 6px; }
 .tl-bar {
   position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
-  background: rgba(229,72,77,.15); overflow: hidden;
+  background: var(--epg-now-track); overflow: hidden;
   border-radius: 0 0 var(--radius-btn) var(--radius-btn);
 }
-.tl-bar i { display: block; height: 100%; background: var(--color-danger); }
+.tl-bar i { display: block; height: 100%; background: var(--epg-now-line); }
 .tl-nowline { top: 0; bottom: 0; }
 .tl-ops {
   position: absolute; left: 4px; top: 50%;
@@ -3342,7 +3552,7 @@ body {
   width: 5px; height: 5px;
   margin-right: 4px;
   border-radius: 50%;
-  background: var(--color-danger);
+  background: var(--epg-now-line);
   vertical-align: 1px;
 }
 
@@ -3378,7 +3588,8 @@ body {
      84 是给红绿灯让路的；侧栏到顶以后红绿灯落在**侧栏**上沿，顶栏已经碰不到它们，
      再留 84 就变成侧栏右边多出一大块空白。收起侧栏时才需要重新躲（见下面那条）。 */
   padding: 0 18px;
-  margin-left: var(--rail-w);
+  /* 2026-12-16 日常双轨：左缘 = 图标轨 + 侧栏列。classic ≥961 时 --vrail-w=64，影院为 0。 */
+  margin-left: calc(var(--vrail-w) + var(--rail-w));
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-line);
   -webkit-app-region: drag;
@@ -3393,7 +3604,7 @@ body {
 /* ---------- 布局 ---------- */
 /* 不给高度：作为 body 的 flex 子项吃掉顶栏之外的全部（min-height:0 才能让内部的
    .chans / .eg-scroll 正常收缩，否则 flex 子项的自动最小尺寸会把它们撑破）。 */
-.layout { display: flex; flex: 1 1 auto; min-height: 0; margin-left: var(--rail-w); }
+.layout { display: flex; flex: 1 1 auto; min-height: 0; margin-left: calc(var(--vrail-w) + var(--rail-w)); }
 
 /* ---------- 侧栏收起 / 拖拽宽度（2026-12-12 四改） ----------
    `--rail-w` 是**唯一**的宽度源：侧栏自己、顶栏与舞台的左让位都读它。
@@ -3557,7 +3768,8 @@ body.touch .topbar {
    所以只有「侧栏收起」这一档需要躲 —— 否则侧栏右边会多出 66px 空白。
    ⚠️ 这条特异性(0,2,1)高于 .topbar 那条，改左边距一定得在这里改，别只改上面。 */
 body.mac .topbar { padding-left: 18px; padding-top: 0; height: 52px; }
-body.mac.rail-collapsed .topbar { padding-left: 84px; }
+/* 2026-12-17 晚：`body.mac.rail-collapsed .topbar{padding-left:84px}` 随 #railExpand 一起删 ——
+   那 84px 只为让开顶栏里的回程键；双轨收起态本来就有下面的 18px 覆盖规则。 */
 
 /* 全屏修正（2026-11-30 的 body.mac.fs-mode 补丁）已随 flex 布局作废：
    全屏时 .topbar 是 display:none，.layout 的 flex:1 自然就是满高，
@@ -3696,10 +3908,13 @@ html[data-layout=cinema] {
   --kt-shadow-1: #0000004d;
   --kt-shadow-2: #00000096;
   --kt-brand-glow: #ff8a5c66;  /* 品牌标外发光（兜底） */
+  /* EPG-SKIN 变量切换：影院侧栏浮卡底色是 --color-bg（不是 surface），
+     分组吸顶头的品牌微染改成「品牌 5% 混 bg」，其余布局沿用 :root 的 --grp-hd-bg。 */
+  --grp-hd-bg: color-mix(in srgb, var(--color-brand) 5%, var(--color-bg));
 }
 
 /* ============================================================
-   摸鱼台 · 色相皮肤与布局变体（2026-12-12）
+   小丑鱼 · 色相皮肤与布局变体（2026-12-12）
    落地：整段进了 web-next/src/theme/theme.css 末尾，编成 web/vendor/b-theme.css
    —— 单一 stylesheet 铁律：不新增 <link>，全部并入这一份。
 
@@ -3721,11 +3936,15 @@ html[data-layout=cinema] {
    所以浅色档压到 #0f8f84（白底 4.8:1）。这一条是硬约束，不能省。
    选择器带 html 前缀：与 graphite/paper 同一写法，也为了稳压 :root,:host
    里的浅色默认值（那条是 (0,1,0)，html[attr] 是 (0,1,1)）。
+   ⚠️ 2026-12-17 14:10 浅色 on-brand 改实写 #fff：原先写 var(--kt-on-dark)，而
+   --kt-on-dark 只在 html[data-layout=cinema] 定义 —— classic / focus / card 下取不到，
+   --color-on-brand 变成空值 → 品牌底上的白字（.set-nav>.on / .btn.ok / .ec-btn.on /
+   .ai-msg.user / .ctl.on.hq-sharp …）全退回继承色（深字压深底，实测靛蓝 2.4:1）。
    ------------------------------------------------------------ */
 html[data-skin=celadon] {
   --color-brand: #0f8f84;
   --color-brand-soft: #0f8f8417;
-  --color-on-brand: var(--kt-on-dark);
+  --color-on-brand: #ffffff;
   --color-brand-from: #17a094;
   --color-brand-to: #0a6b62;
 }
@@ -3739,7 +3958,7 @@ html[data-skin=celadon][data-theme=dark] {
 html[data-skin=indigo] {
   --color-brand: #3b4fd8;
   --color-brand-soft: #3b4fd817;
-  --color-on-brand: var(--kt-on-dark);
+  --color-on-brand: #ffffff;
   --color-brand-from: #5468e8;
   --color-brand-to: #2c3aa8;
 }
@@ -4160,8 +4379,14 @@ html[data-layout=cinema] .nowbar {
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  padding: 0 20px 0 18px;
-  gap: 14px;
+  /* 2026-12-17 13:54 用户：「底边栏上元素排列方式，也保持一致」——
+     底带本身仍是加宽后的（--ub-left，从左侧多出 1/4），但**带子里的内容**回到与原生
+     逐像素一致的位置：左缘 = 图标轨 64 + 频道库 --rail-w + 舞台内衬 12 + 内衬 20
+     = rail-w + 96（收起侧栏时两边都是 96）；右侧同样让出 12 + 20 = 32。于是
+     「台名 / 收藏星 / 节目单+节目名居中 / 右侧控件」四件套在影院与原生落在同一 x 上
+     （gap 14 → 16 与基础档一致，否则节目组居中位置也会偏 1px）。 */
+  padding: 0 32px 0 max(18px, calc(var(--rail-w) + 96px - var(--ub-left)));
+  gap: 16px;
   align-items: center;
   flex-wrap: nowrap;
 }
@@ -4201,14 +4426,17 @@ html[data-layout=cinema] .nowbar::before {
 }
 /* 影院是用来"看"的，台名要比 classic 大：22 → 现在回到 18（--text-brand）。
  * 2026-12-14 晚带子减半到 48 之后，22px 的字在带子里只剩 13px 上下留白，
- * 加上 font-weight 650 的粗笔画，视觉上会顶到带子上下沿；18px 在 48px 里
+ * 加上粗字重的笔画，视觉上会顶到带子上下沿；18px 在 48px 里
  * 留出 15px/15px，也仍然比基础档（.now 本来就是 --text-brand）显得出头，
- * 因为 650 字重 + -.025em 字距 + text-shadow 这三样一起还留着。
+ * 因为粗字重 + 负字距 + text-shadow 这几样一起还留着。
+ * 2026-12-17 13:54 用户「底边栏上元素排列方式，也保持一致」：字重 / 字距回到基础档
+ * （700 / -.01em，原来 650 / -.025em）—— 台名盒宽与原生逐像素同宽，后面节目组
+ * 的居中位置才跟着一致（只留 text-shadow 压住亮画面）。
  * now-main 得给个上限 —— 它不带 max-width，长台名会把进度区挤成 0。 */
 html[data-layout=cinema] .nowbar .now {
   font-size: var(--text-brand);
-  letter-spacing: -.025em;
-  font-weight: 650;
+  letter-spacing: -.01em;
+  font-weight: 700;
   /* 带子底下是视频，字幕白字上可能压到亮画面 —— 一层极淡的暗影兜住 */
   text-shadow: 0 1px 12px var(--kt-rail-2);
 }
@@ -4773,6 +5001,10 @@ body.guide-resizing { cursor: col-resize; user-select: none; }
   box-shadow: 0 0 0 2px var(--color-brand), var(--shadow-card-hover);
   z-index: 3;
 }
+/* 工作区里「正在播」被选中：品牌 2px 环 + 左竖条并存（特异性压过上一行 id 规则） */
+#guideRoot .eg-block.now.selected {
+  box-shadow: inset 3px 0 0 var(--epg-now-line), 0 0 0 2px var(--color-brand), var(--shadow-card-hover);
+}
 #guideRoot .eg-block.booked .eg-bt { padding-right: 18px; }
 #guideRoot .eg-bk {
   position: absolute;
@@ -4811,6 +5043,10 @@ body.guide-resizing { cursor: col-resize; user-select: none; }
 }
 
 /* ---------- 预约节目表（底部独立区域） ---------- */
+/* 2026-12-17 用户：预约节目表与节目指南列表 / AI 栏底部（选中条·快捷问）贴得太紧 → 四周留空档。
+   原来贴边通栏、只隔一条 border-top（节目网格下沿 y794 起 0 间距、左缘贴 x736 竖线）；
+   现在内缩成一张独立卡片：上 8（视觉离最后一行 12）· 左右 12 · 下 12，四边 1px 线 + 圆角，
+   overflow:hidden 让 bt-list 滚动条不溢出圆角。 */
 #guideRoot .g-bookpanel {
   flex: none;
   display: flex;
@@ -5013,25 +5249,38 @@ body.guide-resizing { cursor: col-resize; user-select: none; }
 }
 #guideRoot .gap-note { font-size: 11px; line-height: 1.6; padding: 6px 10px; }
 
+/* 选中条（2026-12-17 · 用户从 askbar-20 原型里选型 05「左色条」）：
+   左缘一条 3px 品牌色竖条（像引用块），内容整体缩进 10px。三行自然流：
+     第一行：节目名（13px 700，可任意折行，不 line-clamp、不省略号）
+     第二行：频道 · 时段（11px 灰，可折行，不 nowrap/ellipsis）
+     第三行：操作键（预约 / 问 AI 这个节目 / ×），独立成行、左对齐 flex-wrap
+   上一版 `.gs-row` 里 `.gs-ops` 的 `margin-left:auto` 是缩窄时「整行右飘」的根因 —— 已去掉；
+   AI 栏从 372 拖到 240 只折行，不截断、不跑位（原型 240→372 全宽域 1360 次巡检 0 失败）。 */
 #guideRoot .gap-sel {
   flex: none;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 12px 8px 10px;
   background: var(--color-surface-2);
   border-top: 1px solid var(--color-line);
+  border-left: 3px solid var(--color-brand);
 }
 #guideRoot .gap-sel[hidden] { display: none; }
-#guideRoot .gs-main { flex: 1; min-width: 0; }
-#guideRoot .gs-title { font-size: 13px; font-weight: 700; color: var(--color-ink); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#guideRoot .gs-sub { margin-top: 2px; font-size: 11px; color: var(--color-ink-3); line-height: 1.4; }
+#guideRoot .gs-title {
+  font-size: 13px; font-weight: 700; color: var(--color-ink); line-height: 1.35;
+  white-space: normal; overflow-wrap: anywhere; min-width: 0;
+}
+#guideRoot .gs-sub {
+  font-size: 11px; color: var(--color-ink-3); line-height: 1.45;
+  white-space: normal; overflow-wrap: anywhere; min-width: 0;
+}
 #guideRoot .gs-warn { color: var(--color-warn); font-weight: 600; }
-#guideRoot .gs-ops { flex: none; display: flex; align-items: center; gap: 6px; }
-#guideRoot .gs-ops .ec-btn { height: 26px; padding: 0 10px; font-size: 11px; }
+#guideRoot .gs-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+#guideRoot .gs-ops .ec-btn { height: 26px; padding: 0 9px; font-size: 11px; }
 #guideRoot .gs-x { width: 26px; height: 26px; }
 
-#guideRoot .gap-quick { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+#guideRoot .gap-quick { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 12px 8px; }
 #guideRoot .gap-quick button {
   height: 26px;
   padding: 0 10px;
@@ -5103,7 +5352,8 @@ body.guide-resizing { cursor: col-resize; user-select: none; }
 body.settings-view #settingsScrim:not([hidden]) {
   position: fixed;
   top: 52px;
-  left: var(--rail-w);
+  /* 2026-12-16 日常双轨：让开图标轨（--vrail-w）。--rail-w 在 ≤1099 归零 → 左缘 = 64。 */
+  left: calc(var(--vrail-w) + var(--rail-w));
   right: 0;
   bottom: 0;
   display: block;
@@ -5266,7 +5516,8 @@ html[data-layout="cinema"] body.rail-collapsed.settings-view #settingsScrim:not(
 body.guide-view #epgGridScrim:not([hidden]) {
   position: fixed;
   top: 52px;
-  left: var(--rail-w);
+  /* 2026-12-16 日常双轨：同 SET-VIEW —— 让开图标轨，≤1099 时左缘 = 64。 */
+  left: calc(var(--vrail-w) + var(--rail-w));
   right: 0;
   bottom: 0;
   display: block;
@@ -5330,6 +5581,107 @@ html[data-layout="cinema"] body.rail-collapsed.guide-view #epgGridScrim:not([hid
 }
 @media (max-width: 640px) {
   body.guide-view #epgGridScrim:not([hidden]) { top: 0; left: 0; }
+}
+
+/* ============================================================
+   我的任务 · 一起看 视图化 TASK-VIEW / WATCH-VIEW（2026-12-17）
+   与 SET-VIEW / GUIDE-VIEW 同构：body.notify-view / body.watch-view 时，
+   #notifyScrim / #watchScrim 不再是浮层（贴着铃铛的 400×600 小卡 / 92vw 模态），
+   而是停靠在顶栏下、频道栏右侧的内容区 —— 无遮罩，顶栏 / 图标轨 / 频道库原地不动，
+   视频继续播；面板铺满内容区、去圆角与阴影，内部滚动交回 .settings-body；
+   头部左侧是「返回播放」胶囊（与设置页 .settings-back 同款：白底 + 品牌色描边/文字）。
+   ⚠️ 视图规则一律挂在 `:not([hidden])` 上：id 选择器的 display 若不带条件，会压过
+   `.settings-scrim[hidden]{display:none}`（同 #notifyScrim 的坑）。
+   ============================================================ */
+body.notify-view #notifyScrim:not([hidden]),
+body.watch-view #watchScrim:not([hidden]) {
+  position: fixed;
+  top: 52px;
+  left: calc(var(--vrail-w) + var(--rail-w));
+  right: 0;
+  bottom: 0;
+  display: block;
+  place-items: normal;
+  background: var(--color-bg);
+  z-index: 60;
+}
+/* 面板本体铺满内容区：压过 #notifyScrim .settings-notify 的 absolute/left/top/400×600
+   与 #watchScrim .settings 的 min(920px, 94vw) 限宽。inline left/top 由 position:static 失效。 */
+body.notify-view #notifyScrim .settings-notify,
+body.watch-view #watchScrim .settings {
+  position: static;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+html[data-theme='dark'] body.notify-view #notifyScrim .settings-notify,
+html[data-theme='dark'] body.watch-view #watchScrim .settings { background: var(--color-bg); border: none; }
+body.notify-view #notifyScrim .settings-head,
+body.watch-view #watchScrim .settings-head {
+  flex: 0 0 auto;
+  height: 50px;
+  padding: 0 20px;
+  justify-content: flex-start;
+  gap: 10px;
+  border-bottom: 1px solid var(--color-line);
+}
+body.notify-view #notifyScrim .settings-head .iconbtn,
+body.watch-view #watchScrim .settings-head .iconbtn { margin-left: auto; }
+body.notify-view #notifyScrim .settings-back,
+body.watch-view #watchScrim .settings-back {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+body.notify-view #notifyScrim .settings-back:hover,
+body.watch-view #watchScrim .settings-back:hover,
+body.notify-view #notifyScrim .settings-back:focus-visible,
+body.watch-view #watchScrim .settings-back:focus-visible {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+body.notify-view #notifyScrim .settings-body,
+body.watch-view #watchScrim .settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  overflow-y: auto;
+  padding: 16px 24px 28px;
+}
+/* 侧栏入口高亮（与 body.settings-view #settingsBtn 同款） */
+body.notify-view #notifyBtn,
+body.watch-view #watchBtn { background: var(--color-brand-soft); color: var(--color-brand); }
+
+/* 影院布局：让开 64px 图标轨 + 浮层侧栏；收起时退到 64px（同 SET-VIEW） */
+html[data-layout="cinema"] body.notify-view #notifyScrim:not([hidden]),
+html[data-layout="cinema"] body.watch-view #watchScrim:not([hidden]) {
+  top: 0;
+  left: calc(72px + clamp(260px, var(--rail-w), 392px));
+}
+html[data-layout="cinema"] body.rail-collapsed.notify-view #notifyScrim:not([hidden]),
+html[data-layout="cinema"] body.rail-collapsed.watch-view #watchScrim:not([hidden]) { left: 64px; }
+
+/* 响应式（同 SET-VIEW 规则 4）：641–1099 频道栏让位；≤640 全屏 */
+@media (max-width: 1099px) {
+  body.notify-view, body.watch-view { --rail-w: 0px; }
+  body.notify-view .rail, body.watch-view .rail { display: none; }
+  html[data-layout="cinema"] body.notify-view #notifyScrim:not([hidden]),
+  html[data-layout="cinema"] body.watch-view #watchScrim:not([hidden]) { left: 64px; }
+}
+@media (max-width: 640px) {
+  body.notify-view #notifyScrim:not([hidden]),
+  body.watch-view #watchScrim:not([hidden]) { top: 0; left: 0; }
 }
 
 /* ============================================================
@@ -5585,4 +5937,808 @@ details.adv .settings-section { border: 0; border-top: 1px solid var(--color-lin
   .settings-tabbed .settings-head { padding-left: 20px; }
   .set-head-side { width: auto; padding-left: 0; }
   .reset-bar { border-radius: 14px; }
+}
+
+/* ============================================================
+   日常双轨导航 DUAL-RAIL（2026-12-16）
+   原型「日常版 v2：双轨导航」落地到真实应用：
+     左 64px 常驻图标轨（.rb-railbar —— 复用影院那一条，19-railbar.js 建一次）
+     + 频道库列（.rail，宽 --rail-w，可拖可收）
+     + 内容列（.topbar / .layout 让出 --vrail-w + --rail-w）。
+   这里不改 DOM 结构，只换「显示条件 + 皮肤」：
+     · 影院：黑色渐隐轨 + 白色图标（原规则一条不动）
+     · classic ≥961：主题化表面（--color-surface / --color-line）+ **纯图标无文字**、
+       纯图标、不要角标；排法 04 + 设置沉底（2026-12-17 用户定）
+     ≤960 两档都不显示 —— 那两档骨架是抽屉式，没有放 64px 轨的地方。
+   ============================================================ */
+/* 库列头顶标题：默认不存在（窄屏抽屉式侧栏仍由原来的三键开头），只有双轨才亮 */
+.rail-head-title { display: none; }
+
+@media (min-width: 961px) {
+  /* 图标轨宽度：classic 常驻 64；影院保持 0（影院各规则自己按 64 算，不叠第二份）。 */
+  :root { --vrail-w: 64px; }
+  /* 影院那条 64px 轨的偏移自己按 64 算（--vrail-w 留给内容列） */
+  html[data-layout=cinema] { --vrail-w: 0px; }
+
+  /* ---------- classic 图标轨本体（尺寸对齐原型 .vrail / .m-item） ---------- */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 64px;
+    z-index: 12;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    /* 2026-12-17 用户定：采用排法 04 + 设置沉底 ——
+         频道库 ｜ 收藏·最近 ｜ 指南·一起看·提醒（7 键 + 2 杠，高 364）中心落在黄金点 38.2%，
+         「设置」由 margin-top:auto 钉在轨道底边（距底 12px）。
+       主区 = 6 键 + 2 杠，高 316 → 上半 158：padding-top = 38.1966vh − 158px，
+       主区中心 = 0.381966·H。矮窗（H < 约 628）时 38.2% 会把首键顶进红绿灯区 →
+       用 max() 钳到 58px 起排。 */
+    justify-content: flex-start;
+    gap: 2px;
+    padding: 12px 0;
+    padding-top: max(12px, calc(38.1966vh - 158px));
+    background: var(--color-surface);
+    border-right: 1px solid var(--color-line);
+    /* 与 .rail 同档：整条轨顶部的空白也能拖窗口；按钮自己 no-drag（见下） */
+    -webkit-app-region: drag;
+  }
+  /* 设置钉底：rail 是 flex column，auto 上边距吃掉主区与底边之间全部空隙 */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar #rb-settings { margin-top: auto; }
+  /* mac：红绿灯占窗口左上角 58px —— 起排线至少 58px（高窗时黄金分割位置更大，不生效） */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) body.mac .rb-railbar {
+    padding-top: max(58px, calc(38.1966vh - 158px));
+  }
+
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar .rb {
+    position: relative;
+    flex: none;
+    width: 50px;
+    height: 46px;
+    padding: 0;
+    border-radius: 10px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-ink-2);
+    background: 0 0;
+    border: 0;
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+    -webkit-appearance: none;
+    -webkit-app-region: no-drag;
+    transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar .rb svg { width: 20px; height: 20px; flex: none; }
+  /* 纯图标：标签节点即使存在也不显示（2026-12-16 用户定：最左轨不要文字） */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar .rb-lb { display: none; }
+  /* 齿轮天生画得满：与影院同一条「缩一档」补偿，图标轨里 9 颗视觉同大 */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar #rb-settings svg { width: 16px; height: 16px; stroke-width: 2.25; }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar .rb:hover { background: var(--color-surface-2); color: var(--color-ink); }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar .rb:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar .rb.on { background: var(--color-brand-soft); color: var(--color-brand); }
+  /* 选中左侧 3px 光条：按钮 50 宽居中在 64 列里 → left:-7 正好落到 x=0 */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar .rb.on::before {
+    content: "";
+    position: absolute;
+    left: -7px;
+    top: 12px;
+    bottom: 12px;
+    width: 3px;
+    border-radius: 0 999px 999px 0;
+    background: var(--color-brand);
+  }
+  /* 横杠：把「频道库·收藏·最近·搜索」与「指南·一起看·提醒·设置」分开 */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar .rb-div {
+    flex: none;
+    width: 26px;
+    height: 1px;
+    margin: 6px 0;
+    background: var(--color-line);
+  }
+
+  /* ---------- 影院：图标轨排列与原生一致（2026-12-17 13:54 用户定） ----------
+     「影院模式下，最左边栏图标排列和原生保持一致。」
+     之前影院这条轨是另一套几何：44×44 按钮、gap 4、横杠 22/7px、设置跟在大部队后面
+     （不上底）。现在几何整套照抄上面的原生排法（排法 04 + 设置沉底：50×46、gap 2、
+     两档 12px 内衬、黄金分割起排线、同款横杠与选中光条），只保留影院的皮肤
+     （黑渐变底 + 浅色图形 / veil 悬停 / 品牌光条辉光）。
+     放在原生段之后、同特异性覆盖前面影院段（约 3971–4062 行）那几条尺寸规则；
+     ⚠️ 只写几何，别把背景 / 悬停色 / 分隔线颜色带过来 —— 那是原生浅色面板的皮肤。 */
+  html[data-layout=cinema] .rb-railbar {
+    gap: 2px;
+    padding: 12px 0;
+    padding-top: max(12px, calc(38.1966vh - 158px));
+  }
+  html[data-layout=cinema] body.mac .rb-railbar {
+    padding-top: max(58px, calc(38.1966vh - 158px));
+  }
+  html[data-layout=cinema] .rb-railbar .rb {
+    width: 50px;
+    height: 46px;
+    border-radius: 10px;
+  }
+  /* 设置钉底：与原生同一位置（主区 6 键 + 2 杠居中黄金点，设置贴底距边 12） */
+  html[data-layout=cinema] .rb-railbar #rb-settings { margin-top: auto; }
+  /* 选中左侧 3px 光条：按钮 50 宽居中在 64 列里 → left:-7 正好落到 x=0（同原生） */
+  html[data-layout=cinema] .rb-railbar .rb.on::before {
+    left: -7px;
+    top: 12px;
+    bottom: 12px;
+    border-radius: 0 999px 999px 0;
+  }
+  html[data-layout=cinema] .rb-railbar .rb-div {
+    width: 26px;
+    margin: 6px 0;
+  }
+
+  /* ---------- 影院：标签不显示（影院轨纯图标） ---------- */
+  html[data-layout=cinema] .rb-railbar .rb-lb { display: none; }
+
+  /* ---------- 双轨下精简库列里与图标轨重复的入口 ----------
+     图标轨已经常驻显示：外观、提醒、收藏、最近观看、节目指南、一起看、设置。
+     库列里这些旧入口改为隐藏（DOM 一个都没删 —— 冒烟与旧入口的 .click() 照旧可用），
+     库列只留下「本列自己的东西」：标题、分类下拉 + 列表/卡片、频道标题 + 更新源、
+     搜索、列表、页脚读数。 */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rail-head .rail-theme,
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rail-head .rail-notify,
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .quick-row,
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rail-foot .foot-btns { display: none; }
+
+  /* 库列头顶字标「小丑鱼·Nemo」+ 版本胶囊（2026-12-17 晚 用户从 20 款里选型 13 · 圆体亲和）：
+     中文 PingFang 600 14 号墨色；·与 Nemo 走 ui-rounded（macOS 的 SF Rounded）700 15 号品牌橙
+     （Windows 回落 Arial Rounded；SF Rounded 是系统字体，不上外链）；下方版本用灰底圆角胶囊
+     11 号微档（原型 9px 在字号档位外，真实实现升一档 → 胶囊略宽略高）。
+     头部随内容到 38 高（原型实测 36 +2）：.rail-head 高度同步 36 → 38，下面搜索框与分类行
+     整体顺延 2（102 / 150），行距仍统一 12。 */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rail-head-title {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    margin-right: auto;
+    min-width: 0;
+    font-size: var(--text-body);
+    font-weight: 600;
+    letter-spacing: .03em;
+    line-height: 1.2;
+    color: var(--color-ink);
+    white-space: nowrap;
+  }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rht-t {
+    display: flex;
+    align-items: baseline;
+  }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rht-dot {
+    color: var(--color-brand);
+    font-weight: 700;
+    margin: 0 1px;
+  }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rht-en {
+    font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Arial Rounded Bold", sans-serif;
+    font-weight: 700;
+    font-size: var(--text-now);
+    line-height: 1.1;
+    color: var(--color-brand);
+    letter-spacing: .02em;
+  }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rht-ver {
+    align-self: flex-start;
+    background: var(--color-surface-2);
+    border: 1px solid var(--color-line);
+    color: var(--color-ink-3);
+    border-radius: var(--radius-pill);
+    padding: 1px 7px;
+    font-size: var(--text-micro);
+    letter-spacing: .06em;
+    line-height: 1.2;
+  }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rht-ver[hidden] { display: none; }
+
+  /* 2026-12-17 用户定（1）：头顶右侧的键改为图钉（pin）。选中态（已钉住）用品牌色 + 淡底；
+     未钉住时只留普通墨色，提示「点空白会收」。 */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rail .rail-pin.on {
+    color: var(--color-brand);
+    background: var(--color-brand-soft);
+  }
+
+  /* ---------- 中间栏竖排重排（2026-12-17 晚 · 用户五条）----------
+     新顺序（Sidebar.vue 里 DOM 也照此排，Tab 序一致）：
+       频道库｜图钉 → 搜索框 → 分类下拉 → 置顶卡 → 列表
+     ① 搜索框挪到分类下拉上面，中间留 12；
+     ② 字标行 + 图钉下移到搜索框正上方（自顶栏下沿 52 起排，行高 38 —— 2026-12-17 选型 13 的
+        两行字标 36 +2）：头行 52–90 → 搜索 102–138 → 分类行 150–186，行距统一 12；
+     ③ 列表滚动框 #list 下沿与播放框 .screen 下沿对齐 = 视口高 − 60（#nowbar 高 60）：
+        .rail 底内衬 60，页脚读数移出文档流落在 60px 底带里（与 nowbar 同一条水平线）。
+   */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rail-head {
+    height: 38px;
+    margin-bottom: 12px;
+  }
+  html:is([data-layout=classic],[data-layout=card]) .rail-head { margin-top: 52px; }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rail-search-row { margin-bottom: 12px; }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .groups { margin-bottom: 8px; }
+  html:is([data-layout=classic],[data-layout=card]) .rail { padding-bottom: 60px; }
+  html:is([data-layout=classic],[data-layout=card]) .rail-foot {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 0;
+    height: 60px;
+    padding-top: 0;
+    border-top: 0;
+    justify-content: center;
+  }
+
+  /* ---------- 分割线（2026-12-17 晚 · 用户从 10 种原型里拍板；18 日改右线为渐隐）----------
+     两侧统一成 03 渐隐线：1px 线性渐变，上下各留 14px 淡出，中段 var(--color-line-strong)。
+     左轨 ↔ 中栏：画在图标轨右缘 .rb-railbar::after（right:-1px 正落在原来那条 1px 边框的
+                 槽里，不占布局）；图标轨右边框改透明，.rail 不再叠左内阴影。
+     中栏 ↔ 主区：画在 9px 拖拽热区（.rail-resizer）的 ::after 上，常态就是一条与左侧同款的
+                 渐隐线（right:0 落在 .rail 右边框的槽里）；指针伸进热区或拖拽中 → 原地加粗成
+                 3px 品牌色渐隐线 + 辉光（「拖拽感应」保留，只是平时不再是隐形线）。
+                 2026-12-17 晚用户：「拖拽感应线，不用那个拖拽按钮，可以去掉」→ 原型里那枚
+                 24×44 胶囊把手（::before）整段删除，只留热区 + 线。
+                 2026-12-17 10:56 用户：「右侧分割线保留拖拽感应线功能，但是效果也做成渐隐线」
+                 → 常态由「无感」改为渐隐线，悬停/拖拽改亮 3px 品牌渐隐线 + drop-shadow 辉光
+                 （用 filter 而非 box-shadow：渐隐线两端透明，box-shadow 会按矩形盒画出一整条亮框）。
+     热区 9px 与视觉线解耦：线看得见、热区摸得到。
+   */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar {
+    border-right-color: transparent;
+  }
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) .rb-railbar::after {
+    content: "";
+    position: absolute;
+    top: 14px;
+    right: -1px;
+    bottom: 14px;
+    width: 1px;
+    background: linear-gradient(180deg, transparent, var(--color-line-strong) 24%, var(--color-line-strong) 76%, transparent);
+    pointer-events: none;
+  }
+  html:is([data-layout=classic],[data-layout=card]) .rail {
+    border-right-color: transparent;
+    overflow: visible;
+  }
+  html:is([data-layout=classic],[data-layout=card]) .rail-resizer { z-index: 4; }
+  html:is([data-layout=classic],[data-layout=card]) .rail-resizer::after {
+    content: "";
+    top: 14px; bottom: 14px; right: 0;
+    width: 1px;
+    border-radius: 999px; /* 1px→3px 都是胶囊端头；999 走规范 pill 豁免 */
+    background: linear-gradient(180deg, transparent, var(--color-line-strong) 24%, var(--color-line-strong) 76%, transparent);
+    transition: width var(--dur-fast) var(--ease-out), right var(--dur-fast) var(--ease-out);
+    pointer-events: none;
+  }
+  html:is([data-layout=classic],[data-layout=card]) .rail-resizer:hover::after,
+  html:is([data-layout=classic],[data-layout=card]) body.rail-resizing .rail-resizer::after {
+    right: -1px; /* 3px 条以原 1px 线为轴心向两侧各长 1px */
+    width: 3px;
+    background: linear-gradient(180deg, transparent, var(--color-brand) 24%, var(--color-brand) 76%, transparent);
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--color-brand) 55%, transparent));
+  }
+
+  /* 双轨下侧栏收起时：顶栏从 x=64 起，红绿灯落在图标轨顶部的 58px 留白里 ——
+     原来给「没有图标轨」的收起态准备的 84px 左内衬在双轨下会把顶栏文字推偏。 */
+  html:is([data-layout=classic],[data-layout=focus],[data-layout=card]) body.mac.rail-collapsed .topbar { padding-left: 18px; }
+}
+
+/* ---------- 双轨 × 节目指南工作区：内容列窄了 64px，AI 栏断点跟着右移 64 ----------
+   GUIDE-VIEW 的响应式原按视口宽算（1360/1220/1080）。双轨下内容列 = 视口 − 图标轨 64 −
+   频道库 300，等价于旧口径再少 64 → 断点整体右移 64（1424/1284/1144），各档实际内容宽度
+   与改版前一致（1280 落进原 1220 档：AI 320；1120 落进原 1080 档：AI 296）。
+   ≤1099 那一段频道库让位、内容列 = 视口 − 64，旧断点（1080/960）继续生效，这里不再插手。 */
+@media (min-width: 1100px) {
+  @media (min-width: 1285px) and (max-width: 1424px) {
+    #guideRoot { --guide-ai-w: 344px; }
+    #guideRoot .bt-acts { gap: 6px; }
+    #guideRoot .bt-sh-label { display: none; }
+    #guideRoot .bt-share { padding-left: 6px; }
+  }
+  @media (min-width: 1145px) and (max-width: 1284px) {
+    #guideRoot { --guide-ai-w: 320px; }
+    #guideRoot .bt-acts { gap: 6px; }
+    #guideRoot .bt-sh-label { display: none; }
+    #guideRoot .bt-share { padding-left: 6px; }
+    #guideRoot .bt-sub { display: none; }
+  }
+  @media (max-width: 1144px) {
+    #guideRoot { --guide-ai-w: 296px; }
+    #guideRoot .bt-acts { gap: 6px; }
+    #guideRoot .bt-sh-label { display: none; }
+    #guideRoot .bt-share { padding-left: 6px; }
+    #guideRoot .bt-sub { display: none; }
+    #guideRoot .guide-count { display: none; }
+  }
+}
+
+/* 预约表头的分享码（ID / TOKEN 是随机串，宽度随 token 长度浮动）：允许收缩并省略显示 ——
+   内容列再窄也不会把表头挤破，点按复制的仍是完整值。只在双轨内容列（classic ≥961）生效，
+   旧布局与 ≤960 一档保持原样（那里内容列是整宽，放得下）。 */
+@media (min-width: 961px) {
+  html[data-layout=classic] #guideRoot .bt-head .bt-acts { flex: 0 1 auto; min-width: 0; }
+  html[data-layout=classic] #guideRoot .bt-head .bt-share { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  html[data-layout=classic] #guideRoot .bt-head .bt-chip { flex: 0 1 auto; min-width: 0; }
+  html[data-layout=classic] #guideRoot .bt-head .bt-chip .bt-sh-k { flex: none; white-space: nowrap; }
+  html[data-layout=classic] #guideRoot .bt-head .bt-chip code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+/* ============================================================
+   03 深色 / 05 卡片 —— 两个单独的主题（2026-12-17 用户定；07 沉浸已于同日移除）
+   data-layout = focus | card（与 classic / cinema 并列的外壳变体）
+     · 03 深色  focus   石墨深色（applySettings 强制 dark + graphite）+ 64px 图标轨
+                        （复用双轨那条）+ 频道库浮层抽屉；顶栏隐藏、内容从 x=64 起
+     · 05 卡片  card    频道库 = 卡片墙（324px）：正在播放的频道升为整行主卡，
+                        其余双列小卡；分段切换（收藏 / 最近 / 指南）亮出来
+   全部只在 ≥961px 生效（与影院同一门槛；≤960 设置里禁用、这些规则一条不命中）。
+   ============================================================ */
+@media (min-width: 961px) {
+  /* 两个主题的侧栏都是定宽布局，横向拖拽把手没有意义 —— 藏掉 */
+  html:is([data-layout=focus],[data-layout=card]) .rail-resizer { display: none; }
+  /* 深色没有顶栏（topbar display:none）→ 设置与指南浮层从窗口顶上起，不留 52px 空档 */
+  html[data-layout=focus] body.settings-view #settingsScrim:not([hidden]),
+  html[data-layout=focus] body.guide-view #epgGridScrim:not([hidden]) { top: 0; }
+
+  /* ---------- 03 深色主题 FOCUS RAIL ---------- */
+  html[data-layout=focus] { --rail-w: 0px !important; }
+  html[data-layout=focus] .topbar { display: none; }
+  /* 侧栏 = 浮层抽屉：左缘从图标轨右缘（64px）起，默认关着。
+     关 = 透明度 / 位移 + visibility（不做 display 切换：留过渡，也让焦点自然撤掉）；
+     body.rail-collapsed 也一律按抽屉显示 —— 开合只认 body.lib-open（19a-layout-themes.js）。 */
+  html[data-layout=focus] .rail,
+  html[data-layout=focus] body.rail-collapsed .rail {
+    display: flex;
+    position: fixed;
+    left: 64px;
+    top: 0;
+    bottom: 0;
+    width: 300px;
+    z-index: 22;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateX(-18px);
+    box-shadow: 0 28px 70px -24px rgba(0, 0, 0, .6), 8px 0 24px -12px rgba(0, 0, 0, .45);
+    transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out);
+  }
+  html[data-layout=focus] body.lib-open .rail {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
+  }
+  /* 抽屉暗幕（#railScrim 与窄屏抽屉同一节点；focus 只在抽屉打开时翻 hidden/.show） */
+  html[data-layout=focus] #railScrim { z-index: 21; }
+
+  /* ---------- 05 卡片主题 CARD WALL ---------- */
+  html[data-layout=card] { --rail-w: 324px !important; }
+  html[data-layout=card] body.rail-collapsed { --rail-w: 0px !important; }
+  /* 频道列表 → 双列卡片墙 */
+  /* 2026-12-17：卡片主题是 2 列频道墙 —— 不画分组小标题、不顶置现在播放卡
+     （在播台已由 .chan.on 跨两列主卡承担）；隐藏的节点不占 grid 单元格。 */
+  html[data-layout=card] .grp-hd,
+  html[data-layout=card] .now-card { display: none; }
+  html[data-layout=card] .chans {
+    display: grid;
+    /* minmax(0, 1fr)：台名 nowrap 的 min-content 很大，裸 1fr 会把两列撑成一宽一窄 */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    /* 行高按内容（max-content）：auto 行在定高网格里会被压到 min-content，
+       min-height:0 一插，整墙 15 行会被挤成 27px 一条 —— 必须钉住 */
+    grid-auto-rows: max-content;
+    gap: 8px;
+    align-content: start;
+    padding: 2px 2px 10px;
+  }
+  html[data-layout=card] .chan {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 10px;
+    border-radius: 14px;
+    min-height: 0;
+    min-width: 0;
+    transform: none;
+  }
+  html[data-layout=card] .chan:hover { transform: none; }
+  html[data-layout=card] .chan img {
+    align-self: flex-start;
+    height: 34px;
+    max-width: 92px;
+  }
+  html[data-layout=card] .chan img.wide { width: 60px; height: 30px; margin: 2px 0; }
+  html[data-layout=card] .chan .col { padding-right: 0; gap: 2px; }
+  html[data-layout=card] .chan .nm { flex: none; font-size: 12px; font-weight: 650; }
+  html[data-layout=card] .chan .meta { font-size: 11px; }
+  html[data-layout=card] .chan .prog { display: block; height: 3px; margin-top: 4px; }
+  /* 收藏星：卡右上角（贴内衬 8），不再走列表的「角标下方居中」 */
+  html[data-layout=card] .chan .fav { top: 8px; bottom: auto; right: 8px; margin: 0; }
+  /* LIVE 角标只留给主卡（小卡上会和收藏星撞在同一只角） */
+  html[data-layout=card] .chan .live-chip { display: none; }
+  /* 正在播放的那张 = 整行主卡（order 提到最前 + 跨两列），台标 / 台名放大一档 */
+  html[data-layout=card] .chan.on {
+    grid-column: 1 / -1;
+    order: -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, var(--color-brand-soft), color-mix(in srgb, var(--color-brand-soft) 55%, var(--color-surface)));
+  }
+  html[data-layout=card] .chan.on img { height: 52px; max-width: 116px; }
+  html[data-layout=card] .chan.on img.wide { width: 92px; height: 46px; margin: 0; }
+  html[data-layout=card] .chan.on .col { padding-right: 34px; }
+  html[data-layout=card] .chan.on .nm { font-size: 15px; font-weight: 700; }
+  html[data-layout=card] .chan.on .meta { font-size: 12px; }
+  html[data-layout=card] .chan.on .prog { height: 4px; margin-top: 6px; }
+  html[data-layout=card] .chan.on .live-chip { display: block; }
+  html[data-layout=card] .chan.on .fav { top: auto; bottom: 10px; right: 12px; margin: 0; }
+  /* 分段切换（收藏 / 最近 / 指南）：双轨隐藏的那行在这里以胶囊亮出 */
+  html[data-layout=card] .quick-row {
+    display: flex;
+    gap: 3px;
+    padding: 3px;
+    margin-bottom: 2px;
+    border-radius: var(--radius-card);
+    background: var(--color-surface-2);
+  }
+  html[data-layout=card] .quick-row .qbtn {
+    height: 30px;
+    border: 0;
+    border-radius: var(--radius-btn);
+    background: transparent;
+    box-shadow: none;
+  }
+  html[data-layout=card] .quick-row .qbtn.on {
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+  }
+}
+
+/* ============================================================
+   原生配色 v2 · 舞台底纹 × 播放器边框（2026-12-17 定版）
+   ------------------------------------------------------------
+   用户在 skin-themes-5x5-v2.html 原型里逐主题点选：
+     默认 → V4 晨光（主题柔光 + 柔光描边）
+     石墨 → V2 冷织（冷织斜纹 + 双线相框）
+     宣纸 → V2 纤维（宣纸纤维 + 双线相框）
+     青瓷 → V3 青峦（青绿远山 + 底托厚边）
+     靛蓝 → V4 夜光（主题柔光 + 柔光描边）
+   版本直接烘进每套 data-skin（没有单独的版本号字段）：浅色用原型色值，
+   深色另给一组提亮色（深底上低透明度线会消失）。
+
+   实现约束（别随手改）：
+   ① 原生壳（html.native）里 mpv 层在网页**下方**，#screen 矩形必须保持
+      「一个像素都不画」——所以底纹不能直接铺 .stage（要么被 .screen 挡住，
+      要么反过来在原生盖住 mpv）。做法：
+        · .stage 只加 padding（12px 上/左/右）把画面内缩，露出画框四周的卡纸；
+        · .stage::before 用 mask 挖洞（content-box 之外才画）→ 只画顶/左/右
+          三条 12px 卡纸条；屏幕 + 信息条所在区域一个像素不画；
+        · .nowbar 自己铺同一张底纹（它在 .screen 下方，永不与 mpv 重叠）。
+      两条 z-index（::before=2 / .nowbar=1）是为了盖过 html.native .screen 的
+      box-shadow: 0 0 0 100vmax var(--color-bg) —— 那道 spread 阴影负责画原生
+      壳四周的底色，不抬层级会把卡纸条整个盖掉。
+   ② 播放器边框（f2/f3/f4）画在 .screen::before 上（inset:0、z-index:5、
+      pointer-events:none）——它是 .screen 的子层，在原生里仍位于 mpv 之上，
+      两种壳同一套渲染不用分叉；playbar 是 z-index:6，压在框上面。
+      f4 的外发光做在 .screen 自己的 box-shadow 上（--skin-frame-glow），
+      原生那条 spread 底色要保留，故两条并列写、发光在前。
+   ③ 只对 ≥961px 的 classic / focus / card 生效：影院（cinema）自带舞台
+      氛围光（.stage::before/::after 已被占用），全屏（body.fs-mode）与
+      手机竖屏要保持画面满铺，一律不套。
+   ============================================================ */
+
+/* —— 一、五套皮肤的版本 token（浅色 / 深色各一组） —— */
+html[data-skin='default'] {
+  /* V4 晨光：两束主题柔光（左上暖光 + 右下中性灰） */
+  --skin-art-bg:
+    radial-gradient(95% 115% at 8% -14%, rgb(255 233 210) 0%, rgba(184, 64, 10, 0.10) 34%, transparent 66%),
+    radial-gradient(60% 70% at 104% 108%, rgba(138, 143, 156, 0.16) 0%, transparent 70%);
+  --skin-art-size: cover;
+  --skin-art-pos: center;
+  --skin-art-repeat: no-repeat;
+  /* f4 柔光描边：亮 → 主色 → 次色三段渐变 + 同色外发光 */
+  --skin-frame-a: #ffe9d2;
+  --skin-frame-b: #b8400a;
+  --skin-frame-c: #8a8f9c;
+  --skin-frame-glow: 0 0 16px rgba(184, 64, 10, 0.36);
+}
+html[data-skin='default'][data-theme='dark'] {
+  --skin-art-bg:
+    radial-gradient(95% 115% at 8% -14%, rgba(255, 160, 112, 0.20) 0%, rgba(255, 122, 84, 0.08) 34%, transparent 66%),
+    radial-gradient(60% 70% at 104% 108%, rgba(152, 162, 179, 0.12) 0%, transparent 70%);
+  --skin-frame-a: #ffc9a8;
+  --skin-frame-b: #ff7a54;
+  --skin-frame-c: #98a2b3;
+  --skin-frame-glow: 0 0 16px rgba(255, 122, 84, 0.34);
+}
+
+html[data-skin='graphite'] {
+  /* V2 冷织：45° 双向斜纹（钢青主线 17% + 冷灰蓝副线 10%） */
+  --skin-art-bg:
+    repeating-linear-gradient(45deg, rgba(63, 91, 134, 0.17) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(-45deg, rgba(129, 148, 173, 0.10) 0 1px, transparent 1px 7px);
+  --skin-art-size: auto;
+  --skin-art-pos: 0 0;
+  --skin-art-repeat: repeat;
+  /* f2 双线相框：外 1px 钢青线 + 3px 留白 + 内 1px 半透明线 */
+  --skin-frame-color: #3f5b86;
+  --skin-frame-inner: rgba(63, 91, 134, 0.52);
+}
+html[data-skin='graphite'][data-theme='dark'] {
+  --skin-art-bg:
+    repeating-linear-gradient(45deg, rgba(147, 180, 224, 0.15) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(-45deg, rgba(111, 134, 168, 0.09) 0 1px, transparent 1px 7px);
+  --skin-frame-color: #93b4e0;
+  --skin-frame-inner: rgba(147, 180, 224, 0.55);
+}
+
+html[data-skin='paper'] {
+  /* V2 纤维：SVG 内联纤维（feTurbulence 纸噪 + 横纵细纤维），色值取原型 */
+  --skin-art-bg: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20210'%20preserveAspectRatio%3D'xMidYMid%20slice'%3E%3Cfilter%20id%3D'n'%3E%3CfeTurbulence%20type%3D'fractalNoise'%20baseFrequency%3D'.82'%20numOctaves%3D'2'%20stitchTiles%3D'stitch'%2F%3E%3CfeColorMatrix%20values%3D'0%200%200%200%20.45%200%200%200%200%20.36%200%200%200%200%20.24%200%200%200%20.55%200'%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D'400'%20height%3D'210'%20filter%3D'url(%23n)'%20opacity%3D'.16'%2F%3E%3Cg%20stroke%3D'%23b79b7a'%20fill%3D'none'%20stroke-width%3D'.7'%20opacity%3D'.35'%3E%3Cpath%20d%3D'M-10%2052%20Q%2090%2046%20180%2054%20T%20410%2050'%2F%3E%3Cpath%20d%3D'M-10%20108%20Q%20110%20102%20210%20110%20T%20410%20104'%2F%3E%3Cpath%20d%3D'M-10%20164%20Q%2080%20158%20190%20166%20T%20410%20160'%2F%3E%3C%2Fg%3E%3Cg%20stroke%3D'%238a6a45'%20fill%3D'none'%20stroke-width%3D'.6'%20opacity%3D'.18'%3E%3Cpath%20d%3D'M40%200%20Q%2046%2030%2040%2058'%2F%3E%3Cpath%20d%3D'M132%200%20Q%20138%2026%20133%2050'%2F%3E%3Cpath%20d%3D'M248%200%20Q%20254%2034%20249%2062'%2F%3E%3Cpath%20d%3D'M338%200%20Q%20344%2028%20339%2054'%2F%3E%3C%2Fg%3E%3Cg%20stroke%3D'%23b79b7a'%20fill%3D'none'%20stroke-width%3D'.6'%20opacity%3D'.3'%3E%3Cpath%20d%3D'M10%20140%20Q%2070%20134%20130%20142'%2F%3E%3Cpath%20d%3D'M220%2080%20Q%20280%2074%20340%2084'%2F%3E%3Cpath%20d%3D'M270%20180%20Q%20320%20174%20380%20182'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+  --skin-art-size: cover;
+  --skin-art-pos: center;
+  --skin-art-repeat: no-repeat;
+  /* f2 双线相框：赭墨外线 + 3px 留白 + 半透明内线 */
+  --skin-frame-color: #7a3a14;
+  --skin-frame-inner: rgba(122, 58, 20, 0.52);
+}
+html[data-skin='paper'][data-theme='dark'] {
+  --skin-art-bg: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20210'%20preserveAspectRatio%3D'xMidYMid%20slice'%3E%3Cfilter%20id%3D'n'%3E%3CfeTurbulence%20type%3D'fractalNoise'%20baseFrequency%3D'.82'%20numOctaves%3D'2'%20stitchTiles%3D'stitch'%2F%3E%3CfeColorMatrix%20values%3D'0%200%200%200%20.45%200%200%200%200%20.36%200%200%200%200%20.24%200%200%200%20.55%200'%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D'400'%20height%3D'210'%20filter%3D'url(%23n)'%20opacity%3D'.12'%2F%3E%3Cg%20stroke%3D'%23b08d62'%20fill%3D'none'%20stroke-width%3D'.7'%20opacity%3D'.35'%3E%3Cpath%20d%3D'M-10%2052%20Q%2090%2046%20180%2054%20T%20410%2050'%2F%3E%3Cpath%20d%3D'M-10%20108%20Q%20110%20102%20210%20110%20T%20410%20104'%2F%3E%3Cpath%20d%3D'M-10%20164%20Q%2080%20158%20190%20166%20T%20410%20160'%2F%3E%3C%2Fg%3E%3Cg%20stroke%3D'%23d6b07c'%20fill%3D'none'%20stroke-width%3D'.6'%20opacity%3D'.18'%3E%3Cpath%20d%3D'M40%200%20Q%2046%2030%2040%2058'%2F%3E%3Cpath%20d%3D'M132%200%20Q%20138%2026%20133%2050'%2F%3E%3Cpath%20d%3D'M248%200%20Q%20254%2034%20249%2062'%2F%3E%3Cpath%20d%3D'M338%200%20Q%20344%2028%20339%2054'%2F%3E%3C%2Fg%3E%3Cg%20stroke%3D'%23b08d62'%20fill%3D'none'%20stroke-width%3D'.6'%20opacity%3D'.3'%3E%3Cpath%20d%3D'M10%20140%20Q%2070%20134%20130%20142'%2F%3E%3Cpath%20d%3D'M220%2080%20Q%20280%2074%20340%2084'%2F%3E%3Cpath%20d%3D'M270%20180%20Q%20320%20174%20380%20182'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+  --skin-frame-color: #d9a26b;
+  --skin-frame-inner: rgba(217, 162, 107, 0.55);
+}
+
+html[data-skin='celadon'] {
+  /* V3 青峦：三层青釉远山 + 山脊描线 + 右上日轮（SVG 内联） */
+  --skin-art-bg: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20210'%20preserveAspectRatio%3D'xMidYMid%20slice'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'm'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%232f8f86'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%238fbcb5'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20d%3D'M0%20142%20Q%2046%20100%2096%20128%20T%20190%20112%20T%20290%20134%20T%20400%20118%20V%20210%20H%200%20Z'%20fill%3D'url(%23m)'%20opacity%3D'.10'%2F%3E%3Cpath%20d%3D'M0%20166%20Q%2070%20128%20142%20154%20T%20268%20146%20T%20400%20162%20V%20210%20H%200%20Z'%20fill%3D'url(%23m)'%20opacity%3D'.15'%2F%3E%3Cpath%20d%3D'M0%20188%20Q%2092%20164%20186%20180%20T%20318%20174%20T%20400%20184%20V%20210%20H%200%20Z'%20fill%3D'%232f8f86'%20opacity%3D'.18'%2F%3E%3Cg%20fill%3D'none'%20stroke%3D'%232f8f86'%20stroke-width%3D'.7'%20opacity%3D'.14'%3E%3Cpath%20d%3D'M0%20150%20Q%2046%20108%2096%20136%20T%20190%20120%20T%20290%20142%20T%20400%20126'%2F%3E%3Cpath%20d%3D'M0%20174%20Q%2070%20136%20142%20162%20T%20268%20154%20T%20400%20170'%2F%3E%3C%2Fg%3E%3Ccircle%20cx%3D'318'%20cy%3D'42'%20r%3D'14'%20fill%3D'none'%20stroke%3D'%232f8f86'%20opacity%3D'.12'%20stroke-width%3D'.8'%2F%3E%3Ccircle%20cx%3D'318'%20cy%3D'42'%20r%3D'6'%20fill%3D'%232f8f86'%20opacity%3D'.10'%2F%3E%3C%2Fsvg%3E");
+  --skin-art-size: cover;
+  --skin-art-pos: center bottom;
+  --skin-art-repeat: no-repeat;
+  /* f3 底托厚边：三边 1px 淡线 + 底缘 3px 青釉实线 + 底部一抹品牌渐变 */
+  --skin-frame-color: #0f8f84;
+}
+html[data-skin='celadon'][data-theme='dark'] {
+  --skin-art-bg: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20210'%20preserveAspectRatio%3D'xMidYMid%20slice'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'm'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%234fb8ad'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232c7d76'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20d%3D'M0%20142%20Q%2046%20100%2096%20128%20T%20190%20112%20T%20290%20134%20T%20400%20118%20V%20210%20H%200%20Z'%20fill%3D'url(%23m)'%20opacity%3D'.10'%2F%3E%3Cpath%20d%3D'M0%20166%20Q%2070%20128%20142%20154%20T%20268%20146%20T%20400%20162%20V%20210%20H%200%20Z'%20fill%3D'url(%23m)'%20opacity%3D'.15'%2F%3E%3Cpath%20d%3D'M0%20188%20Q%2092%20164%20186%20180%20T%20318%20174%20T%20400%20184%20V%20210%20H%200%20Z'%20fill%3D'%234fb8ad'%20opacity%3D'.18'%2F%3E%3Cg%20fill%3D'none'%20stroke%3D'%234fb8ad'%20stroke-width%3D'.7'%20opacity%3D'.14'%3E%3Cpath%20d%3D'M0%20150%20Q%2046%20108%2096%20136%20T%20190%20120%20T%20290%20142%20T%20400%20126'%2F%3E%3Cpath%20d%3D'M0%20174%20Q%2070%20136%20142%20162%20T%20268%20154%20T%20400%20170'%2F%3E%3C%2Fg%3E%3Ccircle%20cx%3D'318'%20cy%3D'42'%20r%3D'14'%20fill%3D'none'%20stroke%3D'%234fb8ad'%20opacity%3D'.12'%20stroke-width%3D'.8'%2F%3E%3Ccircle%20cx%3D'318'%20cy%3D'42'%20r%3D'6'%20fill%3D'%234fb8ad'%20opacity%3D'.10'%2F%3E%3C%2Fsvg%3E");
+  --skin-frame-color: #37d6c6;
+}
+
+html[data-skin='indigo'] {
+  /* V4 夜光：两束蓝紫柔光（左上冷白蓝 + 右下灰紫） */
+  --skin-art-bg:
+    radial-gradient(95% 115% at 8% -14%, rgb(224 229 255) 0%, rgba(59, 79, 216, 0.10) 34%, transparent 66%),
+    radial-gradient(60% 70% at 104% 108%, rgba(142, 154, 217, 0.16) 0%, transparent 70%);
+  --skin-art-size: cover;
+  --skin-art-pos: center;
+  --skin-art-repeat: no-repeat;
+  --skin-frame-a: #e0e5ff;
+  --skin-frame-b: #3b4fd8;
+  --skin-frame-c: #8e9ad9;
+  --skin-frame-glow: 0 0 16px rgba(59, 79, 216, 0.36);
+}
+html[data-skin='indigo'][data-theme='dark'] {
+  --skin-art-bg:
+    radial-gradient(95% 115% at 8% -14%, rgba(160, 175, 255, 0.20) 0%, rgba(127, 150, 255, 0.08) 34%, transparent 66%),
+    radial-gradient(60% 70% at 104% 108%, rgba(164, 176, 232, 0.12) 0%, transparent 70%);
+  --skin-frame-a: #cfd8ff;
+  --skin-frame-b: #7f96ff;
+  --skin-frame-c: #a4b0e8;
+  --skin-frame-glow: 0 0 16px rgba(127, 150, 255, 0.36);
+}
+
+/* —— 二、版式：只对 ≥961px 且非影院 / 非全屏生效 —— */
+@media (min-width: 961px) {
+  html:not([data-layout=cinema]) body:not(.fs-mode) .stage {
+    position: relative;
+    padding: 12px 12px 0;
+  }
+  /* 卡纸条：整层铺底纹后用 mask 挖掉 content-box（= 屏幕 + 信息条所在区域），
+     只剩顶 / 左 / 右三条 12px 的边（左 / 右两条一直延到窗口底）。 */
+  html:not([data-layout=cinema]) body:not(.fs-mode) .stage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    padding: 12px 12px 0;
+    background-image: var(--skin-art-bg, none);
+    background-size: var(--skin-art-size, cover);
+    background-position: var(--skin-art-pos, center);
+    background-repeat: var(--skin-art-repeat, no-repeat);
+    -webkit-mask: linear-gradient(rgb(0 0 0) 0 0) content-box, linear-gradient(rgb(0 0 0) 0 0);
+    mask: linear-gradient(rgb(0 0 0) 0 0) content-box, linear-gradient(rgb(0 0 0) 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  /* 信息条自带同一张底纹（位于屏幕下方，原生壳里不碰 mpv 矩形） */
+  html:not([data-layout=cinema]) body:not(.fs-mode) .nowbar {
+    position: relative;
+    z-index: 1;
+    background-image: var(--skin-art-bg, none);
+    background-size: var(--skin-art-size, cover);
+    background-position: var(--skin-art-pos, center);
+    background-repeat: var(--skin-art-repeat, no-repeat);
+  }
+
+  /* f4 / f3 / f2 三种框法的共同底座 */
+  html:not([data-layout=cinema]) body:not(.fs-mode) .screen::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+  }
+  /* f4 柔光描边（默认 / 靛蓝）：1.5px 三段渐变描边（mask 挖出 border 环） */
+  html:is([data-skin=default],[data-skin=indigo]):not([data-layout=cinema]) body:not(.fs-mode) .screen::before {
+    border: 1.5px solid transparent;
+    background: linear-gradient(135deg, var(--skin-frame-a), var(--skin-frame-b) 46%, var(--skin-frame-c)) border-box;
+    -webkit-mask: linear-gradient(rgb(0 0 0) 0 0) padding-box, linear-gradient(rgb(0 0 0) 0 0);
+    mask: linear-gradient(rgb(0 0 0) 0 0) padding-box, linear-gradient(rgb(0 0 0) 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  /* f2 双线相框（石墨 / 宣纸）：内 1px 半透线 + 3px 底色留白 + 外 1px 主题线 */
+  html:is([data-skin=graphite],[data-skin=paper]):not([data-layout=cinema]) body:not(.fs-mode) .screen::before {
+    box-shadow:
+      inset 0 0 0 1px var(--skin-frame-inner),
+      inset 0 0 0 4px var(--color-bg),
+      inset 0 0 0 5px var(--skin-frame-color);
+  }
+  /* f3 底托厚边（青瓷）：三边 1px 淡线 + 底缘 3px 青釉实线 + 底部品牌渐变 */
+  html[data-skin=celadon]:not([data-layout=cinema]) body:not(.fs-mode) .screen::before {
+    border: 1px solid color-mix(in srgb, var(--skin-frame-color) 42%, var(--color-line));
+    border-bottom: 3px solid var(--skin-frame-color);
+    background: linear-gradient(180deg, transparent 70%, color-mix(in srgb, var(--color-brand) 14%, transparent));
+  }
+  /* f4 的外发光：落在 .screen 自己的 box-shadow 上；原生壳转回 spread 底色时并列保留 */
+  html:not(.native):is([data-skin=default],[data-skin=indigo]):not([data-layout=cinema]) body:not(.fs-mode) .screen {
+    box-shadow: var(--skin-frame-glow);
+  }
+  html.native:is([data-skin=default],[data-skin=indigo]):not([data-layout=cinema]) body:not(.fs-mode) .screen {
+    box-shadow: var(--skin-frame-glow), 0 0 0 100vmax var(--color-bg);
+  }
+}
+
+/* ============================================================
+   外壳美化 · 选型 A01 在播面包屑（2026-12-17 晚）
+   ------------------------------------------------------------
+   用户从 chrome-skins-20 的 20 式原型里点选 A01，落到真实页面：
+
+   A01（顶栏，TopBar.vue 里 .brand 内）：
+     左端 24px 品牌渐变圆徽（小丑鱼剪影 + brand 26% 光环）+ 台名 › 节目名 + 已播 % 胶囊。
+     全部只读、不放按钮（不占原生拖动条命中区）。值由 web/js/31-sources-ui.js 的
+     renderTopNow() 写入；本段只管长相。随色：圆徽 = from→to 渐变 + brand 26% 光环；
+     文字 / 胶囊全走既有令牌，五套皮肤 × 浅深自动跟随（青瓷 / 靛蓝只换品牌四件套，
+     所以强调色落在圆徽上）。
+
+   2026-12-17 13:10 用户两处回退：
+     · 「右上角时间星期日期拿掉」→ .tb-meta / .tb-clock / .tb-date 与 tickTopClock 全删。
+     · 「界面成半透明了…很难看」→ D04 整套撤回：整窗双径向晕染、.topbar/.rail/.rb-railbar
+       68%、.chan:not(.on) 82%、.rail-search 64%、.now-card 渐变、.screen 叠 shadow 全部移除
+       （外壳恢复各皮肤原生不透明底色 —— 尤其原生壳里壳层压在 mpv 上本来就该实底）。
+   ============================================================ */
+
+/* —— A01 · 在播面包屑（顶栏） —— */
+.topbar .brand { flex: 1 1 auto; justify-content: flex-start; gap: 12px; }
+.tb-now { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tb-logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, var(--color-brand-from), var(--color-brand-to));
+  color: var(--color-on-brand);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 26%, transparent);
+}
+.tb-logo svg { display: block; width: 15px; height: 11px; }
+.tb-chan {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  letter-spacing: -.01em;
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-sep { flex: none; font-size: var(--text-body); line-height: 1; color: var(--color-ink-3); }
+.tb-prog {
+  min-width: 0;
+  font-size: var(--text-page);
+  color: var(--color-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-pct {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  color: var(--color-ink-3);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+/* 窄屏（≤640）那条 .brand{display:none} 仍生效：这里只改 flex，不碰 display */
+
+
+/* ============================================================
+   D04 墨韵角落 · 实色版 + 全局禁选（2026-12-17 晚）
+   ------------------------------------------------------------
+   ① D04 实色版（用户：「先按你做的方式做，我看看效果」）：
+      不要半透明 —— 把品牌色直接掺进不透明的 surface / bg 里，做成左上 brand → 右下
+      brand-to 的极浅对角染色（6–8%）。color-mix 两头都是实色令牌，结果 alpha=1，
+      原生壳里压在 mpv 上也是实底；随五套皮肤 × 浅深自动换色（celadon / indigo 只换
+      --color-brand*，所以染色跟着换）。cinema 布局与全屏不参与。
+   ② 全局禁选（用户：「滑动鼠标选中可以选中文字和对象，去掉」）：
+      除输入控件 / contenteditable 外一律 user-select:none；图片、链接、内联 SVG
+      不可被拖走。用 `html body *` 抬优先级压掉前面 .ai-msg / #guideRoot 的 user-select:text。
+   ============================================================ */
+
+/* —— ① 外壳实色微染 —— */
+/* 染色源两枚本地令牌：默认吃品牌渐变（brand → brand-to）。2026-12-17 13:54 石墨曾单独
+   改吃 --skin-frame-color（当时它的品牌还是暖赭红，掺进边栏泛粉橙）；14:10 石墨品牌四件套
+   整体换成钢青后 brand 已与 frame-color 同值，特例撤销 —— 五套皮肤统一走品牌色，深浅自随。 */
+:root {
+  --shell-wash-a: var(--color-brand);
+  --shell-wash-b: var(--color-brand-to);
+}
+html:not([data-layout=cinema]) body:not(.fs-mode) .topbar {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--shell-wash-a) 8%, var(--color-surface)) 0%,
+    var(--color-surface) 42%,
+    color-mix(in srgb, var(--shell-wash-b) 6%, var(--color-surface)) 100%
+  );
+}
+html:not([data-layout=cinema]) body:not(.fs-mode) .rail {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--shell-wash-a) 7%, var(--color-surface)) 0%,
+    var(--color-surface) 44%,
+    color-mix(in srgb, var(--shell-wash-b) 6%, var(--color-surface)) 100%
+  );
+}
+html:not([data-layout=cinema]) body:not(.fs-mode) .rb-railbar {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--shell-wash-a) 8%, var(--color-surface)) 0%,
+    var(--color-surface) 42%,
+    color-mix(in srgb, var(--shell-wash-b) 6%, var(--color-surface)) 100%
+  );
+}
+/* 网页壳（非原生）整窗底：同色系极浅对角染色（原生壳 body 保持透明） */
+html:not(.native):not([data-layout=cinema]) body:not(.fs-mode) {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--shell-wash-a) 7%, var(--color-bg)) 0%,
+    var(--color-bg) 46%,
+    color-mix(in srgb, var(--shell-wash-b) 5%, var(--color-bg)) 100%
+  );
+}
+
+/* —— ② 全局禁选 / 禁拖 —— */
+html, body { -webkit-user-select: none; user-select: none; }
+html body *:not(input):not(textarea):not([contenteditable='true']) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+html body img,
+html body a,
+html body svg { -webkit-user-drag: none; }
+input, textarea, [contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
 }

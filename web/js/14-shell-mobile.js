@@ -56,6 +56,44 @@ function applyRailState() {
   if (window.innerWidth <= 960) root.style.removeProperty('--rail-w');
   else root.style.setProperty('--rail-w', Math.round(railClamp(railWidthNow())) + 'px');
   document.body.classList.toggle('rail-collapsed', !!(settings && settings.railCollapsed));
+  /* 2026-12-17 用户定（1）：中间栏「钉住」状态 —— body.rail-unpinned 供 19a 的「点空白自动隐藏」判定；
+     头顶那颗图钉键同步 .on / aria-pressed / title。 */
+  const pinned = !(settings && settings.railPinned === false);
+  document.body.classList.toggle('rail-unpinned', !pinned);
+  syncRailPin(pinned);
+}
+
+/* 图钉键的视觉/可访问态（只写状态，不绑事件）。focus 下它是「关抽屉」键，不算钉住。 */
+function syncRailPin(pinned) {
+  const pin = $('railToggle');
+  if (!pin) return;
+  const l = document.documentElement.dataset.layout;
+  const focus = l === 'focus';
+  const narrow = window.innerWidth <= 960;
+  const on = !focus && !narrow && pinned && l !== 'cinema';
+  pin.classList.toggle('on', on);
+  pin.setAttribute('aria-pressed', on ? 'true' : 'false');
+  pin.title = focus ? '关闭频道库'
+    : narrow ? '收起频道列表'
+    : on ? '已钉住频道库（点击取消钉住）'
+    : '未钉住频道库（点击钉住；未钉住时点空白处自动隐藏）';
+  pin.setAttribute('aria-label', pin.title);
+}
+
+/* 2026-12-17 用户定（1）：头顶右侧由「收起」图标换成「钉住」图钉。
+   宽屏 classic / card：点一下切换 settings.railPinned ——
+     · 钉住（on）：中间栏常驻，点画面/顶栏空白不会收；
+     · 未钉住：点中间栏以外的空白处自动隐藏中间栏（监听在 19a-layout-themes.js）。
+   窄屏（抽屉式侧栏）与影院维持原来的收起/展开；focus 的「关抽屉」由 19a 捕获阶段先接管。 */
+function onRailPinClick() {
+  const l = document.documentElement.dataset.layout;
+  if (l === 'focus') return;
+  if (l === 'cinema' || window.innerWidth <= 960) { toggleRailCollapse(); return; }
+  const pinnedNow = !(settings && settings.railPinned === false);
+  const next = !pinnedNow;
+  const patch = { railPinned: next };
+  if (next) patch.railCollapsed = false;   // 重新钉住时若栏是收起的，顺手展开
+  if (typeof saveSettings === 'function') saveSettings(patch);
 }
 function toggleRailCollapse() {
   const next = !document.body.classList.contains('rail-collapsed');
@@ -96,15 +134,12 @@ function setupRailManage() {
     applyRailState();
     // 变体主题下"点别处收起侧栏"（十八改）
     setupVariantRailDismiss();
-    /* 两个节点、同一件事（2026-12-12 五改）：
-       railToggle 在**侧栏头顶**（收起；用户要求把边栏管理图标搬到边栏左侧），
-       railExpand 在**顶栏左上角**（展开，只在 body.rail-collapsed 时显示）。
-       必须各绑一次 —— 侧栏收起后 .rail 是 display:none，里面那颗键跟着消失，
-       没有回程键就再也展不开。 */
+    /* railToggle 在**侧栏头顶**（宽屏是「钉住」图钉，窄屏/影院仍是收起）。
+       2026-12-17 晚：顶栏左上角的回程键 #railExpand 已按用户要求删除；
+       收起后的展开走图标轨「频道库」键（19-railbar 的 rb-list → toggleRailCollapse），
+       这里不再绑第二颗。 */
     const t = $('railToggle');
-    if (t && !IS_TOUCH) t.addEventListener('click', toggleRailCollapse);
-    const te = $('railExpand');
-    if (te) te.addEventListener('click', toggleRailCollapse);
+    if (t && !IS_TOUCH) t.addEventListener('click', onRailPinClick);
     /* 提醒键（2026-12-12 十改）：预约 + 录制合成一个面板，铃铛是它唯一的网页入口
        （另外两条是 ⇧⌘T / 菜单「录制」与「预约」，都走 openNotifyDrawer(pane)）。
        挂在这里而不是 60-rec 或 62-book：那颗键同时属于两个功能域，谁挂谁都得反向依赖
@@ -115,6 +150,9 @@ function setupRailManage() {
     if (nb) nb.addEventListener('click', () => openNotifyDrawer());
     const nc = $('notifyClose');
     if (nc) nc.addEventListener('click', () => closeNotifyDrawer());
+    // TASK-VIEW（2026-12-17）：左上角「返回播放」胶囊 = 同一条关闭路径（closeNotifyDrawer）
+    const nBack = $('notifyBack');
+    if (nBack) nBack.addEventListener('click', () => closeNotifyDrawer());
     const ns = $('notifyScrim');
     if (ns) ns.addEventListener('click', (e) => { if (e.target === ns) closeNotifyDrawer(); });
     /* 2026-12-13 十五改：分段按钮撤了（两段清单一屏内摞着），这里原来那条

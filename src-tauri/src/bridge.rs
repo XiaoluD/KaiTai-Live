@@ -319,7 +319,7 @@ pub fn bridge(
 
         // 菜单「在浏览器打开当前直链」（⇧⌘O）。
         //
-        // 为什么要绕一圈回来：当前频道的地址只有网页知道（`__kaitaiCurrentURL()`），
+        // 为什么要绕一圈回来：当前频道的地址只有网页知道（`__nemoCurrentURL()`），
         // 而 Tauri 的 `eval` 拿不到返回值。所以菜单点下去 → 原生 eval 一段 JS 取地址
         // → 网页用老桥 `postMessage({action:'openurl'})` 送回来 → 这里交给系统浏览器。
         // 和 Swift 版同一条路（Swift 是 evaluateJavaScript 的 completionHandler 里
@@ -380,7 +380,7 @@ pub fn bridge(
             if content.is_empty() {
                 return Err("missing content".into());
             }
-            match app.dialog().file().set_file_name("摸鱼台-配置.json").blocking_save_file() {
+            match app.dialog().file().set_file_name("小丑鱼-配置.json").blocking_save_file() {
                 Some(p) => {
                     let path = p.to_string();
                     std::fs::write(&path, content).map_err(|e| e.to_string())?;
@@ -794,7 +794,7 @@ fn watch_win_open(app: &AppHandle, raw: &str) -> Result<Value, String> {
         WATCH_LABEL,
         tauri::WebviewUrl::External(url),
     )
-    .title("摸鱼台 · 一起看")
+    .title("小丑鱼 · 一起看")
     .inner_size(1280.0, 800.0)
     .min_inner_size(960.0, 600.0);
 
@@ -1244,7 +1244,7 @@ mod tests {
             "1.9.11",
             Some(json!({
                 "tag": "v1.9.12",
-                "zipURL": "https://example.com/kaitai-embedded-arm64.zip",
+                "zipURL": "https://example.com/nemo-embedded-arm64.zip",
                 "version": "1.9.12",
             })),
         );
@@ -1252,7 +1252,7 @@ mod tests {
         assert_eq!(hit["tag"], json!("v1.9.12"));
         assert_eq!(
             hit["zipURL"],
-            json!("https://example.com/kaitai-embedded-arm64.zip")
+            json!("https://example.com/nemo-embedded-arm64.zip")
         );
         assert_eq!(hit["current"], json!("1.9.11"));
         assert!(
@@ -1275,13 +1275,13 @@ mod tests {
             "action": "appupdate",
             "op": "install",
             "tag": "v2.0.1",
-            "url": "https://example.com/moyutai-full-arm64.zip",
+            "url": "https://example.com/nemo-full-arm64.zip",
         });
         let info = normalize_update_info(&flat).expect("扁平字段必须被接受");
         assert_eq!(info["tag"], json!("v2.0.1"));
         assert_eq!(
             info["zipURL"],
-            json!("https://example.com/moyutai-full-arm64.zip")
+            json!("https://example.com/nemo-full-arm64.zip")
         );
 
         let nested = json!({
@@ -1376,7 +1376,7 @@ mod tests {
     /// 这条覆盖的是「界面报了没有播放器」那个 bug 的整条链路：扫盘 → 拼 `open` 参数 →
     /// 交给 LaunchServices → 播放器真的起来。前三段都能单测，最后一段只能真开一次。
     /// 用法（应用已在跑）：
-    ///   KAITAI_OPEN_TEST_URL=http://127.0.0.1:39107/ysp/cctv1.m3u8 \
+    ///   NEMO_OPEN_TEST_URL=http://127.0.0.1:39107/ysp/cctv1.m3u8 \
     ///     cargo test -- --ignored --nocapture open_external_launches
     #[cfg(target_os = "macos")]
     #[test]
@@ -1384,8 +1384,8 @@ mod tests {
     fn open_external_launches_installed_player() {
         // 没给地址就跳过，而不是 panic：`cargo test -- --ignored` 会一口气跑全部
         // ignored 用例，缺一个环境变量不该让整批变红。
-        let Ok(url) = std::env::var("KAITAI_OPEN_TEST_URL") else {
-            eprintln!("跳过：未设置 KAITAI_OPEN_TEST_URL");
+        let Ok(url) = std::env::var("NEMO_OPEN_TEST_URL") else {
+            eprintln!("跳过：未设置 NEMO_OPEN_TEST_URL");
             return;
         };
         let name = open_external(&url).expect("应当成功交给外部播放器");

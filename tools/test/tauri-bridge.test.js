@@ -7,7 +7,7 @@
  * 四条断言，对应用户能感知的四件事：
  *   ① 浏览器里必须是空文件（不能凭空造出 nativeBridge，否则能力开关全被点亮）
  *   ② postMessage 必须原样转成 invoke('bridge', {msg})，且返回值原样透传
- *   ③ 四个反向事件必须接到老全局函数上（__mpv / __upd / __updErr / __kaitaiMenu）
+ *   ③ 四个反向事件必须接到老全局函数上（__mpv / __upd / __updErr / __nemoMenu）
  *   ④ 顶栏必须打上 data-tauri-drag-region（否则窗口拖不动）
  */
 const { test } = require('node:test');
@@ -64,7 +64,7 @@ function env(internals) {
 test('浏览器里是空文件：不造 bridge、不点能力开关', () => {
   const { win } = env(null);
   assert.strictEqual(win.webkit, undefined, '浏览器里不许出现 window.webkit');
-  assert.strictEqual(win.__kaitaiShell, undefined, '浏览器里不许标 tauri2');
+  assert.strictEqual(win.__nemoShell, undefined, '浏览器里不许标 tauri2');
 });
 
 test('postMessage → invoke(bridge)，返回值原样透传', async () => {
@@ -94,7 +94,7 @@ test('postMessage → invoke(bridge)，返回值原样透传', async () => {
 
   const r = await p;
   assert.strictEqual(JSON.stringify(r), JSON.stringify({ ok: true, echo: 'probe' }), '返回值必须原样回到网页');
-  assert.strictEqual(win.__kaitaiShell, 'tauri2');
+  assert.strictEqual(win.__nemoShell, 'tauri2');
 });
 
 test('五个反向事件都接到老全局函数上', () => {
@@ -107,10 +107,10 @@ test('五个反向事件都接到老全局函数上', () => {
   win.__mpv = (kind, text) => seen.push(['mpv', kind, text]);
   win.__upd = (stage, done, total) => seen.push(['upd', stage, done, total]);
   win.__updErr = (msg) => seen.push(['updErr', msg]);
-  win.__kaitaiMenu = (id) => seen.push(['menu', id]);
+  win.__nemoMenu = (id) => seen.push(['menu', id]);
   // 2026-12-13 新加：窗口全屏状态由原生广播，网页只跟随（applyFsMode 是唯一写入口）。
   // 载荷是布尔，垫片统一 `!!e.payload` 收边 —— 原生那边发的是 `emit("winfs", fs)`。
-  win.__kaitaiWinFs = (on) => seen.push(['winfs', on]);
+  win.__nemoWinFs = (on) => seen.push(['winfs', on]);
 
   listeners.mpv({ payload: ['media', '{"w":1920}'] });
   listeners.upd({ payload: { stage: 'download', done: 10, total: 100 } });
@@ -172,5 +172,5 @@ test('window.webkit 已存在且不可写时，桥照样能装上', () => {
     'function',
     '不可写的 window.webkit 不能让整段桥静默消失',
   );
-  assert.strictEqual(win.__kaitaiShell, 'tauri2');
+  assert.strictEqual(win.__nemoShell, 'tauri2');
 });

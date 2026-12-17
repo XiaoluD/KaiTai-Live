@@ -1,7 +1,7 @@
 # 一起看 · token 签发服务（Cloudflare Worker）
 #
 # 部署前把 LIVEKIT_URL 和 KV 的 id 换成自己的，密钥用 wrangler secret put 存，别写在这里。
-name = "kaitai-livekit-token"
+name = "nemo-livekit-token"
 main = "src/worker.mjs"
 compatibility_date = "2026-12-01"
 

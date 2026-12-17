@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# 打 macOS 发行包（Tauri 2 外壳 + 内置 libmpv 内核）→ dist/moyutai-full-arm64.zip + .sha256
-# （同一份内容另存旧名 dist/kaitai-full-arm64.zip + .sha256，给还没换新名的旧客户端兼容）
+# 打 macOS 发行包（Tauri 2 外壳 + 内置 libmpv 内核）→ dist/nemo-full-arm64.zip + .sha256
+# （同一份内容另存两份旧名兼容副本：dist/moyutai-full-arm64.zip、dist/kaitai-full-arm64.zip
+#   + .sha256，给还没升级到 Nemo 的旧客户端兼容）
 #
 # 这是 2.0.0 起**唯一**的 macOS 发版路径：
 #   · CI：.github/workflows/release.yml 在推 v* tag 时调它；
@@ -14,11 +15,12 @@
 #     bash scripts/package-macos.sh 2.0.0            # 有证书：逐库重签 + 硬化运行时 + 公证装订
 #
 # 与 App 自更新（src-tauri/src/updater.rs）绑定的三个硬约束，改之前先看那边：
-#   1. 主资产名固定 moyutai-full-arm64.zip —— updater 按 variant 拼名（moyutai-{full|lite}-arm64.zip），
-#      改名 = 所有人 404；同一个 Release 里还必须放一份同内容的 kaitai-full-arm64.zip（旧名兼容）：
-#      Swift 壳与 2.0.0 改名前的客户端找的是旧名，少了它旧客户端检查更新会 404；
+#   1. 主资产名固定 nemo-full-arm64.zip —— updater 按 variant 拼名（nemo-{full|lite}-arm64.zip），
+#      改名 = 所有人 404；同一个 Release 里还必须放两份同内容的旧名兼容副本
+#      （moyutai-full-arm64.zip、kaitai-full-arm64.zip）：还没升级到 Nemo 的旧客户端按旧名检查更新，
+#      少了它们旧客户端会 404；
 #   2. Info.plist 的 CFBundleShortVersionString 必须等于发布 tag —— 入参 version 就是它；
-#   3. 两份资产必须各带同名 .sha256（只有哈希一行）—— 缺了客户端 fail-closed 拒绝安装。
+#   3. 每份资产必须各带同名 .sha256（只有哈希一行）—— 缺了客户端 fail-closed 拒绝安装。
 #
 # 打包时做的四件「不写脚本就会漏」的事（都是踩过的）：
 #   A. **libmpv 与整条依赖链收进 Contents/Frameworks**：外壳是 dlopen 运行时加载，不打包的话
@@ -31,9 +33,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="摸鱼台"
-ASSET="moyutai-full-arm64"         # 主资产名（updater 按 variant 拼）：勿改，见约束 1
-LEGACY_ASSET="kaitai-full-arm64"   # 旧名兼容副本：与主资产逐字节相同，给旧客户端
+APP_NAME="小丑鱼"
+ASSET="nemo-full-arm64"         # 主资产名（updater 按 variant 拼）：勿改，见约束 1
+# 旧名兼容副本（与主资产逐字节相同，给旧客户端）：上一代「摸鱼台」与更早的「KaiTai」
+LEGACY_ASSETS=("moyutai-full-arm64" "kaitai-full-arm64")
 DIST="${DIST:-$ROOT/dist}"
 TAURI_CLI_VERSION="${TAURI_CLI_VERSION:-2.13.1}"
 
@@ -83,11 +86,14 @@ fi
 echo "== 2/6 收拢 libmpv 与整条依赖链 → Contents/Frameworks"
 MPV_PREFIX="${MPV_PREFIX:-}"
 if [ -z "$MPV_PREFIX" ]; then
-  if [ -f "$HOME/.kaitai/mpv/opt/mpv/lib/libmpv.2.dylib" ]; then
-    MPV_PREFIX="$HOME/.kaitai/mpv/opt/mpv"
-  elif [ -f "/opt/homebrew/opt/mpv/lib/libmpv.2.dylib" ]; then
+  # 新前缀 ~/.nemo 优先；老开发机上的 ~/.kaitai 仍兼容（改名前的 setup-mpv-local.py 装在那里）
+  for prefix in "$HOME/.nemo/mpv/opt/mpv" "$HOME/.kaitai/mpv/opt/mpv"; do
+    if [ -f "$prefix/lib/libmpv.2.dylib" ]; then MPV_PREFIX="$prefix"; break; fi
+  done
+  if [ -z "$MPV_PREFIX" ] && [ -f "/opt/homebrew/opt/mpv/lib/libmpv.2.dylib" ]; then
     MPV_PREFIX="/opt/homebrew/opt/mpv"
-  else
+  fi
+  if [ -z "$MPV_PREFIX" ]; then
     echo "找不到 libmpv：先跑 python3 scripts/setup-mpv-local.py，或用 MPV_PREFIX= 指定" >&2
     exit 3
   fi
@@ -97,7 +103,7 @@ SRC_LIB="$MPV_PREFIX/lib/libmpv.2.dylib"
 echo "   libmpv 来源：$SRC_LIB"
 
 BUNDLER=""
-for cand in "$HOME/.kaitai/bin/dylibbundler" "$(command -v dylibbundler 2>/dev/null || true)"; do
+for cand in "$HOME/.nemo/bin/dylibbundler" "$HOME/.kaitai/bin/dylibbundler" "$(command -v dylibbundler 2>/dev/null || true)"; do
   [ -n "$cand" ] && [ -x "$cand" ] && BUNDLER="$cand" && break
 done
 [ -n "$BUNDLER" ] || { echo "找不到 dylibbundler（brew install dylibbundler）" >&2; exit 3; }
@@ -109,7 +115,7 @@ cp -L "$SRC_LIB" "$FW/libmpv.2.dylib"
 # 以 Frameworks 里的 libmpv 为根收依赖：dylibbundler 会把依赖拷进 -d，并把两者的引用改成
 # @executable_path/../Frameworks/…（对 dlopen 而言 @executable_path 仍指主可执行文件所在目录）
 "$BUNDLER" -of -cd -b -x "$FW/libmpv.2.dylib" -d "$FW" -p "@executable_path/../Frameworks" >/dev/null
-# dylibbundler 不重写 -x 自己的 install name（实测仍是 ~/.kaitai/... 绝对路径），手动改成包内路径
+# dylibbundler 不重写 -x 自己的 install name（实测仍是 ~/.nemo 或旧 ~/.kaitai 下的绝对路径），手动改成包内路径
 install_name_tool -id "@executable_path/../Frameworks/libmpv.2.dylib" "$FW/libmpv.2.dylib"
 
 # 依赖去重 + 去重复 rpath（新版 dyld 遇 duplicate LC_RPATH 直接拒载）+ 逐库 adhoc 预签
@@ -130,7 +136,7 @@ for f in "$FW"/*.dylib; do
 done
 [ "$dedup" -gt 0 ] && echo "   已清理 $dedup 个库的重复 rpath"
 
-# 自检：Frameworks 里任何一条依赖都不许再指向包外（/opt/homebrew、/Users、~/.kaitai、@@ 占位符）
+# 自检：Frameworks 里任何一条依赖都不许再指向包外（/opt/homebrew、/Users、~/.nemo、~/.kaitai、@@ 占位符）
 BAD_DEPS=$(for f in "$FW"/*.dylib; do
   otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -Ev '^(@executable_path/\.\./Frameworks/|/usr/lib/|/System/)' || true
 done | sort -u)
@@ -222,7 +228,7 @@ pl = plistlib.load(open(sys.argv[1], 'rb'))
 ver = sys.argv[2]
 want = {
     'CFBundleShortVersionString': ver,
-    'CFBundleIdentifier': 'top.wusi321.kaitai',
+    'CFBundleIdentifier': 'top.wusi321.nemo',
     'LSMinimumSystemVersion': '11.0',
     'CFBundleIconFile': 'icon.icns',
 }
@@ -242,25 +248,28 @@ PY
 [ -f "$RES/web/index.html" ] || { echo "包内缺 Resources/web/index.html" >&2; exit 1; }
 echo "   主程序 $(du -h "$BIN" | cut -f1) · Frameworks $(du -sh "$FW" | cut -f1) · Resources $(du -sh "$RES" | cut -f1) · 整包 $(du -sh "$APP" | cut -f1)"
 
-echo "== 6/6 打包（主资产 $ASSET.zip + 旧名兼容 $LEGACY_ASSET.zip，与自更新契约绑定）"
+echo "== 6/6 打包（主资产 $ASSET.zip + 旧名兼容 ${LEGACY_ASSETS[*]}.zip，与自更新契约绑定）"
 mkdir -p "$DIST"
-rm -f "$DIST/$ASSET.zip" "$DIST/$ASSET.zip.sha256" "$DIST/$LEGACY_ASSET.zip" "$DIST/$LEGACY_ASSET.zip.sha256"
+rm -f "$DIST/$ASSET.zip" "$DIST/$ASSET.zip.sha256"
+for la in "${LEGACY_ASSETS[@]}"; do rm -f "$DIST/$la.zip" "$DIST/$la.zip.sha256"; done
 ditto -c -k --keepParent "$APP" "$DIST/$ASSET.zip"
-# 旧名兼容副本：同一份字节直接 cp（不再 ditto 第二遍），保证两个包逐字节相同、哈希一致
-cp "$DIST/$ASSET.zip" "$DIST/$LEGACY_ASSET.zip"
 H=$(shasum -a 256 "$DIST/$ASSET.zip" | awk '{print $1}')
-printf '%s\n' "$H" > "$DIST/$ASSET.zip.sha256"
-printf '%s\n' "$H" > "$DIST/$LEGACY_ASSET.zip.sha256"
-# 校验：清单只有一行 64 位十六进制，两份清单相同且与各自的 zip 一致
 [ ${#H} -eq 64 ] || { echo ".sha256 内容异常：$H" >&2; exit 1; }
+printf '%s\n' "$H" > "$DIST/$ASSET.zip.sha256"
 [ "$H" = "$(cat "$DIST/$ASSET.zip.sha256")" ] || { echo ".sha256 写入异常" >&2; exit 1; }
-[ "$H" = "$(cat "$DIST/$LEGACY_ASSET.zip.sha256")" ] || { echo "旧名 .sha256 写入异常" >&2; exit 1; }
 [ "$H" = "$(shasum -a 256 "$DIST/$ASSET.zip" | awk '{print $1}')" ] || { echo ".sha256 与 zip 不一致" >&2; exit 1; }
-[ "$H" = "$(shasum -a 256 "$DIST/$LEGACY_ASSET.zip" | awk '{print $1}')" ] || { echo "旧名兼容副本与主资产不一致" >&2; exit 1; }
-# 顶层目录必须就是 摸鱼台.app（自更新靠 find_app_bundle 找 .app，套不套父目录都行，但别改结构）
+# 旧名兼容副本：同一份字节直接 cp（不再 ditto 第二遍），保证与主资产逐字节相同、哈希一致
+for la in "${LEGACY_ASSETS[@]}"; do
+  cp "$DIST/$ASSET.zip" "$DIST/$la.zip"
+  printf '%s\n' "$H" > "$DIST/$la.zip.sha256"
+  [ "$H" = "$(cat "$DIST/$la.zip.sha256")" ] || { echo "旧名 $la .sha256 写入异常" >&2; exit 1; }
+  [ "$H" = "$(shasum -a 256 "$DIST/$la.zip" | awk '{print $1}')" ] || { echo "旧名兼容副本 $la.zip 与主资产不一致" >&2; exit 1; }
+done
+# 顶层目录必须就是 小丑鱼.app（自更新靠 find_app_bundle 找 .app，套不套父目录都行，但别改结构）
 echo
 echo "== 产出"
-ls -lh "$DIST/$ASSET.zip" "$DIST/$ASSET.zip.sha256" "$DIST/$LEGACY_ASSET.zip" "$DIST/$LEGACY_ASSET.zip.sha256"
+ls -lh "$DIST/$ASSET.zip" "$DIST/$ASSET.zip.sha256"
+for la in "${LEGACY_ASSETS[@]}"; do ls -lh "$DIST/$la.zip" "$DIST/$la.zip.sha256"; done
 echo "SHA256 $H"
 echo "版本 $VER · 签名 $(codesign -dv --verbose=2 "$APP" 2>&1 | grep -E '^Signature' | sed 's/^Signature=//')"
 echo "安装提醒：未公证的包在新机上首次打开需右键 →「打开」，或 xattr -dr com.apple.quarantine \"/Applications/$APP_NAME.app\""

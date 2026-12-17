@@ -260,7 +260,7 @@ pub fn install(app: tauri::AppHandle, web: WebviewWindow) {
             }
             if let Some(k) = bare_key(code) {
                 let _ = web_c.eval(&format!(
-                    "window.__kaitaiKey && window.__kaitaiKey({k:?});"
+                    "window.__nemoKey && window.__nemoKey({k:?});"
                 ));
                 crate::bridge::append_line(&app_c, &format!("[hotkey] 裸键 {k}"));
                 return std::ptr::null_mut();
@@ -284,7 +284,7 @@ pub fn install(app: tauri::AppHandle, web: WebviewWindow) {
 }
 
 /// 窗口位置/大小记忆：直接交给 AppKit 的 frame autosave，与原版
-/// `setFrameAutosaveName("KaiTaiMainWindow")`（main.swift:859）是同一个 API、同一个名字。
+/// `setFrameAutosaveName("NemoMainWindow")`（main.swift:859）是同一个 API、同一个名字。
 ///
 /// 为什么不用 `tauri-plugin-window-state`：那要加一个依赖、要 JS 侧配合、
 /// 还要自己管一份 store 文件（谁清理、谁迁移、多屏换了怎么办）；而原版这一行就够 ——
@@ -332,14 +332,14 @@ fn run_action(app: &tauri::AppHandle, web: &WebviewWindow, act: &'static str) {
         }
         "openbrowser" => {
             // 多绕了一层（eval 读 URL → 回 bridge 的 `openurl`）。为什么不像原版那样
-            // 直接在原生侧拿：`w.eval` 没有返回值通道，Rust 里取不到 `__kaitaiCurrentURL()`
+            // 直接在原生侧拿：`w.eval` 没有返回值通道，Rust 里取不到 `__nemoCurrentURL()`
             // 的结果，只能让网页把值捎回来。好在 `openurl` 分支本来就存在（菜单那条路在用）。
             //
             // 取不到 URL 时**必须留痕**：原版这里会 NSLog 一句"当前没有可打开的直链"，
             // 少这一句就成了"按了 ⇧⌘O 什么都不发生、日志也干净"——正是最该避免的形态。
             let _ = web.eval(
                 "(function(){try{\
-                   var u=window.__kaitaiCurrentURL?window.__kaitaiCurrentURL():'';\
+                   var u=window.__nemoCurrentURL?window.__nemoCurrentURL():'';\
                    var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.iptv;\
                    if(!h)return;\
                    if(!u){h.postMessage({action:'jslog',msg:'[hotkey] openbrowser 失败：当前没有可打开的直链'});return;}\
@@ -350,7 +350,7 @@ fn run_action(app: &tauri::AppHandle, web: &WebviewWindow, act: &'static str) {
         // 其余全部转发网页，和菜单点选走同一套实现（cmds.run）
         other => {
             let _ = web.eval(&format!(
-                "window.__kaitaiMenu && window.__kaitaiMenu({other:?});"
+                "window.__nemoMenu && window.__nemoMenu({other:?});"
             ));
         }
     }
@@ -490,7 +490,7 @@ fn judge(
     }
 }
 
-/// 跑一遍 ⌘ 表。由 `KAITAI_SMOKE_HOTKEY=1` 触发（见 main.rs）。
+/// 跑一遍 ⌘ 表。由 `NEMO_SMOKE_HOTKEY=1` 触发（见 main.rs）。
 pub fn self_test(app: tauri::AppHandle, web: WebviewWindow) {
     std::thread::spawn(move || {
         use std::time::Duration;

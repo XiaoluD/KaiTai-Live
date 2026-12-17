@@ -1,12 +1,12 @@
-# 摸鱼台 · MoYuTai
+# 小丑鱼 · Nemo
 
-![version](https://img.shields.io/github/v/release/XiaoluD/KaiTai-Live) ![platform](https://img.shields.io/badge/platform-macOS-lightgrey) ![license](https://img.shields.io/badge/license-GPL--2.0-green)
+![version](https://img.shields.io/github/v/release/XiaoluD/Nemo) ![platform](https://img.shields.io/badge/platform-macOS-lightgrey) ![license](https://img.shields.io/badge/license-GPL--2.0-green)
 
 内置 libmpv 播放内核的网络电视直播客户端。点开频道就出画面——无广告、无依赖、关窗即释放资源。2.0 起外壳为 Tauri 2（Rust + 系统 WebView），并新增启动页、画面右上角台标与画中画浮窗。
 
-> 2026-12 起更名为「摸鱼台」（原名「开台直播」）。设置、收藏、观看记录与自定义源原样沿用；仓库地址、应用内更新地址与包内标识（bundle id `top.wusi321.kaitai`）不变。
+> 2026-12-16 起更名为「小丑鱼 / Nemo」（曾用名：摸鱼台 MoYuTai、开台直播 KaiTai）。仓库地址改为 `XiaoluD/Nemo`，应用内更新主资产改为 `nemo-full-arm64.zip`；bundle id 由 `top.wusi321.kaitai` 换为 `top.wusi321.nemo`。设置、收藏、观看记录、预约与自定义源原样沿用 —— 首次启动自动复制旧版应用数据与 WebView 存储（只拷不删）；录制默认目录改为 `~/Movies/小丑鱼`（旧目录 `~/Movies/摸鱼台` / `~/Movies/KaiTai` 存在则沿用）。安装包里另附旧名兼容副本（`moyutai-full-arm64.zip`、`kaitai-full-arm64.zip`）供尚未升级的旧客户端自更新。
 
-<p align="center"><img src="docs/shots/main.png" width="880" alt="摸鱼台主界面：侧栏频道列表 + 正在播放的画面"></p>
+<p align="center"><img src="docs/shots/main.png" width="880" alt="小丑鱼主界面：侧栏频道列表 + 正在播放的画面"></p>
 
 ## ✨ 特性
 
@@ -93,13 +93,13 @@
 
 ## 📦 安装
 
-到 [Releases](https://github.com/XiaoluD/KaiTai-Live/releases/latest) 下载对应平台压缩包，解压即用。应用内「设置 → 关于」支持检查更新与静默升级。
+到 [Releases](https://github.com/XiaoluD/Nemo/releases/latest) 下载对应平台压缩包，解压即用。应用内「设置 → 关于」支持检查更新与静默升级。
 
 > **⚠️ macOS 首次打开会被系统拦一次。** 安装包用的是 adhoc 签名（本仓库未购买 Apple 付费开发者
 > 证书），系统会提示「无法验证开发者」。处理方式任选其一，**做一次就够**：
 >
 > - 在「应用程序」里**右键点图标 → 打开 → 再点「打开」**；
-> - 或终端执行 `xattr -dr com.apple.quarantine "/Applications/摸鱼台.app"`。
+> - 或终端执行 `xattr -dr com.apple.quarantine "/Applications/小丑鱼.app"`。
 >
 > 这是签名问题，不是包坏了。签名与公证的接入点已经做好（配上证书与密钥即自动走 Developer ID +
 > 硬化运行时 + 公证，无需改代码），边界见 `docs/architecture.md`「构建与发布」一节。
@@ -110,7 +110,7 @@ macOS 2.0.0 起由 Tauri 2 外壳（`src-tauri/`）打包，发版脚本统一�
 
 ```bash
 # 正常发版：推 tag → GitHub Actions 自动构建并发布 Release
-git tag v2.0.1 && git push origin v2.0.1                 # macOS → dist/moyutai-full-arm64.zip + 同名 .sha256（另附同内容 kaitai-full-arm64.zip 兼容旧客户端）
+git tag v2.0.1 && git push origin v2.0.1                 # macOS → dist/nemo-full-arm64.zip + 同名 .sha256（另附同内容 nemo-full-arm64.zip 兼容旧客户端）
 
 # 本地出包（版本号 = tag = tauri.conf.json = Cargo.toml，脚本会校验）
 bash scripts/package-macos.sh 2.0.0                      # 构建 → 收拢 libmpv → 签名 → 打包，产物在 dist/
@@ -135,9 +135,9 @@ node tools/audit/visual-metrics.js --deep    # 六项视觉指标 → docs/audit
 
 | 文档 | 内容 |
 |---|---|
-| [docs/kaitai-live-user-manual.md](docs/kaitai-live-user-manual.md) | **用户手册**（v2.0.0）：安装、界面、快捷键、源/EPG、预约录制、AI、一起看、设置、外观、更新、排障 |
-| [docs/kaitai-live-test-cases.md](docs/kaitai-live-test-cases.md) | **测试用例集**：141 条，按 L0a 静态 / L0b 单测 / L1 冒烟 / L2 真机 / L3 人工分层 |
-| [docs/verify-kaitai-live.mjs](docs/verify-kaitai-live.mjs) | 静态契约 + 单测层自检脚本（`node docs/verify-kaitai-live.mjs`，约 2 秒） |
+| [docs/nemo-user-manual.md](docs/nemo-user-manual.md) | **用户手册**（v2.0.0）：安装、界面、快捷键、源/EPG、预约录制、AI、一起看、设置、外观、更新、排障 |
+| [docs/nemo-test-cases.md](docs/nemo-test-cases.md) | **测试用例集**：141 条，按 L0a 静态 / L0b 单测 / L1 冒烟 / L2 真机 / L3 人工分层 |
+| [docs/verify-nemo.mjs](docs/verify-nemo.mjs) | 静态契约 + 单测层自检脚本（`node docs/verify-nemo.mjs`，约 2 秒） |
 | [docs/architecture.md](docs/architecture.md) | 架构契约（Tauri 2）：进程与视图层级、JS→Rust 桥、菜单/快捷键、构建与发布、前端分层 |
 | [docs/ui-contract.md](docs/ui-contract.md) | UI 契约：抽屉、主题、图标表、更新进度、对比度基线 |
 | [docs/validation-map.md](docs/validation-map.md) | 验证地图：改动 → 验证对照、冒烟清单、发版清单、已知坑位 |
@@ -149,7 +149,7 @@ node tools/audit/visual-metrics.js --deep    # 六项视觉指标 → docs/audit
 
 ## 🗂 数据与更新
 
-- 用户数据：macOS `~/Library/Application Support/top.wusi321.kaitai/playlists/`（首次启动自动沿用旧目录 `~/Library/Application Support/IPTVWeb/playlists/` 里已有的收藏、设置与记录）；收藏 / 最近观看 / 设置 / 上次观看存 `user-prefs.json`，升级不受影响
+- 用户数据：macOS `~/Library/Application Support/top.wusi321.nemo/playlists/`（首次启动自动沿用旧目录 `~/Library/Application Support/IPTVWeb/playlists/` 里已有的收藏、设置与记录）；收藏 / 最近观看 / 设置 / 上次观看存 `user-prefs.json`，升级不受影响
 - 频道清单走服务端静默同步（启动或菜单「更新播放源」按频道集合 diff 落盘）
 - 「一起看」服务地址在 设置 › 连接 填写（源码零硬编码，留空则该功能停用；也支持部署时注入）
 

@@ -1,7 +1,7 @@
 'use strict';
 /* GUIDE-AI：节目指南左侧常驻「AI 管家栏」（FR-5 / 03 §组件规格）。
  *
- * 会话数据仍是 70-epg-ai.js 的 aiMsgs / aiSendFlow / kaitai-ai-chat 存储；本文件只负责
+ * 会话数据仍是 70-epg-ai.js 的 aiMsgs / aiSendFlow / nemo-ai-chat 存储；本文件只负责
  * 这套 DOM 的渲染与按钮动作（原 #aiScrim 抽屉仍保留旧版界面作回退，id 一个都不复用：
  * #gapMsgs / #gapInput / #gapSend / #gapHint / #gapQuick / #gapSel）。
  *
@@ -180,12 +180,13 @@ function gapSetSelected(p) {
   const booked = gapIsBooked(gapSel.channel, gapSel.start);
   const start = gapSel.start || 0;
   const stop = gapSel.stop || 0;
+  /* 2026-12-17 选型 05「左色条」（askbar-20 原型）：三行自然流 —— 节目名 / 频道·时段 / 操作键；
+     不 line-clamp、不 nowrap，缩窄只折行；操作行左对齐独立成行（不再 margin-left:auto 右飘） */
+  const gsTitle = '《' + (gapSel.title || '无片名') + '》';
   bar.innerHTML =
-    '<div class="gs-main">' +
-      '<div class="gs-title">《' + escapeHtml(gapSel.title || '无片名') + '》</div>' +
-      '<div class="gs-sub">' + escapeHtml(gapSel.channel || '') + ' · ' + hm(start) + '–' + hm(stop) +
-        (gapSel.inCat === false ? ' · <span class="gs-warn">当前分类下不显示</span>' : '') + '</div>' +
-    '</div>' +
+    '<div class="gs-title" title="' + escapeHtml(gsTitle) + '">' + escapeHtml(gsTitle) + '</div>' +
+    '<div class="gs-sub">' + escapeHtml(gapSel.channel || '') + ' · ' + hm(start) + '–' + hm(stop) +
+      (gapSel.inCat === false ? ' · <span class="gs-warn">当前分类下不显示</span>' : '') + '</div>' +
     '<div class="gs-ops">' +
       '<button class="ec-btn' + (booked ? '' : ' book') + '" id="gapSelBook" type="button">' + (booked ? '取消预约' : '预约') + '</button>' +
       '<button class="ec-btn" id="gapSelAsk" type="button">问 AI 这个节目</button>' +

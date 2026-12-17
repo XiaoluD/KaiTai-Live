@@ -29,6 +29,12 @@ const parts = ref({ quick: [], cats: [] })
 const list = ref({ rows: [], countText: '加载中…' })
 let off = null
 
+/* 库列头顶字标下方的版本胶囊（2026-12-17 选型 13）。__APP_VERSION__ 由 vite.lib.config.js
+ * 从 src-tauri/tauri.conf.json 注入（网页端也有值，不再依赖原生桥）；原生启动时
+ * window.__appVersion 是运行期包版本，onMounted 优先用它。 */
+const railVer = ref(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '')
+const railVerText = computed(() => (railVer.value ? 'v' + railVer.value : ''))
+
 /* icon() 是 00-core.js 的图标函数（function 声明 → window 上的属性，全局可见）。
  * ⚠️ 模板里的标识符会被编译器判成「不在 setup 里 → _ctx.xxx」，直接写 icon(…) 会得到
  * 「_ctx.icon is not a function」（2026-12-11 实测整个侧栏 mount 失败）。所以在这里接一层。
@@ -196,8 +202,37 @@ function play(row) {
   playChannel(row.ch, row.src);
 }
 
+/* ── 中间栏重排（2026-12-17 用户选型：12 分组吸顶 + 正在播放置顶卡）────────────
+ * 分组：列表模型给出 groups（单一分类只有一组、showHead=false）；网格形态是 2 列小卡墙，
+ * 不画小标题也不顶置现在播放卡（卡片墙本身已经把在播台升为主卡）。 */
+const groupsView = computed(() => {
+  if (view.value === 'grid') return [{ cat: '__flat', showHead: false, rows: list.value.rows }];
+  const gs = list.value.groups;
+  return gs && gs.length ? gs : [{ cat: '__flat', showHead: false, rows: list.value.rows }];
+});
+const nowCard = computed(() => (view.value === 'list' ? (list.value.now || null) : null));
+
+/* 点置顶卡：把正在播放的台带回视野 —— 已在当前列表里就滚过去；
+   不在（切去了别的分类/收藏）就切到「全部频道」再滚。 */
+function revealNow() {
+  const el = document.querySelector('#list .chan.on');
+  if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); return; }
+  if (typeof stateW === 'object' && stateW && typeof stateW.activeCat === 'function') {
+    stateW.activeCat('');
+    if (typeof renderList === 'function') renderList();
+    setTimeout(() => {
+      const e2 = document.querySelector('#list .chan.on');
+      if (e2) e2.scrollIntoView({ block: 'center' });
+    }, 60);
+  }
+}
+
 onMounted(() => {
   init();   // 顺序变了（bundle 挪到 31 之后）就地初始化；没就绪则由 init 自己排重试
+  // 运行期包版本优先于构建期注入值（两者同源 src-tauri，原生带起来时更权威）
+  if (typeof window !== 'undefined' && typeof window.__appVersion === 'string' && window.__appVersion) {
+    railVer.value = window.__appVersion;
+  }
   /* 外观键的图标跟着 data-theme 走（四个入口都改这一个属性，见上面那段注释）。
      init() 里已经读过一次；这里挂观察者补「读完之后又被改」的那些路径。 */
   if (typeof MutationObserver === 'function') {
@@ -292,13 +327,25 @@ onUpdated(() => {
        八改：这排改成**靠右对齐**（用户要求「排在边栏顶部右侧」），所以不再需要
        给 macOS 红绿灯让位（它们在左上角），左边留白归零、右边跟侧栏内衬对齐。 -->
   <div class="rail-head">
+    <!-- 2026-12-17 晚 用户定（选型 13 · 圆体亲和）：库列头顶字标「小丑鱼·Nemo」+ 下方版本胶囊，
+         取代原来的「频道库」三个字。只在 classic ≥961px 的双轨形态下显示（.rail-head-title 默认
+         display:none，见 theme.css DUAL-RAIL 段）；窄屏抽屉式侧栏仍由三键开头。
+         版本号：构建期 vite.lib.config.js 从 src-tauri/tauri.conf.json 注入 __APP_VERSION__，
+         原生启动时 main.rs 还会把包版本写进 window.__appVersion，onMounted 优先取后者。 -->
+    <span class="rail-head-title">
+      <span class="rht-t"><span class="rht-cn">小丑鱼</span><span class="rht-dot" aria-hidden="true">·</span><span class="rht-en">Nemo</span></span>
+      <span class="rht-ver" :hidden="!railVerText">{{ railVerText }}</span>
+    </span>
+    <!-- 2026-12-17 用户定（1）：右侧图标由「收起侧栏（panel）」换成「钉住（pin）」图钉。
+         id 仍是 railToggle（14-shell-mobile 的 onRailPinClick / 19a 的 focus 劫持 / 冒烟都按它取）；
+         选中态（.on）、title 与 aria-pressed 由 14-shell-mobile 的 syncRailPin 统一写。 -->
     <button
       id="railToggle"
-      class="iconbtn rail-toggle"
+      class="iconbtn rail-toggle rail-pin"
       type="button"
-      title="收起频道列表"
-      aria-label="收起频道列表"
-    ><span class="ri" v-html="ico('panel', 18)"></span></button>
+      title="钉住频道库"
+      aria-label="钉住频道库"
+    ><span class="ri" v-html="ico('pin', 18)"></span></button>
     <button
       id="themeToggle"
       class="iconbtn rail-theme"
@@ -328,7 +375,30 @@ onUpdated(() => {
        删掉节点就是静默死键。 -->
   <div class="cat-title-gone" id="catTitle" aria-hidden="true"></div>
 
-  <nav class="groups" id="groups">
+  <!-- 搜索框（2026-12-12 十改：从顶栏搬进侧栏；2026-12-17 晚：按用户要求挪到**分类下拉上面**，
+       且与下拉之间留 12px 间距 —— theme.css DUAL-RAIL 段的 .rail-search-row margin-bottom）。
+       搬家的理由不变：它过滤的**就是下面这个列表**，放在列表正上方才叫「就地过滤」；
+       放在下拉上方是用户 2026-12-17 晚的排版决定（顺序：频道库 → 搜索 → 分类下拉 → 置顶卡 → 列表）。
+       ⚠️ id #q 必须原样保留 —— 50-bindings.js 的 bindAll() 顶层就 $('q')，
+       取不到会在第一行抛错、boot() 整个不执行（页面空白）。
+       ⚠️ 自带焦点态（不是品牌焦点环）：focus-ring.js 的 SELF_STYLED 里点了它，
+       输入框要显自己的边框高亮，套 2px 品牌环会像个按钮。 -->
+  <!-- 搜索行（2026-12-16 用户要求）：原搜索框右侧的 AI 节目管家按钮已删除；AI 管家只在
+       节目指南工作区左侧常驻栏里（入口：节目指南键 / 菜单 / ⇧⌘A）。#q 的 id 与整行 36px
+       高度保持原样，删掉按键后搜索框自然占满整行。 -->
+  <!-- ⚠️ data-tauri-drag-region="false"（2026-12-17）：aside#rail 由 00-tauri-bridge.js 打了
+       deep（整列空白处按下可拖窗口），搜索行 / 分类行 / 频道列表 / 宽度拖拽条必须显式拦住 ——
+       Tauri drag.js 从命中元素向上走，先遇到 'false' 就判不拖；不然点搜索框、抓列表滚动条、
+       拉侧栏宽度都会被当成拖窗口。 -->
+  <div class="rail-search-row" data-tauri-drag-region="false">
+    <div class="rail-search" role="search">
+      <span class="rs-ico" v-html="ico('search', 15)"></span>
+      <input id="q" aria-label="搜索频道或节目" class="rail-search-input" type="search"
+             placeholder="搜索频道或节目" autocomplete="off">
+    </div>
+  </div>
+
+  <nav class="groups" id="groups" data-tauri-drag-region="false">
     <!-- ① 快捷图标（收藏 / 最近观看 / 节目指南）：不带文字标签，只留图标 + 条数。
          可访问名走 aria-label，`:aria-pressed` 让读屏知道当前在不在这一档。 -->
     <div class="quick-row">
@@ -397,96 +467,85 @@ onUpdated(() => {
     </div>
   </nav>
 
-  <!-- 频道区行头（2026-12-12 二改）：左边「频道」两字 11 → 13px，右边是宽松 / 紧凑的
-       分段控件。密度不是新概念 —— settings.density 早就存在（设置面板里那组
-       seg('setDensity')），17-settings-ui 据此往 body 挂 .compact，只是从来没有
-       伸手可达的入口。这里补上，且**只转发状态**：真正的落盘与 body 类在
-       applySettings() 里，别在这儿再 toggle 一次（两处都改，迟早不同步）。 -->
-  <div class="rail-title rail-title-sub">
-    <!-- 左组：标题 + 更新键 + 状态字。三样必须挨在一起（用户要求「更新图标放在『频道』
-         两个字后面」），而右侧密度组要贴右缘 —— 于是分成两组、靠 space-between 分掉余量。
-         ⚠️ 别改用 `margin-left:auto` 推密度组：那会解析出一段算出来的 px（300 宽时 133px），
-         视觉体检 M2「间距只看偶数步长」会把它当作者写的间距。也别给密度组 `flex:1`：
-         它自己有 1px 边框，撑开就是一条拉满整行的胶囊（实测 58 → 191px）。 -->
-    <span class="rt-lead">
-    <span class="rt-txt">频道</span>
-    <!-- 更新键（2026-12-12 十改）：从页脚搬到「频道」二字右边。
-         ① 它作用的对象就是下面这个列表，放区块标题旁是标准做法；
-         ② 24px 而不是 32px —— 与右侧「宽松 / 紧凑」同族（对列表的操作），
-            32 是应用级工具键（头顶那排、页脚那排）的尺寸，两级别混。
-         ③ #updStatus 跟着搬：原先在页脚，进度文字离按钮十万八千里。
-         hidden 由 35-source-panel-ui 的 setupUpdateButton 控制（没有远程源时藏起来）。 -->
-    <button
-      id="updSourcesBtn"
-      class="upd-btn"
-      type="button"
-      title="更新频道源（实测筛选后保存）"
-      aria-label="更新频道源"
-    ><span class="ri" v-html="ico('refresh', 15)"></span></button>
-    <span class="upd-status" id="updStatus" v-once></span>
+  <!-- 正在播放置顶卡（2026-12-17 定稿 12 渐变声波 + 07 顶部落光）：钉在分类行与列表之间
+       （搜索框下方两行），不随列表滚动。卡本体 = 4 根 brand-from→to 渐变声波 + 淡红 LIVE 胶囊
+       + 节目行 + 进度条；装饰 = 一道 22% 宽暖白柔光柱从卡顶向下斜落（.now-card::before，浅色用
+       暖白 --sh，纯白在白底不可见）。
+       只在列表形态出现（网格形态由 #list.grid-mode 的 .chan.on 主卡承担）；搜索时不显示
+       （模型 now=null）—— 正在播什么由行内 .on 与 Live 角标兜底，别挤占搜索结果。 -->
+  <button v-if="nowCard" class="now-card" type="button"
+          :title="'正在播放：' + nowCard.name + '（点击回到该频道）'" @click="revealNow">
+    <span class="now-r1">
+      <ChanLogo :logo="nowCard.logo" :fallback="nowCard.fallback" />
+      <span class="now-col">
+        <span class="now-nm">{{ nowCard.name }}</span>
+        <span class="now-meta">{{ nowCard.meta }}</span>
+      </span>
+      <span class="now-livewrap">
+        <span class="now-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span class="now-live">LIVE</span>
+      </span>
     </span>
-  </div>
+    <span class="now-sub">
+      <span class="now-line">{{ nowCard.line }}</span>
+      <span v-if="nowCard.pct !== null" class="now-pct">已播 {{ Math.round(nowCard.pct) }}%</span>
+    </span>
+    <span v-if="nowCard.pct !== null" class="now-bar"><i :style="{ width: (nowCard.pct || 0) + '%' }"></i></span>
+  </button>
 
-  <!-- 搜索框（2026-12-12 十改：从顶栏搬进侧栏，放在「频道」行头下方）。
-       搬家的理由：它过滤的**就是下面这个列表**，放在列表正上方才叫「就地过滤」；
-       在顶栏时它离列表隔着一整个画面区，视觉上像全局搜索。
-       ⚠️ id #q 必须原样保留 —— 50-bindings.js 的 bindAll() 顶层就 $('q')，
-       取不到会在第一行抛错、boot() 整个不执行（页面空白）。
-       ⚠️ 自带焦点态（不是品牌焦点环）：focus-ring.js 的 SELF_STYLED 里点了它，
-       输入框要显自己的边框高亮，套 2px 品牌环会像个按钮。 -->
-  <!-- 搜索行（2026-12-16 用户要求）：原搜索框右侧的 AI 节目管家按钮已删除；AI 管家只在
-       节目指南工作区左侧常驻栏里（入口：节目指南键 / 菜单 / ⇧⌘A）。#q 的 id 与整行 36px
-       高度保持原样，删掉按键后搜索框自然占满整行。 -->
-  <div class="rail-search-row">
-    <div class="rail-search" role="search">
-      <span class="rs-ico" v-html="ico('search', 15)"></span>
-      <input id="q" aria-label="搜索频道或节目" class="rail-search-input" type="search"
-             placeholder="搜索频道或节目" autocomplete="off">
-    </div>
-  </div>
-
-  <div class="chans" id="list" :class="{ 'grid-mode': view === 'grid' }">
-    <button
-      v-for="r in list.rows"
-      :key="r.key"
-      class="chan"
-      :class="{ on: r.playing }"
-      @click="play(r)"
-    >
-      <ChanLogo :logo="r.logo" :fallback="r.fallback" />
-      <div class="col">
-        <div class="nm">{{ r.name }}</div>
-        <div class="meta-row">
-          <div class="meta">{{ view === 'grid' ? r.cat : r.meta }}</div>
-        </div>
-        <div v-show="r.pct !== null" class="prog">
-          <div class="prog-fill" :style="{ width: (r.pct || 0) + '%' }"></div>
-        </div>
+  <!-- 频道列表（2026-12-17 用户选型 12 分组吸顶）：groupsView 在列表形态按分类分组，
+       每组前一颗 .grp-hd 小标题（position:sticky 吸顶，带品牌短条 + 条数）；只有一组时
+       showHead=false 保持原来的扁平列表。网格形态走 __flat 一组、无标题。 -->
+  <div class="chans" id="list" :class="{ 'grid-mode': view === 'grid' }" data-tauri-drag-region="false">
+    <!-- ⚠️ 每组必须包一层 .grp：sticky 的行程由「包含块」限定。没有这层包裹时所有组头
+         都钉在同一个滚动容器上，滚到第二组时两颗标题会叠在同一个位置（实测过）。
+         网格 / 卡片主题里 .grp 改成 display:contents，让 .chan 重新成为 grid 的直接子项。 -->
+    <div v-for="g in groupsView" :key="g.cat" class="grp" :class="{ head: g.showHead }">
+      <div v-if="g.showHead" class="grp-hd">
+        <i class="grp-bar" aria-hidden="true"></i><span class="grp-nm">{{ g.cat }}</span><span class="grp-n">{{ g.rows.length }}</span>
       </div>
-      <!-- 「直播」角标（2026-12-12 二改：贴卡片转角，不再是浮在卡上的胶囊）：
-           现在是 .chan 的直接子节点 + 绝对定位，不参与 .col 的排版 —— 所以它压不到台名，
-           也不会把分组行挤短。贴转角的做法与「为什么只圆两个角」写在 theme.css 的
-           .live-chip 上方。文档顺序留在收藏星**前面**：读屏先读「直播」再读「收藏」，
-           与视觉上的上下关系一致（角标贴顶、星贴底）。
-           网格形态仍隐藏（96px 宽的格子没地方放），在播状态改由左侧 2px 竖条表示。
-           2026-12-13 十五改：文字「直播」→「Live」（用户点名要的）。宽度几乎不变
-           （2 个汉字 24px ≈ 4 个拉丁字母 24px，12px 字号下同一量级），所以贴转角的
-           几何断言不用改；角标的可读性靠 .live-chip 的 600 字重与品牌底色，不靠字形。 -->
-      <span v-if="r.playing && view !== 'grid'" class="live-chip">Live</span>
-      <!-- 收藏星（2026-12-11 从字符 ★/☆ 改 SVG；16px → 13px 是用户看完成品要求的「变小一点」）：
-           同一路径只切 fill，实心/空心切换不横向跳。它是**状态标记**不是主动作，
-           所以图形小于容器，留出的 2.5px 是误触缓冲。 -->
-      <span
-        class="fav"
-        :class="{ on: r.fav }"
-        :title="r.fav ? '取消收藏' : '收藏'"
-        :aria-label="r.fav ? '取消收藏' : '收藏'"
-        role="button"
-        @click.stop="star(r)"
-      ><svg class="ico" width="13" height="13" viewBox="0 0 24 24" :fill="r.fav ? 'currentColor' : 'none'"
-             stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"
-      ><path d="M12 3.6 14.17 9.21 20.18 9.54 15.52 13.34 17.06 19.15 12 15.9 6.94 19.15 8.48 13.34 3.82 9.54 9.83 9.21z"/></svg></span>
-    </button>
+      <button
+        v-for="r in g.rows"
+        :key="r.key"
+        class="chan"
+        :class="{ on: r.playing }"
+        @click="play(r)"
+      >
+        <ChanLogo :logo="r.logo" :fallback="r.fallback" />
+        <div class="col">
+          <div class="nm">{{ r.name }}</div>
+          <div class="meta-row">
+            <div class="meta">{{ view === 'grid' ? r.cat : r.meta }}</div>
+          </div>
+          <div v-show="r.pct !== null" class="prog">
+            <div class="prog-fill" :style="{ width: (r.pct || 0) + '%' }"></div>
+          </div>
+        </div>
+        <!-- 「直播」角标（2026-12-12 二改：贴卡片转角，不再是浮在卡上的胶囊）：
+             现在是 .chan 的直接子节点 + 绝对定位，不参与 .col 的排版 —— 所以它压不到台名，
+             也不会把分组行挤短。贴转角的做法与「为什么只圆两个角」写在 theme.css 的
+             .live-chip 上方。文档顺序留在收藏星**前面**：读屏先读「直播」再读「收藏」，
+             与视觉上的上下关系一致（角标贴顶、星贴底）。
+             网格形态仍隐藏（96px 宽的格子没地方放），在播状态改由左侧 2px 竖条表示。
+             2026-12-13 十五改：文字「直播」→「Live」（用户点名要的）。宽度几乎不变
+             （2 个汉字 24px ≈ 4 个拉丁字母 24px，12px 字号下同一量级），所以贴转角的
+             几何断言不用改；角标的可读性靠 .live-chip 的 600 字重与品牌底色，不靠字形。 -->
+        <span v-if="r.playing && view !== 'grid'" class="live-chip">Live</span>
+        <!-- 收藏星（2026-12-11 从字符 ★/☆ 改 SVG；16px → 13px 是用户看完成品要求的「变小一点」）：
+             同一路径只切 fill，实心/空心切换不横向跳。它是**状态标记**不是主动作，
+             所以图形小于容器，留出的 2.5px 是误触缓冲。 -->
+        <span
+          class="fav"
+          :class="{ on: r.fav }"
+          :title="r.fav ? '取消收藏' : '收藏'"
+          :aria-label="r.fav ? '取消收藏' : '收藏'"
+          role="button"
+          @click.stop="star(r)"
+        ><svg class="ico" width="13" height="13" viewBox="0 0 24 24" :fill="r.fav ? 'currentColor' : 'none'"
+               stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"
+        ><path d="M12 3.6 14.17 9.21 20.18 9.54 15.52 13.34 17.06 19.15 12 15.9 6.94 19.15 8.48 13.34 3.82 9.54 9.83 9.21z"/></svg></span>
+      </button>
+    </div>
   </div>
 
   <!-- 页脚：v-once 的三块由旧代码直写（35-source-panel-ui 写 #updStatus、
@@ -534,6 +593,7 @@ onUpdated(() => {
   <div
     class="rail-resizer"
     id="railResizer"
+    data-tauri-drag-region="false"
     role="separator"
     aria-orientation="vertical"
     aria-label="调整侧栏宽度"

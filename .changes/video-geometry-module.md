@@ -61,7 +61,7 @@ nativeBridge.postMessage({
 - `bash tools/test/run.sh`：**103/103 通过**，文件级双向依赖 0、函数级环仍只有 40-playback 的 3 条白名单；tokens / b-visual / icons 三闸全绿。
 - 新增 `tools/test/video-geometry.test.js`（5 条）：锁住脚本顺序、旧四路触发不复活、单一观察器、消息带 epoch、原生自己收 overscan；运行期假桥验证首份立即发、布局不变不发、PiP 归位只发一份。
 - `cargo check` 0 报错；`cargo build --release` 成功（50.81s），新二进制已 `cp` 进
-  `src-tauri/target/release/bundle/macos/开台直播.app/Contents/MacOS/kaitai` 并重启 App
+  `src-tauri/target/release/bundle/macos/小丑鱼.app/Contents/MacOS/nemo` 并重启 App
   （**没有**重签，重签会让 mpv 渲染异常）。
 - 真机日志：
   ```text

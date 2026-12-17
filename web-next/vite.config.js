@@ -21,7 +21,7 @@ const LEGACY_DIR = path.resolve(__dirname, '../web')
 
 function legacyAssets() {
   return {
-    name: 'kaitai-legacy-assets',
+    name: 'nemo-legacy-assets',
     configureServer(server) {
       server.middlewares.use('/legacy', (req, res, next) => {
         const rel = decodeURIComponent((req.url || '/').split('?')[0])

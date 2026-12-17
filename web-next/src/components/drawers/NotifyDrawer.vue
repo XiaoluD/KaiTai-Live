@@ -24,6 +24,12 @@
 <template>
   <div class="settings settings-notify" role="dialog" aria-label="我的任务">
     <div class="settings-head">
+      <!-- TASK-VIEW（2026-12-17）：任务面板与设置 / 指南同构，是主界面里的停靠视图；
+           左上角「返回播放」胶囊（同 #settingsClose / #gBack），关闭路径仍是 closeDrawer。 -->
+      <button type="button" class="btn settings-back" id="notifyBack" aria-label="返回播放">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        返回播放
+      </button>
       <span class="settings-title">我的任务</span>
       <button class="iconbtn" id="notifyClose" aria-label="关闭">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>

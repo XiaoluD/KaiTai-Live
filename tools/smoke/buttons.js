@@ -17,7 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const ctx = await browser.newContext();
   await ctx.addInitScript(() => {
     try {
-      localStorage.setItem('kaitai-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' }));
+      localStorage.setItem('nemo-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' }));
     } catch (_) { /* 隐私模式拒写：退化成未配置场景，下面的断言会如实失败 */ }
   });
   const page = await ctx.newPage();

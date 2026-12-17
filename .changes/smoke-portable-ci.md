@@ -11,8 +11,8 @@ since: v1.9.7
   的绝对路径，20 个脚本把 Chrome 路径写死成 `/Applications/Google Chrome.app/...`，
   `pw-launch.js` 只认本机 WorkBuddy 自带的 playwright-core，另有 2 处把截图目录写死在
   某次任务的路径里。换机器、删旧工程、上 CI，全是 ENOENT。
-- 启动助手改为按序探测：`KAITAI_PW_CORE` → 仓库 `node_modules` → 全局 npm root → 本机历史位置；
-  Chrome 走 `KAITAI_CHROME` → 平台默认安装位置。探到哪一个都往 stderr 打一行，
+- 启动助手改为按序探测：`NEMO_PW_CORE` → 仓库 `node_modules` → 全局 npm root → 本机历史位置；
+  Chrome 走 `NEMO_CHROME` → 平台默认安装位置。探到哪一个都往 stderr 打一行，
   「CI 上绿、本机红」时先看这行。
 - 新增 `run-web.sh`：自起静态服务 + 无头 Chrome 跑前端契约（本地 23 项，CI 18 项，见下）。
   覆盖结构 / 计算样式 / 响应式 / 对比度 / 焦点环 / 抽屉开关。它与 `run-all.sh` **刻意分成两份
@@ -28,4 +28,4 @@ since: v1.9.7
   ② 平台不能换，计算样式快照在 Linux 与 macOS 上会有系统性差异。
 - 顺带修掉两类「本机假绿」：有脚本把端口写死成 39107（`run-web.sh` 起在 39199，CI 上直接
   连接被拒，本机恰好那个端口有服务就假过）；也有断言把「紧凑密度」绑在绝对像素上（卡高 < 45），
-  换机器字体一变就红。现在地址统一走 `KAITAI_BASE`，密度判据改成「比宽松档更矮」。
+  换机器字体一变就红。现在地址统一走 `NEMO_BASE`，密度判据改成「比宽松档更矮」。

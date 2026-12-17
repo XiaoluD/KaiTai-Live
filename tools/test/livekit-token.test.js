@@ -57,7 +57,7 @@ test('create 返回的 token 签名可被独立复算（不信 Worker 自报）'
 
   const claims = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'));
   assert.strictEqual(claims.iss, 'test-key');
-  assert.strictEqual(claims.video.room, 'kaitai-' + r.json.code);
+  assert.strictEqual(claims.video.room, 'nemo-' + r.json.code);
   assert.strictEqual(claims.video.roomJoin, true);
   assert.strictEqual(claims.video.canPublishData, true, '切台同步走 DataChannel，必须给 canPublishData');
   assert.ok(claims.exp > claims.nbf, 'exp 必须晚于 nbf，否则令牌一签出来就是过期的');
