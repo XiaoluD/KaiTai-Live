@@ -18,6 +18,12 @@ name: release
 #   NOTARY_APPLE_ID      公证用的 Apple ID
 #   NOTARY_TEAM_ID       团队 ID
 #   NOTARY_PASSWORD      App 专用密码（appleid.apple.com 生成，不是账号密码）
+#
+# 国内更新主源（阿里云 OSS，见 src-tauri/src/updater.rs 的 OSS_BASE）需要：
+#   ALIYUN_OSS_AK / ALIYUN_OSS_SK  RAM 用户 xiaochouyu 的 AccessKey（自定义策略 NemoOssUpload，
+#                                  只授 xiaochouyu-nemo 桶的 Get/Put/List）
+#   这两项缺失或上传失败会让 job 标红（不是跳过）：latest.json 不更新，已升级客户端会永远
+#   显示「已是最新」。上传脚本 tools/release/upload-oss.py 与本地补传是同一份。
 
 on:
   push:
@@ -134,3 +140,19 @@ jobs:
             dist/*.zip
             dist/*.sha256
           generate_release_notes: true
+
+      # ---- 国内更新主源：阿里云 OSS ----
+      # 排在 Release 之后：GitHub 兜底链路先落地；上传的是 dist/nemo-full-arm64.zip（只主资产，
+      # 旧名兼容副本不传），顺序由脚本保证（包 → .sha256 → 最后 latest.json）。
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装 oss2
+        run: python3 -m pip install --quiet 'oss2==2.19.1'
+
+      - name: 上传到 OSS（国内更新主源）
+        env:
+          ALIYUN_OSS_AK: ${{ secrets.ALIYUN_OSS_AK }}
+          ALIYUN_OSS_SK: ${{ secrets.ALIYUN_OSS_SK }}
+        run: python3 tools/release/upload-oss.py "${GITHUB_REF_NAME}"

@@ -12,6 +12,19 @@
 //! 与 Swift 版的差异：Swift 用 URLSession.downloadTask + delegate 拿进度；
 //! 这里用 ureq 的 `into_reader` 自己数字节，进度语义一致（total < 0 表示服务端没给
 //! Content-Length）。
+//!
+//! **2026-12-17 起双源（国内主源 = 阿里云 OSS，GitHub 永远兜底）**：
+//!   - 查版本：先 GET `{OSS_BASE}/latest.json`（几百字节，国内毫秒级）；拿不到 / 解析
+//!     不了才落回上面第 1 条那两个 GitHub 链路（原逻辑一行未动）。manifest 一旦能解析
+//!     **就信它**——包括「它说已是最新」→ 直接返回，不再去问慢吞吞的 GitHub。
+//!     代价：发版必须把 `latest.json` 一起更新（`tools/release/upload-oss.py`，CI 里
+//!     缺密钥/失败会直接标红，不允许「Release 发了但 manifest 没动」）。
+//!   - 下载：按 `[OSS, 其它, GitHub]` 候选顺序重试，单源内失败从断点续传（Range）；
+//!     校验失败也换下一个源重下。sha256 优先取 manifest 里的，取不到才按老规矩拉
+//!     `{zip}.sha256`；**校验值缺失或格式非法一律拒绝（fail-closed 不变）**。
+//!   - 下载不再用 300s 总超时：40.9 MB 平均 <136 KB/s 就在 300 秒整包作废，国内直连
+//!     GitHub 常年摸不到这条线。改成「连接 10s + 空闲读 30s」——只杀卡死的连接，慢但
+//!     在动的可以一直下完（见 `download_agent`）。
 
 use serde_json::json;
 use std::io::{Read, Write};
@@ -19,6 +32,19 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const REPO: &str = "XiaoluD/Nemo";
+
+/// 国内更新主源（阿里云 OSS · 华东2 上海，公共读，默认域名免备案）。
+/// 发版时 `release.yml` 调 `tools/release/upload-oss.py` 写入：
+///   `releases/{tag}/nemo-full-arm64.zip` + `.sha256`，最后覆盖 `latest.json`。
+/// 换桶 / 换地域只改这一行（脚本侧用 `--bucket`/`--endpoint` 或环境变量对齐）。
+pub const OSS_BASE: &str = "https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com";
+
+/// 单个源内最多尝试几次（每次都从断点续传，不是从头重下）。
+const ATTEMPTS_PER_SOURCE: u32 = 3;
+
+fn manifest_url() -> String {
+    format!("{OSS_BASE}/latest.json")
+}
 
 /// 打包变体。Tauri 版按「有没有把 libmpv 打进包」区分，与 Swift 版 `-D EMBEDDED` 同义。
 pub fn variant() -> &'static str {
@@ -224,8 +250,119 @@ fn latest_tag_via_api() -> Result<String, String> {
         .ok_or_else(|| "响应异常".to_string())
 }
 
+/// OSS 上 `latest.json` 的解析结果（只留真被用到的字段；`size`、`version`、`pub_date`
+/// 是给人和别的客户端看的，这里不读）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Manifest {
+    /// 统一带 `v` 前缀（`v2.2.0`）
+    pub tag: String,
+    pub sha256: String,
+    pub url: String,
+    /// 备用下载源（只收 https，发版脚本目前填空数组——GitHub 地址是写死在客户端的）
+    pub mirrors: Vec<String>,
+}
+
+/// 把 `2.2.0` / `v2.2.0` 统一成带 `v` 前缀的写法。
+fn normalize_tag(t: &str) -> String {
+    let t = t.trim();
+    if t.starts_with('v') {
+        t.to_string()
+    } else {
+        format!("v{t}")
+    }
+}
+
+/// 解析 `latest.json`，**宁缺毋滥**：缺 tag / sha 不是 64 位 hex / url 不是 https，
+/// 一律返回 None —— 调用方据此当「manifest 不存在」落回 GitHub。半个 manifest
+/// 比没有更糟：sha 是空串时若继续用，就会变成「校验值缺失仍安装」，把 fail-closed 拆了。
+pub fn parse_manifest(text: &str) -> Option<Manifest> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    let tag_raw = v.get("tag").and_then(|t| t.as_str())?.trim();
+    if tag_raw.is_empty() {
+        return None;
+    }
+    let sha256 = v
+        .get("sha256")
+        .and_then(|s| s.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let url = v.get("url").and_then(|s| s.as_str()).unwrap_or("").trim().to_string();
+    if !url.starts_with("https://") {
+        return None;
+    }
+    let mirrors = v
+        .get("mirrors")
+        .and_then(|m| m.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| s.starts_with("https://"))
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(Manifest { tag: normalize_tag(tag_raw), sha256, url, mirrors })
+}
+
+/// 拉 OSS 上的 `latest.json`。**8 秒总超时**：主源挂了不能把「检查更新」拖成 30 秒，
+/// 超时立刻落回 GitHub。
+fn fetch_manifest() -> Result<Manifest, String> {
+    let resp = ureq::get(&manifest_url())
+        .timeout(Duration::from_secs(8))
+        .set("User-Agent", &user_agent())
+        .call()
+        .map_err(|e| e.to_string())?;
+    let text = resp.into_string().map_err(|e| e.to_string())?;
+    parse_manifest(&text).ok_or_else(|| "latest.json 内容不完整".to_string())
+}
+
+fn github_zip_url(variant: &str, tag: &str) -> String {
+    format!("https://github.com/{REPO}/releases/download/{tag}/nemo-{variant}-arm64.zip")
+}
+
+fn oss_zip_url(variant: &str, tag: &str) -> String {
+    format!("{OSS_BASE}/releases/{tag}/nemo-{variant}-arm64.zip")
+}
+
+/// 安装包候选源（去重）：**OSS 永远排第一**（快），传进来的 `primary` 其次，再 manifest
+/// 的 mirrors，最后 GitHub 兜底。即使 check 是走 GitHub 兜底查出来的（manifest 不可用），
+/// 下载仍先试 OSS —— 那个 tag 在 OSS 上存在就直接高速下完；404 也就浪费不到 1 秒。
+fn update_candidates(variant: &str, tag: &str, primary: &str, mirrors: &[String]) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    let mut push = |u: String| {
+        if !u.is_empty() && !v.contains(&u) {
+            v.push(u);
+        }
+    };
+    push(oss_zip_url(variant, tag));
+    push(primary.to_string());
+    for m in mirrors {
+        push(m.clone());
+    }
+    push(github_zip_url(variant, tag));
+    v
+}
+
 /// 查最新版本；没有更新返回 Ok(None)。
+///
+/// 顺序：OSS `latest.json` → GitHub HEAD 302 → api.github.com。
+/// manifest 能解析就以它为准（说没更新就直接 None，不再多问 GitHub）。
 pub fn check(local_version: &str) -> Result<Option<serde_json::Value>, String> {
+    if let Ok(m) = fetch_manifest() {
+        if !is_newer(&m.tag, local_version) {
+            return Ok(None);
+        }
+        return Ok(Some(json!({
+            "tag": m.tag,
+            "zipURL": m.url,
+            "version": m.tag.trim_start_matches('v'),
+            "sha256": m.sha256,
+        })));
+    }
     let tag = match latest_tag_via_redirect() {
         Ok(t) => t,
         Err(_) => latest_tag_via_api()?,
@@ -237,10 +374,7 @@ pub fn check(local_version: &str) -> Result<Option<serde_json::Value>, String> {
     // 改名「小丑鱼 / Nemo」后主资产叫 nemo-full-arm64.zip；同一个 Release 里还放着
     // 两份同内容的旧名兼容包（moyutai-full-arm64.zip、kaitai-full-arm64.zip），
     // 给还没升级的旧客户端用（旧版 updater 按旧名拼 URL），别删。
-    let zip_url = format!(
-        "https://github.com/{REPO}/releases/download/{tag}/nemo-{}-arm64.zip",
-        variant()
-    );
+    let zip_url = github_zip_url(variant(), &tag);
     Ok(Some(json!({ "tag": tag, "zipURL": zip_url, "version": tag.trim_start_matches('v') })))
 }
 
@@ -296,80 +430,227 @@ fn sha256_of(path: &Path) -> Result<String, String> {
     Ok(hex[hex.len() - 64..].to_string())
 }
 
-/// 下载到指定文件，边下边回报进度。
+/// 下载/续传用的 agent：**不设总超时**，只有连接 10s + 空闲读 30s（ureq 的 `timeout_read`
+/// 落到 socket 读超时：每次 read 必须在这段时间内返回数据）。
 ///
-/// `total < 0` 表示服务端没给 Content-Length，此时界面只能显示已下量。
-pub fn download_with_progress(
+/// 为什么改掉老的 `.timeout(300s)` 总超时：40.9 MB 要在 300 秒内下完，平均得 ≥136 KB/s，
+/// 国内直连 GitHub 经常摸不到这条线，慢一点就是「下到 90% 整包作废重来」。
+/// 现在慢但还在动的连接可以一直下完，只有真正卡死（30 秒一个字节都不来）才断开续传。
+fn download_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout_read(Duration::from_secs(30))
+        .timeout_write(Duration::from_secs(30))
+        .build()
+}
+
+/// 从 `Content-Range` 抠总长：`bytes 100-999/1000` → `Some(1000)`；`bytes 0-99/*` → None。
+fn content_range_total(v: &str) -> Option<i64> {
+    let (_, total) = v.rsplit_once('/')?;
+    total.trim().parse::<i64>().ok().filter(|n| *n > 0)
+}
+
+/// 下载失败分两类：值得续传重试的（断流、超时、5xx），和「这个源就没有」的（403/404，
+/// 换源比原样重试有意义）。
+struct DlErr {
+    msg: String,
+    retryable: bool,
+}
+
+impl DlErr {
+    fn retry(msg: impl Into<String>) -> Self {
+        Self { msg: msg.into(), retryable: true }
+    }
+    fn fatal(msg: impl Into<String>) -> Self {
+        Self { msg: msg.into(), retryable: false }
+    }
+}
+
+fn dl_err_from_ureq(e: ureq::Error) -> DlErr {
+    match e {
+        ureq::Error::Status(code, _) => {
+            // 408 超时 / 429 限流 / 5xx 可以再试；其余 4xx（403/404…）说明这个源上没有，换源
+            let retryable = code == 408 || code == 429 || code >= 500;
+            DlErr { msg: format!("HTTP {code}"), retryable }
+        }
+        ureq::Error::Transport(t) => DlErr::retry(format!("连接失败：{t}")),
+    }
+}
+
+/// 单次 HTTP 下载（带断点续传）。`dest` 已有 N 字节就发 `Range: bytes=N-`：
+///   - 206 → 追加到已有字节后面（总长从 Content-Range 拿）；
+///   - 200 → 服务端不认 Range（或本来就没残片），清空从头写；
+///   - 416 → 残片比远端对象还长 / 范围非法：删掉残片，下次从头下。
+/// 返回 Err 时 `dest` **保留已下完的部分**，下一次调用接着续，不重下已下的字节。
+fn download_once(
+    agent: &ureq::Agent,
+    url: &str,
+    dest: &Path,
+    on_progress: &mut dyn FnMut(i64, i64),
+) -> Result<(), DlErr> {
+    let have = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+    let mut req = agent.get(url).set("User-Agent", &user_agent());
+    if have > 0 {
+        req = req.set("Range", &format!("bytes={have}-"));
+    }
+    let resp = match req.call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(416, _)) if have > 0 => {
+            let _ = std::fs::remove_file(dest);
+            return Err(DlErr::retry("HTTP 416（续传范围无效），下次从头下载"));
+        }
+        Err(e) => return Err(dl_err_from_ureq(e)),
+    };
+    let status = resp.status();
+    let clen: Option<i64> = resp.header("Content-Length").and_then(|s| s.parse().ok());
+    let (mut file, mut done, total): (std::fs::File, i64, i64) = if status == 206 && have > 0 {
+        let total = resp
+            .header("Content-Range")
+            .and_then(content_range_total)
+            .or_else(|| clen.map(|c| have as i64 + c))
+            .unwrap_or(-1);
+        let f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(dest)
+            .map_err(|e| DlErr::fatal(e.to_string()))?;
+        (f, have as i64, total)
+    } else {
+        let f = std::fs::File::create(dest).map_err(|e| DlErr::fatal(e.to_string()))?;
+        (f, 0, clen.unwrap_or(-1))
+    };
+    on_progress(done, total);
+    let mut reader = resp.into_reader();
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) => return Err(DlErr::retry(format!("读取中断（已下 {done} 字节）：{e}"))),
+        };
+        file.write_all(&buf[..n]).map_err(|e| DlErr::fatal(e.to_string()))?;
+        done += n as i64;
+        on_progress(done, total);
+    }
+    file.flush().map_err(|e| DlErr::fatal(e.to_string()))?;
+    // 服务端给了总长但连接提前闭合：算失败，交给外层续传。不能当「下完了」送去校验 ——
+    // 那只会得到一句「校验不一致」，把可恢复的断流误报成包被改写。
+    if total > 0 && done < total {
+        return Err(DlErr::retry(format!("连接提前断开（{done}/{total} 字节）")));
+    }
+    Ok(())
+}
+
+/// 从单个源下载到 `dest`，边下边回报进度（`total < 0` 表示服务端没给 Content-Length，
+/// 此时界面只能显示已下量）。
+///
+/// 可恢复的失败（断流 / 超时 / 5xx）自动**从断点续传**，最多 `ATTEMPTS_PER_SOURCE` 次；
+/// 不可恢复的（403/404 等）立刻返回，让 `install` 换下一个源。
+fn download_from_source(
+    agent: &ureq::Agent,
     url: &str,
     dest: &Path,
     mut on_progress: impl FnMut(i64, i64),
 ) -> Result<(), String> {
-    let resp = ureq::get(url)
-        .timeout(Duration::from_secs(300))
-        .set("User-Agent", &user_agent())
-        .call()
-        .map_err(|e| e.to_string())?;
-    let total: i64 = resp
-        .header("Content-Length")
-        .and_then(|s| s.parse::<i64>().ok())
-        .unwrap_or(-1);
-
-    if let Some(dir) = dest.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let mut file = std::fs::File::create(dest).map_err(|e| e.to_string())?;
-    let mut reader = resp.into_reader();
-    let mut buf = vec![0u8; 256 * 1024];
-    let mut done: i64 = 0;
-    on_progress(0, total);
-    loop {
-        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
+    let mut last = String::new();
+    for attempt in 1..=ATTEMPTS_PER_SOURCE {
+        if attempt > 1 {
+            std::thread::sleep(Duration::from_millis(800));
         }
-        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        done += n as i64;
-        on_progress(done, total);
+        match download_once(agent, url, dest, &mut on_progress) {
+            Ok(()) => return Ok(()),
+            Err(e) if !e.retryable => return Err(e.msg),
+            Err(e) => last = e.msg,
+        }
     }
-    file.flush().map_err(|e| e.to_string())?;
-    Ok(())
+    Err(format!("{last}（已尝试 {ATTEMPTS_PER_SOURCE} 次）"))
+}
+
+/// 校验清单：manifest 里有（且 tag 对得上）就用 manifest 的，不再多打一次请求；
+/// 否则按老规矩拉 `{zip_url}.sha256`（跟 zip 同源）。
+/// 任何一步拿不到合法的 64 位十六进制值 → Err（fail-closed 不放松）。
+fn expected_sha256(zip_url: &str, manifest: Option<&Manifest>, tag: &str) -> Result<String, String> {
+    if let Some(m) = manifest {
+        if m.tag == tag {
+            return Ok(m.sha256.clone());
+        }
+    }
+    let text = download_text(&format!("{zip_url}.sha256"), 1 << 16).map_err(|_| {
+        "发布包缺少校验清单（.sha256），已拒绝安装。请到 Releases 页面手动下载安装包".to_string()
+    })?;
+    let hex = text.split_whitespace().next().unwrap_or("").trim().to_lowercase();
+    if hex.len() != 64 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("校验清单格式非法（不是 64 位 sha256），已拒绝安装。".into());
+    }
+    Ok(hex)
 }
 
 /// 下载 + 校验 + 解包 + 写换包脚本并退出应用。
 ///
 /// 换包必须离开本进程做：正在运行的 .app 不能自己替换自己。
 /// 脚本逻辑与 Swift 版 `swapScript` 同构：等父进程退出 → 备份旧包 → 换入 → 重启 → 失败回滚。
+///
+/// 下载按 `[OSS, manifest.url, mirrors…, GitHub]` 顺序逐个试：一个源下不下来（或下完校验
+/// 不过）就换下一个，全部失败才报错——错误信息里带最后那个源的失败原因。
 pub fn install(
     info: &serde_json::Value,
     on_progress: impl FnMut(&'static str, i64, i64),
 ) -> Result<(), String> {
     let mut on_progress = on_progress;
-    let tag = info.get("tag").and_then(|v| v.as_str()).ok_or("缺少 tag")?;
+    let tag_raw = info.get("tag").and_then(|v| v.as_str()).ok_or("缺少 tag")?;
     let zip_url = info.get("zipURL").and_then(|v| v.as_str()).ok_or("缺少 zipURL")?;
+    let tag = normalize_tag(tag_raw);
 
     let tmp = std::env::temp_dir().join(format!("nemo-update-{tag}"));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let zip = tmp.join("app.zip");
 
-    on_progress("download", 0, -1);
-    download_with_progress(zip_url, &zip, |d, t| on_progress("download", d, t))?;
+    // manifest 在这里只用来拿 mirrors 与 sha256；拿不到就全靠各源的 `.sha256`（老规矩）。
+    let manifest = fetch_manifest().ok();
+    let mirrors: &[String] = match manifest.as_ref().filter(|m| m.tag == tag) {
+        Some(m) => &m.mirrors,
+        None => &[],
+    };
+    let candidates = update_candidates(variant(), &tag, zip_url, mirrors);
+    let agent = download_agent();
 
-    // 校验：先要 .sha256 资产，拿不到就拒绝（fail-closed）
-    on_progress("unzip", 0, -1);
-    let expected = download_text(&format!("{zip_url}.sha256"), 1 << 16)
-        .map_err(|_| {
-            "发布包缺少校验清单（.sha256），已拒绝安装。请到 Releases 页面手动下载安装包".to_string()
-        })?
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_lowercase();
-    let actual = sha256_of(&zip)?;
-    if expected != actual {
-        return Err("安装包校验值不一致，已中止安装（下载被截断或被中间人改写）。".into());
+    let mut verified = false;
+    let mut last_err = String::new();
+    for url in &candidates {
+        // 换源清掉残片：不同源的字节不拼在一起（哪怕校验最后会兜住）
+        let _ = std::fs::remove_file(&zip);
+        on_progress("download", 0, -1);
+        if let Err(e) =
+            download_from_source(&agent, url, &zip, |d, t| on_progress("download", d, t))
+        {
+            last_err = format!("{url}：{e}");
+            continue;
+        }
+        // 校验：manifest / .sha256 拿不到就拒绝（fail-closed）
+        let expected = match expected_sha256(url, manifest.as_ref(), &tag) {
+            Ok(s) => s,
+            Err(e) => {
+                last_err = format!("{url}：{e}");
+                continue;
+            }
+        };
+        let actual = sha256_of(&zip)?;
+        if expected != actual {
+            last_err = format!(
+                "{url}：安装包校验值不一致（期望 {}…，实得 {}…）",
+                &expected[..16],
+                &actual[..16]
+            );
+            continue;
+        }
+        verified = true;
+        break;
+    }
+    if !verified {
+        return Err(format!("安装包下载失败，所有源都试过：{last_err}"));
     }
 
+    on_progress("unzip", 0, -1);
     // 解包：macOS 用 ditto（保住符号链接与权限位），其它平台退到 unzip
     #[cfg(target_os = "macos")]
     let status = std::process::Command::new("ditto").args(["-x", "-k"]).arg(&zip).arg(&tmp).status();
@@ -561,6 +842,85 @@ mod tests {
         // 非 http(s) 一律不动：rtmp/udp 换协议没有意义
         assert_eq!(flip_scheme("rtmp://a.example/live"), None);
         assert_eq!(flip_scheme("/ysp/cctv1.m3u8"), None);
+    }
+
+    /// manifest 解析：好的认、残的拒。**半个 manifest 必须当成不存在**——
+    /// 否则「sha 为空」会被当成「没填校验值」继续装，把 fail-closed 拆了。
+    #[test]
+    fn manifest_parse_is_strict() {
+        let sha = "a".repeat(64);
+        let good = format!(
+            r#"{{
+              "tag": "v2.2.0", "version": "2.2.0", "sha256": "{sha}", "size": 123,
+              "url": "https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com/releases/v2.2.0/nemo-full-arm64.zip",
+              "mirrors": ["https://github.com/XiaoluD/Nemo/releases/download/v2.2.0/nemo-full-arm64.zip", "http://insecure.example/x.zip"]
+            }}"#
+        );
+        let m = parse_manifest(&good).expect("合法 manifest 必须能解析");
+        assert_eq!(m.tag, "v2.2.0");
+        assert_eq!(m.sha256, sha);
+        assert!(m.url.contains("/releases/v2.2.0/nemo-full-arm64.zip"));
+        // mirrors 只留 https
+        assert_eq!(m.mirrors.len(), 1, "非 https 的 mirror 必须被丢掉：{:?}", m.mirrors);
+
+        // tag 没写 v 前缀 → 统一补上
+        let no_v = good.replace("\"tag\": \"v2.2.0\"", "\"tag\": \"2.2.0\"");
+        assert_eq!(parse_manifest(&no_v).unwrap().tag, "v2.2.0");
+
+        // 以下全都不合格 → None（调用方落回 GitHub）
+        for (why, bad) in [
+            ("不是 JSON", "not json".to_string()),
+            ("缺 tag", good.replace("\"tag\": \"v2.2.0\",", "")),
+            ("sha 截短", good.replace(&sha, &sha[..32])),
+            ("sha 非 hex", good.replace(&sha, &"g".repeat(64))),
+            ("url 非 https", good.replace("https://xiaochouyu", "http://xiaochouyu")),
+            ("缺 url", good.replace("\"url\": \"https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com/releases/v2.2.0/nemo-full-arm64.zip\",", "")),
+        ] {
+            assert!(parse_manifest(&bad).is_none(), "{why} 的 manifest 不该被接受");
+        }
+    }
+
+    /// 候选源：OSS 永远第一、GitHub 永远最后、重复地址只留一个。
+    #[test]
+    fn update_candidates_put_oss_first_and_dedupe() {
+        let oss = oss_zip_url("full", "v2.2.0");
+        let gh = github_zip_url("full", "v2.2.0");
+        assert!(oss.starts_with(OSS_BASE), "{oss}");
+
+        // check 走 manifest 给的是 OSS 地址：候选 = [OSS, GitHub]
+        assert_eq!(update_candidates("full", "v2.2.0", &oss, &[]), vec![oss.clone(), gh.clone()]);
+        // check 走了 GitHub 兜底：下载仍先试 OSS，再 GitHub
+        assert_eq!(update_candidates("full", "v2.2.0", &gh, &[]), vec![oss.clone(), gh.clone()]);
+        // mirrors 插在 primary 与 GitHub 兜底之间，且不重复
+        let mirrors = vec!["https://m.example/x.zip".to_string(), gh.clone()];
+        assert_eq!(
+            update_candidates("full", "v2.2.0", &oss, &mirrors),
+            vec![oss.clone(), "https://m.example/x.zip".to_string(), gh.clone()]
+        );
+    }
+
+    /// manifest 的 tag 对得上就直接用它的 sha256（不再多打一次 `.sha256` 请求）；
+    /// tag 对不上才走下载——这里只验证前者（纯函数，不碰网）。
+    #[test]
+    fn expected_sha_uses_manifest_when_tag_matches() {
+        let sha = "b".repeat(64);
+        let m = Manifest {
+            tag: "v2.2.0".into(),
+            sha256: sha.clone(),
+            url: "https://x/y.zip".into(),
+            mirrors: vec![],
+        };
+        let got = expected_sha256("https://x/y.zip", Some(&m), "v2.2.0").unwrap();
+        assert_eq!(got, sha);
+    }
+
+    /// Range 续传的总长解析：正常的取得到，通配 / 垃圾返回 None。
+    #[test]
+    fn content_range_total_parses() {
+        assert_eq!(content_range_total("bytes 100-999/1000"), Some(1000));
+        assert_eq!(content_range_total("bytes 0-0/40936062"), Some(40936062));
+        assert_eq!(content_range_total("bytes 0-99/*"), None);
+        assert_eq!(content_range_total("garbage"), None);
     }
 
     /// 错误文案必须能指导下一步动作 —— 加源失败时用户只看得到这行字。
