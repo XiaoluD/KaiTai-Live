@@ -796,11 +796,11 @@ web/js/00-core.js
 最末尾的「10 TV 模式」段（改完 `cd web-next && npm run build:all`，只动 theme.css 时 `build:theme` 也行）。
 
 **TV 是什么**：首页 T03（左列 5 张开大卡 + 右预览窗，预览窗里就是 `#screen` 真画面 + `.tv-pv-hit`
-信息覆层），播放态全屏铺满 + HUD，播放中方向键呼出左侧毛玻璃换台抽屉（V2 同列版：抽屉里就是 T03
-左列那一列，右上「即将切换」浮卡、右下当前台胶囊）。三态由 `body.tv-home / tv-play / tv-switch`
+信息覆层），播放态全屏铺满 + HUD，播放中 ↑↓ 直接切上一台/下一台（不弹抽屉），回车 / ←→ 才呼出左侧毛玻璃换台抽屉
+（V2 同列版：抽屉里就是 T03 左列那一列，右上「即将切换」浮卡、右下当前台胶囊）。三态由 `body.tv-home / tv-play / tv-switch`
 + `#tvRoot.tv-mode-home / play / switch` 切显示。
 
-### 十二条只能这么做的地方（每条都踩过或验过）
+### 十七条只能这么做的地方（每条都踩过或验过）
 
 1. **新增变体要同时改四处**，漏一处就「半生效」：`web/js/01-settings.js` 的 `LAYOUTS`（白名单，
    不在里面会被归一成 classic）；`web/js/17-settings-ui.js` 的 `darkOnly`（强制深色）+ 主题行
@@ -836,10 +836,11 @@ web/js/00-core.js
 8. **`EV.sourcesReloaded` 不许订阅**：`layer-probe.js` 硬卡「三个事实事件各 1 个订阅者」（`sourcesReloaded`
    恰 1 个）。列表源变脸（收藏/分类/停用源）由 `tvTick` 每秒对一次行签名、变了整屏重建并尽量保住焦点；
    `EV.channelChanged`（刷新当前台高亮/预览）与 `EV.epgUpdated`（刷节目进度）可以订阅。
-9. **退出 TV 回「进来之前的主题」**：`MutationObserver(data-layout, oldValue)` 记 `TV.prev`，首页 Esc →
-   `saveSettings({ layout: back })`；从 localStorage 冷启动直接进 tv 时没有 oldValue，兜底 `'classic'`（原生）。
-   强制深色只改 `dataset.theme`，不动 `settings.theme`；设置里「明暗」整行 `hidden`（`updateThemeAvailability`
-   的 `darkOnly` 数组要含 `'tv'`）。
+9. **退出 TV 回「进来之前的主题」**：`MutationObserver(data-layout, oldValue)` 记 `TV.prev`，首页 Esc
+   先弹「退出 TV 模式？」确认框（`TV.ovl = 'exit'`，默认焦点「否」防误退；←→ 选 否/是、回车确认、
+   Esc 留下），选「是」才走 `tvExit()` → `saveSettings({ layout: back })`；从 localStorage 冷启动直接进 tv
+   时没有 oldValue，兜底 `'classic'`（原生）。强制深色只改 `dataset.theme`，不动 `settings.theme`；设置里
+   「明暗」整行 `hidden`（`updateThemeAvailability` 的 `darkOnly` 数组要含 `'tv'`）。
 10. **窄窗降级**：`window.innerWidth > 960` 才 `tvActivate`，≤960 时 TV 层 `hidden` 并摘掉 `body.tv-*`
     类（虽然 CSS 媒体查询本来就把它关在 ≥961 里，但 `#tvRoot` 的 fixed 层不摘会盖住原生界面）。
 11. **主题行按钮数变了要重采 `tools/test/fixtures/drawers.json`**（`node tools/smoke/drawers-shape.js <BASE> --write`）：
@@ -847,28 +848,79 @@ web/js/00-core.js
     三处：主题行说明少了「卡片＝频道墙；」、删掉 `{"tag":"button","text":"卡片"}`、以及并行会话改的
     「功能一览」文案（经 `build:all` 进 `b-drawers.js`）；`layout-themes.js` 里主题行断言已改回四档
     `classic:原生,focus:深色,cinema:影院,tv:TV`。
-12. **换台抽屉里按 ← 弹「分组」浮层**（`TV.gopen`，只在 `tv-switch` 态生效）：分组序列直接吃 `railParts()`
+12. **首页与换台抽屉里按 ← 弹「分组」浮层**（`TV.gopen`，宿主 `tv-switch` 与 `tv-home` 两态）：分组序列直接吃 `railParts()`
     的 `quick.concat(cats)`（收藏 / 最近观看 / 各分类 / 全部频道），不另起一套；切换复用侧栏 `pickCat` 的
     同一条路 `stateW.activeCat(val)` + `renderList()`，列表吃新的 `state.visibleRows`，**切完必须重算
     `TV.rows`、`TV.rowSig = tvRowSig(TV.rows)`、把 `TV.foc` 落回当前台或 0**，否则 `tvTick` 的每秒行签名对账
-    会把列表当「外部变脸」整屏重建（丢焦点）。键位层级：`play` 任意方向键 → `switch`；`switch` 无浮层时
-    `←` 开分组、`→`/`Esc` 关抽屉；浮层开着时 `↑↓` 选组、回车切换、`←`/`Esc` 只关浮层不关抽屉。
-    `tvSetMode` / `tvOpenSwitch` / `tvActivate` 离开 switch 一律清 `gopen`。浮层几何：`left = --tv-col-w + 12u`、
-    宽 `330u`、`max-width` 保证不压右上「即将切换」浮卡（`grpRect.x + grpRect.w <= peek.x`）、`z-index:3`、
-    `pointer-events:auto`；底部键位提示的 `kbd` 走 `.tv-grp-ft kbd`（与 `.tv-hint kbd` 同一套令牌字级）。
+    会把列表当「外部变脸」整屏重建（丢焦点）；首页宿主还要 `tvZapSoon()` 让预览窗跟着切到新组焦点台。
+    键位层级（2026-12-17 二改，用户反馈）：`home` 左列与预览窗（`zone=pv`）按 `←` 都开分组、预览窗的
+    「回左列」改由 `Esc`；`play` 的 `↑`/`↓` 直接切上一台/下一台（`tvZapPlay`，到头只 OSD 提示不绕回）、
+    回车 / `←→` 才呼出换台抽屉；`switch` 无浮层时 `←` 开分组、`→`/`Esc` 关抽屉；浮层开着时 `↑↓` 选组、
+    回车切换、`←`/`Esc` 只关浮层不关抽屉。`tvSetMode` / `tvOpenSwitch` / `tvActivate` 离开 switch 一律清 `gopen`。
+    浮层几何：抽屉版 `left = --tv-col-w + 12u`、首页版 `html[data-layout=tv] body.tv-home .tv-grp { left: var(--tv-pv-l); top: var(--tv-pv-t) }`
+    （贴预览窗左缘，见第 17 条）；宽 `330u`、`max-width` 保证不压右上「即将切换」浮卡（`grpRect.x + grpRect.w <= peek.x`）、
+    `z-index:3`、`pointer-events:auto`；底部键位提示的 `kbd` 走 `.tv-grp-ft kbd`（与 `.tv-hint kbd` 同一套令牌字级）。
+    `tvOnOver` / `tvOnClick` 在 `gopen` 时**只认浮层行**、底下的卡片不跟手（首页卡片跟手会触发预览切台）。
+
+13. **退出确认框（`TV.ovl = 'exit'`）与主题面板（`TV.ovl = 'theme'`）挂 `#tvRoot > #tvOvl`，不进
+    `#tvStage`**：`tvRender()` 会整屏重建舞台，浮层若在舞台里会被冲掉。浮层开着时 `tvInput` 在模式分支
+    **之前**先消费按键（`theme` / `exit` 各一段），底下的列表/抽屉不动；`tvOnClick` / `tvOnOver` 也先判
+    浮层（点暗幕空白关浮层，不穿透到卡片）；`tvDeactivate` / `tvActivate` 清 `TV.ovl`。确认框焦点顺序
+    `[否, 是]`、默认 `0`（否），Esc = 否；主题面板焦点默认落在当前档（`data-layout` 在 `TV_THEMES` 里的下标）、
+    ↑↓ 循环、回车走 `tvApplyTheme` —— 与设置面板主题行同一条路 `saveSettings({ layout })` → `applySettings`
+    → `dataset.layout` → 本文件的 `MutationObserver` 自动卸下 TV 层；选当前档（TV 自己）只关面板 + OSD。
+14. **M 键进 TV 键位表**（`tvMapKey`: `'m'`/`'M'` → `'theme'`），`tvKey` 与捕获监听 `tvOnKeydown` 都会消费它：
+    非 TV 模式下 `m` 仍是静音（`tvKey` 在 `!TV.active` 时返回 false）；原生裸键表 `src-tauri/src/hotkeys.rs`
+    已含 `46 => "m"`，`__nemoKey('m')` → `handleShortcut` 最前面的 `tvKey` 能接住，不用改 Rust。设置视图
+    开着时 `m` 照旧放行（`settings-view` 守卫在 `tvMapKey` 之前返回 false）。主题面板行/按钮的键位行用
+    `.tv-panel-ft kbd`（与 `.tv-hint kbd` 同一套令牌字级），面板几何用 `--tv-u` 与 `--tv-fs-*`、时长走
+    `var(--dur-*)`。
+
+15. **原生壳里 TV 的 body 必须保持透明**：`html.native` 时 mpv 视图垫在网页**下面**，`body` 一旦刷不透明底色
+    就把画面整块盖死（2026-12-17 真机踩坑：TV 首页预览窗与播放态都「看不到画面」，而 headless 里 `<video>` 在
+    DOM 内所以测不出来）。TV 段那条底色只能写 `html[data-layout=tv]:not(.native) body { background: var(--color-bg) }`；
+    原生壳保持 `html.native body { background: transparent }`，画面四周由 `.screen` 的 `0 0 0 100vmax var(--color-bg)`
+    spread 阴影画回（首页预览态非焦点 + 焦点两条规则都靠它；播放态 `#screen` 满窗，spread 落在窗外）。
+    自检法：DevTools 里加 `html.native` 后 `getComputedStyle(document.body).backgroundColor` 在 tv 下必须是
+    `rgba(0, 0, 0, 0)`；真机日志 `grep 首帧已上屏` 应看到 `frame=(568,72 814x742)`（预览窗）而不是永远 `(0,0 1440x900)`。
+16. **原生壳的 Esc 只经 `window.__nemoKey` 进来，必须转给 `tvKey`**：`hotkeys.rs` 的裸键表吞掉 Escape 后
+    只调 `__nemoKey('Escape')`，网页 keydown 到不了；`50-bindings.js` 那个分支原先只做「流信息 → 抽屉 → 退全屏」，
+    没接 tvKey → 真机上 TV 里 Esc 完全没反应（换台/首页/主题面板/分组浮层/退出确认都按不动）。现在顺序是
+    `siOpen → closeTopDrawer() → tvKey('Escape') → isFsMode()`，与网页捕获监听的层级一致。**冒烟第 10 组专门用
+    `window.__nemoKey(...)` 走原生路径**（Enter 不在裸键表里，仍走 keydown；方向键 / Esc / M 走 `__nemoKey`）。
+17. **键位契约 2026-12-17 二改（用户反馈两条）**：① 全屏（`play`）按 `↑`/`↓` 不再弹换台界面，直接切上一台 /
+    下一台（`tvZapPlay(dir)`：`TV.rows` 里按 `tvCurIndex() ± 1` 夹紧，不绕回；`TV.foc = ni`、`playChannel`、
+    OSD「已切到 X」、`tvPaintHud` 刷新 HUD；`ok` / `←` / `→` 仍 `tvOpenSwitch()`）；② 预览模式（首页大预览台，
+    `tv-home`，左列与 `zone=pv` 预览窗都算）按 `←` 弹出分组浮层——原先左列 `←` 是空键、预览窗 `←` 只回左列，
+    现在 `#tvGrp` 在 `tvHomeHTML` 里也有一份（`.tv-grp` 按 `body.tv-home` 挪到 `--tv-pv-l/--tv-pv-t`），
+    预览窗「回左列」改由 `Esc` 承担（`back → tvFocus(foc,'list')`，不会弹退出确认框）。文案同步：首页提示条加
+    `← 分组`、预览信息层加 `← 分组` chip、HUD 提示改 `↑↓ 换台 · 回车 换台列表`；文档（用户手册、测试用例、
+    validation-map）一起改。**页面里任何地方再改 TV 键位，这四处必须一起改**：`tvInput` 分层、`tvMapKey`、
+    两份 HTML 提示文案、冒烟 `tools/smoke/tv-mode.js`。
 
 ### 闸门
 
-- `node tools/smoke/tv-mode.js <BASE>`（42 条，已进 `tools/smoke/run-web.sh`，紧跟 `layout-themes`）：
+- `node tools/smoke/tv-mode.js <BASE>`（79 条，已进 `tools/smoke/run-web.sh`，紧跟 `layout-themes`）：
   设置里点 TV → 强制深色 + 明暗行隐藏 → 设置视图 Esc 只关设置；首页预览窗与 `.tv-pv-hit` 同框、
-  30 张卡、真实 EPG 文本；↓ 防抖真切台（`state.current` 同步）、→ 上预览窗；回车铺满整窗、HUD
-  3.2s 淡出 + 鼠标唤醒；↓ 换台抽屉几何（贴左通高、宽≈`--tv-col-w`、右上浮卡、右下胶囊）、↓ 浮卡
-  变「即将切换」、回车切台 + OSD；Esc 三层（换台→首页→退出回 classic 并写回存储）——**冷启动兜底是
-  `'classic'` 不是 card**；刷新从 localStorage 恢复；≤960 隐藏 / >960 恢复；第 8 组 = 分组浮层：← 弹出且
-  行数 ≥4、当前分组带「当前」且焦点落在它、浮层不压浮卡、↑↓ 选到「全部频道」回车 → `activeCat===''`、
-  `visibleRows` 与卡片数一致、抽屉标题变「全部频道」、OSD「分组：全部频道」、浮层里 `←`/`Esc` 只关浮层
-  不关抽屉；pageerror 0。
+  30 张卡、真实 EPG 文本；首页左列 `←` 弹分组浮层（当前组带「当前」、Esc 只关浮层不弹退出框）、
+  `↓` 防抖真切台（`state.current` 同步）、`→` 上预览窗、预览窗 `←` 同样弹分组（再 `←` 关浮层、`Esc` 回左列）；
+  回车铺满整窗、HUD 3.2s 淡出 + 鼠标唤醒；**全屏 `↓`/`↑` 直接切下一台/上一台（不弹抽屉、OSD「已切到 X」）**，
+  回车呼出换台抽屉（贴左通高、宽≈`--tv-col-w`、右上浮卡、右下胶囊）、`↓` 浮卡变「即将切换」、回车切台 + OSD；
+  播放态 Esc → 首页（不弹框），首页 Esc → 退出确认框（否/是、默认「否」、Esc 留下、选「否」留 TV、选「是」退出回
+  classic 并写回存储）——**冷启动兜底是 `'classic'` 不是 card**；刷新从 localStorage 恢复；≤960 隐藏 / >960 恢复；
+  第 8 组 = 换台抽屉里的分组浮层：`←` 弹出且行数 ≥4、当前分组带「当前」且焦点落在它、浮层不压浮卡、
+  ↑↓ 选到「全部频道」回车 → `activeCat===''`、`visibleRows` 与卡片数一致、抽屉标题变「全部频道」、
+  OSD「分组：全部频道」、浮层里 `←`/`Esc` 只关浮层不关抽屉；
+  第 9 组 = 主题面板：播放态按 `M` 弹四档（原生 / 深色 / 影院 / TV，当前档标「当前」且焦点在它）、
+  ↑ 选「影院」、Esc 只关面板、再按 M 焦点回当前档、回车切「影院」→ `data-layout=cinema` 且 TV 层卸下
+  并写回存储；选当前「TV」只关面板 + OSD「已经是」；鼠标点「深色」行 → `focus` 并写回存储；
+  第 10 组 = 原生裸键路径（`window.__nemoKey`）：`ArrowDown` 挪焦点、首页 `Escape` 弹确认框、确认框里 `Escape`
+  留下、首页 `ArrowLeft` 弹分组浮层、分组里 `Escape` 只关浮层、回车进播放（keydown）、播放 `Escape` 回首页、
+  播放 `ArrowDown` 直接切下一台（不弹抽屉）、回车（keydown）呼出换台抽屉、`Escape` 回播放、`m` 弹主题面板、
+  `Escape` 只关面板；第 11 组 = 首页大预览台里换分组：`←` 弹浮层、回车切「全部频道」留在首页 + 列表/卡片数一致 + OSD；
+  pageerror 0。
 - `node tools/smoke/layout-themes.js <BASE>`：三个老主题（classic / focus / cinema）无回归 + 主题行四档按钮。
 - `bash tools/test/run.sh`：169 项单测 + coupling（0 对双向）+ fn-coupling + 菜单接线 + 四道词汇表闸门。
-- 真机（Tauri 壳）未验：静态服务里 `#screen` 背后没有 mpv 画面，`VideoGeometry` 的实际上报与
-  真机拖拽窗宽下的 mpv 跟随只在真包上看得出来 —— 发版前用真机切一次 TV、看一眼预览窗是否真出画面。
+- 真机（Tauri 壳）已验（2026-12-17）：日志 `[geom] 内缩 l568 t86 r58 b72`（首页预览窗）+ `首帧已上屏 frame=(568,72 814x742)`
+  → TV 首页预览窗出画面；播放态 `frame=(0,0 1440x900)` 满窗；Esc / M / 方向键经 `__nemoKey` 全部生效。
+  上述两条原生专属坑（第 15/16 条）都是这次真机才暴露的，改动这两块后务必再开真包看一眼。

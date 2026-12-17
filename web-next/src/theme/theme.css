@@ -6783,7 +6783,11 @@ input, textarea, [contenteditable='true'] {
      会被那 12px 再内缩一圈，预览窗和 .tv-pv-hit 错开、播放态也贴不满边。2026-12-17 实测踩坑。 */
   html[data-layout=tv] body:not(.fs-mode) .stage { padding: 0; }
   html[data-layout=tv] body:not(.fs-mode) .stage::before { display: none; }
-  html[data-layout=tv] body { background: var(--color-bg); }
+  /* 只能用网页黑底：原生壳（html.native）里 mpv 视图垫在网页**下面**，body 一旦刷成不透明底色
+     就把画面整块盖死（2026-12-17 真机踩坑：TV 下首页预览与播放态都「看不到画面」）。
+     原生壳保持 html.native body 的 transparent，画面四周由 .screen 的 100vmax spread 阴影
+     把 --color-bg 画回来（同「原生 App 壳」那段的机制）。 */
+  html[data-layout=tv]:not(.native) body { background: var(--color-bg); }
   html[data-layout=tv] #ktDragStrip {
     display: block;
     position: fixed;
@@ -7049,7 +7053,7 @@ input, textarea, [contenteditable='true'] {
   .tv-chip-on { background: var(--color-brand); color: var(--color-on-brand); border-color: transparent; font-weight: 800; }
   .tv-chip-on kbd { background: color-mix(in srgb, var(--color-on-brand) 18%, transparent); border-color: color-mix(in srgb, var(--color-on-brand) 30%, transparent); }
 
-  .tv-hint kbd, .tv-chip kbd, .tv-hud kbd, .tv-grp-ft kbd {
+  .tv-hint kbd, .tv-chip kbd, .tv-hud kbd, .tv-grp-ft kbd, .tv-panel-ft kbd {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -7233,6 +7237,13 @@ input, textarea, [contenteditable='true'] {
     animation: tvFadeIn var(--dur-base) var(--ease-out);
   }
   .tv-grp[hidden] { display: none; }
+  /* 首页大预览台的分组浮层（2026-12-17：预览模式按 ← 也要能弹）：同款玻璃卡，贴预览窗左缘；
+     换台抽屉里那张仍按上面的 left（抽屉右缘外 12u）。 */
+  html[data-layout=tv] body.tv-home .tv-grp {
+    left: var(--tv-pv-l);
+    top: var(--tv-pv-t);
+    max-width: calc(100% - var(--tv-pv-l) - var(--tv-pv-r));
+  }
   .tv-grp-h {
     flex: none;
     height: calc(40 * var(--tv-u));
@@ -7316,6 +7327,128 @@ input, textarea, [contenteditable='true'] {
     white-space: nowrap;
   }
   .tv-grp-ft span { display: inline-flex; align-items: center; }
+
+  /* —— 顶层浮层：M 主题面板 / 首页 Esc 退出确认（#tvOvl 盖在舞台之上、OSD 之下） —— */
+  .tv-ovl {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(40 * var(--tv-u));
+    background: var(--tv-shade);
+    pointer-events: auto;
+    animation: tvFadeIn var(--dur-base) var(--ease-out);
+  }
+  .tv-ovl[hidden] { display: none; }
+  .tv-panel {
+    width: calc(600 * var(--tv-u));
+    max-width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    padding: calc(22 * var(--tv-u)) calc(18 * var(--tv-u)) calc(14 * var(--tv-u));
+    background: var(--tv-glass);
+    -webkit-backdrop-filter: blur(calc(26 * var(--tv-u)));
+    backdrop-filter: blur(calc(26 * var(--tv-u)));
+    border: 1px solid var(--tv-line-2);
+    border-radius: calc(26 * var(--tv-u));
+    box-shadow: 0 calc(30 * var(--tv-u)) calc(70 * var(--tv-u)) var(--tv-shade-2);
+    scrollbar-width: none;
+  }
+  .tv-panel::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .tv-panel-h {
+    display: flex;
+    align-items: baseline;
+    gap: calc(12 * var(--tv-u));
+    height: calc(44 * var(--tv-u));
+    padding: 0 calc(8 * var(--tv-u));
+    white-space: nowrap;
+  }
+  .tv-panel-h b { font-size: var(--tv-fs-md); font-weight: 800; }
+  .tv-panel-h em { margin-left: auto; font-style: normal; font-size: var(--tv-fs-xs); color: var(--tv-on-2); }
+  .tv-panel-ft {
+    display: flex;
+    align-items: center;
+    gap: calc(12 * var(--tv-u));
+    padding: calc(12 * var(--tv-u)) calc(4 * var(--tv-u)) 0;
+    font-size: var(--tv-fs-2xs);
+    color: var(--tv-on-2);
+    white-space: nowrap;
+  }
+  .tv-panel-ft span { display: inline-flex; align-items: center; }
+
+  .tv-theme-list { display: flex; flex-direction: column; gap: calc(6 * var(--tv-u)); margin-top: calc(8 * var(--tv-u)); }
+  .tv-theme-row {
+    flex: none;
+    height: calc(62 * var(--tv-u));
+    display: flex;
+    align-items: center;
+    gap: calc(14 * var(--tv-u));
+    padding: 0 calc(18 * var(--tv-u));
+    border-radius: calc(16 * var(--tv-u));
+    background: var(--tv-veil);
+    border: 1px solid transparent;
+    font-size: var(--tv-fs-sm);
+    cursor: pointer;
+    transition: transform var(--dur-slow) var(--ease-out), box-shadow var(--dur-slow) var(--ease-out), background var(--dur-slow) var(--ease-out);
+  }
+  .tv-theme-row b { flex: none; width: calc(76 * var(--tv-u)); font-weight: 700; white-space: nowrap; }
+  .tv-theme-row em {
+    flex: 1;
+    min-width: 0;
+    font-style: normal;
+    font-size: var(--tv-fs-xs);
+    color: var(--tv-on-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tv-theme-row .tv-grp-now { flex: none; }
+  .tv-theme-row.tv-on b { color: var(--color-brand-from); }
+  .tv-theme-row.tv-on em { color: var(--color-brand-from); opacity: .8; }
+  .tv-theme-row.tv-foc {
+    transform: translateX(calc(6 * var(--tv-u)));
+    background: linear-gradient(135deg, color-mix(in srgb, var(--color-brand) 28%, var(--color-surface)), color-mix(in srgb, var(--color-brand) 8%, var(--color-surface)));
+    box-shadow: 0 0 0 calc(2 * var(--tv-u)) var(--color-brand), 0 0 0 calc(6 * var(--tv-u)) var(--tv-halo);
+  }
+  .tv-theme-row.tv-foc b { color: var(--tv-on); }
+  .tv-theme-row.tv-foc.tv-on b { color: var(--color-brand-from); }
+
+  .tv-ask { width: calc(520 * var(--tv-u)); }
+  .tv-ask-msg {
+    margin-top: calc(8 * var(--tv-u));
+    padding: 0 calc(8 * var(--tv-u));
+    font-size: var(--tv-fs-sm);
+    color: var(--tv-on-2);
+    line-height: 1.45;
+  }
+  .tv-ask-btns { display: flex; gap: calc(14 * var(--tv-u)); margin-top: calc(20 * var(--tv-u)); }
+  .tv-ask-btn {
+    flex: 1;
+    min-width: 0;
+    height: calc(64 * var(--tv-u));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(10 * var(--tv-u));
+    padding: 0 calc(14 * var(--tv-u));
+    border-radius: calc(16 * var(--tv-u));
+    background: var(--tv-veil);
+    border: 1px solid transparent;
+    font-size: var(--tv-fs-sm);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform var(--dur-slow) var(--ease-out), box-shadow var(--dur-slow) var(--ease-out), background var(--dur-slow) var(--ease-out);
+  }
+  .tv-ask-btn b { flex: none; font-weight: 800; }
+  .tv-ask-btn span { font-size: var(--tv-fs-xs); color: var(--tv-on-2); overflow: hidden; text-overflow: ellipsis; }
+  .tv-ask-btn.tv-foc {
+    transform: translateY(calc(-2 * var(--tv-u)));
+    background: linear-gradient(135deg, color-mix(in srgb, var(--color-brand) 28%, var(--color-surface)), color-mix(in srgb, var(--color-brand) 8%, var(--color-surface)));
+    box-shadow: 0 0 0 calc(2 * var(--tv-u)) var(--color-brand), 0 0 0 calc(6 * var(--tv-u)) var(--tv-halo);
+  }
+  .tv-ask-btn.tv-foc span { color: var(--tv-on); }
 
   /* —— 操作提示 OSD（已切到 X） —— */
   .tv-osd {

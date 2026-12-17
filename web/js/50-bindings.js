@@ -191,6 +191,10 @@ function bindAll() {
     if (key === 'Escape') {
       if (siOpen) { setStreamInfo(false); return true; }   // 流信息面板是最轻的一层，先关它
       if (closeTopDrawer()) return true;   // 抽屉开着先关抽屉（与网页 keydown 路径同规则）
+      /* 原生壳里 Esc 被 hotkeys.rs 的裸键表吞掉、只走这里（网页 keydown 到不了）：
+         TV 模式下它要先交给 tvKey（遥控返回键：换台 → 首页 → 退出确认 / 关主题面板 / 关分组浮层）。
+         2026-12-17 真机踩坑：没这一行 → TV 里 Esc 完全没反应（网页冒烟走 keydown 路径，测不到）。 */
+      if (typeof tvKey === 'function' && tvKey(key)) return true;
       if (isFsMode()) { exitFsMode(); return true; }
       return false;
     }

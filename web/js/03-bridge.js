@@ -76,6 +76,18 @@ async function probeNative() {
 async function probePlayers() {
   const r = await probeNative();
   hasEmbeddedPlayer = r.embedded;
+  /* 原生壳里 hasEmbeddedPlayer 必须为 true：画面是垫在网页下面的 mpv 视图，网页层透明。
+     缺 libmpv（bundle 的 Frameworks 没带上）时网页会退化成 <video> 浏览器路径，
+     而原生壳里那条路径既没画面、又把整个屏幕区透成「镂空」（2026-12-17 踩坑）。
+     这条日志让「为什么没画面」在 tick.log 里一眼可断，不用再靠 mpv loadfile 缺席反推。 */
+  if (nativeBridge && !hasEmbeddedPlayer) {
+    try {
+      nativeBridge.postMessage({
+        action: 'jslog',
+        msg: '[boot] 原生壳但内嵌内核不可用（hasEmbeddedPlayer=false）：查 bundle 的 Frameworks/libmpv',
+      });
+    } catch (e) {}
+  }
   const pb = $('pipBtn');
   if (pb) pb.hidden = !hasEmbeddedPlayer;   // 画中画是原生悬浮窗，网页/PWA 没有这个能力
   if (r.version) window.__appVersion = r.version;

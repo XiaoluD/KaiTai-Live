@@ -114,6 +114,24 @@ if [ -z "$PL_MISS" ]; then
 else
   bad "产物 Info.plist 缺：$PL_MISS"
 fi
+# ---- 补内嵌内核的 Frameworks（libmpv + 依赖 dylib）----
+# 不补的后果（2026-12-17 18:03 踩坑）：本脚本 `rm -rf $APP` 重建时只放二进制与 plist，
+# 新进程 `mpv::available()` = `ffi::load()` 全路径（bundle Frameworks / ~/.nemo / homebrew）
+# 都找不到 libmpv → `embedded=false` → 网页 `hasEmbeddedPlayer=false` 退化成 <video>：
+# 原生壳里画面区**镂空透明**（webview 透明且 mpv 没画面），TV 预览报「这个源播不了
+# MEDIA_ERR_SRC_NOT_SUPPORTED」。这不是可选的调试件，是功能依赖，必须在签名前补齐。
+# 来源优先级：正式 bundle 的最新构建 → /Applications/小丑鱼.app。
+FM_SRC=""
+for d in "src-tauri/target/release/bundle/macos/小丑鱼.app/Contents/Frameworks" "/Applications/小丑鱼.app/Contents/Frameworks"; do
+  if [ -f "$d/libmpv.2.dylib" ]; then FM_SRC="$d"; break; fi
+done
+if [ -n "$FM_SRC" ]; then
+  mkdir -p "$APP/Contents/Frameworks"
+  cp -R "$FM_SRC/." "$APP/Contents/Frameworks/"
+  ok "Frameworks 已补齐（libmpv ← $FM_SRC）"
+else
+  bad "未找到 libmpv 的 Frameworks（dev 壳会没有内嵌内核：原生壳里画面镂空、只剩 <video> 报错）"
+fi
 # ad-hoc 签名：不签名时某些 macOS 版本上 launchd 会直接拒载
 codesign --force --deep -s - "$APP" >/dev/null 2>&1 && ok "ad-hoc 签名完成" || bad "签名失败（可能仍可运行）"
 
