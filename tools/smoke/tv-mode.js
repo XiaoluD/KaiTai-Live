@@ -9,15 +9,27 @@
  *   2. 首页：预览窗 #screen 与信息覆层 .tv-pv-hit 同框（.stage 的 12px 边已清零，不然错位）；
  *      左列 30 张卡、焦点落在当前台、信息层有真实 EPG（台名/节目/进度/接下来）；
  *   3. ↓ 换焦点 → 260ms 防抖后真切台（state.current 跟着走）；→ 焦点上预览窗（body.tv-pvfoc）；
+ *      首页左列与预览窗里 ← 都弹分组浮层、Esc 关浮层，预览窗 Esc 回左列（2026-12-17 用户反馈：
+ *      「预览模式下按左键跳不出分组菜单」→ 预览窗焦点 ← 也认分组，回左列改由 Esc）；
  *   4. 回车 → 播放态 #screen 铺满整窗；无操作 3.2s HUD 淡出，鼠标移动 HUD 再出现
  *      （监听必须在 window：挂 #tvRoot 收不到，它是 pointer-events:none）；
- *   5. 播放态 ↓ → 换台抽屉贴左通高（宽≈--tv-col-w）+ 右上浮卡 + 右下胶囊；
+ *   5. 播放态（全屏）↑ / ↓ 直接切上一台 / 下一台、不弹换台抽屉、OSD「已切到 X」（2026-12-17 用户反馈）；
+ *      回车 / ←→ 才呼出换台抽屉（贴左通高，宽≈--tv-col-w + 右上浮卡 + 右下胶囊）；
  *      ↓ 选到别的台浮卡变「即将切换」；回车切台收起抽屉 + OSD「已切到 X」；
- *   6. 播放态 Esc → 首页（当前台高亮跟着新台）；首页 Esc → 退出 TV 回上一个主题（classic）；
+ *   6. 播放态 Esc → 首页（当前台高亮跟着新台）；首页 Esc → 弹「退出 TV 模式？」确认框
+ *      （否/是，默认焦点「否」；Esc 或选「否」留下继续 TV，选「是」退出回上一个主题 classic）；
  *   7. 刷新（重启）后从 localStorage 直接恢复 TV 首页；窗口 ≤960 自动隐藏 TV 层，拉回 >960 恢复；
- *   8. 分组浮层（换台抽屉里按 ←）：弹出玻璃卡（不压右上浮卡）、当前分组标「当前」；
+ *   8. 分组浮层（首页与换台抽屉里按 ←）：弹出玻璃卡（不压右上浮卡）、当前分组标「当前」；
  *      ↑↓ 选分组 → 回车切换（state.activeCat 同步、列表换成新分组、抽屉标题跟着变、OSD 提示）；
- *      ←/Esc 只关分组浮层、不关换台抽屉。
+ *      ←/Esc 只关分组浮层、不关换台抽屉；首页换分组后预览窗跟着切到新组焦点台；
+ *   9. 主题面板（按 M）：四档主题（原生 / 深色 / 影院 / TV）玻璃面板、当前档标「当前」、焦点落在它；
+ *      ↑↓ 选择 · 回车立刻切主题并写回存储（TV 层卸下）· Esc 只关面板；选当前「TV」只关面板 + OSD；
+ *      鼠标点行也能切；
+ *  10. 原生裸键路径（window.__nemoKey）：原生壳里方向键 / Esc / M 只经这里进网页（网页 keydown 到不了）；
+ *      Esc 必须转给 tvKey（2026-12-17 真机踩坑：漏接 → TV 里 Esc 全失效）：首页弹确认框、确认框留下、
+ *      播放回首页、换台抽屉回播放、只关主题面板；__nemoKey(m) 弹主题面板、首页 ArrowDown 挪焦点、
+ *      播放态 ArrowDown 直接切台（不再呼抽屉）、Enter（走 keydown）呼换台抽屉。
+ *  11. 退出确认框选「否」→ 留在 TV 首页；选「是」→ 退出回上一个主题。
  *
  * 用法：node tools/smoke/tv-mode.js http://127.0.0.1:39199
  */
@@ -79,6 +91,14 @@ const ok = (cond, label, extra) => {
       grpFoc: q('#tvGrp .tv-grp-row.tv-foc') ? +q('#tvGrp .tv-grp-row.tv-foc').dataset.g : null,
       grpFocTxt: q('#tvGrp .tv-grp-row.tv-foc b') ? q('#tvGrp .tv-grp-row.tv-foc b').textContent : '',
       grpOn: q('#tvGrp .tv-grp-row.tv-on b') ? q('#tvGrp .tv-grp-row.tv-on b').textContent : '',
+      ovlHidden: q('#tvOvl') ? q('#tvOvl').hidden : null,
+      ovlRows: [...document.querySelectorAll('.tv-theme-row')].map((e) => e.innerText.replace(/\n+/g, ' ').trim()),
+      ovlFoc: q('.tv-theme-row.tv-foc') ? +q('.tv-theme-row.tv-foc').dataset.i
+        : (q('.tv-ask-btn.tv-foc') ? +q('.tv-ask-btn.tv-foc').dataset.a : null),
+      ovlOn: q('.tv-theme-row.tv-on b') ? q('.tv-theme-row.tv-on b').textContent : '',
+      askBtns: [...document.querySelectorAll('.tv-ask-btn')].map((e) => e.innerText.replace(/\n+/g, ' ').trim()),
+      askMsg: q('.tv-ask-msg') ? q('.tv-ask-msg').innerText.trim() : '',
+      ovlHd: q('.tv-panel-h') ? q('.tv-panel-h').innerText.replace(/\n+/g, ' | ') : '',
     };
   });
 
@@ -115,7 +135,16 @@ const ok = (cond, label, extra) => {
   ok(/CCTV/.test(s.info || '') && /已播/.test(s.info || '') && /接下来/.test(s.info || ''),
     '首页：信息层有台名 / 节目 / 已播 N% / 接下来', (s.info || '').slice(0, 76));
 
-  // ── 3. 方向键选台 + 焦点上预览窗 ────────────────────────────────────────
+  // ── 3. 方向键选台 + 焦点上预览窗 + 首页 ← 分组浮层 ─────────────────────
+  await page.keyboard.press('ArrowLeft'); await sleep(360);
+  s = await st();
+  ok(/tv-home/.test(s.body) && s.grpHidden === false && s.grpRows.length >= 4,
+    '首页左列 ← → 弹出分组浮层（预览模式的左键不再是空键）', 'hidden=' + s.grpHidden + ' / rows=' + s.grpRows.length);
+  ok(s.grpOn && s.grpFocTxt === s.grpOn, '首页分组浮层：当前分组标「当前」且焦点落在它', 'on=' + s.grpOn + ' / foc=' + s.grpFocTxt);
+  await page.keyboard.press('Escape'); await sleep(260);
+  s = await st();
+  ok(/tv-home/.test(s.body) && s.grpHidden === true && s.ovlHidden === true,
+    '首页分组浮层里 Esc：只关浮层，不弹退出确认框、不离开首页', s.body + ' / grp=' + s.grpHidden + ' / ovl=' + s.ovlHidden);
   await page.keyboard.press('ArrowDown'); await sleep(620);
   s = await st();
   ok(s.foc === 1 && s.curCard === 1 && /CCTV/.test(s.cur || ''),
@@ -127,9 +156,17 @@ const ok = (cond, label, extra) => {
   await page.keyboard.press('ArrowRight'); await sleep(360);
   s = await st();
   ok(/tv-pvfoc/.test(s.body), '首页 →：焦点上预览窗（body.tv-pvfoc 品牌环）', s.body);
+  await page.keyboard.press('ArrowLeft'); await sleep(360);
+  s = await st();
+  ok(/tv-home/.test(s.body) && /tv-pvfoc/.test(s.body) && s.grpHidden === false,
+    '预览窗焦点 ← → 同样弹出分组浮层（焦点仍留在预览窗）', s.body + ' / grp=' + s.grpHidden);
   await page.keyboard.press('ArrowLeft'); await sleep(260);
   s = await st();
-  ok(!/tv-pvfoc/.test(s.body), '首页 ←：焦点回左列', '');
+  ok(/tv-home/.test(s.body) && /tv-pvfoc/.test(s.body) && s.grpHidden === true,
+    '分组浮层里 ←：只关浮层、回到预览窗', s.body + ' / grp=' + s.grpHidden);
+  await page.keyboard.press('Escape'); await sleep(280);
+  s = await st();
+  ok(/tv-home/.test(s.body) && !/tv-pvfoc/.test(s.body), '预览窗里 Esc：焦点回左列', '');
 
   // ── 4. 播放态：铺满 + HUD 淡出/唤醒 ─────────────────────────────────────
   await page.keyboard.press('Enter'); await sleep(680);
@@ -143,31 +180,63 @@ const ok = (cond, label, extra) => {
   s = await st();
   ok(s.hudOff === false, '播放态鼠标移动：HUD 再出现（监听挂 window）', 'hudOff=' + s.hudOff);
 
-  // ── 5. 换台抽屉（V2 同列版） ─────────────────────────────────────────────
-  await page.keyboard.press('ArrowDown'); await sleep(620);
+  // ── 5. 全屏（播放态）↑↓ 直接切台 + 换台抽屉（V2 同列版） ─────────────────
+  const before = s.cur;
+  await page.keyboard.press('ArrowDown'); await sleep(680);
   s = await st();
-  ok(/tv-switch/.test(s.body) && s.root === 'tv-mode-switch', '播放态 ↓ → 换台抽屉（tv-mode-switch）', s.root);
+  ok(/tv-play/.test(s.body) && s.root === 'tv-mode-play' && s.cur !== before && /CCTV3/.test(s.cur || ''),
+    '全屏 ↓：直接切到下一台，不弹换台抽屉（state.current 跟着走）', 'cur ' + before + ' → ' + s.cur);
+  ok(!s.drawer && /已切到/.test(s.osd || ''), '全屏直接切台：无抽屉、OSD 提示「已切到 X」', 'osd=' + s.osd);
+  await page.keyboard.press('ArrowUp'); await sleep(680);
+  s = await st();
+  ok(/tv-play/.test(s.body) && s.cur === before,
+    '全屏 ↑：直接切回上一台，仍在播放态', 'cur ' + s.cur);
+  await page.keyboard.press('Enter'); await sleep(620);
+  s = await st();
+  ok(/tv-switch/.test(s.body) && s.root === 'tv-mode-switch', '全屏回车 → 换台抽屉（tv-mode-switch）', s.root);
   ok(s.drawer && s.drawer[0] === 0 && s.drawer[1] === 0 && s.drawer[3] === 800 && s.drawer[2] > 380 && s.drawer[2] < 480,
     '抽屉贴左通高、宽 ≈ --tv-col-w', JSON.stringify(s.drawer));
   ok(s.peek && s.peek[0] > 700, '右上「正在播放/即将切换」浮卡在右半边', JSON.stringify(s.peek));
   ok(/正在播/.test(s.nowTxt || '') || /CCTV/.test(s.nowTxt || ''), '右下当前台胶囊有内容', s.nowTxt);
-  const before = s.cur;
+  const beforeSw = s.cur;
   await page.keyboard.press('ArrowDown'); await sleep(460);
   s = await st();
   ok(s.foc === 2 && /即将切换/.test(s.peekTxt || ''), '换台：↓ 选到别的台 → 浮卡变「即将切换」+ 该台节目', 'foc=' + s.foc + ' / ' + s.peekTxt);
   await page.keyboard.press('Enter'); await sleep(820);
   s = await st();
-  ok(/tv-play/.test(s.body) && s.cur !== before, '换台：回车切台、收起抽屉回播放态', 'cur ' + before + ' → ' + s.cur);
+  ok(/tv-play/.test(s.body) && s.cur !== beforeSw, '换台：回车切台、收起抽屉回播放态', 'cur ' + beforeSw + ' → ' + s.cur);
   ok(!!s.osd && s.osd.length > 0, '换台：OSD 提示「已切到 X」', s.osd);
 
-  // ── 6. Esc 分层 ─────────────────────────────────────────────────────────
+  // ── 6. Esc 分层 + 退出确认框 ─────────────────────────────────────────────
   await page.keyboard.press('Escape'); await sleep(500);
   s = await st();
-  ok(/tv-home/.test(s.body) && s.root === 'tv-mode-home', '播放态 Esc → 回首页', s.root);
+  ok(/tv-home/.test(s.body) && s.root === 'tv-mode-home' && s.ovlHidden === true,
+    '播放态 Esc → 回首页（不弹确认框）', s.root + ' / ovl=' + s.ovlHidden);
   ok(s.curCard === s.foc && s.foc === 2, '切台后回首页：当前台高亮跟着新台走', 'curCard ' + s.curCard + ' / foc ' + s.foc);
-  await page.keyboard.press('Escape'); await sleep(620);
+  await page.keyboard.press('Escape'); await sleep(420);
   s = await st();
-  ok(s.layout === 'classic' && !/tv-/.test(s.body), '首页 Esc → 退出 TV，回上一个主题（classic）', s.layout + ' / ' + s.body);
+  ok(/tv-home/.test(s.body) && s.ovlHidden === false && s.askBtns.length === 2,
+    '首页 Esc → 弹「退出 TV 模式？」确认框（否 / 是）', JSON.stringify(s.askBtns));
+  ok(s.ovlFoc === 0 && /否/.test(s.askBtns[0] || '') && /是/.test(s.askBtns[1] || '') && /原生/.test(s.askMsg || ''),
+    '确认框：默认焦点在「否」（防误退），文案写明退出后回「原生」', 'foc=' + s.ovlFoc + ' / ' + s.askMsg);
+  await page.keyboard.press('Escape'); await sleep(320);
+  s = await st();
+  ok(/tv-home/.test(s.body) && s.ovlHidden === true,
+    '确认框里 Esc：关框留下，继续在 TV 首页', s.body + ' / ovlHidden=' + s.ovlHidden);
+  await page.keyboard.press('Escape'); await sleep(320);
+  await page.keyboard.press('ArrowRight'); await sleep(160);
+  s = await st();
+  ok(s.ovlFoc === 1 && /是/.test(s.askBtns[1] || ''), '确认框 →：焦点切到「是」', 'foc=' + s.ovlFoc);
+  await page.keyboard.press('ArrowLeft'); await sleep(160);
+  await page.keyboard.press('Enter'); await sleep(360);
+  s = await st();
+  ok(/tv-home/.test(s.body) && s.ovlHidden === true && s.layout === 'tv',
+    '确认框选「否」→ 留在 TV 首页，不退出', s.body + ' / layout=' + s.layout);
+  await page.keyboard.press('Escape'); await sleep(320);
+  await page.keyboard.press('ArrowRight'); await sleep(160);
+  await page.keyboard.press('Enter'); await sleep(620);
+  s = await st();
+  ok(s.layout === 'classic' && !/tv-/.test(s.body), '确认框选「是」→ 退出 TV，回上一个主题（classic）', s.layout + ' / ' + s.body);
   const savedLayout = await page.evaluate(() => {
     try { return JSON.parse(localStorage.getItem('nemo-settings') || '{}').layout || ''; } catch (_) { return ''; }
   });
@@ -195,7 +264,7 @@ const ok = (cond, label, extra) => {
 
   // ── 8. 分组浮层（换台抽屉里按 ←） ────────────────────────────────────────
   await page.keyboard.press('Enter'); await sleep(620);           // 首页 → 播放态
-  await page.keyboard.press('ArrowDown'); await sleep(520);       // ↓ → 换台抽屉
+  await page.keyboard.press('ArrowLeft'); await sleep(520);       // ← → 换台抽屉（全屏里 ← 仍呼抽屉、不直接切台）
   s = await st();
   ok(/tv-switch/.test(s.body) && /央视频/.test(s.drawerHd || ''), '分组前：换台抽屉标题带当前分组名（央视频）', s.drawerHd);
   await page.keyboard.press('ArrowLeft'); await sleep(360);
@@ -233,6 +302,116 @@ const ok = (cond, label, extra) => {
   await page.keyboard.press('Escape'); await sleep(420);
   s = await st();
   ok(/tv-play/.test(s.body), '再按 Esc：收起换台抽屉回播放态', s.body);
+
+  // ── 9. 主题面板（M 键，原生 / 深色 / 影院 / TV 四档直达） ────────────────
+  await page.keyboard.press('m'); await sleep(380);
+  s = await st();
+  ok(/tv-play/.test(s.body) && s.ovlHidden === false && s.ovlRows.length === 4,
+    '播放态按 M → 弹出主题面板（原生 / 深色 / 影院 / TV 四档）', 'rows=' + s.ovlRows.length + ' / ' + JSON.stringify(s.ovlRows));
+  ok(s.ovlOn === 'TV' && s.ovlFoc === 3 && /当前/.test(s.ovlRows.join(' ')) && /当前：TV/.test(s.ovlHd || ''),
+    '主题面板：当前档 TV 标「当前」、焦点落在它', 'on=' + s.ovlOn + ' / foc=' + s.ovlFoc + ' / ' + s.ovlHd);
+  await page.keyboard.press('ArrowUp'); await sleep(180);
+  s = await st();
+  ok(s.ovlFoc === 2 && /影院/.test(s.ovlRows[2] || ''), '主题面板：↑ 选到「影院」', 'foc=' + s.ovlFoc + ' / ' + (s.ovlRows[2] || ''));
+  await page.keyboard.press('Escape'); await sleep(320);
+  s = await st();
+  ok(/tv-play/.test(s.body) && s.ovlHidden === true, '主题面板 Esc：只关面板，TV 播放态不变', s.body + ' / ovlHidden=' + s.ovlHidden);
+  await page.keyboard.press('m'); await sleep(320);
+  s = await st();
+  ok(s.ovlFoc === 3, '再按 M：面板重开，焦点回到当前档 TV', 'foc=' + s.ovlFoc);
+  await page.keyboard.press('ArrowUp'); await sleep(140);
+  await page.keyboard.press('Enter'); await sleep(760);
+  s = await st();
+  ok(s.layout === 'cinema' && !/tv-/.test(s.body) && s.theme === 'dark',
+    '主题面板回车选「影院」→ 立刻切到影院主题，TV 层卸下', s.layout + ' / theme=' + s.theme + ' / ' + s.body);
+  const savedTheme = await page.evaluate(() => {
+    try { return JSON.parse(localStorage.getItem('nemo-settings') || '{}').layout || ''; } catch (_) { return ''; }
+  });
+  ok(savedTheme === 'cinema', '主题面板切换写回设置存储 layout=cinema', savedTheme);
+
+  // 回 TV，再测「选当前 TV 自己」与鼠标点行
+  await page.evaluate(() => { saveSettings({ layout: 'tv' }); }); await sleep(780);
+  s = await st();
+  ok(s.layout === 'tv' && /tv-home/.test(s.body), '重新进入 TV（首页）', s.body);
+  await page.keyboard.press('m'); await sleep(340);
+  await page.keyboard.press('Enter'); await sleep(320);
+  s = await st();
+  ok(/tv-home/.test(s.body) && s.ovlHidden === true && /已经是/.test(s.osd || ''),
+    '主题面板选当前「TV」自己：只关面板 + OSD「已经是 TV 主题」', s.osd);
+  await page.keyboard.press('m'); await sleep(340);
+  await page.click('.tv-theme-row[data-i="1"]'); await sleep(780);
+  s = await st();
+  ok(s.layout === 'focus' && !/tv-/.test(s.body), '主题面板鼠标点「深色」行 → 切到深色主题（focus）', s.layout);
+  const savedTheme2 = await page.evaluate(() => {
+    try { return JSON.parse(localStorage.getItem('nemo-settings') || '{}').layout || ''; } catch (_) { return ''; }
+  });
+  ok(savedTheme2 === 'focus', '鼠标切换同样写回设置存储 layout=focus', savedTheme2);
+
+  // ── 10. 原生裸键路径（window.__nemoKey）──────────────────────────────────
+  // 原生壳里方向键 / Esc / M 被 hotkeys.rs 的裸键表吞掉、只经 __nemoKey 进网页（网页 keydown 到不了）；
+  // 2026-12-17 真机踩坑：__nemoKey 的 Escape 分支没交给 tvKey → TV 里 Esc 完全没反应。
+  await page.evaluate(() => { saveSettings({ layout: 'tv' }); }); await sleep(780);
+  s = await st();
+  const f0 = s.foc;
+  const rDown = await page.evaluate(() => window.__nemoKey('ArrowDown')); await sleep(220);
+  s = await st();
+  ok(rDown === true && s.foc === f0 + 1, '原生裸键 __nemoKey(ArrowDown)：首页列表焦点下移一台', 'ret=' + rDown + ' / foc ' + f0 + '→' + s.foc);
+  await page.evaluate(() => window.__nemoKey('ArrowUp')); await sleep(220);
+  const rEscHome = await page.evaluate(() => window.__nemoKey('Escape')); await sleep(420);
+  s = await st();
+  ok(rEscHome === true && /tv-home/.test(s.body) && s.ovlHidden === false && s.askBtns.length === 2,
+    '原生裸键 __nemoKey(Escape)：首页 → 弹「退出 TV 模式？」确认框', 'ret=' + rEscHome + ' / ' + s.body + ' / ovl=' + s.ovlHidden);
+  const rEscAsk = await page.evaluate(() => window.__nemoKey('Escape')); await sleep(380);
+  s = await st();
+  ok(rEscAsk === true && /tv-home/.test(s.body) && s.ovlHidden === true,
+    '原生裸键 __nemoKey(Escape)：确认框里 Esc = 否，关框留在 TV 首页', s.body + ' / ovl=' + s.ovlHidden);
+  const rGrp = await page.evaluate(() => window.__nemoKey('ArrowLeft')); await sleep(340);
+  s = await st();
+  ok(rGrp === true && /tv-home/.test(s.body) && s.grpHidden === false,
+    '原生裸键 __nemoKey(ArrowLeft)：首页 → 弹出分组浮层', 'ret=' + rGrp + ' / grp=' + s.grpHidden);
+  const rGrpEsc = await page.evaluate(() => window.__nemoKey('Escape')); await sleep(340);
+  s = await st();
+  ok(rGrpEsc === true && /tv-home/.test(s.body) && s.grpHidden === true && s.ovlHidden === true,
+    '原生裸键 __nemoKey(Escape)：分组浮层 → 只关浮层（不弹退出确认框）', 'grp=' + s.grpHidden + ' / ovl=' + s.ovlHidden);
+  await page.keyboard.press('Enter'); await sleep(620);
+  s = await st();
+  ok(/tv-play/.test(s.body), '（原生 Enter 放行给网页 keydown）TV 首页回车 → 播放态', s.body);
+  const rEscPlay = await page.evaluate(() => window.__nemoKey('Escape')); await sleep(480);
+  s = await st();
+  ok(rEscPlay === true && /tv-home/.test(s.body), '原生裸键 __nemoKey(Escape)：播放态 → 回首页（真机同路径）', s.body);
+  await page.keyboard.press('Enter'); await sleep(600);
+  const c0 = (await st()).cur;
+  await page.evaluate(() => window.__nemoKey('ArrowDown')); await sleep(680);
+  s = await st();
+  ok(/tv-play/.test(s.body) && !s.drawer && s.cur !== c0,
+    '原生裸键 __nemoKey(ArrowDown)：播放态 → 直接切下一台（不弹换台抽屉）', 'cur ' + c0 + ' → ' + s.cur);
+  await page.keyboard.press('Enter'); await sleep(520);
+  s = await st();
+  ok(/tv-switch/.test(s.body), '（原生 Enter 走 keydown）播放态回车 → 呼出换台抽屉', s.body);
+  const rEscSw = await page.evaluate(() => window.__nemoKey('Escape')); await sleep(420);
+  s = await st();
+  ok(rEscSw === true && /tv-play/.test(s.body), '原生裸键 __nemoKey(Escape)：换台抽屉 → 回播放态', s.body);
+  const rTheme = await page.evaluate(() => window.__nemoKey('m')); await sleep(380);
+  s = await st();
+  ok(rTheme === true && s.ovlHidden === false && s.ovlRows.length === 4, '原生裸键 __nemoKey(m)：弹出四档主题面板', 'rows=' + s.ovlRows.length);
+  const rEscOvl = await page.evaluate(() => window.__nemoKey('Escape')); await sleep(360);
+  s = await st();
+  ok(rEscOvl === true && /tv-play/.test(s.body) && s.ovlHidden === true, '原生裸键 __nemoKey(Escape)：只关主题面板、不退出播放态', s.body + ' / ovl=' + s.ovlHidden);
+
+  // ── 11. 首页大预览台里换分组（← 弹浮层 → 回车切换）──────────────────────
+  await page.evaluate(() => window.__nemoKey('Escape')); await sleep(460);   // 播放态 → 首页
+  await page.keyboard.press('ArrowLeft'); await sleep(380);                  // 首页 ← → 分组浮层
+  s = await st();
+  ok(/tv-home/.test(s.body) && s.grpHidden === false, '首页大预览台：← 弹分组浮层', s.body + ' / grp=' + s.grpHidden);
+  const gOn = s.grpFoc; const gLast = s.grpRows.length - 1;
+  for (let i = 0; i < gLast - gOn; i++) { await page.keyboard.press('ArrowDown'); await sleep(70); }
+  await sleep(160);
+  await page.keyboard.press('Enter'); await sleep(680);
+  s = await st();
+  ok(/tv-home/.test(s.body) && s.grpHidden === true && s.cat === '' && s.vis > 30 && s.cards === s.vis,
+    '首页分组：回车切到「全部频道」→ 留在首页、列表换成全部频道、浮层收起',
+    'cat=' + JSON.stringify(s.cat) + ' / vis=' + s.vis + ' / cards=' + s.cards);
+  ok(/分组：全部频道/.test(s.osd || ''), '首页分组：OSD 提示「分组：全部频道」', s.osd);
 
   ok(errs.length === 0, 'pageerror 与非 favicon 的 4xx 资源为 0', JSON.stringify(errs.slice(0, 4)));
 
