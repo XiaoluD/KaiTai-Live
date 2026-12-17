@@ -1,8 +1,7 @@
 'use strict';
 /* ---------- 布局变体的少量状态逻辑：深色抽屉 / 钉住自动隐藏 / 收藏·最近解耦（2026-12-17） ----------
  *
- * 样式全部在 theme.css 末尾「03 深色 / 05 卡片」段（data-layout=focus|card）；
- * 05 卡片是纯 CSS 重排（频道墙 / 当前频道主卡），不需要脚本。
+ * 样式全部在 theme.css「03 深色」段（data-layout=focus）；05 卡片已移除。
  * 这里管三件 CSS 做不到的事：
  *
  * 1) 03 深色（focus）的频道库浮层抽屉：
@@ -13,7 +12,7 @@
  *    点击路径：图标轨「频道库」键（19-railbar 调 toggleFocusDrawer）/ 抽屉头顶图钉键
  *    （在 focus 下劫持为「关抽屉」）/ 暗幕 / Esc / 选了频道自动关。
  *
- * 2) 钉住（2026-12-17 用户定 1）：classic / card ≥961 下 settings.railPinned === false
+ * 2) 钉住（2026-12-17 用户定 1）：classic ≥961 下 settings.railPinned === false
  *    （applyRailState 挂 body.rail-unpinned）时，点中间栏以外的空白处 → 自动隐藏中间栏。
  *    钉住 / 取消钉住的切换在 14-shell-mobile 的 onRailPinClick（#railToggle 图钉键）。
  *
@@ -115,12 +114,12 @@
     closeFocusDrawer();
   }, true);
 
-  /* 未钉住时「点空白自动隐藏中间栏」（classic / card）。捕获阶段，边界与影院那套一致：
+  /* 未钉住时「点空白自动隐藏中间栏」（classic）。捕获阶段，边界与影院那套一致：
      中间栏自己、图标轨、图钉键、拖拽条、顶栏展开键、设置浮层都不算「空白」。 */
   document.addEventListener('click', (e) => {
     if (!wide()) return;
     const l = layout();
-    if (l !== 'classic' && l !== 'card') return;
+    if (l !== 'classic') return;
     if (document.body.classList.contains('rail-collapsed')) return;
     if (!document.body.classList.contains('rail-unpinned')) return;
     const t = e.target;

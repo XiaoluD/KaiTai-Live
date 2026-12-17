@@ -529,7 +529,7 @@
           </div>
           <div class="settings-section">
             <div class="about-hero">
-              <span class="about-mark" aria-hidden="true">摸</span>
+              <span class="about-mark" aria-hidden="true">鱼</span>
               <div class="about-info">
                 <div class="about-name">小丑鱼 · Nemo</div>
                 <em class="about-ver" id="aboutVersionDetail">—</em>
@@ -545,7 +545,7 @@
             </summary>
             <div class="settings-section">
               <div class="row">
-                <div class="row-label">功能一览<em>全格式直播播放（libmpv 硬解） · AI 节目管家（对话式推荐，一句话创建录制/预约任务） · 按节目单定时录制（零转码） · 预约播放（到点自动切台，开播前可提醒） · 一起看 · 频道与节目搜索</em></div>
+                <div class="row-label">功能一览<em>全格式直播播放（libmpv 硬解） · 节目指南工作区（时间轴 + AI 节目管家 + 预约节目表） · AI 节目管家（对话式推荐，一句话创建录制/预约/切台） · 按节目单定时录制（零转码） · 预约播放（到点自动切台，开播前可提醒） · 一起看 · 频道与节目搜索 · 四档主题 × 五套配色</em></div>
               </div>
             </div>
           </details>

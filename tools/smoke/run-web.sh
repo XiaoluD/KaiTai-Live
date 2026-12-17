@@ -51,8 +51,9 @@ SCRIPTS=(
   "rec-bridge"
   "stream-info"
   "rail-manage"
-  # 三个可选主题：深色 focus / 卡片 card / 沉浸 ambient（2026-12-17）
+  # 可选主题：深色 focus / 卡片 card / 影院 cinema + 第 5 个 TV 十尺模式（2026-12-17）
   "layout-themes"
+  "tv-mode"
   "responsive"
   "contrast --deep"
   "focus-ring --deep"

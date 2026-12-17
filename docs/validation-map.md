@@ -993,6 +993,57 @@ node tools/smoke/app-update.js        # 16 条（挂在 run-all，紧跟 health�
 `#updStrip` 的 `getComputedStyle` 与按钮文案，确认 WKWebView 内渲染与 Chrome 一致）。
 
 
+### 2.6u 可选主题（focus / cinema）+ TV 十尺模式（2026-12-17；卡片 card 同日移除）
+
+```bash
+PORT=39197 bash tools/smoke/run-web.sh   # 全清单；只跑这两个也能用下面的直连法
+node tools/smoke/layout-themes.js http://127.0.0.1:39197  # 三个老主题（classic/focus/cinema）+ 主题行四档按钮
+node tools/smoke/tv-mode.js       http://127.0.0.1:39197  # 主题 TV（四档里的第 4 档）：40 条断言
+```
+
+起静态服务：`python3 -m http.server 39197 --bind 127.0.0.1 --directory "$PWD/web"`（或直接跑 `run-web.sh`）。
+
+**卡片主题（card）已整体移除**（2026-12-17 用户定：「把卡片主题删掉，包含相关的代码文件（不要影响其他主题）」）：
+`LAYOUTS` 改成 `['classic','focus','cinema','tv']`、主题行按钮四档、`theme.css` 的 CARD WALL 整段与
+`:is(…,[data-layout=card])` 组合选择器里的 `card` 全清（`theme.css` / `b-theme.css` 中 `data-layout=card` 计数 0）；
+旧存储里的 `'card'` / `'ambient'` 由白名单归一落回 `classic`；TV 冷启动退出兜底也从 `'card'` 改成 `'classic'`。
+`layout-themes.js` 的「05 卡片」段整段删除，主题行断言改回
+`classic:原生,focus:深色,cinema:影院,tv:TV`（`ok(segBtns.join(',') === '…')`）；切回 `.cat-sel` 为 `''`（全部频道）后进影院段。
+
+**`tv-mode.js` 守的 10 组**（`data-layout=tv`，原型 `card-tv-flow` 用户选型 V2 同列版）：
+
+| 断言组 | 守的是什么 |
+|---|---|
+| 设置 → 主题行第 4 颗按钮「TV」→ `data-layout=tv` + 强制 `dark` + 「明暗」行 `hidden` | 变体四处注册（`LAYOUTS` / `darkOnly` / 按钮数组 / `99-boot` 挂载）缺一就半生效 |
+| 设置视图里 Esc 只关设置、TV 不退出 | 键位捕获阶段先手分层（踩坑：Esc 冒泡到 `handleShortcut` 时设置已被关，再被 `tvKey` 当「返回」退出主题） |
+| 首页：`#screen` 与 `.tv-pv-hit` 同框（`[505,77,724,659]` 彼此相等）、30 张卡、焦点在当前台、信息层有真实 EPG | `.stage` 12px 边等权重压回 + `#screen` 三态 margin 是唯一几何源 |
+| ↓ 选台 → 防抖后 `state.current` 同步；↑ 回退；→ 焦点上预览窗（`tv-pvfoc`）；← 回左列 | 首页遥控闭环 + 真换台（不是只挪高亮） |
+| 回车 → 播放态 `#screen` `[0,0,1280,800]`；3.2s 后 HUD 淡出；鼠标移动 HUD 回来 | 铺满整窗；HUD 唤醒监听挂 `window`（挂 `#tvRoot` 不触发，它是 `pointer-events:none`） |
+| 播放态 ↓ → 换台抽屉 `[0,0,430,800]`、右上浮卡在右半、右下胶囊有内容；↓ 浮卡变「即将切换」；回车切台 + OSD「已切到 X」 | V2 同列版三件套（抽屉 / 浮卡 / 当前台胶囊）与切台确认 |
+| 播放态 Esc → 首页且当前台高亮跟新台；首页 Esc → 回 classic 且存储写回 | Esc 三层 + 退出回 `TV.prev`（冷启动无 oldValue 兜底 `'classic'`） |
+| 刷新（重启）从 localStorage 直接恢复 TV 首页 | 冷启动冷恢复（`initTvMode` 读到 `data-layout=tv` 要自动激活） |
+| ≤960 窗口：TV 层 `hidden` + 非 active；拉回 >960 恢复且预览窗仍同框 | 窄窗降级不盖原生界面 |
+| **8. 分组浮层**（换台抽屉里按 ←）：`#tvGrp` 打开且行数 ≥4；当前分组（央视频）带「当前」且焦点落在它；`grpRect.x+grpRect.w <= peek.x` 不压浮卡；↓ 选到末项「全部频道」回车 → `state.activeCat===''`、`visibleRows>30`、卡片数＝`visibleRows`、抽屉标题 `换台 \| 全部频道 · N 个台`、OSD「分组：全部频道」；再按 ← 浮层打开且 `on==='全部频道'`；↑ 后 ← / Esc 只关浮层不关抽屉；再 Esc 回播放态 | 分组与侧栏同源（`railParts()`）；切换走 `stateW.activeCat + renderList()` 同一条路；切完重算 `TV.rowSig` 让 1s tick 不把列表当外部变脸重建；键位层级 play→switch→groups；浮层不压右上浮卡 |
+
+**`drawers.json` 重采过两次**（每次 diff 都逐项核过）：
+1. 加 TV：只有新增 `<button data-v="tv">TV</button>` 与主题行说明文案；
+2. 删卡片（2026-12-17 本轮）：只三处 —— 说明文案少「卡片＝频道墙；」、删掉 `{"tag":"button","text":"卡片"}`、
+   并行会话改的「功能一览」文案（`四档主题 × 五套配色` → `五档主题 × 五套配色`，来自 `SettingsDrawer.vue`，经
+   `build:all` 进 `b-drawers.js`）。重采后总计 777 节点（`settingsScrim:595 notifyScrim:80 aiScrim:27 epgGridScrim:17 watchScrim:58`）。
+
+**`face-style-drawers.json` / `face-style-rail.json` 的 1 行变更**（工作树里已有）：来自并行会话对
+`SettingsDrawer.vue` 的「功能一览」文案（theme 行标签变宽 420→512、按钮整体右移 9px、TV 按钮宽 48→39）与
+`about-mark` 字符（摸→鱼）——与本轮删卡片无关，主题行仍是 4 颗按钮（HEAD 基线本来就只有 4 颗）。
+
+**改了 TV 必须连带跑的**：`bash tools/test/run.sh`（169 项 + coupling + 四道词汇表 lint）、
+`node tools/smoke/layer-probe.js`（`EV.sourcesReloaded` 恰 1 个订阅者 —— TV 改用 1s tick 对签名，不订阅它）、
+`node tools/smoke/drawers-shape.js`、`node tools/smoke/responsive.js`、`node tools/smoke/contrast.js --deep`、
+`node tools/smoke/focus-ring.js --deep`、`node tools/smoke/rail-manage.js`。
+
+**没验的**：真机 Tauri 壳里 `#screen` 背后有 mpv —— 预览窗 mpv 跟随（`VideoGeometry` 的 ResizeObserver
+上报）只能在真包上看；静态服务里只验到了网页盒几何。发版前真机切一次 TV 看预览窗是否真出画面。
+
+
 ### 2.7 一起看音视频链路
 
 ```bash

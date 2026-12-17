@@ -127,6 +127,9 @@ function normKey(e) {
 /* 快捷键统一入口：网页 keydown 与原生层兜底（window.__nemoKey）都走这里，
  * 业务只在这一处实现，避免两条路径行为不一致。返回是否处理了该键。 */
 function handleShortcut(key) {
+  /* TV 模式（data-layout=tv）遥控五键优先：↑↓←→ / 回车 / Esc 在 19b-tv-mode.js 里消费，
+     命中即返回 true（不进下面的播放器快捷键，也不受「快捷键总开关」影响——那是 TV 里唯一的操作方式） */
+  if (typeof tvKey === 'function' && tvKey(key)) return true;
   if (!settings.hotkeys) return false;
   if (/^[0-9]$/.test(key)) { chanBufPush(key); return true; }
   if (key === '+' || key === '=') { if (chanBuf) { chanBufPush('+'); return true; } }
