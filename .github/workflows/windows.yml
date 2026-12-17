@@ -1,0 +1,107 @@
+name: windows
+
+# Windows 移植（feat/windows）的滚动闸门 + NSIS 安装包构建。
+# 与 release.yml（macOS 发版）完全独立：这里不推 tag、不发 Release、不碰 release.yml。
+#
+# 步骤与本地一致（同一批脚本，不在 YAML 里内联打包逻辑）：
+#   tools/test/run.sh → docs/verify-nemo.mjs → setup-mpv-win.ps1 → cargo check/test
+#   → package-windows.ps1（tauri build --bundles nsis → 断言安装包含 mpv-2.dll / web / 许可证 → dist/）
+#
+# 说明：
+#   * windows-latest 是 x64、自带 Git Bash、7z、Windows SDK/MSVC、WebView2 Runtime；
+#   * libmpv 走 setup-mpv-win.ps1 钉版本的 mpv-dev 包（URL+SHA256），不依赖 brew 之类。
+#   * 真机界面自检（tools/smoke/tauri-win.ps1）需要可见桌面与真实视频源，不放在 CI。
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'src-tauri/**'
+      - 'web/**'
+      - 'scripts/setup-mpv-win.ps1'
+      - 'scripts/package-windows.ps1'
+      - 'tools/test/**'
+      - 'docs/verify-nemo.mjs'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'web/**'
+      - 'scripts/setup-mpv-win.ps1'
+      - 'scripts/package-windows.ps1'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: test + nsis package (windows-latest)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # 纯函数单测 + 分层契约（网页层，git-bash 跑）
+      - name: 静态/单测（tools/test/run.sh）
+        run: bash tools/test/run.sh
+
+      - name: 文档一致性（verify-nemo）
+        run: node docs/verify-nemo.mjs
+
+      # 钉版本 libmpv 开发包 → third_party/mpv-win64/mpv-2.dll（校验 sha256）
+      - name: 装配 libmpv（setup-mpv-win.ps1）
+        shell: pwsh
+        run: ./scripts/setup-mpv-win.ps1
+
+      - name: cargo check --all-targets
+        working-directory: src-tauri
+        run: cargo check --all-targets
+
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: 安装 tauri CLI（与 release.yml 同版本）
+        shell: pwsh
+        run: npm i -g @tauri-apps/cli@2.13.1
+
+      - name: 打包 NSIS 安装包（package-windows.ps1）
+        shell: pwsh
+        run: ./scripts/package-windows.ps1
+
+      - name: 产物断言（安装包 + sha256）
+        shell: pwsh
+        run: |
+          $exe = 'dist/nemo-full-x64-setup.exe'
+          $sha = 'dist/nemo-full-x64-setup.exe.sha256'
+          if (-not (Test-Path $exe)) { Write-Error 'missing installer artifact'; exit 1 }
+          if (-not (Test-Path $sha)) { Write-Error 'missing sha256 artifact'; exit 1 }
+          $want = (Get-Content $sha).Split(' ')[0].Trim().ToLowerInvariant()
+          $have = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($want -ne $have) { Write-Error "sha256 mismatch: $want vs $have"; exit 1 }
+          $size = (Get-Item $exe).Length
+          if ($size -lt 5MB) { Write-Error "installer too small: $size bytes"; exit 1 }
+          Write-Host "installer ok: $size bytes sha256=$have"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nemo-windows-x64
+          path: |
+            dist/nemo-full-x64-setup.exe
+            dist/nemo-full-x64-setup.exe.sha256
+          if-no-files-found: error

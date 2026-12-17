@@ -28,3 +28,6 @@ src-tauri/mpv/
 
 # L1 页面冒烟的临时依赖（npm i --no-save playwright-core），本仓库自身零 npm 依赖
 node_modules/
+
+# Windows 移植（P4）：libmpv 开发包由 scripts/setup-mpv-win.ps1 下载解压到此，不入库
+third_party/mpv-win64/

@@ -132,6 +132,41 @@ bash tools/smoke/run-all.sh                  # 需先启动 App（127.0.0.1:3910
 node tools/audit/visual-metrics.js --deep    # 六项视觉指标 → docs/audit/visual-metrics.html
 ```
 
+### Windows（x64 · 开发分支 `feat/windows`）
+
+Windows 版由同一份 `src-tauri/`（按平台 `#[cfg]` 分叉）与同一份 `web/` 构建，画面交回 libmpv 自己画进子窗口（`wid`），不移植 macOS 的 NSView/离屏 GL。设计与差异见 [docs/windows-port.md](docs/windows-port.md)。
+
+```powershell
+# 1. 环境：Git for Windows（Git Bash 跑 tools/test/run.sh）、VS 2022 Build Tools「使用 C++ 的桌面开发」、
+#    Rust stable x86_64-pc-windows-msvc、Node ≥ 22、@tauri-apps/cli@2.13.1（与 release.yml 对齐）
+rustup default stable-x86_64-pc-windows-msvc
+npm i -g @tauri-apps/cli@2.13.1
+
+# 2. 关 autocrlf 后再检出（tools/test/run.sh 不能带 CRLF）
+git config core.autocrlf false
+
+# 3. 按固定版本 + sha256 拉 libmpv 到 third_party/mpv-win64/（不入库）
+pwsh scripts/setup-mpv-win.ps1            # 离线：先下好 7z，设 MPV_DEV_FILE=<路径>
+
+# 4. 出包：构建 → 收 mpv-2.dll / LICENSE-GPL-2.0.txt / web/ → NSIS 按用户安装包 → sha256
+pwsh scripts/package-windows.ps1          # 产物 dist/nemo-full-x64-setup.exe + .sha256
+
+# 5. 静默安装（/S 在前，/D= 必须在最后且不加引号）
+dist\nemo-full-x64-setup.exe /S /D=C:\Users\<你>\AppData\Local\Nemo
+
+# 6. 真机冒烟（起窗口、播测试源、切台、截图、断言 tick.log 关键行）
+pwsh tools/smoke/tauri-win.ps1
+
+# 7. 测试闸门（与 macOS 相同）
+bash tools/test/run.sh && node docs/verify-nemo.mjs
+```
+
+- 安装包按当前用户安装（`installMode: currentUser`），无需管理员权限；WebView2 Runtime 缺失时由在线引导器补装，启动时也会先探测并给出中文提示。
+- 数据位置：设置等 `%APPDATA%\top.wusi321.nemo\`，WebView2 数据 `%LOCALAPPDATA%\top.wusi321.nemo\EBWebView\`，录制默认 `%USERPROFILE%\Videos\小丑鱼`。卸载只清程序文件与快捷方式，用户数据保留。
+- 首次启动会「只拷不删」地接管旧 v1.9.7（C# 壳）留下的播放清单与网页存储。
+- 暂未支持：画中画、录制 `mp4` 转封装（自动存为 `.ts`）、应用内更新（提示手动下载新版安装包）。
+- CI：`.github/workflows/windows.yml`（windows-latest：单测 → 静态闸门 → 拉 libmpv → check/test → NSIS 出包 → 产物断言 → artifact）。
+
 ## 📚 文档
 
 | 文档 | 内容 |
