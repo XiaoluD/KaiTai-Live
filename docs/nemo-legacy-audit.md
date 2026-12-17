@@ -182,6 +182,7 @@
 | GitHub Actions `smoke-web`（rebased 后） | `49734670346`（56f7a83）→ **success**；此前 `763a43e` / `e7d56e8` 亦 success |
 | GitHub Actions `tauri-check`（rebased 后） | `49734670376`（56f7a83）→ **cancelled**：`cargo check + test (macos-14)` 与 `bundle` 两个 job 在创建后 1 秒内被 cancelled、0 个 step 执行；`49734089728`（04558ec）同样形态。属账号/平台侧 macOS runner 问题（配额或调度），非代码失败——本轮本机 `cargo check`（macOS）通过 |
 | `face-style --face drawers`（干净 HEAD worktree `a7d878c`） | **OK**：10 个视形（light/dark × settings/notify/ai/epggrid/watch）0 差异 |
+| GitHub Actions `tauri-check` 取消原因定位（2026-12-17） | 全部 30 次运行 `cancelled` 的根因：`runs-on: macos-14` 标签已不可调度——job 创建后 1 秒内 cancelled、`runner_name` 为空、0 个 step；同仓库 `release.yml` / `smoke-web.yml` 用 `macos-15` 正常。另 `cargo test --lib --bins` 对纯 bin crate 会报 no library targets。修复：两 job 改 `macos-15`、`cargo test` 原样、补 `workflow_dispatch` |
 
 ### 附：工作区临时状态说明
 - `node_modules/`（`playwright-core`，14MB）保留，`.gitignore` 已加 `node_modules/`；删除后 `D3` 回到 SKIP（`rm -rf node_modules`）。

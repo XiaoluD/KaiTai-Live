@@ -28,7 +28,7 @@ node tools/smoke/watch-pair.js         # 动了 watch / 桥消息时追加
 
 依赖与工具链：
 - `playwright-core`：`npm i --no-save playwright-core`（`tools/smoke/run-web.sh` 需要；浏览器用本机 Chrome）
-- Rust：本机工具链在 `~/.cargo/bin`，默认 PATH 里没有时先 `export PATH="$HOME/.cargo/bin:$PATH"`；改动 Rust 先 `cargo check --manifest-path src-tauri/Cargo.toml`（Windows 端已于 2026-12-16 停止支持，CI 只跑 `macos-14`）
+- Rust：本机工具链在 `~/.cargo/bin`，默认 PATH 里没有时先 `export PATH="$HOME/.cargo/bin:$PATH"`；改动 Rust 先 `cargo check --manifest-path src-tauri/Cargo.toml`（Windows 端已于 2026-12-16 停止支持，CI 只跑 `macos-15`）
 - Rust `#[ignore]` 测试 19 条（需网络 / 本地视频 / 联网流）：`cargo test --manifest-path src-tauri/Cargo.toml -- --ignored`——`cargo test` 默认不跑，发版前有网环境手动补跑一次（见 `docs/nemo-test-cases.md` TC-REL-09）
 - 构建后核对产物 mtime / 退出码（防管道吞退出码误装旧包）
 

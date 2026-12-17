@@ -15,6 +15,12 @@ on:
     paths:
       - 'src-tauri/**'
       - 'web/js/00-tauri-bridge.js'
+  workflow_dispatch:
+
+# 注意：runner 必须用 macos-15（与 release.yml / smoke-web.yml 一致）。
+# 此前写的是 macos-14：该标签已不可调度，job 会被创建后 1 秒内 cancelled、runner 为空、
+# 0 个 step 执行——12-14 建这条工作流起 30 次运行全部如此，从未真正跑过。
+# 判断特征：job 的 runner_name 为空且 steps 为空。
 
 concurrency:
   group: tauri-${{ github.ref }}
@@ -24,8 +30,8 @@ jobs:
   check:
     # 2026-12-16 起 Windows 端不再支持：windows-latest 从矩阵移除（此前它的作用只是
     # 「非 macOS 也能 cargo check」，该路线已放弃）
-    name: cargo check + test (macos-14)
-    runs-on: macos-14
+    name: cargo check + test (macos-15)
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -39,9 +45,11 @@ jobs:
         working-directory: src-tauri
         run: cargo check --all-targets
 
+      # 纯 bin crate（src/ 下没有 lib.rs）：`cargo test --lib --bins` 会直接报
+      # "no library targets found"，单测全在 bin 里，`cargo test` 即可跑全。
       - name: cargo test
         working-directory: src-tauri
-        run: cargo test --lib --bins
+        run: cargo test
 
       - name: clippy（只报错不警告，避免一次迁移就被几百条提示淹没）
         working-directory: src-tauri
@@ -67,7 +75,7 @@ jobs:
   # 拷 web 资源、签名、出 zip —— v2.0.0 起就是这个 Tauri 壳，不再走 Swift 壳）。
   bundle:
     name: bundle（真实打包 + 产物断言）
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
