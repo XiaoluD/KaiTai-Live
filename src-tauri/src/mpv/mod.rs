@@ -108,6 +108,12 @@ struct Shared {
     load_seq: AtomicU64,
     /// 最近一次 loadfile 的时刻（epoch ms）。只用于把「首帧耗时」写进 tick.log。
     load_started_ms: AtomicI64,
+    /// 最近一次下发的暂停态（`set_paused` 唯一写入口）。
+    ///
+    /// Windows 上托盘 / 媒体键的「暂停·继续」不走网页那一圈（`menu` → click → bridge）：
+    /// 窗口在后台时 WebView2 会把脚本执行压后几十秒，按键就像没反应。`win_shell.rs`
+    /// 直接读这个值翻转内核，再经 `mpv ["paused", …]` 把网页按钮图标对齐回来。
+    paused: AtomicBool,
     /// 新文件是否已经「开始加载」（等 MPV_EVENT_START_FILE）。
     /// 换台后渲染线程还会收到上一台的残留帧，`首帧` 判定必须等这条事件。
     await_start: AtomicBool,
@@ -388,6 +394,7 @@ impl Player {
             notify,
             view: Arc::clone(&mpv_view),
             playing: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
             got_first: AtomicBool::new(false),
             load_seq: AtomicU64::new(0),
             load_started_ms: AtomicI64::new(0),
@@ -652,6 +659,19 @@ impl Player {
         };
         let v = ffi::cstr(if paused { "yes" } else { "no" });
         unsafe { (lib.mpv_set_property_string)(self.handle as *mut c_void, ffi::cstr("pause").as_ptr(), v.as_ptr()) };
+        self.shared.paused.store(paused, Ordering::SeqCst);
+    }
+
+    /// 当前是否暂停。网页每次换台都会 `set_paused(false)`，所以这里记的就是内核实况。
+    pub fn is_paused(&self) -> bool {
+        self.shared.paused.load(Ordering::SeqCst)
+    }
+
+    /// 翻转暂停态，返回翻转后的值（Windows 托盘 / 媒体键在原生侧直接调，见 win_shell.rs）。
+    pub fn toggle_paused(&self) -> bool {
+        let p = !self.is_paused();
+        self.set_paused(p);
+        p
     }
 
     pub fn set_volume(&self, volume: f64) {
@@ -735,6 +755,7 @@ impl Player {
     /// 参数是裸指针转成的 `usize`：`*mut c_void` 不是 Send，进不了
     /// `run_on_main_thread` 的闭包。指针本身由 bridge 在**主线程已有的**
     /// 窗口对象上取到，这里只负责把它送到主线程执行（NSView 操作必须主线程）。
+    #[cfg(not(windows))]
     pub fn reattach_view(&self, host_ptr: usize, below: usize) {
         let view = Arc::clone(&self.shared.view);
         let app = self.shared.app.clone();
@@ -746,6 +767,20 @@ impl Player {
             );
             crate::bridge::append_line(&log_app, &format!("[pip] 视图搬家落地 ok={ok}"));
         });
+    }
+
+    /// Windows：主窗口 / 画中画窗口移动、缩放、换 z 序、最小化还原时，让宿主弹窗重新
+    /// 贴到 target 正下方（由 `win_shell.rs` 的窗口过程在**主线程**直接调）。
+    #[cfg(windows)]
+    pub fn sync_view(&self) {
+        let _ = self.shared.view.sync();
+    }
+
+    /// Windows：同步换跟随目标（画中画 / 回主窗口），由 bridge 的画中画分支直接调
+    /// （sync 桥命令在主线程跑，纯 Win32 调用不会自锁）。
+    #[cfg(windows)]
+    pub fn retarget_view_now(&self, target: usize, pip: bool) -> bool {
+        self.shared.view.retarget(target, pip)
     }
 
     /// 【契约入口 · 网页唯一能调的几何接口】发布一份新几何。
@@ -1143,11 +1178,17 @@ fn event_loop(handle: usize, shared: Arc<Shared>) {
                             );
                             let view = Arc::clone(&shared.view);
                             let app = shared.app.clone();
-                            let _ = app.run_on_main_thread(move || view.set_hidden(false));
-                            crate::bridge::append_line(
-                                &shared.app,
-                                &format!("[mpv] 首帧已上屏 · 视图 {}", shared.view.debug_state()),
-                            );
+                            // 揭盖与自述放在主线程同一次回调里：`set_hidden(false)` 是排进
+                            // 主线程队列的，在 mpv 事件线程里紧接着读 `debug_state()` 只会
+                            // 读到「还没揭盖」的旧值（日志里 visible=false，人会被误导）。
+                            let log_app = shared.app.clone();
+                            let _ = app.run_on_main_thread(move || {
+                                view.set_hidden(false);
+                                crate::bridge::append_line(
+                                    &log_app,
+                                    &format!("[mpv] 首帧已上屏 · 视图 {}", view.debug_state()),
+                                );
+                            });
                             shared.emit("firstframe", String::new());
                         }
                     }

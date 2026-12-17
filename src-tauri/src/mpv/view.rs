@@ -10,7 +10,9 @@
 
 #![allow(clippy::too_many_arguments)]
 
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::c_void;
+#[cfg(target_os = "macos")]
+use std::ffi::{c_char, c_int, CString};
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -983,10 +985,18 @@ impl MpvView {
         false
     }
 
-    /// Windows：没有「视图搬家」（画中画不支持），恒 false。
+    /// Windows：跟随目标（主窗口/画中画）动了、换 z 序了 → 宿主重新贴到它正下方。
+    /// 由 `win_shell.rs` 的窗口过程在移动/缩放/激活/还原时调用（主线程）。
     #[cfg(windows)]
-    pub fn reattach(&self, _host: *mut c_void, _below: *mut c_void) -> bool {
-        false
+    pub fn sync(&self) -> bool {
+        self.inner.sync()
+    }
+
+    /// Windows：换跟随目标（画中画 / 回主窗口）。纯 Win32 `SetWindowPos`，可在任意线程调，
+    /// 实际调用点都在主线程（画中画建/关窗口与窗口过程 `sync`）。
+    #[cfg(windows)]
+    pub fn retarget(&self, target: usize, pip: bool) -> bool {
+        self.inner.set_target(target as isize, pip)
     }
 
     #[cfg(all(not(target_os = "macos"), not(windows)))]

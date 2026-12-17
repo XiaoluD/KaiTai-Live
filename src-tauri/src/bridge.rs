@@ -522,7 +522,11 @@ fn handle_mpv(app: &AppHandle, state: &State<'_, AppState>, msg: &Value) -> Resu
             Ok(json!({ "ok": true }))
         }
         "pause" => {
-            player.set_paused(msg.get("paused").and_then(|v| v.as_bool()).unwrap_or(true));
+            let paused = msg.get("paused").and_then(|v| v.as_bool()).unwrap_or(true);
+            player.set_paused(paused);
+            // 落一行：托盘/媒体键/空格都汇到这条 op，「按了键没反应」时要能分清是
+            // 网页没发、还是发到了内核却没生效。
+            append_line(app, &format!("[mpv] pause={paused}"));
             Ok(json!({ "ok": true }))
         }
         "volume" => {
@@ -737,9 +741,135 @@ unsafe fn place_pip_top_right(
     )
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(not(target_os = "macos"), not(windows)))]
 fn pip_set(_app: &AppHandle, _player: &Arc<Player>, _on: bool) -> Result<(), String> {
-    Err("画中画仅 macOS 内嵌版支持".into())
+    Err("画中画仅 macOS / Windows 内嵌版支持".into())
+}
+
+/// Windows 画中画：与 macOS 同一套契约（建 `pip` 窗口加载 `pip.html` → 把播放视图搬过去）。
+///
+/// 搬法不同：Windows 不用重建 mpv，也不动 mpv 的 `wid`。播放画布是一个独立的顶层
+/// 弹窗 `NemoMpvHost`，谁在播就贴在谁正下方（见 `view_win.rs`）。进画中画只是把它的
+/// 跟随目标从主窗口换成 `pip` 窗口并置顶；退出换回来再把 `pip` 窗口关掉。
+///
+/// ## 为什么必须绕一圈线程再回主线程（2026-12-17 真机定位）
+///
+/// `bridge` 是同步命令（Tauri 把同步命令放在主线程跑），而 Windows 上它实际是在
+/// WebView2 的 `WebMessageReceived` 回调里被调进来的。就在这个回调里
+/// `WebviewWindowBuilder::build()` 会**死锁**：新建 WebView2 控制器要等同线程消息循环
+/// 把异步完成回调送回来，而线程此刻正卡在回调里。真机现场：加断点日志后停在
+/// `build()` 里，此时窗口壳已经建出来（窗口树里已有 `Tauri Window 画中画`），
+/// 但 `build()` 永不返回、`[pip] 已进入` 不落盘、网页的 `await mpvCallStrict('pip')`
+/// 永远挂着。
+///
+/// 所以先丢到工作线程，再由 `run_on_main_thread` 排进主线程事件循环的空档执行
+/// （`send_user_message` 在主线程上是直接内联执行的，不能在这里直接调）。调用方
+/// 立刻拿到 `ok`，窗口与视图切换在下一拍事件循环里完成。
+#[cfg(windows)]
+fn pip_set(app: &AppHandle, player: &Arc<Player>, on: bool) -> Result<(), String> {
+    let app = app.clone();
+    let player = Arc::clone(player);
+    std::thread::spawn(move || {
+        let a2 = app.clone();
+        let p2 = Arc::clone(&player);
+        let _ = app.run_on_main_thread(move || {
+            if let Err(e) = pip_set_main(&a2, &p2, on) {
+                append_line(&a2, &format!("[pip] 失败：{e}"));
+            }
+        });
+    });
+    Ok(())
+}
+
+/// Windows 画中画的实际落地（在主线程事件循环里跑，见 `pip_set` 的说明）。
+#[cfg(windows)]
+fn pip_set_main(app: &AppHandle, player: &Arc<Player>, on: bool) -> Result<(), String> {
+    use tauri::{Emitter, Manager};
+    const PIP: &str = "pip";
+
+    if !on {
+        let mut back = false;
+        if let Some(m) = app.get_webview_window("main") {
+            if let Ok(h) = m.hwnd() {
+                back = player.retarget_view_now(h.0 as isize as usize, false);
+            }
+        }
+        if let Some(w) = app.get_webview_window(PIP) {
+            // 先置位再关（同 mac：Destroyed 可能同步触发）
+            PIP_EXITING.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = w.close();
+        }
+        append_line(
+            app,
+            &format!("[pip] 已退出，播放宿主窗口挂回主窗口（retarget={back}）"),
+        );
+        let _ = app.emit("pip", false);
+        return Ok(());
+    }
+
+    if app.get_webview_window(PIP).is_some() {
+        return Ok(());
+    }
+    let main = app.get_webview_window("main").ok_or("主窗口不存在")?;
+    let base = main.url().map_err(|e| e.to_string())?.to_string();
+    let pip_url = if base.contains("index.html") {
+        base.replace("index.html", "pip.html")
+    } else {
+        format!("{}/pip.html", base.trim_end_matches('/'))
+    };
+    let url = pip_url
+        .parse()
+        .map_err(|e| format!("画中画地址解析失败: {e}"))?;
+
+    let win = tauri::WebviewWindowBuilder::new(app, PIP, tauri::WebviewUrl::External(url))
+        .title("画中画")
+        .inner_size(480.0, 270.0)
+        .min_inner_size(240.0, 135.0)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .build()
+        .map_err(|e| format!("建画中画窗口失败: {e}"))?;
+
+    let pos_note = place_pip_top_right_win(app, &main, &win);
+    let h = win.hwnd().map_err(|e| format!("取画中画窗口句柄失败: {e}"))?;
+    let moved = player.retarget_view_now(h.0 as isize as usize, true);
+    append_line(
+        app,
+        &format!("[pip] 已进入，播放宿主窗口搬到画中画（初始位置 {pos_note} retarget={moved}）"),
+    );
+    Ok(())
+}
+
+/// 把画中画窗口摆到主窗口所在显示器的右上角（Windows）。返回一句人话读数写进 `[pip]` 日志。
+#[cfg(windows)]
+fn place_pip_top_right_win(
+    app: &AppHandle,
+    main: &tauri::WebviewWindow,
+    pip: &tauri::WebviewWindow,
+) -> String {
+    const MARGIN: i32 = 16;
+    let mon = main
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten());
+    let Some(mon) = mon else {
+        return "由系统决定（拿不到显示器信息）".into();
+    };
+    let mp = mon.position();
+    let ms = mon.size();
+    let sw = pip.outer_size().map(|s| s.width as i32).unwrap_or(480);
+    let sh = pip.outer_size().map(|s| s.height as i32).unwrap_or(270);
+    let x = mp.x + ms.width as i32 - sw - MARGIN;
+    let y = mp.y + MARGIN;
+    let _ = pip.set_position(tauri::PhysicalPosition::new(x, y));
+    format!(
+        "右上角 ({x},{y})（屏 {}×{} @({},{})，窗 {sw}×{sh}）",
+        ms.width, ms.height, mp.x, mp.y
+    )
 }
 
 // ---------------- 一起看 · 会议窗 ----------------
@@ -1215,22 +1345,23 @@ fn normalize_update_info(msg: &Value) -> Result<Value, String> {
 #[tauri::command(async)]
 pub fn app_update_check(app: AppHandle) -> Result<Value, String> {
     let current = app_version(&app);
-    // Windows（阶段 1）：不做应用内更新 —— 不联网（updater::check 直接 Ok(None)），
-    // 也绝不能让网页把「不支持」显示成「已是最新」。前端只认 hasUpdate，会得出错误结论，
-    // 所以额外给一个 unsupported 字段，网页 18-app-update.js 见到它就显示这句提示。
-    #[cfg(not(target_os = "macos"))]
+    // 其它平台（非 mac / 非 Windows）：不做应用内更新，且要用 unsupported 字段明说，
+    // 否则前端只认 hasUpdate，会把「不支持」显示成「已是最新」。
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         append_line(
             &app,
-            &format!("[upd] 检查更新：Windows 版暂不支持应用内更新 current={current}"),
+            &format!("[upd] 检查更新：当前平台不支持应用内更新 current={current}"),
         );
         return Ok(json!({
             "hasUpdate": false,
             "current": current,
-            "unsupported": "Windows 版暂不支持应用内更新，请手动下载新版安装包",
+            "unsupported": "当前平台暂不支持应用内更新，请手动下载新版安装包",
         }));
     }
-    #[cfg(target_os = "macos")]
+    // macOS 与 Windows 共用同一套检查：mac 资产是 nemo-{full}-arm64.zip，
+    // Windows 资产是 nemo-{full}-x64.zip（updater::check 内按平台拼）。
+    #[cfg(any(target_os = "macos", windows))]
     {
         let r = updater::check(&current);
         // 一行结果落盘。为什么这条值得写（别的地方一分钟几十行都不写）：

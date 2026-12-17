@@ -38,8 +38,12 @@
 //!   · 全屏（`NSWindow.styleMask` 含 fullscreen）时不接：那套是 AppKit 的转场，
 //!     双击顶栏在全屏下本来也命中不到经典顶栏。
 
+#[cfg(target_os = "macos")]
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+#[cfg(target_os = "macos")]
+use std::sync::atomic::Ordering;
+#[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
 use tauri::AppHandle;

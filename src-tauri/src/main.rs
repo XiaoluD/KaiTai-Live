@@ -33,6 +33,10 @@ mod win_zoom;
 // Windows：主窗口几何记忆（prefs 的 winRect 键；替代 macOS 的 setFrameAutosaveName）
 #[cfg(windows)]
 mod win_rect;
+#[cfg(windows)]
+mod win_shell;
+#[cfg(windows)]
+mod remux_win;
 
 use bridge::AppState;
 use std::sync::Arc;
@@ -376,6 +380,28 @@ fn main() {
                                 "[pip] 窗口被外部关闭，视图已挂回主窗口",
                             );
                         }
+                        // Windows：宿主弹窗的跟随目标换回主窗口（不用 SetParent，画面不中断）。
+                        #[cfg(windows)]
+                        {
+                            let st = app.state::<crate::bridge::AppState>();
+                            let g = st.player.lock().unwrap();
+                            if let Some(p) = g.as_ref() {
+                                if let Some(main) = app.get_webview_window("main") {
+                                    if let Ok(h) = main.hwnd() {
+                                        let ok = p.retarget_view_now(h.0 as isize as usize, false);
+                                        crate::bridge::append_line(
+                                            &app,
+                                            &format!("[pip] 播放宿主已挂回主窗口 retarget={ok}"),
+                                        );
+                                    }
+                                }
+                            }
+                            drop(g);
+                            crate::bridge::append_line(
+                                &app,
+                                "[pip] 窗口被外部关闭，播放宿主已挂回主窗口",
+                            );
+                        }
                         let _ = app.emit("pip", false);
                     }
                 }
@@ -427,7 +453,8 @@ fn main() {
             // 而「切台耗时花在中继的哪一段」只能靠真机操作时的读数（见 relay::note）。
             relay::attach_log(handle.clone());
             let server = static_server::start(root, overlay, handle.clone())?;
-            let url = format!("http://127.0.0.1:{}/index.html", server.port);
+            let host = if server.host.contains(':') { format!("[{}]", server.host) } else { server.host.clone() };
+            let url = format!("http://{host}:{}/index.html", server.port);
 
             // ---- 2. 窗口 ----
             let embedded = mpv::available();
@@ -477,9 +504,10 @@ fn main() {
             // 这个默认值了 —— 为一个"一次性"的数写自适应逻辑不值。
             .inner_size(1440.0, 900.0)
             .min_inner_size(900.0, 600.0)
-            // 网页层必须透明：mpv 视图垫在它下面，画面从透明区透出来
-            .transparent(true)
-            .initialization_script(&init_script);
+            .initialization_script(&init_script)
+            // 网页层必须透明：mpv 宿主弹窗垫在主窗口正下方（见 mpv/view_win.rs），
+            // 网页透明处 DWM 把主窗口透出其后的宿主弹窗，画面才露得出来。
+            .transparent(true);
 
             #[cfg(target_os = "macos")]
             {
@@ -494,6 +522,16 @@ fn main() {
                 // （00-tauri-bridge.js 在 html.native-win 下建 #winCtl），拖动靠
                 // data-tauri-drag-region（Tauri 的 drag.js 在 Windows 同样生效）。
                 wb = wb.decorations(false);
+                // WebView2 的「后台节流」在 Windows 上会把透明无边框窗口误判成被遮挡：
+                // 页面定时器被压到几十秒一次、`evaluate_script`（菜单/媒体键/托盘下发的
+                // `menu` 事件）要等十几秒才执行一次 —— 表现就是「按了媒体键半天没反应」。
+                // 这三条开关关掉节流；其余保留 Tauri 默认的 SmartScreen / 内置 UI 精简项。
+                wb = wb.additional_browser_args(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling \
+                     --disable-background-timer-throttling \
+                     --disable-backgrounding-occluded-windows \
+                     --disable-renderer-backgrounding",
+                );
             }
 
             let win = wb.build()?;
@@ -632,6 +670,9 @@ fn main() {
             // ---- 4. 菜单 / 录制任务 ----
             menu::install(&handle);
             recording::restore(&handle);
+            // Windows：系统托盘 + 媒体键（播放/暂停、上一台、下一台）。默认不改变关闭行为。
+            #[cfg(windows)]
+            win_shell::setup(&handle, win.hwnd().map(|h| h.0 as isize).unwrap_or(0));
 
             #[cfg(target_os = "macos")]
             spawn_switch_probe(handle.clone());
@@ -639,7 +680,7 @@ fn main() {
             spawn_fs_probe(handle.clone());
             #[cfg(target_os = "macos")]
             spawn_probe_js(handle.clone());
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             spawn_rec_probe(handle.clone());
             // Windows 冒烟（真机自检用；正常启动不生效）：见 spawn_smoke_win / tools/smoke/tauri-win.ps1
             #[cfg(windows)]
@@ -837,7 +878,7 @@ fn spawn_fs_probe(app: tauri::AppHandle) {
 /// 用法（沿用换台探针的文件信道，原因见 smoke_param 的注释）：
 ///   NEMO_SMOKE_REC=http://127.0.0.1:8099/kt-test.ts NEMO_SMOKE_REC_SECS=6
 /// 判据：tick.log 里出现 `[rec-probe] 通过 status=done 后缀=mp4 ftyp=yes 源已删=yes`
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn spawn_rec_probe(app: tauri::AppHandle) {
     let Some(url) = smoke_param("NEMO_SMOKE_REC") else { return };
     let secs: f64 = smoke_param("NEMO_SMOKE_REC_SECS")

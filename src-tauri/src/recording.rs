@@ -408,7 +408,7 @@ fn fail(app: &AppHandle, id: &str, msg: &str) -> Result<(), String> {
 /// 那把锁被网页每 2 秒的 `rec-list` 抢着用，卡住它等于录制面板整页失去响应。
 fn finish(app: &AppHandle, id: &str, err: Option<String>) {
     // 要转封装的话，这里带出三个路径参数
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
     struct Job {
         ts: PathBuf,
         mp4: PathBuf,
@@ -448,7 +448,7 @@ fn finish(app: &AppHandle, id: &str, err: Option<String>) {
             // ③ 选了 mp4 就走一次转封装
             let is_ts = t.file.ends_with(".ts");
             if t.format == "mp4" && is_ts {
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 {
                     let ts = PathBuf::from(&t.file);
                     let mp4 = ts.with_extension("mp4");
@@ -456,10 +456,9 @@ fn finish(app: &AppHandle, id: &str, err: Option<String>) {
                     append(app, &format!("[rec] {} 录完 {} 字节，开始转封装 → {}", t.id, t.size, mp4.display()));
                     Some(Job { ts, mp4, compress: t.compress == Some(true), title: t.title.clone() })
                 }
-                // Windows（阶段 1，2026-12-17 移植）：remux.rs 整文件 cfg(macos) 走 AVFoundation，
-                // Windows 上不做转封装 —— 直接以 .ts 收口（文件本身可直接播放），并写明原因。
+                // 其它平台：不做转封装 —— 直接以 .ts 收口（文件本身可直接播放），并写明原因。
                 // 不能让任务先进 remuxing 再失败：面板上会闪一下「转封装中」再跳出错。
-                #[cfg(not(target_os = "macos"))]
+                #[cfg(not(any(target_os = "macos", windows)))]
                 {
                     if t.status == "recording" {
                         t.status = "done".into();
@@ -498,17 +497,22 @@ fn remux_async(app: AppHandle, id: String, ts: PathBuf, mp4: PathBuf, compress: 
         .name(format!("nemo.remux.{id}"))
         .spawn(move || {
             let t0 = std::time::Instant::now();
-            // 转封装实现只有 macOS 有（remux.rs 整文件 cfg(macos)，走 AVFoundation）。
-            // 非 macOS 保留同一收口路径但如实报错（任务仍标 done、.ts 原样保留），
-            // 与 view.rs 里那批 `#[cfg(not(target_os = "macos"))]` 桩保持同一口径：
-            // 官方已不支持 Windows（2026-12-16 04558ec），这里只为不让 `crate::remux`
-            // 变成无条件引用 mac-only 模块的硬缺口。
+            // 转封装两条实现：macOS 走 `remux.rs`（AVFoundation，整文件 cfg(macos)）；
+            // Windows 走 `remux_win.rs`（纯 Rust，H.264/HEVC + AAC 解复用重封进 MP4，
+            // 不依赖外部 ffmpeg）。其它平台保留同一收口路径但如实报错（任务仍标 done、
+            // .ts 原样保留），与 view.rs 里那批平台桩保持同一口径。
             #[cfg(target_os = "macos")]
             let r = crate::remux::to_mp4(&ts, &mp4, compress, &|s| append(&app, s));
-            #[cfg(not(target_os = "macos"))]
+            // Windows：纯 Rust 转封装（remux_win.rs，H.264 + AAC，不依赖外部 ffmpeg）。
+            #[cfg(windows)]
+            let r: Result<&'static str, String> = {
+                let _ = compress;
+                crate::remux_win::to_mp4(&ts, &mp4, &|s| append(&app, s))
+            };
+            #[cfg(not(any(target_os = "macos", windows)))]
             let r: Result<&'static str, String> = {
                 let _ = (&ts, &mp4, compress);
-                Err("当前平台不支持 mp4 转封装（仅 macOS 走 AVFoundation）".into())
+                Err("当前平台不支持 mp4 转封装".into())
             };
             let cost = t0.elapsed().as_secs_f32();
             let note = match r {
@@ -519,6 +523,7 @@ fn remux_async(app: AppHandle, id: String, ts: PathBuf, mp4: PathBuf, compress: 
                     let mut st = STATE.lock().unwrap();
                     if let Some(t) = st.tasks.iter_mut().find(|t| t.id == id) {
                         t.file = mp4.to_string_lossy().into_owned();
+                        #[cfg(not(windows))]
                         let before = t.size;
                         t.size = size;
                         t.status = "done".into();
@@ -526,6 +531,11 @@ fn remux_async(app: AppHandle, id: String, ts: PathBuf, mp4: PathBuf, compress: 
                         // "压缩开关没生效"或"说好的无损呢"是 bug。两种情况都不是失败：
                         // 文件是好的，只是换了个方式得到。
                         match (compress, mode) {
+                            #[cfg(windows)]
+                            (true, _) => {
+                                t.error = "Windows 版暂不支持录制压缩，已按无损转封装".into()
+                            }
+                            #[cfg(not(windows))]
                             (true, "passthrough") => {
                                 t.error = "HEVC 压缩不可用，已按无损转封装".into()
                             }
@@ -536,6 +546,7 @@ fn remux_async(app: AppHandle, id: String, ts: PathBuf, mp4: PathBuf, compress: 
                             // HEVC 1920x1080 预设输出 7.7 Mbps，体积翻 2.3 倍。
                             // 原版 Swift 用的是同一个预设，所以这是对齐不是回归 ——
                             // 但用户看到"压缩了反而更大"一定会以为是 bug，得当面说清。
+                            #[cfg(not(windows))]
                             (true, _) if size > before && before > 0 => {
                                 t.error = format!(
                                     "压缩后体积反而变大（{:.1} MB → {:.1} MB）：源码率本来就低，建议关掉压缩",

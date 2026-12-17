@@ -231,11 +231,48 @@ fn latest_tag_via_api() -> Result<String, String> {
 
 /// 查最新版本；没有更新返回 Ok(None)。
 ///
-/// Windows（2026-12-17 移植，阶段 1）：发版资产只有 macOS 的 `nemo-*-arm64.zip`，
-/// 因此 Windows 上**不发网络请求、也不产出任何升级信息**（恒 Ok(None)）——
-/// 绝不能让 Windows 端拿到 mac 包的下载地址。界面层的「暂不支持」文案由 bridge 给。
+/// Windows：与 macOS 同一套「HEAD releases/latest 抠 tag」；资产换成本平台的
+/// `nemo-{full|lite}-x64.zip`（由 .github/workflows/windows.yml 上传），绝不把 mac 包
+/// 当升级源。远端版本更高但还没有 Windows 资产时返回 Err 带一句人话，而不是骗网页
+/// 「已是最新」。
 pub fn check(local_version: &str) -> Result<Option<serde_json::Value>, String> {
-    #[cfg(not(target_os = "macos"))]
+    // Windows：查版本与 mac 同一套（HEAD releases/latest 抠 tag），资产换成
+    // `nemo-{full|lite}-x64.zip`（由 .github/workflows/windows.yml 上传）。
+    // 远端版本更高但还没有 Windows 资产时给一句人话，而不是把网页骗成「已是最新」。
+    #[cfg(windows)]
+    {
+        let tag = match latest_tag_via_redirect() {
+            Ok(t) => t,
+            Err(_) => latest_tag_via_api()?,
+        };
+        if !is_newer(&tag, local_version) {
+            return Ok(None);
+        }
+        let zip_url = format!(
+            "https://github.com/{REPO}/releases/download/{tag}/nemo-{}-x64.zip",
+            variant()
+        );
+        match ureq::head(&zip_url)
+            .timeout(Duration::from_secs(20))
+            .set("User-Agent", &user_agent())
+            .call()
+        {
+            Ok(_) => {}
+            Err(ureq::Error::Status(404, _)) => {
+                return Err(format!(
+                    "{tag} 还没有发布 Windows 安装包（nemo-{}-x64.zip），请到 Releases 页面查看",
+                    variant()
+                ));
+            }
+            Err(e) => return Err(format!("无法确认 Windows 安装包：{e}")),
+        }
+        return Ok(Some(json!({
+            "tag": tag,
+            "zipURL": zip_url,
+            "version": tag.trim_start_matches('v'),
+        })));
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = local_version;
         return Ok(None);
@@ -294,8 +331,9 @@ fn verify_signature(_app: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
 fn sha256_of(path: &Path) -> Result<String, String> {
-    // 不引 sha2 crate：直接用系统 shasum（仅 macOS 发版，2026-12-16 删 Windows certutil 分支）。
+    // 不引 sha2 crate：直接用系统 shasum。
     let out = std::process::Command::new("shasum")
         .args(["-a", "256"])
         .arg(path)
@@ -311,6 +349,29 @@ fn sha256_of(path: &Path) -> Result<String, String> {
         return Err("无法计算校验值（找不到 shasum）".into());
     }
     Ok(hex[hex.len() - 64..].to_string())
+}
+
+/// Windows：系统自带 `certutil -hashfile <file> SHA256`，不引 sha2 crate。
+#[cfg(windows)]
+fn sha256_of(path: &Path) -> Result<String, String> {
+    let out = std::process::Command::new("certutil")
+        .args(["-hashfile"])
+        .arg(path)
+        .args(["SHA256"])
+        .output()
+        .map_err(|e| format!("无法运行 certutil 计算校验值：{e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        let hex: String = line.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+        // certutil 把 64 位十六进制按空格分组输出（两行 32+32），这一行去掉空格正好 64 位
+        if hex.len() == 64 && hex.chars().filter(|c| c.is_ascii_hexdigit()).count() == 64 {
+            return Ok(hex.to_lowercase());
+        }
+    }
+    Err(format!(
+        "无法计算校验值（certutil 输出异常：{}）",
+        text.lines().next().unwrap_or("").trim()
+    ))
 }
 
 /// 下载到指定文件，边下边回报进度。
@@ -354,23 +415,165 @@ pub fn download_with_progress(
 
 /// 下载 + 校验 + 解包 + 写换包脚本并退出应用。
 ///
-/// 换包必须离开本进程做：正在运行的 .app 不能自己替换自己。
-/// 脚本逻辑与 Swift 版 `swapScript` 同构：等父进程退出 → 备份旧包 → 换入 → 重启 → 失败回滚。
-/// Windows（阶段 1）：整条链路只面向 macOS `.app` 包（codesign / ditto / /bin/sh 换包脚本），
-/// Windows 端明确拒绝、不下载任何东西；Windows 自更新设计见 docs/windows-port.md（阶段 2）。
+/// 换包必须离开本进程做：正在运行的 `.app` / `nemo.exe` 都不能自己替换自己。
+///   · macOS：与 Swift 版 `swapScript` 同构（codesign / ditto / `/bin/sh` 换包脚本：
+///     等父进程退出 → 备份旧包 → 换入 → 重启 → 失败回滚）；
+///   · Windows：`install_windows`（下载 zip → 校验 `.sha256` → `tar.exe` 解包 →
+///     写 `cmd.exe` 换包脚本，等本进程退出后 robocopy 覆盖安装目录并重启）。
 pub fn install(
     info: &serde_json::Value,
     on_progress: impl FnMut(&'static str, i64, i64),
 ) -> Result<(), String> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        install_windows(info, on_progress)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (info, on_progress);
-        Err("Windows 版暂不支持应用内更新（请手动下载新版安装包）".into())
+        Err("当前平台不支持应用内更新（请手动下载新版安装包）".into())
     }
     #[cfg(target_os = "macos")]
     {
         install_macos(info, on_progress)
     }
+}
+
+/// Windows 自更新：下载 `nemo-{full|lite}-x64.zip` → 校验 `.sha256` → `tar.exe` 解包 →
+/// 写一个替换脚本（等本进程退出后 robocopy 覆盖安装目录、删临时目录、重启）。
+///
+/// 为什么换包必须离开本进程：正在运行的 exe / mpv-2.dll 被系统锁着不能覆盖，
+/// 只能由一个外部 `cmd.exe` 在进程退出后动手（与 macOS 的 swap.sh 同一个思路）。
+/// 包内布局与 `scripts/package-windows.ps1` 打出的 `nemo-full-x64.zip` 一致：
+/// 根目录下 `nemo.exe`、`mpv-2.dll`、`LICENSE-GPL-2.0.txt`、`web/`。
+#[cfg(windows)]
+fn install_windows(
+    info: &serde_json::Value,
+    on_progress: impl FnMut(&'static str, i64, i64),
+) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let mut on_progress = on_progress;
+    let tag = info.get("tag").and_then(|v| v.as_str()).ok_or("缺少 tag")?;
+    let zip_url = info.get("zipURL").and_then(|v| v.as_str()).ok_or("缺少 zipURL")?;
+
+    let cur_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let install_dir = cur_exe
+        .parent()
+        .ok_or("取不到安装目录")?
+        .to_path_buf();
+    let exe_name = cur_exe
+        .file_name()
+        .ok_or("取不到当前 exe 名")?
+        .to_string_lossy()
+        .to_string();
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .ok_or("系统没有 LOCALAPPDATA，无法更新")?;
+    let update_root = local.join("Nemo").join("update");
+    let tmp = update_root.join(format!("v{}", tag.trim_start_matches('v')));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let pkg = tmp.join("pkg");
+    std::fs::create_dir_all(&pkg).map_err(|e| format!("创建更新目录失败：{e}"))?;
+    let zip = tmp.join("nemo.zip");
+
+    on_progress("download", 0, -1);
+    download_with_progress(zip_url, &zip, |d, t| on_progress("download", d, t))?;
+
+    on_progress("unzip", 0, -1);
+    // 校验：先要 .sha256 资产，拿不到就拒绝（fail-closed）
+    let expected = download_text(&format!("{zip_url}.sha256"), 1 << 16)
+        .map_err(|_| {
+            "发布包缺少校验清单（.sha256），已拒绝安装。请到 Releases 页面手动下载安装包".to_string()
+        })?
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    let actual = sha256_of(&zip)?;
+    if expected.len() != 64 || expected != actual {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err("安装包校验值不一致，已中止安装（下载被截断或被中间人改写）。".into());
+    }
+
+    // 解包：系统自带的 bsdtar（System32	ar.exe）能解 zip，不依赖外部工具
+    let status = std::process::Command::new(tar_exe())
+        .arg("-xf")
+        .arg(&zip)
+        .arg("-C")
+        .arg(&pkg)
+        .status()
+        .map_err(|e| format!("无法调用 tar.exe 解包：{e}"))?;
+    if !status.success() {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err("解包失败（tar.exe 退出码非 0）".into());
+    }
+    // 解包自检：包里得有 exe 与网页资源，缺一样都当坏包
+    let has_web = pkg.join("web").join("index.html").is_file();
+    let new_exe = pkg.join(&exe_name);
+    let pkg_exe = if new_exe.is_file() {
+        new_exe
+    } else if pkg.join("nemo.exe").is_file() {
+        pkg.join("nemo.exe")
+    } else {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err("更新包里找不到主程序 exe，已中止".into());
+    };
+    if !has_web {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err("更新包里缺少 web/index.html，已中止".into());
+    }
+
+    on_progress("swap", 0, -1);
+    let pid = std::process::id();
+    let script = swap_cmd(pid, &pkg, &install_dir, &pkg_exe, &exe_name, &tmp);
+    let script_path = update_root.join(format!("apply-v{}.cmd", tag.trim_start_matches('v')));
+    std::fs::write(&script_path, script).map_err(|e| format!("写替换脚本失败：{e}"))?;
+    // DETACHED_PROCESS 0x8 | CREATE_NEW_PROCESS_GROUP 0x200：不继承本进程控制台，
+    // 本进程退出也不会把它带走。
+    std::process::Command::new("cmd.exe")
+        .raw_arg(format!("/C \"\"{}\"\"", script_path.display()))
+        .creation_flags(0x0000_0008 | 0x0000_0200)
+        .spawn()
+        .map_err(|e| format!("拉起替换脚本失败：{e}"))?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn tar_exe() -> PathBuf {
+    let root = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let p = root.join("System32").join("tar.exe");
+    if p.is_file() {
+        p
+    } else {
+        PathBuf::from("tar.exe")
+    }
+}
+
+/// 生成替换脚本（纯函数，单测钉住关键行）。逐行注释见 `install_windows`。
+#[cfg(windows)]
+fn swap_cmd(pid: u32, pkg: &Path, dir: &Path, pkg_exe: &Path, exe_name: &str, tmp: &Path) -> String {
+    format!(
+        "@echo off\r\n\
+         chcp 65001 >nul\r\n\
+         :wait\r\n\
+         tasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\n\
+         if not errorlevel 1 (\r\n\
+         \x20 ping -n 1 -w 400 127.0.0.1 >nul\r\n\
+         \x20 goto wait\r\n\
+         )\r\n\
+         robocopy \"{pkg}\" \"{dir}\" /E /IS /IT /NFL /NDL /NJH /NJS /NP >nul\r\n\
+         if errorlevel 8 xcopy \"{pkg}\\*\" \"{dir}\\\" /E /Y /I >nul\r\n\
+         if not exist \"{exe}\" copy /Y \"{src}\" \"{exe}\" >nul\r\n\
+         rd /s /q \"{tmp}\" >nul 2>nul\r\n\
+         start \"\" \"{exe}\"\r\n",
+        pkg = pkg.display(),
+        dir = dir.display(),
+        exe = dir.join(exe_name).display(),
+        src = pkg_exe.display(),
+        tmp = tmp.display(),
+    )
 }
 
 #[cfg(target_os = "macos")]
@@ -618,5 +821,25 @@ mod tests {
         let down = FetchErr { kind: FetchKind::Transport, retry_other_scheme: true };
         let m = down.readable("http://a/b.m3u");
         assert!(m.contains("http 与 https"), "实际：{m}");
+    }
+
+    /// Windows 替换脚本：必须等本进程退出、整目录覆盖、重启新 exe、删临时目录。
+    #[cfg(windows)]
+    #[test]
+    fn swap_cmd_waits_replaces_and_restarts() {
+        let s = swap_cmd(
+            4242,
+            Path::new(r"C:\Users\u\AppData\Local\Nemo\update\v2.2.0\pkg"),
+            Path::new(r"C:\Users\u\AppData\Local\Nemo"),
+            Path::new(r"C:\Users\u\AppData\Local\Nemo\update\v2.2.0\pkg\nemo.exe"),
+            "nemo.exe",
+            Path::new(r"C:\Users\u\AppData\Local\Nemo\update\v2.2.0"),
+        );
+        assert!(s.contains("PID eq 4242"), "必须等本进程退出：{s}");
+        assert!(s.contains("robocopy") && s.contains("/E /IS /IT"), "必须整目录覆盖：{s}");
+        assert!(s.contains("xcopy"), "robocopy 失败要有退路：{s}");
+        assert!(s.contains(r#"start "" "C:\Users\u\AppData\Local\Nemo\nemo.exe""#), "必须重启：{s}");
+        assert!(s.contains(r#"rd /s /q "C:\Users\u\AppData\Local\Nemo\update\v2.2.0""#), "应清理临时目录：{s}");
+        assert!(s.starts_with("@echo off\r\n"), "批处理要 CRLF：{s}");
     }
 }

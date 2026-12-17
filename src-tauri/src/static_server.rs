@@ -22,6 +22,8 @@ pub const PREFERRED_PORT: u16 = 39107;
 
 pub struct StaticServer {
     pub port: u16,
+    /// 实际绑定的回环地址（正常是 `127.0.0.1`；被本机软件干扰时见 `open_listener`）。
+    pub host: String,
 }
 
 struct Ctx {
@@ -35,15 +37,9 @@ struct Ctx {
 pub fn start(root: PathBuf, overlay: PathBuf, app: tauri::AppHandle) -> std::io::Result<StaticServer> {
     let ctx = Arc::new(Ctx { root, overlay, app });
 
-    let listener = match TcpListener::bind(("127.0.0.1", PREFERRED_PORT)) {
-        Ok(l) => l,
-        Err(e) => {
-            log(&format!("固定端口 {PREFERRED_PORT} 不可用（{e}），退回随机端口"));
-            TcpListener::bind(("127.0.0.1", 0))?
-        }
-    };
+    let (listener, host) = open_listener()?;
     let port = listener.local_addr()?.port();
-    log(&format!("静态服务 127.0.0.1:{port} root={:?}", ctx.root));
+    log(&format!("静态服务 {host}:{port} root={:?}", ctx.root));
 
     std::thread::Builder::new()
         .name("nemo.http".into())
@@ -53,7 +49,9 @@ pub fn start(root: PathBuf, overlay: PathBuf, app: tauri::AppHandle) -> std::io:
                     Ok(c) => {
                         let ctx = Arc::clone(&ctx);
                         std::thread::spawn(move || {
-                            let _ = handle(c, &ctx);
+                            if let Err(e) = handle(c, &ctx) {
+                                log(&format!("连接处理失败: {e}"));
+                            }
                         });
                     }
                     Err(e) => log(&format!("accept 失败: {e}")),
@@ -61,11 +59,155 @@ pub fn start(root: PathBuf, overlay: PathBuf, app: tauri::AppHandle) -> std::io:
             }
         })?;
 
-    Ok(StaticServer { port })
+    Ok(StaticServer { port, host })
+}
+
+/// 选择回环监听地址。
+///
+/// 非 Windows 与原先完全一致（127.0.0.1 固定端口）。Windows 多一步「回环 HTTP 自检」，
+/// 因为 2026-12-17 在真机上踩到：
+///
+/// 这台 Windows 装了 AdGuard（WFP 过滤驱动在跑），发往 `127.0.0.1` 的 HTTP 连接会被它
+/// 随机接管 —— 请求能到我们的服务、服务端 write 也全部成功（日志无任何错误），但约
+/// 两成连接的回程被重置（裸 socket 实测 80 次里 18 次 ConnectionResetError，
+/// 换 `127.0.0.2`（或 `[::1]`）同样 80 次 0 失败；`[::1]` 不列入候选是因为能力白名单的 URL 模式不接受 IPv6 字面量；与端口、与我们的进程都无关）。
+/// 在浏览器里症状就是 `fetch()` 随机 `Failed to fetch`、若干 script 标签加载失败：
+/// 60 个脚本里随便挂一两个（比如 20-pwa-boot.js、b-drawers.js），页面就停在启动遮罩上，
+/// 看起来是「白屏」，很容易误判成前端或 IPC 的问题。
+///
+/// 所以 Windows 上按 `127.0.0.1 → 127.0.0.2` 依次试：绑上之后对自己的端口连续发
+/// 24 次真实 HTTP 请求，全须收到 `nemo-ok` 才算通过（24 次全过时，两成失效率的假通过
+/// 概率只有 0.78^24 ≈ 0.3%）。正常机器第一次就过，origin 仍是 `127.0.0.1:39107`；
+/// 只有本机回环被干扰时才换地址，页面、能力白名单、mpv 拿到的中继地址都跟着用新地址。
+#[cfg(windows)]
+const LOOPBACK_CANDIDATES: &[&str] = &["127.0.0.1", "127.0.0.2"];
+
+#[cfg(windows)]
+const SELFCHECK_ROUNDS: u32 = 24;
+
+fn open_listener() -> std::io::Result<(TcpListener, String)> {
+    #[cfg(not(windows))]
+    {
+        match TcpListener::bind(("127.0.0.1", PREFERRED_PORT)) {
+            Ok(l) => Ok((l, "127.0.0.1".to_string())),
+            Err(e) => {
+                log(&format!("固定端口 {PREFERRED_PORT} 不可用（{e}），退回随机端口"));
+                Ok((TcpListener::bind(("127.0.0.1", 0))?, "127.0.0.1".to_string()))
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        for &h in LOOPBACK_CANDIDATES {
+            let l = match TcpListener::bind((h, PREFERRED_PORT)) {
+                Ok(l) => l,
+                Err(e) => {
+                    log(&format!("{h}:{PREFERRED_PORT} 绑定失败（{e}），试下一个回环地址"));
+                    continue;
+                }
+            };
+            let port = match l.local_addr() {
+                Ok(a) => a.port(),
+                Err(_) => continue,
+            };
+            if loopback_ok(&l, h, port, SELFCHECK_ROUNDS) {
+                if h != "127.0.0.1" {
+                    log(&format!(
+                        "127.0.0.1 的回环 HTTP 被本机软件随机重置（自检 {SELFCHECK_ROUNDS} 次有失败），改用 {h}:{port}"
+                    ));
+                }
+                return Ok((l, h.to_string()));
+            }
+            log(&format!("{h}:{port} 回环自检不过（响应被重置/改写），换下一个地址"));
+        }
+        log("回环地址全部自检不过，退回 127.0.0.1 随机端口");
+        Ok((TcpListener::bind(("127.0.0.1", 0))?, "127.0.0.1".to_string()))
+    }
+}
+
+/// 对自己刚绑定的 `host:port` 连续发 `rounds` 次 `GET /__selfcheck`，每次都要亲脚收到
+/// `nemo-ok`。用非阻塞 accept + 轮询，自检期间不启 accept 线程，连接不会漏给别处。
+#[cfg(windows)]
+fn loopback_ok(listener: &TcpListener, host: &str, port: u16, rounds: u32) -> bool {
+    use std::sync::mpsc;
+    use std::time::Instant;
+
+    let _ = listener.set_nonblocking(true);
+    let mut all_ok = true;
+    for _ in 0..rounds {
+        let (tx, rx) = mpsc::channel::<bool>();
+        let h = host.to_string();
+        std::thread::spawn(move || {
+            let mut good = false;
+            if let Ok(mut s) = TcpStream::connect((h.as_str(), port)) {
+                let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
+                let _ = s.set_read_timeout(Some(Duration::from_millis(600)));
+                let req = format!("GET /__selfcheck HTTP/1.1\r\nHost: {h}\r\nConnection: close\r\n\r\n");
+                if s.write_all(req.as_bytes()).is_ok() {
+                    let mut buf = [0u8; 128];
+                    let mut total = 0usize;
+                    while total < buf.len() {
+                        match s.read(&mut buf[total..]) {
+                            Ok(0) => break,
+                            Ok(n) => {
+                                total += n;
+                                if buf[..total].windows(7).any(|w| w == b"nemo-ok") {
+                                    good = true;
+                                    break;
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                }
+            }
+            let _ = tx.send(good);
+        });
+
+        let deadline = Instant::now() + Duration::from_millis(900);
+        let mut served = false;
+        while Instant::now() < deadline {
+            match listener.accept() {
+                Ok((mut c, _)) => {
+                    let _ = c.set_nonblocking(false);
+                    let _ = c.set_read_timeout(Some(Duration::from_millis(300)));
+                    let _ = c.set_write_timeout(Some(Duration::from_millis(300)));
+                    let mut req = [0u8; 160];
+                    let n = c.read(&mut req).unwrap_or(0);
+                    if n > 0 && req[..n].starts_with(b"GET /__selfcheck ") {
+                        let _ = c.write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nnemo-ok",
+                        );
+                        let _ = c.flush();
+                        served = true;
+                        break;
+                    }
+                    // 被动过的连接会先发它自己的探测请求：忽略，接着等自己的那次
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(3))
+                }
+                Err(_) => break,
+            }
+        }
+        let client_ok = rx.recv_timeout(Duration::from_millis(700)).unwrap_or(false);
+        if !(served && client_ok) {
+            all_ok = false;
+            break;
+        }
+    }
+    let _ = listener.set_nonblocking(false);
+    all_ok
 }
 
 fn log(msg: &str) {
     eprintln!("[http] {msg}");
+}
+
+/// 逐请求日志开关（`NEMO_HTTP_LOG=1`）。读一次缓存住，别每个请求都去查环境变量。
+fn http_log_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("NEMO_HTTP_LOG").is_some_and(|v| v != "0"))
 }
 
 fn handle(stream: TcpStream, ctx: &Ctx) -> std::io::Result<()> {
@@ -92,9 +234,9 @@ fn handle(stream: TcpStream, ctx: &Ctx) -> std::io::Result<()> {
     let target = parts.next().unwrap_or("/");
     let head_only = method == "HEAD";
     // 请求日志：排查「网页到底有没有加载」时唯一可靠的证据（WebView 里看不到网络面板）。
-    // 默认关，`NEMO_HTTP_LOG=1` 打开。
-    if std::env::var("NEMO_HTTP_LOG").map(|v| v == "1").unwrap_or(false) {
-        eprintln!("[http] {method} {target}");
+    // 默认关，`NEMO_HTTP_LOG=1` 打开（每个 js/css/图标都落一行，平时会把 tick.log 淹掉）。
+    if http_log_on() {
+        crate::bridge::append_line(&ctx.app, &format!("[http] {method} {target}"));
     }
 
     match method {
@@ -117,7 +259,9 @@ fn handle(stream: TcpStream, ctx: &Ctx) -> std::io::Result<()> {
     }
 
     if target.starts_with("/__shell") {
-        eprintln!("[http] shell-probe {target}");
+        if http_log_on() {
+            crate::bridge::append_line(&ctx.app, &format!("[http] shell-probe {target}"));
+        }
         return respond(stream, 204, "text/plain", b"", head_only);
     }
 
@@ -222,9 +366,23 @@ fn write_resp(
         head.push_str("Access-Control-Allow-Origin: *\r\n");
     }
     head.push_str("\r\n");
-    stream.write_all(head.as_bytes())?;
+    // 响应头 + 响应体合并成**一次** write 发出去。真机定位到的坑（2026-12-17）：
+    // 本机回环上若先 write(头) 再隔一点时间 write(体)，超过 64KB 的响应会卡死在
+    // 65535 字节（裸 socket 复现：gap=0 正常、gap≥1ms 卡住）。页面的大包
+    // （vue 115KB / b-theme.css 206KB / livekit 401KB）因此「请求到了、响应回不去」，
+    // 解析器停在第一个大 script 上，现象就是启动遮罩一直不摘的「白屏」。
+    // 合并成单次 write 后实测 450KB 在 0.01s 内完整送达。
+    let mut out = Vec::with_capacity(head.len() + if head_only { 0 } else { body.len() });
+    out.extend_from_slice(head.as_bytes());
     if !head_only {
-        stream.write_all(body)?;
+        out.extend_from_slice(body);
+    }
+    match stream.write_all(&out) {
+        Ok(()) => {}
+        Err(e) => {
+            log(&format!("写响应失败（{} 字节）: {e}", out.len()));
+            return Err(e);
+        }
     }
     stream.flush()
 }

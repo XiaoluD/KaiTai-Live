@@ -187,6 +187,18 @@
     if (typeof listen === 'function') {
       listen('mpv', function (e) {
         var p = e.payload || [];
+        // 原生侧直接切的暂停态（Windows 托盘「暂停 / 继续」与媒体键，见 win_shell.rs）：
+        // 主窗口在后台时 WebView2 会把网页脚本压后几十秒，等不及走 menu → click 那一圈，
+        // 所以内核由原生翻，这里只把网页自己的 `mpvPaused` 与暂停按钮图标对齐到实况。
+        // `mpvPaused` / `setPauseUI` 都是 10-mpv-pip.js 的顶层绑定（全局词法环境），
+        // 回调发生在运行期，取得到；拿不到就静默跳过，不影响别的 mpv 事件。
+        if (p[0] === 'paused') {
+          try {
+            mpvPaused = p[1] === 'true' || p[1] === '1';
+            if (typeof setPauseUI === 'function') setPauseUI(mpvPaused);
+          } catch (_) {}
+          return;
+        }
         if (typeof window.__mpv === 'function') window.__mpv(p[0], p[1]);
       });
       listen('upd', function (e) {

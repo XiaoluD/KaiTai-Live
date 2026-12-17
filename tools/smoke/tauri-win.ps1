@@ -14,12 +14,20 @@
     -WaitSec  起播后观察总秒数（默认 22；换台在 14s 左右）
 
   判定（全过才算 PASS）：
-    1. tick.log 新增行包含：[mpv] 已加载、[mpv] 首帧、[boot] 内嵌播放内核已就绪
+    1. tick.log 新增行包含：[mpv] 已加载、[mpv] 首帧、[mpv] 首帧已上屏（且视图
+       visible=true）、[boot] 内嵌播放内核已就绪
+       —— 「首帧已上屏 + visible=true」是「有声音没画面」回归的唯一日志判据
     2. 截图存在、平均亮度 > 6（不是全黑）、亮度标准差 > 2（不是纯色块）
     3. 进程能正常结束，结束后无同名残留进程
 
-  说明：脚本把 NEMO_SMOKE_* 写进 %APPDATA%\top.wusi321.nemo\smoke.env（GUI 子系统进程
-  从父 shell 继承不到环境变量，main.rs 的 smoke_param 会读这个文件）。
+  说明：
+    · 脚本把 NEMO_SMOKE_* 写进 %APPDATA%\top.wusi321.nemo\smoke.env（GUI 子系统进程
+      从父 shell 继承不到环境变量，main.rs 的 smoke_param 会读这个文件）。
+    · 进程必须由 explorer.exe 拉起（`Start-Process explorer.exe '<exe>'`）：从控制台
+      作业/服务会话直接 Start-Process 时 WebView2 控制器创建会挂住（窗口永不出现）。
+      拉起后按 exe 路径找 pid。
+    · 本地静态服务在本机 AdGuard 等 WFP 过滤驱动下可能劫持 127.0.0.1，原生会自检
+      并退到 127.0.0.2（日志 `静态服务 127.0.0.2:<port>`），脚本不依赖具体 host。
 #>
 param(
   [string]$Exe = '',
@@ -44,6 +52,7 @@ public static class WinSmoke {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wp, IntPtr lp);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
 }
@@ -81,13 +90,24 @@ $tick = Join-Path $appData 'tick.log'
 $offset = 0
 if (Test-Path $tick) { $offset = (Get-Item $tick).Length }
 
-$proc = Start-Process -FilePath $Exe -PassThru
+# 由 explorer 拉起（见文件头说明）；再用 exe 路径把进程找回来。
+Start-Process explorer.exe -ArgumentList ('"' + $Exe + '"') | Out-Null
+$proc = $null
+for ($i = 0; $i -lt 60 -and -not $proc; $i++) {
+  Start-Sleep -Milliseconds 500
+  $proc = Get-Process | Where-Object { $_.Path -eq $Exe } | Select-Object -First 1
+}
+if (-not $proc) { Write-Error "process did not start: $Exe" }
 Write-Host "[smoke] started pid=$($proc.Id)"
 
 function Save-WindowShot([string]$Path) {
   try {
-    $proc.Refresh()
-    $h = $proc.MainWindowHandle
+    $h = [IntPtr]::Zero
+    for ($i = 0; $i -lt 20 -and $h -eq [IntPtr]::Zero; $i++) {
+      $proc.Refresh()
+      $h = $proc.MainWindowHandle
+      if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 500 }
+    }
     if ($h -eq [IntPtr]::Zero) { return $false }
     $rc = New-Object WinSmoke+RECT
     $pt = New-Object WinSmoke+POINT
@@ -138,9 +158,15 @@ Start-Sleep -Seconds ([Math]::Max(0, $WaitSec - [int]($WaitSec * 0.45)))
 $ok2 = Save-WindowShot $shot2
 Write-Host "[smoke] shot2: $ok2 -> $shot2"
 
-# ---- 收尾：关进程 ----
+# ---- 收尾：关进程（WM_CLOSE 让程序走正常退出：落盘 prefs / 清理宿主窗口）----
 try {
-  if (-not $proc.HasExited) { $proc.CloseMainWindow() | Out-Null; Start-Sleep -Milliseconds 1500 }
+  if (-not $proc.HasExited) {
+    $proc.Refresh()
+    if ($proc.MainWindowHandle -ne [IntPtr]::Zero) {
+      [void][WinSmoke]::PostMessage($proc.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    }
+    for ($i = 0; $i -lt 16 -and -not $proc.HasExited; $i++) { Start-Sleep -Milliseconds 250 }
+  }
   if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
 } catch { }
 Start-Sleep -Milliseconds 500
@@ -164,9 +190,12 @@ $logOut = Join-Path $OutDir 'tick-new.log'
 Set-Content -Path $logOut -Value $newLog -Encoding UTF8
 Write-Host "[smoke] tick.log delta -> $logOut ($($newLog.Length) chars)"
 
-$need = @('[mpv] 已加载', '[mpv] 首帧', '[boot] 内嵌播放内核已就绪')
+$need = @('[mpv] 已加载', '[mpv] 首帧', '[mpv] 首帧已上屏', '[boot] 内嵌播放内核已就绪')
 foreach ($k in $need) {
   if ($newLog -notmatch [regex]::Escape($k)) { $fail += "missing log: $k" }
+}
+if ($newLog -notmatch [regex]::Escape('visible=true')) {
+  $fail += "view not visible at first frame (look for 'visible=false' in [mpv] 首帧已上屏)"
 }
 
 foreach ($s in @(@{ p = $shot1; ok = $ok1 }, @{ p = $shot2; ok = $ok2 })) {
