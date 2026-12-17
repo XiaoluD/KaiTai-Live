@@ -38,10 +38,10 @@ block2 = "0.5"
 
 [target.'cfg(windows)'.dependencies]
 # Windows 版把 mpv 画面挂进宿主 HWND 的**子窗口**（mpv 选项 `wid`）：子窗口的创建、
-# 摆位（SetWindowPos）、显示/隐藏与 DPI 换算都得直接调 Win32。只引 windows-sys
-# （与 wry / tauri 同一个 crate 家族，版本跟 Cargo.lock 里现有的 0.61 对齐），
-# 不引 webview2-com —— 透明 WebView2 先用 Tauri 的 `.transparent(true)`，
-# 真要退到 `ICoreWebView2Controller2` 再加，见 docs/windows-port.md 的「已核实 / 待真机」。
+# 摆位（SetWindowPos）、显示/隐藏与 DPI 换算都得直接调 Win32，用 windows-sys
+# （与 wry / tauri 同一个 crate 家族，版本跟 Cargo.lock 里现有的 0.61 对齐）。
+# webview2-com 只用来持有主窗口的 ICoreWebView2Environment（画中画窗口复用），
+# 不给透明 WebView2 用 —— 透明走 Tauri 的 `.transparent(true)`，见 docs/windows-port.md。
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",
@@ -59,6 +59,11 @@ windows-sys = { version = "0.61", features = [
   # main.rs: 启动前探测 WebView2 Runtime 是否安装（注册表 EdgeUpdate Clients 键）
   "Win32_System_Registry",
 ] }
+# 画中画窗口必须复用主窗口那份 WebView2 环境（`with_environment`）。见 main.rs 的
+# `main_webview2_env`：同一用户数据目录在进程内只允许一份环境，另建一份时
+# CreateCoreWebView2Controller 不是报 0x8007139F 就是永不回调。
+# 版本与 Cargo.lock 里 tauri/wry 已在用的 0.39 对齐，不新增下载。
+webview2-com = "0.39"
 
 [profile.release]
 codegen-units = 1

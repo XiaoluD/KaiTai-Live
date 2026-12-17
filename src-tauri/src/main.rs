@@ -38,6 +38,57 @@ mod win_shell;
 #[cfg(windows)]
 mod remux_win;
 
+/// Windows 上所有 WebView 共用的浏览器参数（主窗口与画中画窗口必须完全一致）。
+///
+/// 两条原因：
+/// 1. 关掉「被遮挡/后台」节流：透明无边框窗口会被 WebView2 误判为不可见，页面定时器被
+///    压后几十秒、`evaluate_script` 下发的菜单/媒体键事件要等十几秒才执行。
+/// 2. **WebView2 要求同进程、同用户数据目录的环境参数一致**：若哪天有第二个窗口要自己
+///    另建环境、参数又和这里不一样，CreateCoreWebView2Controller 会直接返回 0x8007139F
+///    （ERROR_INVALID_STATE）。现在画中画窗口是共享主窗口这份环境（见 main_webview2_env），
+///    参数只在主窗口给一次；要加窗口请继续走共享，别各写各的。
+#[cfg(windows)]
+pub(crate) const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling \
+     --disable-background-timer-throttling \
+     --disable-backgrounding-occluded-windows \
+     --disable-renderer-backgrounding";
+
+// 主窗口的 WebView2 环境（Windows，进程内唯一一份，只在主线程取用）。
+//
+// 为什么画中画窗口要共享它（2026-12-17 真机定位）：WebView2 同一用户数据目录在同进程里
+// 只允许一份环境。画中画窗口若让 wry 自己再建一份，真机上两种结局都见过：参数不同 →
+// CreateCoreWebView2ControllerWithOptions 立刻返回 0x8007139F（ERROR_INVALID_STATE）；
+// 参数相同 → 环境建得出来，但控制器完成回调永不回到 wait_with_pump 的消息泵里。
+// Tauri 对 on_new_window 也要求「Windows 上必须复用调用方 webview 的环境」。
+// 不过真机证明光共享还不够：还得避开「在 tao 的消息派发里建第二个控制器」，
+// 见 bridge.rs 的 precreate_pip_window（启动时在 setup 里预建）。
+//
+// 用 thread_local 而不是 static Mutex：ICoreWebView2Environment 是 COM 接口（!Send），
+// 而它只在主线程被读写（capture_webview2_env 在主窗口建好后立即调；main_webview2_env
+// 由 precreate_pip_window 在 setup 里调，两者都在主线程）。
+#[cfg(windows)]
+thread_local! {
+    static MAIN_WEBVIEW2_ENV: std::cell::RefCell<
+        Option<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// 主窗口建好后把它的 WebView2 环境存进线程本地（主线程调用）。
+#[cfg(windows)]
+fn capture_webview2_env(win: &tauri::WebviewWindow) {
+    let _ = win.with_webview(|wv| {
+        MAIN_WEBVIEW2_ENV.with(|slot| *slot.borrow_mut() = Some(wv.environment()));
+    });
+}
+
+/// 取主窗口的 WebView2 环境副本（只在主线程调；主窗口还没建好时返回 None）。
+#[cfg(windows)]
+pub(crate) fn main_webview2_env(
+) -> Option<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment> {
+    MAIN_WEBVIEW2_ENV.with(|slot| slot.borrow().clone())
+}
+
 use bridge::AppState;
 use std::sync::Arc;
 use tauri::Manager;
@@ -435,6 +486,21 @@ fn main() {
                     }
                 }
             }
+
+            // ---- Windows：画中画窗口不能被真关闭（2026-12-17）----
+            // 画中画窗口是启动时预建的（运行时再建 WebView2 窗口会挂死，见
+            // bridge.rs 的 precreate_pip_window），真关了就没法再建。所以 Alt+F4 /
+            // 任务栏关闭 / 系统关闭一律拦住，转成「退出画中画」：宿主挂回主窗口、
+            // 窗口藏起来、通知网页复位 pipOn —— 下次还能再进。
+            // 注意别塞进上面那个 `if let Destroyed` 块里（只有 Destroyed 才会进去，
+            // CloseRequested 永远匹配不上）。
+            #[cfg(windows)]
+            if window.label() == "pip" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    crate::bridge::pip_exit_from_window(window.app_handle());
+                }
+            }
         })
         .setup(|app| {
             let handle = app.handle().clone();
@@ -522,19 +588,27 @@ fn main() {
                 // （00-tauri-bridge.js 在 html.native-win 下建 #winCtl），拖动靠
                 // data-tauri-drag-region（Tauri 的 drag.js 在 Windows 同样生效）。
                 wb = wb.decorations(false);
-                // WebView2 的「后台节流」在 Windows 上会把透明无边框窗口误判成被遮挡：
-                // 页面定时器被压到几十秒一次、`evaluate_script`（菜单/媒体键/托盘下发的
-                // `menu` 事件）要等十几秒才执行一次 —— 表现就是「按了媒体键半天没反应」。
-                // 这三条开关关掉节流；其余保留 Tauri 默认的 SmartScreen / 内置 UI 精简项。
-                wb = wb.additional_browser_args(
-                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling \
-                     --disable-background-timer-throttling \
-                     --disable-backgrounding-occluded-windows \
-                     --disable-renderer-backgrounding",
-                );
+                // 关掉「被遮挡/后台」节流（主窗与画中画共用同一份 WebView2 环境，参数只在这里给一次）
+                wb = wb.additional_browser_args(BROWSER_ARGS);
             }
 
             let win = wb.build()?;
+
+            // 把主窗口的 WebView2 环境存下来，画中画窗口必须复用它（见 main_webview2_env）。
+            #[cfg(windows)]
+            capture_webview2_env(&win);
+
+            // Windows：把画中画窗口在 setup 里先建好藏起来（进出画中画只 show/hide）。
+            //
+            // 为什么不能等用户按按钮时再建：运行时 `WebviewWindowBuilder::build()` 会挂在
+            // `CreateCoreWebView2ControllerWithOptions` 的完成回调上永不返回（真机实测：12 秒
+            // 里消息泵转了 1262 条消息、回调就是不来；同一份代码挪到 setup 里建第二个窗口
+            // 立刻成功）。详见 bridge.rs 的 `precreate_pip_window`。
+            #[cfg(windows)]
+            match bridge::precreate_pip_window(&handle) {
+                Ok(()) => bridge::append_line(&handle, "[pip] 画中画窗口已预建（隐藏待用）"),
+                Err(e) => bridge::append_line(&handle, &format!("[pip] 预建画中画窗口失败：{e}")),
+            }
 
             // Windows（P2）：按 prefs 恢复上次的位置/大小/最大化（含「不在任何屏内就居中」校验）。
             // 必须在 mpv 视图挂上来之前：视图几何跟着窗口走，先摆好窗口再建子窗口少一次重算。
@@ -713,6 +787,10 @@ fn main() {
 ///   NEMO_SMOKE_RECT=l,t,r,b,vw,vh  可选：直接发布一份几何（不等网页 publish，排障用）
 ///   NEMO_SMOKE_SWITCH=<url>        换台到第二条流
 ///   NEMO_SMOKE_SWITCH_DELAY=<秒>   换台时刻（从进程启动算），默认 14
+///   NEMO_SMOKE_PIP=1               起播后自动进出画中画一次（真机验证用，正常启动不设）
+///   NEMO_SMOKE_PIP=2               连续进出两次（验证隐藏后还能再进，Windows 预建窗口回归用）
+///   NEMO_SMOKE_PIP_DELAY=<秒>      起播后多久进画中画，默认 4
+///   NEMO_SMOKE_PIP_EXIT_DELAY=<秒> 起播后多久退出画中画（须大于 PIP_DELAY），默认 8
 ///
 /// 判据不在这里做断言：`tools/smoke/tauri-win.ps1` 起进程 → 等 → 截屏（PrintWindow /
 /// CopyFromScreen）→ 读 tick.log 核 `[mpv] 已加载` / `[mpv] 首帧` / `[boot] 内嵌播放内核已就绪`。
@@ -747,6 +825,43 @@ fn spawn_smoke_win(app: tauri::AppHandle) {
         }
         bridge::append_line(&app, &format!("[smoke] play {url}"));
         p.play(&url);
+        // 画中画冒烟（NEMO_SMOKE_PIP=1 一次进出；=2 连续两次，验证隐藏后还能再进）。
+        // 为什么不点网页按钮：窗口不在前台时 WebView2 会把网页定时器压后十几秒，自动化等不起；
+        // 这里走同一条原生 `pip_set` 路径（显示/隐藏 pip 窗口 + 换宿主跟随目标），断言日志与窗口变化。
+        let pip_cycles: u64 = match smoke_param("NEMO_SMOKE_PIP").as_deref() {
+            Some("1") => 1,
+            Some("2") => 2,
+            _ => 0,
+        };
+        if pip_cycles > 0 {
+            let pip_delay: u64 = smoke_param("NEMO_SMOKE_PIP_DELAY")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(4);
+            let pip_exit: u64 = smoke_param("NEMO_SMOKE_PIP_EXIT_DELAY")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(8);
+            let a = app.clone();
+            std::thread::spawn(move || {
+                let t0 = std::time::Instant::now();
+                let wait_until = |secs: u64| {
+                    let target = t0 + std::time::Duration::from_secs(secs);
+                    let now = std::time::Instant::now();
+                    if target > now {
+                        std::thread::sleep(target - now);
+                    }
+                };
+                for cyc in 1..=pip_cycles {
+                    let on_at = pip_delay + (cyc - 1) * (pip_exit + 1);
+                    let off_at = pip_exit + (cyc - 1) * (pip_exit + 1);
+                    wait_until(on_at);
+                    bridge::append_line(&a, &format!("[smoke] pip on #{cyc}"));
+                    bridge::smoke_pip(&a, true);
+                    wait_until(off_at);
+                    bridge::append_line(&a, &format!("[smoke] pip off #{cyc}"));
+                    bridge::smoke_pip(&a, false);
+                }
+            });
+        }
         if let Some(u2) = switch {
             let wait = switch_delay.saturating_sub(delay);
             std::thread::sleep(std::time::Duration::from_secs(wait));
