@@ -84,11 +84,47 @@
 
 ## ⬆️ 应用内更新
 
-「设置 › 数据与更新」检查更新，下载时窗口顶部出现进度条、按钮变成「下载中 42%」、下面一行给出体积与速度；下完依次切到「正在解压…」「即将重启…」。失败会说清原因并把按钮复原；安装包边下边写盘，不再整包读进内存。检查结果写在「关于」页的版本详情里。
-
-v2.1.2 起为国内双源：查版本先读阿里云 OSS（上海）的 `latest.json`（几百字节，毫秒级），安装包优先从 OSS 下载，拿不到或校验不过自动回落 GitHub Releases；下载不设总超时（30 秒无数据才算卡死），断线从断点续传（同一源最多 3 次）。双源只对 v2.1.2 及以后的客户端生效。
+入口在「设置 › 数据与更新」的检查更新，结果显示在「关于」页的版本详情里。下载时窗口顶部出现进度条（`#updStrip`），按钮变成「下载中 42%」，下一行是体积与速度（`44.0 MB / 104.0 MB · 3.2 MB/s`）；下完依次切到「正在解压…」「即将重启…」。失败说清原因并把按钮复原（重试 / 关闭）；安装包边下边写盘，不再整包读进内存。
 
 <p align="center"><img src="docs/shots/upd-progress.png" width="860" alt="设置 · 关于 与下载进度"></p>
+
+### 双源链路（v2.1.2 起）
+
+国内主源是**阿里云 OSS（华东2 上海）**，GitHub Releases 永远是兜底。客户端常量 `src-tauri/src/updater.rs::OSS_BASE = https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com`。**双源只对 v2.1.2 及以后的客户端生效** —— ≤2.1.1 的 updater 不认识 OSS，仍按 GitHub 老链路走。
+
+**① 查版本**（`updater.rs::check`，按顺序、前者成功即停）
+
+| 顺序 | 源 | 请求 | 超时 | 说明 |
+|---|---|---|---|---|
+| 1 | 阿里云 OSS | `GET {OSS_BASE}/latest.json` | 8s 总超时 | 几百字节；**能解析就信它**（它说「已是最新」也直接返回，不再问 GitHub） |
+| 2 | GitHub 重定向 | `HEAD github.com/XiaoluD/Nemo/releases/latest`，跟 302 抠 `/tag/vX.Y.Z` | 30s | 不走 `api.github.com`（匿名 60 次/小时/IP 易被打爆） |
+| 3 | GitHub API | `GET api.github.com/repos/XiaoluD/Nemo/releases/latest` | 30s | 最后兜底 |
+
+`latest.json` 由 `tools/release/upload-oss.py` 生成：`tag`（`v2.1.2`）、`version`、`pub_date`、`sha256`、`size`、`url`（主下载地址）、`mirrors`（备用源，目前写 GitHub 直链）。客户端解析**宁缺毋滥** —— 缺 `tag`、`sha256` 不是 64 位十六进制、`url` 不是 `https://`，整份 manifest 当不存在，落回 GitHub；`mirrors` 里只收 https 链接。
+
+**② 下载**（`updater.rs::install`）：候选源按 `[OSS releases/{tag}/nemo-full-arm64.zip, manifest.url, mirrors…, GitHub Releases]` 去重排序。就算版本是 GitHub 兜底查到的，下载仍先试 OSS（该 tag 在 OSS 上就直接高速下完，404 也只浪费不到 1 秒）。
+
+- **不设总超时**：连接 10s + 空闲读 30s + 写 30s。慢但还在动的连接可以一直下完；30 秒一个字节都没来才断开续传
+- **断点续传**：单源内最多试 3 次（间隔 0.8s），每次都带 `Range: bytes=N-` 续传（206 续写 / 200 从头 / 416 清空重来）；连接提前闭合也算可恢复失败，不拿去校验
+- **换源语义**：403 / 404 立刻换下一个源；408 / 429 / 5xx 与断流算可重试；换源前清掉残片，不跨源拼字节
+- 校验不过也换源重下；全部候选源都失败才报错，错误信息带最后那个源的失败原因
+
+**③ 安装闸门**（顺序固定，任一步不过即中止）：
+
+1. **版本只升不降**（SemVer 数值比较，不用字符串不等）
+2. **sha256**：manifest 有且 `tag` 对得上就用 manifest 的 `sha256`（省一次请求），否则拉 `{zip}.sha256`；缺失或格式非法 → **fail-closed 拒装**
+3. **解包** `ditto -x -k`（保住符号链接与权限位）
+4. **签名** `codesign --verify --deep --strict`，失败即拒装并清理临时目录
+5. **换包**：交给独立 `/bin/sh` 脚本（运行中的 .app 不能自己替换自己）—— 等父进程退出 → 旧包 `mv` 备份到 `~/Library/Application Support/top.wusi321.nemo/app-backup.app` → 换入 → 重启；任一步失败**自动回滚**原版本。旧名时期的包会落到「小丑鱼.app」并清理旧名 .app
+
+> 边界：哈希 + 签名挡的是**传输与落盘污染**，不挡「Release 整体被替换」。后者的信任由 Developer ID + 公证（条件启用）提供；当前公开发布仍是 adhoc 签名。
+
+**本地核对 OSS 源**（不用装应用）：
+
+```bash
+curl -s https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com/latest.json
+curl -sI https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com/releases/v2.1.2/nemo-full-arm64.zip   # Content-Length 应等于 manifest 的 size
+```
 
 ## ⌨️ 快捷键
 
@@ -96,7 +132,7 @@ v2.1.2 起为国内双源：查版本先读阿里云 OSS（上海）的 `latest.
 
 ## 📦 安装
 
-到 [Releases](https://github.com/XiaoluD/Nemo/releases/latest) 下载对应平台压缩包，解压即用。应用内「设置 → 关于」支持检查更新与静默升级。
+到 [Releases](https://github.com/XiaoluD/Nemo/releases/latest) 下载对应平台压缩包，解压即用。应用内「设置 → 数据与更新」支持检查更新与自动升级（v2.1.2 起国内走阿里云 OSS 主源、GitHub 兜底）。手动下载也可用国内直链：`https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com/releases/{tag}/nemo-full-arm64.zip`（`{tag}` 换成版本号，如 `v2.1.2`）。
 
 > **⚠️ macOS 首次打开会被系统拦一次。** 安装包用的是 adhoc 签名（本仓库未购买 Apple 付费开发者
 > 证书），系统会提示「无法验证开发者」。处理方式任选其一，**做一次就够**：
@@ -111,9 +147,11 @@ v2.1.2 起为国内双源：查版本先读阿里云 OSS（上海）的 `latest.
 
 macOS 2.0.0 起由 Tauri 2 外壳（`src-tauri/`）打包，发版脚本统一为 `scripts/package-macos.sh`；旧 Swift 壳 `mac-app/` 已于 2026-12-16 随 Windows C# 壳一并移除（见 `scripts/setup-mpv-local.py`、`src-tauri/entitlements.plist` 承接其仍被构建链使用的两项资产）。
 
+### 发版：一个 tag 走完全部
+
 ```bash
-# 正常发版：推 tag → GitHub Actions 自动构建并发布 Release
-git tag v2.1.2 && git push origin v2.1.2                 # macOS → dist/nemo-full-arm64.zip + 同名 .sha256（另附同内容旧名兼容副本 moyutai-full-arm64.zip、kaitai-full-arm64.zip + 各自 .sha256）
+# 正常发版：推 tag → GitHub Actions 自动构建 → GitHub Release → 上传阿里云 OSS
+git tag -a v2.1.2 -m "v2.1.2 —— …" && git push origin v2.1.2
 
 # 本地出包（版本号 = tag = tauri.conf.json = Cargo.toml，脚本会校验）
 bash scripts/package-macos.sh 2.1.2                      # 构建 → 收拢 libmpv → 签名 → 打包，产物在 dist/
@@ -124,11 +162,70 @@ SIGN_IDENTITY="Developer ID Application: …" NOTARY_APPLE_ID=… NOTARY_TEAM_ID
   bash scripts/package-macos.sh 2.1.2
 ```
 
-`release.yml` 在 GitHub Release 之后还会把 `dist/nemo-full-arm64.zip`（只主资产）与 `.sha256` 传到阿里云 OSS `xiaochouyu-nemo`（`releases/{tag}/`），最后覆盖 `latest.json` —— 这是国内更新的主源（`src-tauri/src/updater.rs` 的 `OSS_BASE`）。需要仓库 secrets `ALIYUN_OSS_AK` / `ALIYUN_OSS_SK`（RAM 子账号 `xiaochouyu`，自定义策略 `NemoOssUpload` 只授该桶 Get/Put/List）；**缺密钥或上传失败 job 直接标红**（不静默跳过：`latest.json` 不更新，已升级客户端会一直显示「已是最新」）。失败时本地补传（`--dry-run` 只校验不传）：
+`release.yml` 在原生 arm64 macOS runner 上按顺序做：
+
+| 步骤 | 做什么 |
+|---|---|
+| 单测 | `node --test` |
+| 构建 + 打包 | `scripts/package-macos.sh`：Tauri 构建 → 收拢 libmpv → 签名（配了证书走 Developer ID + 公证，否则 adhoc）→ `dist/nemo-full-arm64.zip` + `.sha256`，另附同内容旧名兼容副本 `moyutai-full-arm64.zip`、`kaitai-full-arm64.zip` + 各自 `.sha256` |
+| 出厂自检 | 资产齐全、版本号与 tag 一致 |
+| 发布 Release | `softprops/action-gh-release` 上传 `dist/*.zip` 与 `dist/*.sha256`（6 个资产，国内兜底链路） |
+| **上传 OSS** | `setup-python@v5` + `oss2==2.19.1` → `python3 tools/release/upload-oss.py "${GITHUB_REF_NAME}"` |
+
+### 国内更新主源（阿里云 OSS）
+
+**Bucket 与权限**（一次性配置，换桶时照抄）：
+
+- Bucket `xiaochouyu-nemo`，华东2（上海），标准存储；**读写权限「公共读」** —— 客户端没有 AK，匿名 GET；写权限只属于下面的 RAM 子账号
+- 默认域名 `https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com`，免备案。官方文档写明默认域名「仅建议测试、不保证 SLA」，自用小工具够用；要长期稳定可备案一个域名挂 CDN
+- RAM 子账号 `xiaochouyu` + 自定义策略 `NemoOssUpload`（只授这一个桶的读写）：
+
+```json
+{
+  "Version": "1",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["oss:PutObject", "oss:AbortMultipartUpload", "oss:ListParts", "oss:GetObject"],
+    "Resource": ["acs:oss:*:*:xiaochouyu-nemo", "acs:oss:*:*:xiaochouyu-nemo/*"]
+  }]
+}
+```
+
+- GitHub 仓库 **Repository secrets**：`ALIYUN_OSS_AK`、`ALIYUN_OSS_SK`（该 RAM 子账号的 AccessKey，勿与别处复用）
+- 客户端常量 `src-tauri/src/updater.rs::OSS_BASE`；换桶 / 换地域只改这一行，脚本侧用 `--bucket` / `--endpoint` 或环境变量 `OSS_BUCKET` / `OSS_ENDPOINT` / `OSS_BASE_URL` 对齐
+
+**上传脚本 `tools/release/upload-oss.py`**：
+
+- 先校验本地 `dist/nemo-full-arm64.zip` 与 `.sha256` 一致，再按固定顺序传：`releases/{tag}/nemo-full-arm64.zip` → `releases/{tag}/nemo-full-arm64.zip.sha256` → **最后** `latest.json`。`latest.json` 落地前客户端看不到新版本，不会出现「manifest 指向一个还不存在的包」
+- 每个对象 PUT 完立刻 HEAD 核对字节数，最后回读 `latest.json` 与写入内容逐字段比对；全部幂等，重跑同 tag 只是覆盖同名对象
+- 只传 `nemo` 主资产：旧名兼容副本只留在 GitHub Release，不往 OSS 传（它们只服务还没升级、也还不认识 OSS 的旧客户端）
+- `Cache-Control`：包与 `.sha256` 一年 `immutable`（tag 不可变），`latest.json` 为 `no-cache`
+- **缺密钥或上传失败，CI 直接标红**，不静默跳过 —— `latest.json` 没更新的发布会让已升级客户端一直显示「已是最新」
+
+**本地补传 / 预演**：
 
 ```bash
+python3 tools/release/upload-oss.py v2.1.2 --dry-run     # 只校验本地包并打印计划，不连 OSS
+python3 -m pip install 'oss2==2.19.1'                     # 本机补传需要（CI 已自动装）
 ALIYUN_OSS_AK=… ALIYUN_OSS_SK=… python3 tools/release/upload-oss.py v2.1.2
 ```
+
+本地没打包的话，从 GitHub Release 下载 `nemo-full-arm64.zip` + `.sha256` 放到 `dist/` 再跑（脚本会核对两者一致）。
+
+**上传 / 读取排障**（v2.1.2 发版时实际踩过的坑）：
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| CI：`缺少 ALIYUN_OSS_AK / ALIYUN_OSS_SK` | secret 没建、建成了 **Variables**、或值为空 | Settings → Secrets and variables → **Actions → Repository secrets** 补齐两条并确认有值 |
+| CI：`AccessDenied … because of bucket acl`（HTTP 403，EC `0003-00000001`） | 自定义策略的 Resource 桶名写错（如还写着示例桶名 `nemo-updates`），或策略没授给该 RAM 用户 | 策略 JSON 的 Resource 必须是 `acs:oss:*:*:xiaochouyu-nemo` 与 `acs:oss:*:*:xiaochouyu-nemo/*`；确认 `xiaochouyu` 用户的已授权列表里有 `NemoOssUpload` |
+| 匿名 `GET latest.json` 403 `Anonymous user has no right to access this bucket` | Bucket 读写权限还是「私有」 | Bucket → 权限控制 → 读写权限 → 公共读 |
+| 匿名 `GET latest.json` 404 `NoSuchKey` | 读权限通了，但还没上传过（新桶正常） | 发一版或本地补传即可 |
+| 上传成功但客户端仍显示「已是最新」且版本没跳 | 客户端本地版本 ≥ 远端 / 推的是旧 tag | 对照 `latest.json` 的 `tag` 与「关于」页本地版本 |
+| 终端 `gh run rerun` 报错 / 403 | 本机 gh token 缺 Actions 写权限 | 到 Actions run 页面点 **Re-run failed jobs**（会重跑整个 build job） |
+
+**费用**（阿里云官网价，2026-12 查）：标准存储约 0.12 元/GB/月；外网下行 **0.50 元/GB**（闲时 00:00–08:00 0.25 元/GB）；上传与请求费忽略不计。一次更新 41 MB ≈ **2 分钱**；1,000 次 ≈ 41 GB ≈ **20.5 元**；存 10 个历史版本 ≈ 410 MB ≈ 0.05 元/月。
+
+**回退**：`git revert <commit>` 即恢复纯 GitHub 链路（老链路一行没动，永远兜底）；OSS 侧删掉 `releases/` 与 `latest.json` 即下线（客户端 manifest 404 → 自动落回 GitHub）。
 
 测试（三层闸门：单测 → 页面冒烟 → 视觉体检）：
 
