@@ -438,8 +438,12 @@ fn swap_script(cur: &Path, new: &Path) -> String {
     // 落点取「旧包所在目录 + 新包的 .app 名」：改名后旧用户机器上仍是旧名 .app
     // （摸鱼台.app，更早是 开台直播.app），新包是 小丑鱼.app。若照旧 `cp -R new cur`，内容换新了但
     // 名字永远卡在旧名上；改为换到新名字，旧包进备份，失败按原路径回滚。
+    // 落点用「/」手拼而不是 Path::join：这脚本只给 macOS 的 /bin/sh 用，在 Windows 上编译/跑单测时
+    // Path::join 会拼出反斜杠，把脚本内容改坏；手拼保证任何宿主上生成的脚本文本一致。
     let dest = match (cur.parent(), new.file_name()) {
-        (Some(parent), Some(name)) => parent.join(name),
+        (Some(parent), Some(name)) => {
+            PathBuf::from(format!("{}/{}", parent.display(), name.to_string_lossy()))
+        }
         _ => cur.to_path_buf(),
     };
     let cur = cur.display();
