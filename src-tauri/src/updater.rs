@@ -13,6 +13,11 @@
 //! 这里用 ureq 的 `into_reader` 自己数字节，进度语义一致（total < 0 表示服务端没给
 //! Content-Length）。
 
+// Windows（阶段 1）不做应用内更新：check/install 在上面直接返回，查版本/下载/换包
+// 这一整套 mac 逻辑仍原样保留在文件里（红线：不破坏 macOS），Windows 编译时会有
+// 一批 dead_code / unused_imports，统一在这里放行，避免淹没真正的告警。
+#![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
+
 use serde_json::json;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};

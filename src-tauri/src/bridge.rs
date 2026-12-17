@@ -405,10 +405,22 @@ pub fn bridge(
         "config-reveal" => {
             let dir = paths::playlists_dir(&app);
             let file = dir.join("user-prefs.json");
-            if file.is_file() {
-                let _ = std::process::Command::new("open").args(["-R"]).arg(&file).spawn();
-            } else {
-                let _ = std::process::Command::new("open").arg(&dir).spawn();
+            #[cfg(target_os = "macos")]
+            {
+                if file.is_file() {
+                    let _ = std::process::Command::new("open").args(["-R"]).arg(&file).spawn();
+                } else {
+                    let _ = std::process::Command::new("open").arg(&dir).spawn();
+                }
+            }
+            #[cfg(windows)]
+            {
+                // Windows：资源管理器定位（/select, 选中文件；文件不存在就只开目录）
+                if file.is_file() {
+                    reveal_in_explorer(&file, true);
+                } else {
+                    reveal_in_explorer(&dir, false);
+                }
             }
             Ok(json!({ "path": file.to_string_lossy() }))
         }
@@ -908,6 +920,8 @@ pub fn watch_save_rect(app: &AppHandle) {
 // ---------------- 外部播放器 ----------------
 
 /// 一个可用的外部播放器：显示名 + bundle id + 实际路径 +（可选）深链 scheme。
+/// 只有 macOS 的 external_players() 会构造它（Windows 目前恒为空列表）。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 struct ExtPlayer {
     name: &'static str,
     bundle_id: &'static str,
@@ -995,15 +1009,63 @@ fn open_in_browser(url: &str) -> Result<(), String> {
         }
         Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        // Windows：ShellExecuteW("open") 走系统默认浏览器。不经 cmd /C start ——
+        // start 会把地址里的 `&` 当命令分隔符吃掉，ShellExecuteW 不经过 shell 解析。
+        shell_open(url).map(|_| ())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = url;
         Err("打开浏览器仅 macOS 版实现".into())
     }
 }
 
+/// Windows 用系统默认程序打开一条 http/https 地址（ShellExecuteW "open"）。
+/// 返回实际调用的程序名（拿得到的话），调用方只关心成功与否。
+#[cfg(windows)]
+fn shell_open(url: &str) -> Result<String, String> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide = |s: &str| -> Vec<u16> { std::ffi::OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect() };
+    let verb = wide("open");
+    let target = wide(url);
+    let r = unsafe {
+        windows_sys::Win32::UI::Shell::ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecuteW 的返回值 > 32 才算成功（<=32 是错误码）
+    let code = r as isize;
+    if code > 32 {
+        Ok("系统默认程序".into())
+    } else {
+        Err(format!("ShellExecuteW 失败（{code}）"))
+    }
+}
+
+/// Windows 资源管理器定位：`select=true` 时选中文件，否则直接打开目录。
+#[cfg(windows)]
+fn reveal_in_explorer(path: &std::path::Path, select: bool) {
+    use std::os::windows::process::CommandExt;
+    let mut c = std::process::Command::new("explorer");
+    if select {
+        c.raw_arg(format!("/select,\"{}\"", path.display()));
+    } else {
+        c.raw_arg(format!("\"{}\"", path.display()));
+    }
+    let _ = c.spawn();
+}
+
 /// 百分号编码（只放行 RFC 3986 unreserved）。深链的 `url=` 是查询参数值，
 /// `:` `/` `?` `&` 全都要编掉，否则播放器侧解析出来的地址会被截断。
+/// 目前只有 macOS 的深链（`{scheme}://weblink?url=…`）用得到它。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn encode_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
     for b in s.bytes() {
@@ -1073,7 +1135,14 @@ fn open_external(url: &str) -> Result<String, String> {
         return Err(format!("open 全部失败：{}", failures.join("；")));
     }
 
-    #[cfg(not(target_os = "macos"))]
+    // Windows（阶段 1）：没有 IINA/VLC 的固定 bundle 体系，external_players() 为空。
+    // 退化为「系统默认程序打开这条直链」，返回值给界面显示「系统默认程序」。
+    #[cfg(windows)]
+    {
+        shell_open(url)
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = url;
         Err("当前平台未实现外部播放器打开".into())
@@ -1106,6 +1175,7 @@ fn open_external(url: &str) -> Result<String, String> {
 /// （前端读不到 `hasUpdate` → 走「已是最新」分支），而界面上与"真的没新版本"
 /// 完全无法区分。抽成纯函数之后，`update_payload_matches_swift_contract`
 /// 用三个断言把契约锁死，改坏会红。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn update_payload(current: &str, found: Option<Value>) -> Value {
     match found {
         Some(info) => json!({
@@ -1145,23 +1215,41 @@ fn normalize_update_info(msg: &Value) -> Result<Value, String> {
 #[tauri::command(async)]
 pub fn app_update_check(app: AppHandle) -> Result<Value, String> {
     let current = app_version(&app);
-    let r = updater::check(&current);
-    // 一行结果落盘。为什么这条值得写（别的地方一分钟几十行都不写）：
-    // 「检查更新」失败时网页只把按钮文案改成「检查失败」，没有任何别的痕迹；
-    // 而它坏掉时的表现（永远「已是最新」）**长得和真的没有新版本一模一样**。
-    // 没有这行，下次再怀疑它就只能靠读代码。
-    match &r {
-        Ok(Some(info)) => append_line(
+    // Windows（阶段 1）：不做应用内更新 —— 不联网（updater::check 直接 Ok(None)），
+    // 也绝不能让网页把「不支持」显示成「已是最新」。前端只认 hasUpdate，会得出错误结论，
+    // 所以额外给一个 unsupported 字段，网页 18-app-update.js 见到它就显示这句提示。
+    #[cfg(not(target_os = "macos"))]
+    {
+        append_line(
             &app,
-            &format!(
-                "[upd] 检查完成 有新版本 tag={} current={current}",
-                info.get("tag").and_then(|v| v.as_str()).unwrap_or("?")
-            ),
-        ),
-        Ok(None) => append_line(&app, &format!("[upd] 检查完成 已是最新 current={current}")),
-        Err(e) => append_line(&app, &format!("[upd] 检查失败 {e}")),
+            &format!("[upd] 检查更新：Windows 版暂不支持应用内更新 current={current}"),
+        );
+        return Ok(json!({
+            "hasUpdate": false,
+            "current": current,
+            "unsupported": "Windows 版暂不支持应用内更新，请手动下载新版安装包",
+        }));
     }
-    Ok(update_payload(&current, r?))
+    #[cfg(target_os = "macos")]
+    {
+        let r = updater::check(&current);
+        // 一行结果落盘。为什么这条值得写（别的地方一分钟几十行都不写）：
+        // 「检查更新」失败时网页只把按钮文案改成「检查失败」，没有任何别的痕迹；
+        // 而它坏掉时的表现（永远「已是最新」）**长得和真的没有新版本一模一样**。
+        // 没有这行，下次再怀疑它就只能靠读代码。
+        match &r {
+            Ok(Some(info)) => append_line(
+                &app,
+                &format!(
+                    "[upd] 检查完成 有新版本 tag={} current={current}",
+                    info.get("tag").and_then(|v| v.as_str()).unwrap_or("?")
+                ),
+            ),
+            Ok(None) => append_line(&app, &format!("[upd] 检查完成 已是最新 current={current}")),
+            Err(e) => append_line(&app, &format!("[upd] 检查失败 {e}")),
+        }
+        Ok(update_payload(&current, r?))
+    }
 }
 
 fn app_version(app: &AppHandle) -> String {

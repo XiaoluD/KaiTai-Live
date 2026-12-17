@@ -30,6 +30,9 @@ mod updater;
 mod web_stretch;
 // 双击顶栏最大化/还原的逐帧动画（替代 NSWindow.zoom: 的系统动画；见其头注释）
 mod win_zoom;
+// Windows：主窗口几何记忆（prefs 的 winRect 键；替代 macOS 的 setFrameAutosaveName）
+#[cfg(windows)]
+mod win_rect;
 
 use bridge::AppState;
 use std::sync::Arc;
@@ -85,6 +88,11 @@ fn main() {
     for note in paths::adopt_legacy_data_home() {
         eprintln!("{note}");
     }
+    // Windows（P2）：旧 WinForms 壳（v1.9.7）的 WebView2 存储接管 —— 同样必须在
+    // WebView 创建之前（新壳的 EBWebView 一旦建出就不再接管，见 paths.rs 注释）。
+    for note in paths::adopt_legacy_win_shell() {
+        eprintln!("{note}");
+    }
     let mut builder = tauri::Builder::default();
 
     // 单实例：第二次启动只把已有窗口拉到前面，不新开一份（否则两个进程抢 39107）
@@ -126,6 +134,26 @@ fn main() {
         })
         .on_window_event(|window, event| {
             use tauri::{Emitter, Manager};
+            // Windows（P2）：主窗口几何记忆。
+            //   * Moved/Resized → 记内存里的「正常态几何」；最大化/全屏/最小化时不记，
+            //     否则铺满屏的矩形会顶掉还原尺寸；
+            //   * CloseRequested → 落盘到 prefs（此刻窗口还在，坐标读得到；Destroyed 就晚了）。
+            #[cfg(windows)]
+            if window.label() == "main" {
+                match event {
+                    tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                        if let Some(w) = window.app_handle().get_webview_window("main") {
+                            crate::win_rect::note_geometry(&w);
+                        }
+                    }
+                    tauri::WindowEvent::CloseRequested { .. } => {
+                        if let Some(w) = window.app_handle().get_webview_window("main") {
+                            crate::win_rect::save(&window.app_handle().clone(), &w);
+                        }
+                    }
+                    _ => {}
+                }
+            }
             // Windows：跨显示器拖动 / 系统改缩放（125% ↔ 150%）时窗口发的是
             // ScaleFactorChanged 而不是 Resized。mpv 子窗口的矩形是物理像素，
             // 必须按新 DPI 重算一次，否则画面与网页层差一个缩放比。
@@ -375,6 +403,11 @@ fn main() {
             }
 
             let win = wb.build()?;
+
+            // Windows（P2）：按 prefs 恢复上次的位置/大小/最大化（含「不在任何屏内就居中」校验）。
+            // 必须在 mpv 视图挂上来之前：视图几何跟着窗口走，先摆好窗口再建子窗口少一次重算。
+            #[cfg(windows)]
+            crate::win_rect::restore(&handle, &win);
 
             // 窗口可能落在已拔掉的显示器坐标上（Tauri 不校验，Swift 版自己校验）。
             // 结果会记一行，正常情况这行是「在可见区内」，异常时会写"已居中"。

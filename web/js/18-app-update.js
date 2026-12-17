@@ -251,6 +251,14 @@ function setupAppUpdate() {
         if (r && r.current && $('aboutVersionDetail').textContent === '—') {
           $('aboutVersionDetail').textContent = 'v' + r.current + ' · 与 GitHub Releases 同步';
         }
+        // Windows 阶段 1：应用内更新未实现（桥回 unsupported 字段，mac 永远不带这个字段）。
+        // 不能落到下面的「已是最新」——那是假话。按钮给短提示，版本行写全原因。
+        if (r && r.unsupported) {
+          if (!silent) reset('暂不支持');
+          const detail = $('aboutVersionDetail');
+          if (detail) detail.textContent = 'v' + r.current + ' · ' + r.unsupported;
+          return null;
+        }
         if (!r || !r.hasUpdate || !r.zipURL) {
           if (!silent) reset('已是最新');
           return null;

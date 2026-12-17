@@ -44,19 +44,48 @@ pub fn recording_root(app: &AppHandle) -> PathBuf {
 /// 已经存在、而新目录还没建时继续沿用旧目录 —— 否则升级后设置里显示的保存位置一变，
 /// 用户会以为以前录的东西「没了」。新装的机器（旧目录都不存在）直接用新名字。
 pub fn default_recording_root() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let movies = home.join("Movies");
-    let new = movies.join("小丑鱼");
-    if new.exists() {
-        return new;
-    }
-    for legacy in ["摸鱼台", "KaiTai"] {
-        let old = movies.join(legacy);
-        if old.exists() {
-            return old;
+    // Windows（P2）：macOS 没有 `~/Movies`。默认 `%USERPROFILE%\Videos\小丑鱼`；
+    // 系统没有 Videos（被重定向/精简镜像）时退到 `%LOCALAPPDATA%\Nemo\recordings`。
+    // 改名兼容同 macOS：Videos 下已有 摸鱼台 / KaiTai 而新目录不存在时沿用旧目录。
+    #[cfg(windows)]
+    {
+        if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+            let videos = home.join("Videos");
+            let new = videos.join("小丑鱼");
+            if new.exists() {
+                return new;
+            }
+            for legacy in ["摸鱼台", "KaiTai"] {
+                let old = videos.join(legacy);
+                if old.exists() {
+                    return old;
+                }
+            }
+            if videos.is_dir() {
+                return new;
+            }
         }
+        if let Some(la) = std::env::var_os("LOCALAPPDATA") {
+            return PathBuf::from(la).join("Nemo").join("recordings");
+        }
+        return std::env::temp_dir().join("Nemo-recordings");
     }
-    new
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let movies = home.join("Movies");
+        let new = movies.join("小丑鱼");
+        if new.exists() {
+            return new;
+        }
+        for legacy in ["摸鱼台", "KaiTai"] {
+            let old = movies.join(legacy);
+            if old.exists() {
+                return old;
+            }
+        }
+        new
+    }
 }
 
 /// 改名接管：把旧 bundle 标识（`top.wusi321.kaitai`）名下的应用数据与 WebView 存储
@@ -167,17 +196,64 @@ pub fn web_root(app: &AppHandle) -> PathBuf {
 }
 
 /// 静态服务不许跳出根目录：拒绝 `..`、拒绝绝对路径注入。
+///
+/// Windows 上比 POSIX 多一层口子，词法检查必须一起堵上（见 `win_rel_is_plain`）：
+/// 反斜杠、盘符、UNC、NTFS 备用数据流、保留设备名、结尾点/空格；命中的路径还会
+/// 规范化后再比一次前缀，防目录联接（junction）/符号链接把人带出根目录。
 pub fn safe_join(root: &Path, rel: &str) -> Option<PathBuf> {
     if rel.contains("..") || rel.contains('\0') {
         return None;
     }
+    #[cfg(windows)]
+    if !win_rel_is_plain(rel) {
+        return None;
+    }
     let trimmed = rel.trim_start_matches('/');
     let p = root.join(trimmed);
-    if p.starts_with(root) {
-        Some(p)
-    } else {
-        None
+    if !p.starts_with(root) {
+        return None;
     }
+    // 软链接 / junction 逃逸：纯词法拦不住「web 里放一个指向 C:\Windows 的 junction，
+    // 再请求 /link/win.ini」。存在就规范化后再比一次前缀（不存在时留给上层 404）。
+    #[cfg(windows)]
+    if let (Ok(cr), Ok(cp)) = (root.canonicalize(), p.canonicalize()) {
+        if !cp.starts_with(&cr) {
+            return None;
+        }
+    }
+    Some(p)
+}
+
+/// Windows 相对路径白名单：只放行普通相对路径段。规则与理由：
+///   * `\`：反斜杠分隔符 —— 同时挡掉 `\\?\` 长路径前缀、UNC `\\server\share`、`\Windows`；
+///   * `:`：盘符相对路径 `C:foo` 与 NTFS 备用数据流 `file.txt:stream`；
+///   * 以 `.` 或空格结尾的段：Win32 会静默去掉结尾的点和空格，`foo.` 就是 `foo`，
+///     `.. ` 这类还能借它绕过上面那条 `..` 检查；
+///   * 保留设备名：CON / PRN / AUX / NUL / COM0-9 / LPT0-9，带扩展名（`CON.txt`）同样保留。
+#[cfg(windows)]
+fn win_rel_is_plain(rel: &str) -> bool {
+    if rel.contains('\\') || rel.contains(':') || rel.starts_with("//") {
+        return false;
+    }
+    for seg in rel.split('/') {
+        if seg.is_empty() {
+            continue;
+        }
+        if seg.ends_with('.') || seg.ends_with(' ') {
+            return false;
+        }
+        // 设备名看第一个点之前的部分：`CON.txt` 与 `CON` 是同一个设备
+        let stem = seg.split('.').next().unwrap_or(seg);
+        let up = stem.trim_end_matches(' ').to_ascii_uppercase();
+        let reserved = matches!(up.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || ((up.starts_with("COM") || up.starts_with("LPT"))
+                && up.len() == 4
+                && matches!(up.as_bytes()[3], b'0'..=b'9'));
+        if reserved {
+            return false;
+        }
+    }
+    true
 }
 
 /// 一次性接管 Swift 版（Tauri 迁移之前）的用户数据。
@@ -205,12 +281,7 @@ pub fn adopt_legacy_playlists(app: &AppHandle) -> Option<String> {
         let _ = std::fs::write(&marker, "skipped: 新目录已有用户数据\n");
         return None;
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    let src = home
-        .join("Library")
-        .join("Application Support")
-        .join("IPTVWeb")
-        .join("playlists");
+    let src = legacy_playlists_src()?;
     let entries = std::fs::read_dir(&src).ok()?;
 
     let mut copied = 0usize;
@@ -241,4 +312,176 @@ pub fn adopt_legacy_playlists(app: &AppHandle) -> Option<String> {
     }
     let _ = std::fs::write(&marker, format!("adopted {copied} files from {}\n", src.display()));
     Some(format!("[paths] 已接管 Swift 版用户数据 {copied} 个文件（源：{}）", src.display()))
+}
+
+/// 旧版用户数据（playlists 那层）的来源目录。
+#[cfg(target_os = "macos")]
+fn legacy_playlists_src() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    Some(
+        home.join("Library")
+            .join("Application Support")
+            .join("IPTVWeb")
+            .join("playlists"),
+    )
+}
+
+/// Windows（P2）：旧 Windows 壳（v1.9.7 / windows-app/KaiTai，WebView2 + WinForms）
+/// 把清单存在 **exe 旁 `web/playlists`**（见 `MainForm.cs` 的 `case "save"`）。
+/// 开发态 exe 在 `target/debug`，`../../../web/playlists` 才是仓库的 web/playlists；
+/// 安装态 exe 旁的 `web/playlists` … 注意安装后 `<exe 旁>/web` 是**只读站点根**，
+/// 从它里面拷只会命中「旧壳留在同一目录」的情况，新目录（overlay）是 APPDATA，不会相等。
+#[cfg(windows)]
+fn legacy_playlists_src() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let mut cands = vec![dir.join("web").join("playlists")];
+    cands.push(dir.join("../../../web/playlists"));
+    // 旧壳也可能装在上级目录（比如 Program Files\KaiTai，数据被重定向到 VirtualStore 时
+    // 不在这里处理）。只认实际存在且有内容的目录。
+    cands
+        .into_iter()
+        .find(|p| p.is_dir() && std::fs::read_dir(p).map(|mut it| it.next().is_some()).unwrap_or(false))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn legacy_playlists_src() -> Option<PathBuf> {
+    None
+}
+
+/// Windows（P2）：接管旧 Windows 壳（WinForms + WebView2）的 WebView2 存储。
+///
+/// 旧壳用 `EnsureCoreWebView2Async()`（不指定 userDataFolder）→ 存储落在 exe 旁的
+/// `<exe名>.exe.WebView2\EBWebView`（exe 目录不可写时退到 `%LOCALAPPDATA%\<exe名>.exe.WebView2`）。
+/// 新壳（Tauri/wry）的存储是 `%LOCALAPPDATA%\top.wusi321.nemo\EBWebView`。
+/// 两处 origin 都是 `http://127.0.0.1:<端口>` —— 只要端口沿用 39107，拷贝 Local Storage
+/// 就能把设置/收藏/历史带过来。所以**必须在 WebView 创建之前**调（与 mac 的
+/// `adopt_legacy_data_home` 同一时机、同一约束）。
+///
+/// 边界：只在新目录还没有 EBWebView 整目录时动手（一旦新壳跑起来就有自己的壳了，
+/// 半新半旧必出事）；只拷 `Default\Local Storage` 这一块（设置全在这），只拷不删；
+/// 无论成败都写 marker，失败只在 stderr 留痕，不影响启动。
+#[cfg(windows)]
+pub fn adopt_legacy_win_shell() -> Vec<String> {
+    let mut notes = Vec::new();
+    let Some(la) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
+        return notes;
+    };
+    let new_base = la.join("top.wusi321.nemo");
+    let marker = new_base.join(".legacy-adopted-win");
+    if marker.exists() || new_base.join("EBWebView").exists() {
+        return notes;
+    }
+    let Some(exe) = std::env::current_exe().ok() else { return notes };
+    let Some(dir) = exe.parent() else { return notes };
+    let name = exe
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // WebView2 默认数据目录名 = "<exe 文件名>.WebView2"（含 .exe 后缀）
+    let mut cands: Vec<PathBuf> = Vec::new();
+    if !name.is_empty() {
+        cands.push(dir.join(format!("{name}.WebView2")));
+        cands.push(la.join(format!("{name}.WebView2")));
+    }
+    // 旧壳可执行名不一定等于现在的名字（KaiTai.exe / 摸鱼台.exe）都试一遍
+    for old in ["KaiTai.exe.WebView2", "nemo.exe.WebView2"] {
+        cands.push(dir.join(old));
+        cands.push(la.join(old));
+    }
+    let Some(old_base) = cands.into_iter().find(|p| p.join("EBWebView").is_dir()) else {
+        return notes;
+    };
+    let src = old_base.join("EBWebView").join("Default").join("Local Storage");
+    if !src.is_dir() {
+        return notes;
+    }
+    let dst = new_base.join("EBWebView").join("Default").join("Local Storage");
+    let n = copy_missing_tree(&src, &dst);
+    let _ = std::fs::create_dir_all(&new_base);
+    let _ = std::fs::write(
+        &marker,
+        format!("copied {n} files from {}\n", src.display()),
+    );
+    if n > 0 {
+        notes.push(format!(
+            "[paths] 已接管旧 Windows 壳的 WebView2 存储 {n} 个文件（源：{}）",
+            old_base.display()
+        ));
+    }
+    notes
+}
+
+#[cfg(not(windows))]
+pub fn adopt_legacy_win_shell() -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(all(test, windows))]
+mod win_tests {
+    use super::*;
+
+    fn root() -> PathBuf {
+        PathBuf::from(r"C:\app\web")
+    }
+
+    #[test]
+    fn safe_join_accepts_normal_relative_paths() {
+        assert!(safe_join(&root(), "/index.html").is_some());
+        assert!(safe_join(&root(), "js/app.js").is_some());
+        assert!(safe_join(&root(), "/playlists/张三.m3u").is_some());
+        assert!(safe_join(&root(), "a/b/c.css").is_some());
+    }
+
+    #[test]
+    fn safe_join_rejects_traversal_and_injection() {
+        for bad in [
+            "/../secret",
+            "..\\..\\Windows\\win.ini",
+            "js/../../x",
+            "/C:/Windows/win.ini",
+            "C:foo.txt",
+            "\\\\server\\share\\x",
+            "//server/share/x",
+            // NTFS 备用数据流
+            "js/app.js:stream",
+            "/index.html::$DATA",
+            // 保留设备名
+            "CON",
+            "/nul",
+            "js/COM1.txt",
+            "aux.js",
+            "LPT9",
+            "prn",
+            "com0",
+            // 结尾点 / 空格（Win32 会静默剥离）
+            "index.html.",
+            "/js /app.js",
+            "file.txt. ",
+            "js/file. ",
+            "a./b",
+            "\u{0000}",
+        ] {
+            assert!(safe_join(&root(), bad).is_none(), "应拒绝: {bad:?}");
+        }
+    }
+
+    #[test]
+    fn safe_join_allows_names_that_merely_contain_reserved_words() {
+        assert!(safe_join(&root(), "js/console.js").is_some());
+        assert!(safe_join(&root(), "js/com10.js").is_some());
+        assert!(safe_join(&root(), "js/aux-panel.js").is_some());
+    }
+
+    #[test]
+    fn default_recording_root_is_under_userprofile_videos() {
+        // 真实环境变量依赖：只断言形状（含 Videos 或 LOCALAPPDATA 回退），不写盘
+        let p = default_recording_root();
+        let s = p.to_string_lossy().to_lowercase();
+        assert!(
+            s.contains("videos") || s.contains("appdata") || s.contains("nemo-recordings"),
+            "意外的录制根目录: {}",
+            p.display()
+        );
+    }
 }
