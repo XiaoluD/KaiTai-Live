@@ -217,8 +217,11 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
   `ucrt-extra.lib`（DEF 生成），得到可链接的 `msvcrt.lib`。
 - mac 交叉检查：`DOCS_RS=1` + PATH 前置 `_tools/fakebin/{cc,ar}.exe` 垫片，`unset RUSTFLAGS`，避免 `objc2-exception-helper`/`ring` 的构建脚本在 Windows 上找 C 编译器失败。
 - 镜像：rustup `rsproxy.cn`；cargo `sparse+https://rsproxy.cn/index/`；npm `registry.npmmirror.com`；GitHub 走本机代理。
-- **未能在沙箱内做的两件事**：① `tauri build --bundles nsis`（需真实 WebView2/NSIS 工具链与可链接的 MSVC 运行库，且 mpv-dev 32MB 资产经代理下载失败 HTTP 56）；
+- **未能在沙箱内做的两件事**：① `tauri build --bundles nsis`（需真实 WebView2/NSIS 工具链与可链接的 MSVC 运行库，且 mpv-dev 32MB 资产经代理下载失败：`curl` 报 56 `server closed abruptly`，`--http1.1` 续传 2 分钟只拿到 2.4MB ≈ 20KB/s，按此速度需 ~27 分钟）；
   ② 真实启动冒烟（无 GUI 会话）。因此 P1–P3 的「真机待验」项与 P4 的实际出包都留给有桌面的 Windows 机器 / `windows.yml` 跑。
+- **脚本层已做的验证**：三个 `.ps1` 经 PowerShell 5.1 语法解析（`Parser::ParseFile`）均为 0 error；`setup-mpv-win.ps1` 喂一个伪造的 2MB 包（`MPV_DEV_FILE`）
+  走完整校验路径 → 打印 `sha256 mismatch: got dac74944…, want 9f7cb0c5…` 并以退出码 1 失败，`third_party/mpv-win64/` 未被创建（fail-closed 成立）；
+  `tauri info` 对 `tauri.windows.conf.json` 无 schema 报错；`git ls-files --eol` 确认三个 `.ps1` 以 `crlf` 入库（BOM 保留），其余改动文件仍 `lf`。
 
 ## 8. 功能对照表（macOS vs Windows）
 
