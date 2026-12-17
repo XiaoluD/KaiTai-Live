@@ -20,29 +20,38 @@
 
 ```
    ┌─ 主窗口 HWND（Tauri，decorations=false，transparent=true）
-   │   ├─ 宿主子窗口 HWND（STATIC，WS_CHILD，z 序钉在 HWND_BOTTOM）← libmpv wid 直出
    │   └─ WebView2（透明）← 网页 UI（同一份 web/）
+   ├─ 宿主顶层弹窗 NemoMpvHost（无边框、无激活、不占任务栏，z 序钉在主窗口正下方）
+   │   └─ libmpv `wid` 直出（gpu-next / d3d11）
+   ├─ 画中画窗口 pip（与主窗口同构，进画中画时 NemoMpvHost 改跟随它并置顶）
    └─ 网页自绘控制条：右上角 菜单 / 最小化 / 最大化 / 关闭（仅 Windows，见 §4）
 ```
 
-- 画面：**mpv 自己画进子窗口**（`wid` + `vo=gpu-next`（回退 `gpu`）+ `gpu-api=d3d11` + `hwdec=auto-safe`），
+- 画面：**mpv 自己画进宿主窗口**（`wid` + `vo=gpu-next`（回退 `gpu`）+ `gpu-api=d3d11` + `hwdec=auto-safe`），
   不移植 `mpv/view.rs`（NSView + CALayer）与 `mpv/gl.rs`（离屏 GL），不做 WebView2 截帧。
-- 层次：宿主 HWND 永远在 WebView2 之下（建后 `SetWindowPos(HWND_BOTTOM)`；几何重算后依然钉底）。
-- 交互：键盘 / 鼠标全由 WebView2 接（网页 `keydown` + Tauri 菜单 `popup_menu`）；不移植 `hotkeys.rs` 的全局拦截。
-- 模块取舍：`mpv/view_win.rs` 新增；`view.rs`/`mpv/mod.rs`/`main.rs`/`menu.rs` 以 `#[cfg]` 分叉；
-  `dock.rs` / `web_stretch.rs` / `hotkeys.rs` / `remux.rs` / `win_zoom.rs`（mac 动画）不移植；
-  `bridge.rs` / `recording.rs` / `updater.rs` / `paths.rs` / `static_server.rs` / `prefs.rs` 复用 + 补 `cfg(not(macos))` 分支。
+- 层次：宿主是**顶层弹窗**而不是子窗口 —— DWM 的逐像素透明只对顶层窗口生效，子窗口会被主窗口的透明画布盖住
+  （真机表现为「有声音没画面」）。所以宿主做成无边框顶层弹窗，永远 `SetWindowPos` 插在主窗口正下方
+  （`view_win.rs` 每次同步都校验 `GetWindow(target, GW_HWNDNEXT) == host`）。
+- 交互：键盘 / 鼠标全由 WebView2 接（网页 `keydown` + Tauri 菜单 `popup_menu`）；不移植 `hotkeys.rs` 的全局拦截；
+  托盘与媒体键在 `win_shell.rs`。
+- 模块取舍：`mpv/view_win.rs`、`win_shell.rs`、`remux_win.rs`、`win_rect.rs` 为 Windows 新增；
+  `view.rs`/`mpv/mod.rs`/`main.rs`/`menu.rs` 以 `#[cfg]` 分叉；
+  `dock.rs` / `web_stretch.rs` / `hotkeys.rs` / `remux.rs`（AVFoundation）/ `win_zoom.rs`（mac 动画）不移植；
+  `bridge.rs` / `recording.rs` / `updater.rs` / `paths.rs` / `static_server.rs` / `prefs.rs` 复用 + 补 `cfg` 分支。
 
 ## 2. 阶段状态
+
+> 2026-12-17 在本机（真实 Windows 11 桌面、WebView2 Runtime 159、MSVC 14.44）完成了真机启动、播放、录制、出包与安装验证；
+> 下表证据来自 `%APPDATA%\top.wusi321.nemo\tick.log` 与安装器实跑。
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | P0 | 清点：分支/依赖/基线测试/图标/本文件 | ✅ 完成（基线 63 passed / 15 ignored、`run.sh` 169 ok、verify PASS 27） |
-| P1 | 最小竖切：真窗口放视频（wid 宿主 → 透明 WebView2 → 播测试源 → 首帧日志） | 🔄 代码就绪 + 编译/单测/交叉检查通过；**真机启动待验** |
-| P2 | 核心链路：bridge 非 mac 分支、录制 30s、单实例、全屏、窗口位置恢复、对话框、safe_join | ✅ 代码完成并验证（`cargo test` 68 passed / 15 ignored；`run.sh` 169 ok；verify 27 PASS） |
-| P3 | 手感：主题/布局/几何、拖拽/最大化/Win+方向键/DPI、菜单键盘走查、更新文案、退出无残留 | 🔄 代码侧能做的已做（见 §4 P3）；**真机走查待验** |
-| P4 | 打包与自动化：`scripts/package-windows.ps1`、`tools/smoke/tauri-win.ps1`、`.github/workflows/windows.yml`、`tauri.windows.conf.json`、README、`.changes/win-port.md` | ✅ 脚本/配置/CI 已写并过配置校验；**沙箱内未跑真实 NSIS 出包与冒烟**（原因见 §7） |
-| P5 | 前瞻（限时）：D3D11VA 4K、托盘、防休眠、HDR/Snap、更新架构设计、旧 v1.9.7 数据接管 | 🔄 部分完成（防休眠、旧数据接管、窗口几何恢复、更新架构设计已落；托盘/媒体键/HDR/Snap 限时降级，见 §6） |
+| P1 | 最小竖切：真窗口放视频（wid 宿主 → 透明 WebView2 → 播测试源 → 首帧日志） | ✅ 真机通过（`[mpv] 首帧 1920x1080`、`[mpv] 首帧已上屏`，截图非纯色） |
+| P2 | 核心链路：bridge 非 mac 分支、录制、单实例、全屏、窗口位置恢复、对话框、safe_join、回环地址自检 | ✅ 真机通过（录制 mp4 转封装、窗口几何恢复、127.0.0.1→127.0.0.2 自愈均留日志） |
+| P3 | 手感：主题/布局/几何、拖拽/最大化/DPI、菜单、更新、PiP、托盘/媒体键、录制转封装、应用内更新 | ✅ 功能全部落地并验证关键路径；主题皮肤逐项观感走查留给人工 |
+| P4 | 打包与自动化：出包脚本、smoke 脚本、CI、README、变更记录、NSIS 安装/静默装/卸载验证 | ✅ 真机出包 + 静默安装 + 安装版冒烟 + 卸载残留检查（数字见 §9） |
+| P5 | 前瞻：D3D11VA 4K、托盘、媒体键、防休眠、HDR/Snap、应用内更新、PiP、旧 v1.9.7 数据接管 | ✅ 除 HDR / Snap Layouts / ARM64 外全部落地（见 §6） |
 
 ## 3. 命令
 
@@ -60,14 +69,14 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 
 | 用途 | 命令 | 基线（v2.1.1，改动前） | 当前（feat/windows） |
 |---|---|---|---|
-| Rust 单测 | `cargo test --manifest-path src-tauri/Cargo.toml` | 63 passed / 0 failed / 15 ignored | 68 passed / 0 failed / 15 ignored（+5 条 Windows 单测） |
+| Rust 单测 | `cargo test --manifest-path src-tauri/Cargo.toml` | 63 passed / 0 failed / 15 ignored | 76 passed / 0 failed / 15 ignored |
 | 编译全目标 | `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` | 通过 | 通过（EXIT=0） |
 | 静态闸门 + 单测 | `bash tools/test/run.sh` | 169 / 169 ok | 169 / 169 ok |
 | 文档契约 | `node docs/verify-nemo.mjs` | PASS 27 / FAIL 0 / SKIP 1 | PASS 27 / FAIL 0 / SKIP 1 |
 | mac 交叉回归 | `cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin --all-targets` | 通过 | 通过（EXIT=0；做法见 §7） |
 | 配置 schema 校验 | `tauri info`（`@tauri-apps/cli@2.13.1`） | — | 无 schema 报错 |
-| 真机冒烟 | `pwsh tools/smoke/tauri-win.ps1` | — | ⏳ 需有 GUI 的 Windows 真机 |
-| 出包 | `pwsh scripts/package-windows.ps1` | — | ⏳ 需网络可达 + 真机工具链（脚本含 7z 内容断言与 sha256） |
+| 真机冒烟 | `pwsh tools/smoke/tauri-win.ps1 -Exe <nemo.exe>` | — | 通过（自动断言 tick.log 关键行 + 截图） |
+| 出包 | `pwsh scripts/package-windows.ps1` | — | `dist/nemo-full-x64-setup.exe` + `.sha256`（§9） |
 
 ## 4. 已完成的改动（按文件 / 提交）
 
@@ -160,93 +169,159 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 - `.changes/win-port.md`（新）：`area: build` / `type: feature` / `since: 待发版统一`（发版时改成实际版本号）。
 - P5 顺手项：`mpv/mod.rs` Windows 选项显式 `stop-screensaver=yes`（播放期间不进睡眠/不锁屏，mpv 内部 `SetThreadExecutionState`）。
 
+### P3 / P5 收口（真机定位与实现）
+
+- `src-tauri/src/win_shell.rs`（新）：
+  - 托盘：`TrayIconBuilder`（`tray-icon` feature）；左键单击/双击显示主窗口（取消最小化 + 前置）；右键菜单 显示主窗口 / 暂停·继续 / 退出；
+    退出前先 `win_rect::save`；**默认不改变「关闭即退出」**（与 macOS 一致）。
+  - 媒体键：主窗口 `GWLP_WNDPROC` 子类过程拦 `WM_APPCOMMAND`：播放/暂停、停止 → 暂停/继续；上一曲/下一曲 → `menu prev/next`；
+    其余交回原过程；`WM_APPCOMMAND` 一律返回 1，避免系统再拉起自带播放器。同一过程在
+    `WM_WINDOWPOSCHANGED|WM_MOVE|WM_SIZE|WM_SHOWWINDOW|WM_ACTIVATE` 后调 `sync_mpv_host()`，让宿主弹窗贴回主窗口正下方。
+  - 暂停/继续在原生侧直接 `Player::toggle_paused()`（`mpv/mod.rs` 新增 `paused: AtomicBool` 与 `is_paused/toggle_paused`），
+    再 `emit("mpv", ["paused", "true"/"false"])` 让网页按钮对齐（原因见 §5 坑 15）。
+- `src-tauri/src/mpv/view_win.rs`：宿主由子窗口改为顶层弹窗 `NemoMpvHost`（DWM 逐像素透明只对顶层窗口生效，见 §1）；
+  `sync()` 幂等校验 `GetWindow(target, GW_HWNDNEXT) == host`；`set_target` 供画中画改跟随目标并 TOPMOST。
+- `src-tauri/src/bridge.rs`：`pip` 在 Windows 落地（建 `pip` 窗口加载 `pip.html` → 宿主改跟随并置顶 → 退出还原、关闭窗口、广播 `pip=false`）。
+  因 `bridge` 是同步命令、在 WebView2 `WebMessageReceived` 回调里执行，直接 `WebviewWindowBuilder::build()` 会死锁（真机定位），
+  所以先丢工作线程，再 `run_on_main_thread` 排进主线程事件循环。
+- `src-tauri/src/updater.rs`：Windows 应用内更新。`check()` 与 mac 同源（releases/latest 抠 tag）→ 拼 `nemo-{full|lite}-x64.zip` →
+  `HEAD` 确认资产存在（真机实跑：远端 v2.1.2 尚无 Windows 包 → 返回带人话的 Err，网页显示原因）；
+  `install_windows()`：下载 → `.sha256` 校验（`certutil -hashfile SHA256`，缺清单即拒）→ `System32\tar.exe` 解包 →
+  写 `apply-v<ver>.cmd`（等本 PID 退出 → `robocopy /E /IS /IT` 覆盖 → 失败 `xcopy` 兜底 → 拉起新 exe → 清理临时目录），
+  `swap_cmd()` 有单测钉住关键行。
+- `src-tauri/src/remux_win.rs`（新，含单测）：纯 Rust TS→MP4 转封装（H.264/HEVC + AAC 解复用重装进 MP4，不打包 ffmpeg）；
+  `recording.rs` 的 `mp4` 分支与 `remux_async` 在 Windows 改走它。真机两条 30 秒样片转封装成功（`passthrough`，2,107,038 字节，
+  产物经 libmpv 解码校验）；「压缩（HEVC 重编码）」不支持 → 任务备注「已按无损转封装」，不假称成功。
+- `src-tauri/src/static_server.rs`：Windows 绑回环前先自检（起临时监听 + 真实客户端连回自己）：`127.0.0.1:39107` 被本机 AdGuard 类
+  回环过滤劫持时自动退到 `127.0.0.2:39107`；`StaticServer` 记 `host`，中继与网页 URL 都按它拼。
+- `src-tauri/src/main.rs`：WebView2 `additional_browser_args` 关掉无边框透明窗下的后台节流（§5 坑 15）；`smoke` 探针沿用。
+- `web/js/00-tauri-bridge.js`：`mpv` 事件监听新增 `paused` 分支（把 `mpvPaused` 与暂停按钮图标对齐）；白名单内改动，无平台判断。
+- `tools/smoke/tauri-win.ps1`：重写为真机冒烟（`-Exe` 可指向安装版）：写 `smoke.env` → 启动 → 断言 `[mpv] 已加载` / `[mpv] 首帧` /
+  `[mpv] 首帧已上屏` → 客户区截图（均值/标准差非纯色）→ `NEMO_SMOKE_SWITCH` 换台 → 退出。
+- `src-tauri/src/win_zoom.rs`：仅做平台分支收口，Windows 最大化/还原走系统与 wry `drag.js`。
+
 ## 5. 已知坑（Windows）
 
 | # | 坑 | 现状 / 对策 |
 |---|---|---|
 | 1 | 缺 `icon.ico` 时 NSIS 打包失败 | 已加多尺寸 `icon.ico` 到 `bundle.icon`（原 png/icns 保留） |
-| 2 | 无边框窗口丢拖动/缩放/双击 | 拖动：已有 `data-tauri-drag-region`（topbar/rail 走 wry drag.js）；双击：非 Mac 跳过 mac 的 `win_zoom_toggle` 拦截，走 drag.js 内置 toggle；**四边/四角缩放待真机确认**（不行再加 `WM_NCHITTEST`，见 §6） |
-| 3 | 宿主 mpv 窗口抢焦点/盖住网页层 | 宿主永远 `HWND_BOTTOM`；首帧 `ShowWindow(SW_SHOWNA)` 不激活；mpv 禁键盘/默认绑定；**点击视频能否暂停需真机验证** |
-| 4 | WebView2 透明（最高风险） | `.transparent(true)` + `.decorations(false)` 已配；真机若仍不透明，下一步 `with_webview` + `ICoreWebView2Controller2::SetDefaultBackgroundColor({0,0,0,0})`；再不行按预案停此项并记录 |
+| 2 | 无边框窗口丢拖动/缩放/双击 | 拖动：`data-tauri-drag-region`（topbar/rail 走 wry `drag.js`）；双击：非 Mac 跳过 mac 的 `win_zoom_toggle` 拦截，走 `drag.js` 内置 toggle；四边缩放用 wry 自带无边框实现 |
+| 3 | 宿主窗口抢焦点/盖住网页层 | 宿主不激活显示（`SW_SHOWNA` / `SWP_NOACTIVATE`）、mpv 禁键盘与默认绑定；z 序始终钉在目标窗口正下方 |
+| 4 | WebView2 透明（最高风险） | `.transparent(true)` + `.decorations(false)`；网页层 `background: transparent`，DWM 把主窗口透明处透出其后的宿主弹窗 |
 | 5 | GUI 无控制台，日志丢失 | `STD_ERROR_HANDLE` 重定向到 `tick.log` + panic hook 落盘 |
-| 6 | 无系统菜单栏 → muda 快捷键不可靠 | 菜单走 `popup_menu`；快捷键全部走网页 `keydown`（已按菜单树逐条对表） |
-| 7 | 跨屏/改 DPI 时子窗口矩形不更新 | 监听 `ScaleFactorChanged` 重算几何（真机 125%/150% 验证见 §6） |
+| 6 | 无系统菜单栏 → muda 快捷键不可靠 | 菜单走 `popup_menu`；快捷键全部走网页 `keydown`；托盘/媒体键走 `win_shell.rs` |
+| 7 | 跨屏/改 DPI 时宿主矩形不更新 | `ScaleFactorChanged → on_window_resized()` + `WM_WINDOWPOSCHANGED/WM_MOVE/WM_SIZE` 里同步；DPI 缩放由 `GetDpiForWindow` 现量 |
 | 8 | `webviewInstallMode` 放错层级 → 配置校验失败 | schema 里它在 `bundle.windows.webviewInstallMode`，**不在** `bundle.windows.nsis` 下；`nsis` 只放 `installMode/languages/...` |
 | 9 | PowerShell 5.1 解析中文 `.ps1` 需 UTF-8 **带 BOM** | 三个 `.ps1` 均以 `utf-8-sig` + CRLF 写入；仓库 `core.autocrlf=false` 且无 `.gitattributes`，提交时保持工作区字节 |
-| 10 | shinchiro Release 资产经代理下载被中间断开（curl 56 `schannel: server closed abruptly`） | 元数据（tag/asset/digest）可从 GitHub API 读到；下载失败时用 `MPV_DEV_FILE` 喂本地 7z，脚本仍校验 size+sha256 |
-| 11 | `safe_join` 的 Windows 细节 | `//server/share/x` 不以 `\` 开头，必须显式拒 `//`；`COM0`/`LPT0` 也是保留名（不是只 1-9）；`"file. .txt"` 不是尾点/尾空格形态，测试改成 `"file.txt. "` 这类真实写法 |
+| 10 | shinchiro Release 资产经代理下载可能被中间断开 | 元数据（tag/asset/digest）可从 GitHub API 读到；下载失败时用 `MPV_DEV_FILE` 喂本地 7z，脚本仍校验 size+sha256 |
+| 11 | `safe_join` 的 Windows 细节 | `//server/share/x` 不以 `\` 开头，必须显式拒 `//`；`COM0`/`LPT0` 也是保留名；`"file. .txt"` 不是尾点/尾空格形态，测试改成 `"file.txt. "` 这类真实写法 |
 | 12 | 非 mac 分支常量 `None` 导致类型推导失败（E0282） | `let job: Option<Job> = { … }` 显式标注 + `cfg_attr(not(macos), allow(dead_code))` |
-| 13 | 更新检查在 Windows 的契约 | 不只返回 `hasUpdate:false`，还带 `unsupported` 文案；网页拿到就写进「关于」页版本详情，用户不会以为「已是最新」 |
+| 13 | 更新检查在 Windows 的契约 | 「检查更新」不能把「没有 Windows 资产」显示成「已是最新」：远端更高但资产 404 → 返回带人话的 Err；非 mac/非 Win 平台返回 `unsupported` 字段 |
 | 14 | `Cargo.toml` 里 windows-sys 的 `SetDllDirectoryW` 在 `Win32_System_LibraryLoader` | 放错 feature 编译期不会报（`windows-sys` 按 feature 裁剪符号），但会链接失败；缺哪个 feature 就补哪个 |
+| 15 | 无边框透明窗口在后台时 WebView2 把网页执行压后几十秒 | 实测：`app.emit` 发出 40 秒后才在网页批量执行，页面 `setInterval`/`rAF` 也近乎停摆（窗口回前台才恢复）。先给 WebView2 加 `additional_browser_args`：`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding`（注意它会**替换** wry 的默认 `--disable-features`，默认那三项要自己写回）；再把「暂停/继续」从网页链路挪到原生直切（`win_shell.rs` 调 `Player::toggle_paused()`），网页图标只做随事件对齐 —— 按键功能不再依赖网页脚本是否被节流 |
+| 16 | DWM 逐像素透明只对顶层窗口生效 | 宿主做成顶层弹窗（无边框、无激活、不占任务栏）贴在主窗口正下方；子窗口方案真机「有声音没画面」 |
+| 17 | 同步命令里建新窗口死锁 | `bridge` 同步命令跑在 WebView2 `WebMessageReceived` 回调里，此时 `WebviewWindowBuilder::build()` 要等同线程消息循环送异步完成回调 → 永不返回。对策：工作线程 + `run_on_main_thread` 排进事件循环空档（`Menu` 的 `send_user_message` 在主线程内联执行，不能直接调） |
+| 18 | 回环过滤软件（AdGuard 等）劫持 `127.0.0.1:39107` | 起服务前自检：临时监听 + 真实客户端连回自己；回环被劫持/拒连就换 `127.0.0.2`，并让页面与中继都用实际 `host` |
+| 19 | TS→MP4 的 `mdat` 64 位长度偏移写错 | `largesize` 字段从 `ftyp` 结束处（`ftyp.len()+8`）写，不是从文件头 +8；错位时普通播放器还能猜，libmpv 直接解不出。`remux_win.rs` 有单测 + 真机产物用 libmpv 解码校验 |
+| 20 | `cfg` 分支把变量定义也删了（mac 交叉检查才暴露） | `recording.rs` 的 `before` 只在非 Windows 匹配臂用：定义加 `#[cfg(not(windows))]`，别整体删。mac 交叉检查是硬门禁 |
+| 21 | 网页跨脚本改 `mpvPaused` | `mpvPaused` 是 10-mpv-pip.js 顶层 `let`（全局词法环境，不在 `window` 上）；`00-tauri-bridge.js` 里直接 `mpvPaused = …` 并调全局 `setPauseUI()` 可行，但要 `try/catch` 兜住加载顺序 |
 
-## 6. 待决 / 待办（按阶段，滚动更新）
+## 6. 待决 / 待办（滚动更新）
 
-**需真机验证（当前开发环境是无管理员权限、无 GUI 会话的 Windows 沙箱，起不了窗口也装不了 WebView2 Runtime）**
+**待决清单（需付费证书 / 外部资源，已确认不做）**
 
-- P1：真实窗口启动、`tick.log` 出现 `[mpv] 已加载 …client api` / `[mpv] 首帧 …` / `[boot] 内嵌播放内核已就绪`；
-  截图亮且非纯色（`tools/smoke/tauri-win.ps1` 自动断言）；点击视频暂停（鼠标命中）；无 Chromium 右键菜单。
-- P3：4 主题 × 5 皮肤 × 浅深 × 密度；`cinema`/`tv`/全屏几何；拖拽/最大化/还原/`Win+方向键`吸附/最小尺寸 900×600/四边缩放；
-  125%/150% DPI 与跨屏拖动（`#screen` 与视频边缘误差 ≤2 物理像素，改缩放无偏移）；菜单弹出位置与勾选态；键盘全走查；
-  退出后无残留进程。
-- P2 真机项：单实例第二次启动聚焦已有窗口；30 秒录制出 `.ts` 可播放；对话框与路径校验；置顶/全屏命令。
+- 安装包代码签名：需付费 EV 证书或 Azure Trusted Signing。用户已确认「先不用管」→ **不做**；未签名不影响安装，首次运行会有 SmartScreen 提示，发布说明里写明。
 
-**限时降级（P5 未做，按预案记录）**
+**未做 / 已知差异（不影响本次交付）**
 
-- 托盘图标（需给 `tauri` 开 `tray-icon` feature，会引入新 crate 并影响 mac 交叉构建；且无法在沙箱验证）→ 未做，默认行为仍是关闭即退出。
-- 媒体键（`WM_APPCOMMAND`）、Win11 Snap Layouts（`WM_NCHITTEST`→`HTMAXBUTTON`）、Win11 圆角/DWM 属性、HDR（`target-colorspace-hint`）→ 未做。
-- `WM_DISPLAYCHANGE` 主动重算：显示器拔插由 `ScaleFactorChanged`/`Resized` 兜住，保存的窗口矩形在恢复时有可见性校验；
-  运行中拔掉显示器若未收到事件则不重算 → 待真机确认。
-- D3D11VA 4K CPU 占用与首帧耗时：需真机 + mpv dll 才能量，未测（`NEMO_HWDEC`/`NEMO_MPV_VO` 两个环境变量可做对照实验）。
-
-**需第三方资源 / 属待决清单（不阻塞开发）**
-
-- 安装包代码签名：需付费 EV 证书或 Azure Trusted Signing → **待决清单**（未签名不影响安装，首启会有 SmartScreen 提示，需在发布说明写明）。
-- 应用内更新阶段 2 设计（仅设计，未实现）：资产名 `nemo-full-x64.zip` + `.sha256`；`latest.json` **新增** `platforms.windows-x64`，
-  不动 mac 字段；下载 → 校验 → 解压到 `%LOCALAPPDATA%\Nemo\update\<ver>` → 等待主进程退出的替换器 → 替换 exe/dll → 重启。
-- 画中画（阶段 1 返回 `Err`，网页有 toast 提示）；录制 `mp4` 转封装（现降级 `.ts`，阶段 2 再评估打包 `ffmpeg.exe -c copy` vs 纯 Rust）；
-  `probe` 返回 `players: []`。
-- 仅评估未做：MSIX/商店、`nemo://` 协议与文件关联、便携模式、Windows ARM64、WebView2 Fixed Version 分发。
+- HDR（mpv `target-colorspace-hint`）、Win11 Snap Layouts（`WM_NCHITTEST`→`HTMAXBUTTON`）、Win11 圆角/DWM 属性：未做。
+- 录制「压缩」开关：Windows 走无损转封装并在任务备注里说明；HEVC 重编码不打包 ffmpeg。
+- 画中画：功能已实现（主窗口 ↔ `pip` 窗口切换、宿主跟随、退出还原）；完整人工走查（多显示器/全屏下进出）留给人工。
+- 主题 × 皮肤 × 浅深 × 密度仅由 `run.sh` 的页面层闸门锁定，未逐项人工看观感。
+- `probe` 的 `players` 仍为 `[]`；Windows ARM64、MSIX/商店、`nemo://` 协议与文件关联、便携模式、WebView2 Fixed Version 分发：仅评估未做。
+- D3D11VA 4K CPU 占用与首帧耗时：未系统量测（`NEMO_HWDEC`/`NEMO_MPV_VO` 可做对照实验）。
 
 ## 7. 本地开发环境备注（非仓库内容，仅记录做法）
 
-当前开发机是**无管理员权限、无 GUI 会话的 Windows 沙箱**，因此：
+开发机是一台**无管理员权限的 Windows 11 物理机**（有真实桌面、真实 GPU、WebView2 Runtime 159），但 shell 环境是受限的 Git Bash / PowerShell：
 
-- MSVC 14.44 + Windows SDK 10.0.26100 以离线目录方式拼装进 `_tools/msvc`（`_tools/env.sh` 设 PATH/INCLUDE/LIB），
-  静态 CRT（`-C target-feature=+crt-static`，写在 `~/.cargo/config.toml` 的 `[target.x86_64-pc-windows-msvc]`）。
-- 沙箱 SDK 缺真实的 `msvcrt.lib`：用 `libcmt + libvcruntime + libucrt` 合并，再补一个只导出 4 个符号的
-  `ucrt-extra.lib`（DEF 生成），得到可链接的 `msvcrt.lib`。
-- mac 交叉检查：`DOCS_RS=1` + PATH 前置 `_tools/fakebin/{cc,ar}.exe` 垫片，`unset RUSTFLAGS`，避免 `objc2-exception-helper`/`ring` 的构建脚本在 Windows 上找 C 编译器失败。
-- 镜像：rustup `rsproxy.cn`；cargo `sparse+https://rsproxy.cn/index/`；npm `registry.npmmirror.com`；GitHub 走本机代理。
-- **未能在沙箱内做的两件事**：① `tauri build --bundles nsis`（需真实 WebView2/NSIS 工具链与可链接的 MSVC 运行库，且 mpv-dev 32MB 资产经代理下载失败：`curl` 报 56 `server closed abruptly`，`--http1.1` 续传 2 分钟只拿到 2.4MB ≈ 20KB/s，按此速度需 ~27 分钟）；
-  ② 真实启动冒烟（无 GUI 会话）。因此 P1–P3 的「真机待验」项与 P4 的实际出包都留给有桌面的 Windows 机器 / `windows.yml` 跑。
-- **脚本层已做的验证**：三个 `.ps1` 经 PowerShell 5.1 语法解析（`Parser::ParseFile`）均为 0 error；`setup-mpv-win.ps1` 喂一个伪造的 2MB 包（`MPV_DEV_FILE`）
-  走完整校验路径 → 打印 `sha256 mismatch: got dac74944…, want 9f7cb0c5…` 并以退出码 1 失败，`third_party/mpv-win64/` 未被创建（fail-closed 成立）；
-  `tauri info` 对 `tauri.windows.conf.json` 无 schema 报错；`git ls-files --eol` 确认三个 `.ps1` 以 `crlf` 入库（BOM 保留），其余改动文件仍 `lf`。
+- MSVC 14.44 + Windows SDK 10.0.26100 以离线目录方式放在 `_tools/msvc`，构建前 `source _tools/env.sh` 设 `PATH/INCLUDE/LIB`；
+  静态 CRT 写在 `~/.cargo/config.toml`（`-C target-feature=+crt-static`）。`msvcrt.lib` 缺失时用 `libcmt + libvcruntime + libucrt` 合并补齐。
+- mac 交叉检查：`DOCS_RS=1` + `PATH` 前置 `_tools/fakebin/{cc,ar}.exe` 垫片，`unset RUSTFLAGS`，避免 `objc2-exception-helper`/`ring`
+  的构建脚本在 Windows 上找不到 C 编译器；命令：`cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin --all-targets`。
+- 镜像：rustup `rsproxy.cn`；cargo `sparse+https://rsproxy.cn/index/`；npm `registry.npmmirror.com`；GitHub 走本机代理 `HTTP(S)_PROXY`。
+- 真机启动用 `explorer.exe <exe>` 拉起（拿真实桌面会话与前台焦点）；驱动脚本在 `_tools/`（截图、前台保持、媒体键 `PostMessage` 等，不入库）。
+- 本地静态服务曾 `python -m http.server` 于 `127.0.0.2:39997` 提供 `sample_*.ts` 给 `smoke.env` 播。
 
 ## 8. 功能对照表（macOS vs Windows）
 
-> 行按 `docs/nemo-user-manual.md` 的功能面拆。状态：✅ 已实现且验证 · ⚠️ 实现但未在真机验证或有差异 · ❌ 不支持。
-> 「验证」列写的是代码/单测/静态闸门层的证据；标注「真机」的项必须在有桌面的 Windows 上复核。
+> 行按 `docs/nemo-user-manual.md` 的功能面拆。状态：✅ 已实现且真机/测试验证 · ⚠️ 实现但人工走查未逐项完成或有差异 · ❌ 不支持。
 
 | 功能面 | macOS（基线） | Windows（当前） | 证据 / 说明 |
 |---|---|---|---|
-| 内嵌播放内核（libmpv 动态加载） | ✅ | ⚠️ | `ffi::candidates()` Windows 顺序 + `SetDllDirectoryW`；`cargo check` 过；真机看 `[mpv] 已加载` |
-| 画面嵌入（wid 子窗口 / NSView） | ✅ | ⚠️ | `view_win.rs`：`wid` + `HWND_BOTTOM` + 首帧 `SW_SHOWNA`；真机看 `[mpv] 首帧` + 截图 |
-| 主题/皮肤/浅深/密度（4 布局 × 5 皮肤） | ✅ | ⚠️ | 同一份 `web/`；`run.sh` 169 ok 锁定页面层；真机走查 |
-| 无边框窗口 / 自绘标题栏按钮 | —（mac 原生红绿灯） | ⚠️ | `00-tauri-bridge.js` 的 `native-win` 块；拖动/双击走 drag.js；四边缩放待真机 |
-| 窗口位置/最大化记忆 | ✅ | ⚠️ | `win_rect.rs` + `rect_visible_requires_enough_overlap` 单测；真机看重启恢复 |
-| 快捷键（单键/方向键/⌘ 19 条） | ✅ `hotkeys.rs` + 网页 | ⚠️ | Windows 走网页 `keydown`（`90cbea9`），逐条对菜单树；媒体键未接 |
-| 菜单 / 关于 | ✅ 系统菜单栏 | ⚠️ | `menu_popup` + `#winMenu`；菜单树未改（`menu-wiring`/`menu-native` 绿） |
-| 频道/源/收藏/EPG/预约/录制/AI 管家/一起看 | ✅ | ⚠️ | 复用 `web/` + `bridge.rs`；`run.sh`/`verify-nemo`/`cargo test` 绿 |
-| 录制 | ✅ mp4 转封装 | ⚠️ 选 mp4 落 `.ts` | `recording.rs` 非 mac 分支；`explorer /select,`；`GetDiskFreeSpaceExW`；Win32 本地时间戳 |
-| 录制通知 | ✅ 系统通知 | ⚠️ | `tauri-plugin-notification`（WinRT toast 在便携/无快捷方式下可能静默：失败落日志 + 任务 `error` 文案） |
-| 画中画 | ✅ | ❌ | 阶段 1 返回 `Err`，网页有提示 |
-| 应用内更新 | ✅ | ❌（明确提示） | `app_update_check` 返回 `unsupported`；`updater::install` 拒绝；`18-app-update.js` 展示文案 |
-| 路径安全 `safe_join` | ✅ | ✅（单测） | 4 条 Windows 单测（遍历/盘符/UNC/ADS/保留名/尾点尾空格/junction 逃逸） |
-| 数据目录与旧版接管 | ✅ | ⚠️ | 录制根 `Videos\小丑鱼`；`adopt_legacy_win_shell()` 只拷不删 + `.legacy-adopted-win` 标记 |
-| 单实例 | ✅ | ⚠️ | 插件沿用；真机看第二次启动是否聚焦 |
-| 安装/卸载 | ✅ `.app` | ⚠️ | NSIS per-user（`tauri.windows.conf.json`）；资源含 `mpv-2.dll`/`LICENSE-GPL-2.0.txt`/`web/`；真机出包 + 静默装 + 卸载 |
-| 启动前 WebView2 Runtime 探测 | — | ✅（探测逻辑）/⚠️ 真机 | 注册表 `pv` 判定 + `MessageBoxW` 中文提示；`tauri.windows.conf.json` 配 `downloadBootstrapper` |
-| 防休眠 | ✅（mac 机制） | ⚠️ | `stop-screensaver=yes`（mpv 在 Windows 调 `SetThreadExecutionState`） |
+| 内嵌播放内核（libmpv 动态加载） | ✅ | ✅ | `ffi::candidates()` Windows 顺序 + `SetDllDirectoryW`；真机 `[mpv] 已加载 …（client api 2.7）` |
+| 画面嵌入（wid 宿主 / NSView） | ✅ | ✅ | `view_win.rs` 顶层宿主弹窗 + `HWND` 钉底；真机 `[mpv] 首帧已上屏 … rect=(…)`、截图非纯色 |
+| 主题/皮肤/浅深/密度（4 布局 × 5 皮肤） | ✅ | ⚠️ | 同一份 `web/`；`run.sh` 169 ok 锁定页面层；人工观感走查未逐项做 |
+| 无边框窗口 / 自绘标题栏按钮 | —（mac 原生红绿灯） | ✅ | `00-tauri-bridge.js` 的 `native-win` 块；真机 `[win] 标题栏按钮已安装` |
+| 窗口位置/最大化记忆 | ✅ | ✅ | `win_rect.rs` + 单测；真机 `[win] 已恢复窗口几何 rect=(114,114,2160,1350)` |
+| 快捷键（单键/方向键/⌘ 19 条） | ✅ `hotkeys.rs` + 网页 | ✅ | Windows 走网页 `keydown`（`90cbea9`）；媒体键走 `win_shell.rs` 的 `WM_APPCOMMAND` 子类：暂停/继续原生调 `Player::toggle_paused()` 再 `mpv ["paused",…]` 同步网页，上/下台走 `menu` 事件（真机 `[media] 媒体键已挂钩…`、`[mpv] pause=true（媒体键原生直切…）`） |
+| 托盘图标 | —（mac 菜单栏） | ✅ | `win_shell.rs`；真机 `[tray] 托盘图标已创建`；左键显示主窗口，右键 显示/暂停继续/退出 |
+| 菜单 / 关于 | ✅ 系统菜单栏 | ✅ | `menu_popup` + `#winMenu`；菜单树未改（`menu-wiring`/`menu-native` 绿） |
+| 频道/源/收藏/EPG/预约/录制/AI 管家/一起看 | ✅ | ⚠️ | 复用 `web/` + `bridge.rs`；`run.sh`/`verify-nemo`/`cargo test` 绿；IPTV 源可播性依赖上游 |
+| 录制 | ✅ mp4 转封装 | ✅ | 默认 `视频\小丑鱼`；选 mp4 走 `remux_win.rs` 纯 Rust 转封装（真机 2 条成功 + libmpv 解码校验）；压缩开关降级为无损并备注 |
+| 录制通知 | ✅ 系统通知 | ⚠️ | `tauri-plugin-notification`；WinRT toast 失败落日志 + 任务 `error` 文案 |
+| 画中画 | ✅ | ⚠️ | `bridge.rs pip_set`（线程绕行防死锁）+ 宿主 `retarget`；进出逻辑已实现，多显示器/全屏下人工走查未做完 |
+| 应用内更新 | ✅ | ✅（检查真机验证，安装路径单测） | `updater.rs`：真实联网检查到 v2.1.2 缺 Windows 资产并给出人话原因；`install_windows` 下载/校验/解包/换包脚本 + `swap_cmd` 单测；端到端升级需等远端发布 Windows 资产 |
+| 路径安全 `safe_join` | ✅ | ✅（单测） | Windows 单测覆盖遍历/盘符/UNC/ADS/保留名/尾点尾空格/junction 逃逸 |
+| 数据目录与旧版接管 | ✅ | ✅ | 录制根 `Videos\小丑鱼`；`adopt_legacy_win_shell()` 只拷不删 + `.legacy-adopted-win` 标记 |
+| 单实例 | ✅ | ⚠️ | 插件沿用；真机第二次启动聚焦未专门复测 |
+| 安装/卸载 | ✅ `.app` | ✅ | NSIS per-user；资源含 `mpv-2.dll`/`LICENSE-GPL-2.0.txt`/`web/`；静默装 `/S /D=` + 安装版冒烟 + 卸载残留见 §9 |
+| 启动前 WebView2 Runtime 探测 | — | ✅ | 注册表 `pv` 判定 + `MessageBoxW` 中文提示；`downloadBootstrapper` |
+| 防休眠 | ✅（mac 机制） | ✅ | `stop-screensaver=yes`（mpv 在 Windows 调 `SetThreadExecutionState`） |
 | 日志 | ✅ | ✅ | `STD_ERROR_HANDLE → tick.log` + panic hook；`smoke_param` 读 `smoke.env` |
-| 打包/CI | ✅ `release.yml` | ✅ `windows.yml`（未跑） | 单测/闸门/check/test/出包/产物断言/artifact；`release.yml` 未动 |
+| 打包/CI | ✅ `release.yml` | ✅ `windows.yml` | 单测/闸门/check/test/出包/产物断言/artifact；**`release.yml` 未动** |
+
+
+## 9. 真机验证记录（数字）
+
+环境：Windows 10/11 x64 真机、WebView2 Runtime 159.0.4402.55、MSVC 14.44、Rust stable `x86_64-pc-windows-msvc`、Node 22.23.4；分支 `feat/windows`，基线 `v2.1.1`（`70b1052`）。
+
+### 9.1 闸门（最后代码改动之后重跑）
+
+| 闸门 | 命令 | 结果 |
+|---|---|---|
+| 页面层单测 | `bash tools/test/run.sh` | 169 / 169 ok |
+| 需求核对 | `node docs/verify-nemo.mjs` | PASS 27 · FAIL 0 · SKIP 1 |
+| Rust 单测 | `cargo test` | 76 passed · 0 failed · 15 ignored |
+| 全目标编译 | `cargo check --all-targets` | EXIT=0 |
+| macOS 交叉检查 | `cargo check --target aarch64-apple-darwin --all-targets` | MAC_EXIT=0（1 warning，duplicate cfg 提示） |
+
+### 9.2 出包
+
+| 项 | 数值 |
+|---|---|
+| 发布版 `nemo.exe` | 11,085,824 字节 |
+| Tauri NSIS 包 `小丑鱼_2.1.1_x64-setup.exe` | 46,139,240 字节（44.00 MiB） |
+| `dist/nemo-full-x64-setup.exe` | 46,139,240 字节 |
+| SHA256 | `594e02a9ab715ba3c0d074841d6d454f7b59aef1cb0d38229ca7eca4c83ff9ba` |
+| 包内 mpv | `mpv-2.dll` 123,267,584 字节 |
+| 7z 内容断言 | `nemo.exe`、`mpv-2.dll`、`LICENSE-GPL-2.0.txt`、`web/index.html`、`web/js/*.js` 全在 |
+
+打包路径：本机无外网直连，NSIS 3.13、`nsis_tauri_utils` 插件与 VC143 CRT 由 `_tools/` 本地提供（`NSIS_PATH`、`%LOCALAPPDATA%\tauri\NSIS-plugins\…`、`VCTOOLS_REDIST_DIR`），`scripts/package-windows.ps1 -SkipBuild -SkipMpvSetup` 全绿。
+
+### 9.3 静默安装 → 安装版冒烟 → 卸载
+
+1. 安装：`dist\nemo-full-x64-setup.exe /S /D=C:/Users/seanw/AppData/Local/Nemo`（`/D=` 放最后且不加引号），退出码 0。
+   安装目录 13 个条目：`nemo.exe` 11,085,312、`mpv-2.dll` 123,267,584、`LICENSE-GPL-2.0.txt` 17,984、`uninstall.exe` 84,715、`web\`（`index.html` 18,218 + 53 个 js + vendor/logo/icons/playlists）、VC143 运行时 DLL 8 个（`msvcp140*.dll`、`vcruntime140*.dll`、`concrt140.dll`）。开始菜单出现 `小丑鱼.lnk`。
+2. 安装版冒烟：`tools\smoke\tauri-win.ps1 -Exe %LOCALAPPDATA%\Nemo\nemo.exe` → **PASS**，退出码 0。
+   - `[mpv] 已加载 C:/Users/seanw/AppData/Local/Nemo/mpv-2.dll（client api 2.7）`；站点根 `\\?\C:/Users/seanw/AppData/Local/Nemo/web`；静态服务退到 `127.0.0.2:39107`。
+   - 托盘 `[tray] 托盘图标已创建`、媒体键 `[media] 媒体键已挂钩（播放/暂停、上一台、下一台）`、窗口几何恢复 `rect=(114,114,2160,1350)`。
+   - lavfi 起播到首帧 354 ms，换台到首帧 104 ms，`[mpv] 首帧已上屏 … visible=true shown=true rect=(689,212,1578,1161) scale=1.50`。
+   - 截图两张 2160×1350：`play-1.png` mean=111.20 std=106.61；`play-2.png` mean=139.16 std=102.35；结束后无残留进程。
+3. 卸载：`%LOCALAPPDATA%\Nemo\uninstall.exe /S`，退出码 0。
+   - 安装目录整目录消失（`Test-Path=False`），开始菜单快捷方式与 `HKCU\…\Uninstall` 注册项均已清除。
+   - 用户数据原样保留：`%APPDATA%\top.wusi321.nemo` 卸载前后同为 5 个文件（`native-prefs.json` 103 字节、`playlists\`、`tick.log`、`smoke.env` 等），未删任何用户数据。
+4. 真机运行期另测过的日志（开发版/发布版多次启动，见 `tick.log`）：
+   - 录制 mp4 转封装：`[rec] … 转封装完成（passthrough）… 2,107,038 字节`。
+   - 应用内更新检查：`[upd] … v2.1.2 还没有发布 Windows 安装包（nemo-full-x64.zip），请到 Releases 页面查看`。
+   - 媒体键/托盘暂停：`[mpv] pause=true（媒体键原生直切，网页按钮随事件同步）`（暂停态截屏 mean=97.45 std=111.12）。

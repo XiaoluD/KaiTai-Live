@@ -164,7 +164,8 @@ bash tools/test/run.sh && node docs/verify-nemo.mjs
 - 安装包按当前用户安装（`installMode: currentUser`），无需管理员权限；WebView2 Runtime 缺失时由在线引导器补装，启动时也会先探测并给出中文提示。
 - 数据位置：设置等 `%APPDATA%\top.wusi321.nemo\`，WebView2 数据 `%LOCALAPPDATA%\top.wusi321.nemo\EBWebView\`，录制默认 `%USERPROFILE%\Videos\小丑鱼`。卸载只清程序文件与快捷方式，用户数据保留。
 - 首次启动会「只拷不删」地接管旧 v1.9.7（C# 壳）留下的播放清单与网页存储。
-- 暂未支持：画中画、录制 `mp4` 转封装（自动存为 `.ts`）、应用内更新（提示手动下载新版安装包）。
+- 录制 `mp4` 自动转封装（纯 Rust，不依赖外部 ffmpeg；「压缩」在 Windows 暂按无损转封装并在任务里注明）、画中画窗口、托盘图标与媒体键、应用内检查更新与安装均已支持。
+- 未做：代码签名（首次运行会有 SmartScreen 提示）、HDR、Win11 贴靠布局、ARM64。
 - CI：`.github/workflows/windows.yml`（windows-latest：单测 → 静态闸门 → 拉 libmpv → check/test → NSIS 出包 → 产物断言 → artifact）。
 
 ## 📚 文档
@@ -192,7 +193,7 @@ bash tools/test/run.sh && node docs/verify-nemo.mjs
 ## ⚠️ 已知限制
 
 - 频道可播性依赖上游，失效属 IPTV 固有属性；「更新播放源」可重新拉取清单
-- Windows 版：**已停止支持**。原 C# WebView2 壳已于 2026-12-16 移除，同日决定不再支持 Windows，Windows 专属代码分支、`windows-latest` CI 与 Windows 图标资产一并清除；最后可用版本为 v1.9.7
+- Windows 版：`main` 上的正式版仍不含 Windows；Windows 10/11（x64）支持在开发分支 `feat/windows` 上重建（Tauri 2 + libmpv，NSIS 按用户安装），能力与限制见上文「Windows（x64 · 开发分支 `feat/windows`）」与 [docs/windows-port.md](docs/windows-port.md)
 - 应用内更新闸门：版本号只升不降 → 安装包 `.sha256`（清单缺失即拒装）→ 解包 `ditto -x -k` → `codesign --verify --deep --strict`（与 Swift 版同参，失败即拒装并清理临时目录）；adhoc 签名下这道校验只证「包内自洽」，不挡「Release 整体被替换」，后者的信任由 Developer ID + 公证条件启用提供
 - 合规：清单为公开网络收集，仅供个人自用，不得商用或对外分发
 
