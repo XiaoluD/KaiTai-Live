@@ -204,7 +204,7 @@ function play(row) {
 
 /* ── 中间栏重排（2026-12-17 用户选型：12 分组吸顶 + 正在播放置顶卡）────────────
  * 分组：列表模型给出 groups（单一分类只有一组、showHead=false）；网格形态是 2 列小卡墙，
- * 不画小标题也不顶置现在播放卡（卡片墙本身已经把在播台升为主卡）。 */
+ * 不画小标题也不顶置现在播放卡。 */
 const groupsView = computed(() => {
   if (view.value === 'grid') return [{ cat: '__flat', showHead: false, rows: list.value.rows }];
   const gs = list.value.groups;
@@ -499,7 +499,7 @@ onUpdated(() => {
   <div class="chans" id="list" :class="{ 'grid-mode': view === 'grid' }" data-tauri-drag-region="false">
     <!-- ⚠️ 每组必须包一层 .grp：sticky 的行程由「包含块」限定。没有这层包裹时所有组头
          都钉在同一个滚动容器上，滚到第二组时两颗标题会叠在同一个位置（实测过）。
-         网格 / 卡片主题里 .grp 改成 display:contents，让 .chan 重新成为 grid 的直接子项。 -->
+         网格形态里 .grp 改成 display:contents，让 .chan 重新成为 grid 的直接子项。 -->
     <div v-for="g in groupsView" :key="g.cat" class="grp" :class="{ head: g.showHead }">
       <div v-if="g.showHead" class="grp-hd">
         <i class="grp-bar" aria-hidden="true"></i><span class="grp-nm">{{ g.cat }}</span><span class="grp-n">{{ g.rows.length }}</span>

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-/* 可选主题的契约冒烟：原生 classic / 深色 focus / 影院 cinema / 卡片 card（2026-12-17）
+/* 可选主题的契约冒烟：原生 classic / 深色 focus / 影院 cinema（2026-12-17）
  *
  * 背景：03 深色、05 卡片、07 影院 原本只是设计稿，用户拍板「都做成单独的主题」；
- * 07 沉浸（ambient）已在 2026-12-17 按用户「去掉沉浸主题」移除（旧配置存了 ambient 会归一落回 classic）。
- * 四个主题各自改的是整个骨架（data-layout），没有既有快照守得住，所以单独一个文件。
+ * 07 沉浸（ambient）与 05 卡片（card）已在 2026-12-17 按用户要求先后移除
+ * （旧配置存了 ambient / card 都会归一落回 classic；TV 第 5 主题的冒烟在 tv-mode.js）。
+ * 三个主题各自改的是整个骨架（data-layout），没有既有快照守得住，所以单独一个文件。
  * 每个主题只守「坏了会被一眼看出来」的那几件事，不抄 face-style 的像素基线：
  *
  *   原生 classic（双轨导航）
@@ -19,11 +20,6 @@
  *     3. 点「频道库」→ 抽屉从 64 起滑出（宽 300）+ 暗幕出现；再点 / 点暗幕 / Esc 收起；
  *     4. 抽屉头顶那颗 #railToggle 在 focus 下是「关抽屉」而不是「改钉住设置」；
  *     5. 点「收藏」→ 抽屉打开 + 分类切到收藏；切回原生后 theme/skin/几何全部复位。
- *   卡片 card
- *     1. --rail-w = 324，频道库 324 宽，舞台左缘 = 64 + 324；
- *     2. #list 是两列等宽 grid + 分段胶囊（quick-row）；
- *     3. 正在播放的频道升为跨两列主卡（横向排、LIVE 角标、进度条），其余小卡竖排；
- *     4. 切回后不残留 grid。
  *   中间栏重排 + 分割线（切回原生后追加）
  *     1. 全部频道按分类分组，#list .grp-hd 组头 sticky(-2px) 吸顶、带条数；每组包 .grp；
  *     2. 播放后出现 .now-card（分类行与列表之间，左 76 / 宽 275，列表滚动时不动），
@@ -143,8 +139,8 @@ const probe = () => {
   await page.evaluate(() => { const b = document.getElementById('settingsBtn'); if (b) b.click(); });
   await sleep(480);
   const segBtns = await page.evaluate(() => [...document.querySelectorAll('#setLayout button')].map((b) => `${b.dataset.v}:${b.textContent.trim()}`));
-  ok(segBtns.join(',') === 'classic:原生,focus:深色,cinema:影院,card:卡片',
-    '设置 → 主题行四档按钮：原生 / 深色 / 影院 / 卡片（沉浸已移除、卡片在最后）', segBtns.join(','));
+  ok(segBtns.join(',') === 'classic:原生,focus:深色,cinema:影院,tv:TV',
+    '设置 → 主题行四档按钮：原生 / 深色 / 影院 / TV（沉浸、卡片已移除、TV 在最后）', segBtns.join(','));
   const skinLabel = await page.evaluate(() => {
     const lab = [...document.querySelectorAll('.settings .row-label')].find((e) => /配色/.test(e.textContent));
     return lab ? lab.textContent.trim().replace(/\s+/g, ' ') : '';
@@ -298,88 +294,13 @@ const probe = () => {
   ok(!f5.libOpen && f5.scrimHidden, '深色：点暗幕收起抽屉（不是只剩 Esc 一条路）',
     `libOpen ${f5.libOpen} / scrimHidden ${f5.scrimHidden}`);
 
-  // ══ 05 卡片 card ══════════════════════════════════════════════════════════
-  /* 深色段点过「收藏」——收藏默认是空的，不先切回「全部频道」的话卡片墙 0 张，
-     下面四条会全红且看起来像卡片主题坏了（其实是用例串味了）。
-     分类切换是侧栏里的 .cat-sel 下拉（value '' = 全部频道）。 */
+  /* 深色段点过「收藏」——收藏默认是空的。切回「全部频道」再进影院 / 原生段
+     （分类切换是侧栏里的 .cat-sel 下拉，value '' = 全部频道）。 */
   await page.evaluate(() => {
     const s = document.querySelector('.cat-sel');
     if (s) { s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); }
   });
   await sleep(500);
-
-  await setLayout('card');
-  const c0 = await page.evaluate(probe);
-  ok(c0.layout === 'card' && c0.varRailW === 324 && c0.rail && c0.rail.left === 64 && c0.rail.w === 324,
-    '卡片：频道库 324 宽（--rail-w=324）、从图标轨右缘 64 起',
-    c0.rail ? `--rail-w ${c0.varRailW} / rail ${c0.rail.left} w ${c0.rail.w}` : '');
-  ok(c0.topD !== 'none' && c0.layoutRect && c0.layoutRect.left === 388 && c0.layoutRect.w === c0.vw - 388,
-    '卡片：顶栏与舞台左缘 = 64 + 324 = 388', c0.layoutRect ? `topbar ${c0.topD} / layout ${c0.layoutRect.left} w ${c0.layoutRect.w}` : '');
-  ok(c0.listD === 'grid', '卡片：频道列表是 grid（频道墙）', c0.listD);
-  const cols0 = c0.cols.split(' ').map((x) => parseFloat(x)).filter((n) => !isNaN(n));
-  ok(cols0.length === 2 && Math.abs(cols0[0] - cols0[1]) <= 1 && cols0[0] > 100,
-    '卡片：两列等宽（不会一列被台名撑爆压扁另一列）', c0.cols);
-  ok(c0.quickD === 'flex' && c0.quick && c0.quick.w > 200 && c0.quick.w <= 300,
-    '卡片：收藏/最近 分段胶囊在 324 栏内', c0.quick ? `quick-row ${c0.quickD} w ${c0.quick.w}` : c0.quickD);
-  ok(c0.saved.railCollapsed !== true, '卡片：切主题不把频道库收起设置写成 true', String(c0.saved.railCollapsed));
-
-  const cardCards = await page.evaluate(() => {
-    const l = document.getElementById('list');
-    const cs = [...l.querySelectorAll('.chan')];
-    const r = (el) => { const x = el.getBoundingClientRect(); return [Math.round(x.left), Math.round(x.top), Math.round(x.width), Math.round(x.height)]; };
-    const one = cs.find((c) => !c.classList.contains('on')) || cs[0];
-    const fav = one && one.querySelector('.fav');
-    const ocs = one ? getComputedStyle(one) : null;
-    const fr = fav ? fav.getBoundingClientRect() : null;
-    const or = one ? one.getBoundingClientRect() : null;
-    return {
-      n: cs.length,
-      fdir: ocs ? ocs.flexDirection : '',
-      card: one ? r(one) : null,
-      favTop: fr && or ? Math.round(fr.top - or.top) : -1,
-      favRight: fr && or ? Math.round(or.right - fr.right) : -1,
-      favVis: !!(fav && fav.offsetParent !== null),
-      progD: one && one.querySelector('.prog') ? getComputedStyle(one.querySelector('.prog')).display : 'absent',
-      progH: one && one.querySelector('.prog') ? Math.round(one.querySelector('.prog').getBoundingClientRect().height) : 0,
-      // 未在播的小卡 Vue 根本不渲染 .live-chip —— 取不到样式按「不显示」算
-      liveD: one && one.querySelector('.live-chip') ? getComputedStyle(one.querySelector('.live-chip')).display : 'absent',
-    };
-  });
-  ok(cardCards.n >= 4 && cardCards.fdir === 'column' && cardCards.card && cardCards.card[3] >= 80 && cardCards.card[3] <= 130,
-    '卡片：小卡竖向排（台标上、台名/进度下），高 80–130',
-    `${cardCards.n} 张 / 方向 ${cardCards.fdir} / 首张 ${cardCards.card ? cardCards.card.join(',') : ''}`);
-  ok(cardCards.favVis && cardCards.favTop >= 4 && cardCards.favTop <= 16 && cardCards.favRight >= 4 && cardCards.favRight <= 16,
-    '卡片：小卡的收藏星在右上角（不压进度条）', `top ${cardCards.favTop} / right ${cardCards.favRight}`);
-  ok(cardCards.progD === 'block' && cardCards.progH === 3 && cardCards.liveD !== 'block',
-    '卡片：小卡有 3px 进度条、不显示 LIVE 角标（角标留给主卡）',
-    `prog ${cardCards.progD} ${cardCards.progH}px / live ${cardCards.liveD}`);
-
-  // 点一个频道 → 升为跨两列主卡
-  await page.evaluate(() => { const c = document.querySelectorAll('#list .chan')[2]; if (c) c.click(); });
-  await sleep(950);
-  const cardOn = await page.evaluate(() => {
-    const l = document.getElementById('list');
-    const on = l.querySelector('.chan.on');
-    const r = (el) => { if (!el) return null; const x = el.getBoundingClientRect(); return [Math.round(x.left), Math.round(x.top), Math.round(x.width), Math.round(x.height)]; };
-    if (!on) return null;
-    const cs = getComputedStyle(on);
-    const lr = l.getBoundingClientRect();
-    const img = on.querySelector('img');
-    return {
-      on: r(on), fdir: cs.flexDirection, order: cs.order,
-      lInner: Math.round(lr.width - 4),
-      img: r(img),
-      liveD: on.querySelector('.live-chip') ? getComputedStyle(on.querySelector('.live-chip')).display : 'none',
-      progH: on.querySelector('.prog') ? Math.round(on.querySelector('.prog').getBoundingClientRect().height) : 0,
-      fav: r(on.querySelector('.fav')),
-    };
-  });
-  ok(cardOn && cardOn.fdir === 'row' && cardOn.order === '-1' && cardOn.on[2] >= cardOn.lInner - 12,
-    '卡片：点频道 → 正在播的台升为置顶主卡、跨两列、横向排',
-    cardOn ? `on ${cardOn.on.join(',')} / 栏内宽 ${cardOn.lInner} / 方向 ${cardOn.fdir} / order ${cardOn.order}` : '没找到 .chan.on');
-  ok(cardOn && cardOn.liveD === 'block' && cardOn.progH >= 3 && cardOn.img && cardOn.img[2] >= 60,
-    '卡片：主卡显示 LIVE 角标、进度条变粗、台标放大',
-    cardOn ? `live ${cardOn.liveD} / prog ${cardOn.progH}px / 台标 ${cardOn.img ? cardOn.img[2] + '×' + cardOn.img[3] : ''}` : '');
 
   // ══ 影院 cinema（07 沉浸已移除；影院是独立主题：画面铺满整窗 + 浮动频道库）══════
   await setLayout('cinema');

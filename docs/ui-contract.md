@@ -783,3 +783,92 @@ web/js/00-core.js
 - 几何矩阵（20 组合 × 8 视口）、切换链（面板点击 → 属性 → 几何 → 持久化）、图标轨 8 项转发，
   本轮跑在工作区 `kt/` 的脚本里（`ktaudit.js` / `kthemeswitch.js` / `krailbar.js`），尚未移植进
   `tools/smoke/`。移植是下一步，别以为 `run-web.sh` 全绿就等于变体级几何也被守着。
+
+## 11. 主题变体（focus / cinema）与 TV 主题（2026-12-17 落地；卡片 card 同日移除）
+
+`data-layout` 现在有四档：`classic`（缺省）/ `focus`（深色）/ `cinema`（影院）/ `tv`（十尺大预览台）。
+**05 卡片（`card`）已于 2026-12-17 按用户要求整体移除**（「把卡片主题删掉，包含相关的代码文件（不要影响其他主题）」）：
+`LAYOUTS` 去掉 `'card'`、主题行按钮改成四档、`theme.css` 的 CARD WALL 整段与所有 `:is(…,[data-layout=card])`
+组合选择器里的 `card` 都被清掉（`grep data-layout=card` 在 theme.css / b-theme.css 应为 0）。旧存储里留着
+`'card'`（或更早的 `'ambient'`）由 `01-settings.js` 的 `if (LAYOUTS.indexOf(settings.layout) < 0) settings.layout = 'classic'`
+归一落回 `classic`。**`classic` 的 CSS 一条都不写** 这条规矩同样适用于 tv：新增的 TV 段全部
+以 `html[data-layout=tv]` 开头，包在 `@media (min-width: 961px)` 里，放在 `web-next/src/theme/theme.css`
+最末尾的「10 TV 模式」段（改完 `cd web-next && npm run build:all`，只动 theme.css 时 `build:theme` 也行）。
+
+**TV 是什么**：首页 T03（左列 5 张开大卡 + 右预览窗，预览窗里就是 `#screen` 真画面 + `.tv-pv-hit`
+信息覆层），播放态全屏铺满 + HUD，播放中方向键呼出左侧毛玻璃换台抽屉（V2 同列版：抽屉里就是 T03
+左列那一列，右上「即将切换」浮卡、右下当前台胶囊）。三态由 `body.tv-home / tv-play / tv-switch`
++ `#tvRoot.tv-mode-home / play / switch` 切显示。
+
+### 十二条只能这么做的地方（每条都踩过或验过）
+
+1. **新增变体要同时改四处**，漏一处就「半生效」：`web/js/01-settings.js` 的 `LAYOUTS`（白名单，
+   不在里面会被归一成 classic）；`web/js/17-settings-ui.js` 的 `darkOnly`（强制深色）+ 主题行
+   按钮数组与说明文案；`web/index.html` 的脚本序（`19b-tv-mode.js` 排在 `19a-layout-themes.js` 后、
+   `01-settings.js` 与 `17-settings-ui.js` 之间靠全局词法作用域可见）；`web/js/99-boot.js` 里
+   `boot()` 之后用 `typeof initTvMode === 'function'` 守卫调用。
+2. **19b 不许引用 51-keys / 99-boot 的任何符号**（耦合 DAG：`51→19b`、`99→19b` 只能单向）。
+   反向调用一律 `typeof tvKey === 'function' && tvKey(key)` 这种守卫式，否则 `coupling.js` 立刻报双向依赖对。
+3. **键位必须在捕获阶段先手（`tvOnKeydown`, capture=true）**。踩过的坑：`50-bindings.js` 的 Esc
+   监听（关抽屉/设置视图）和 `handleShortcut` 同挂 document、按注册序跑；等冒泡到 `handleShortcut`
+   时 Esc 已经把设置视图关了，再被 `tvKey` 当成「TV 返回」→ 在设置里点完 TV 按 Esc 直接把主题退了。
+   现在的分层：设置视图开着 → 只放行 Esc（stopPropagation 后 `closeTopDrawer()`）；其它抽屉开着
+   （`anyDrawerOpen()`）→ TV 一律不碰；其余遥控五键在捕获阶段消费并 stopPropagation。
+   `tvKey()` 里仍保留 `settings-view` 守卫，因为原生 `__nemoKey` 路径不走捕获监听。
+4. **HUD 鼠标唤醒监听必须挂 `window`**，不能挂 `#tvRoot`：它是 `pointer-events:none`（只有卡片等
+   子元素自己开了 auto），指针事件到不了它，挂上去永远不触发（实测 HUD 淡出后动鼠标不回来）。
+5. **`.stage` 的 12px 边要等权重压回**：基础版式那条 `html:not([data-layout=cinema]) body:not(.fs-mode) .stage`
+   权重 (0,3,2)，`html[data-layout=tv] .stage` 只有 (0,2,1)，写了也不生效 → `#screen` 三态 margin
+   被再内缩 12px（首页预览窗与 `.tv-pv-hit` 错开、播放态贴不满边）。要用
+   `html[data-layout=tv] body:not(.fs-mode) .stage { padding: 0 }` + `.stage::before { display:none }`
+   把外墙底纹一并关掉。
+6. **预览窗就是 `#screen` 本身**（靠 `.screen` 的三态 margin）；`10a-video-geometry.js` 的
+   `ResizeObserver(#screen)` 会自动把新矩形发布给原生 mpv —— 所以 TV 段里绝不要给 `#screen` 写
+   `transform`/`filter` 或改 `position`（会绕开几何上报），只动 margin / border-radius / box-shadow。
+   `.tv-pv-hit` 用同一组 `--tv-pv-l/t/r/b` 绝对同框覆盖在 `#screen` 上。
+7. **所有尺寸走 `--tv-u`**：`--tv-u: min(100vw / 1400, 100vh / 788)`（原型 1400×788 坐标系 1px），
+   尺寸一律 `calc(N * var(--tv-u))`；行高用「百分比高度」(`--tv-col-w`、`--tv-list-gap` 等) 保证 5 张卡
+   恰好一屏。**`tokens.lint` 只认字面量 px**：`font-size` 只能取 11/12/13/14/15/17/18/22px 或
+   `var()`/`calc()`，所以字级走 `--tv-fs-*` 令牌（`calc(N * var(--tv-u))` 不会被字面量匹配拦）；
+   圆角同理只许 10/14/16px 或 `var()`/`calc()`；`transition/animation` 时长只许 `var(--dur-*)`、
+   曲线只许 `var(--ease-out)`，`tvPulse 1.6s infinite` 靠 infinite 豁免；颜色只用令牌与 `color-mix`，无裸 hex。
+   `--tv-lc`（台标哈希色）必须在令牌块里给兜底定义，否则 `tokens.lint` 报未定义 `var(--x)`。
+8. **`EV.sourcesReloaded` 不许订阅**：`layer-probe.js` 硬卡「三个事实事件各 1 个订阅者」（`sourcesReloaded`
+   恰 1 个）。列表源变脸（收藏/分类/停用源）由 `tvTick` 每秒对一次行签名、变了整屏重建并尽量保住焦点；
+   `EV.channelChanged`（刷新当前台高亮/预览）与 `EV.epgUpdated`（刷节目进度）可以订阅。
+9. **退出 TV 回「进来之前的主题」**：`MutationObserver(data-layout, oldValue)` 记 `TV.prev`，首页 Esc →
+   `saveSettings({ layout: back })`；从 localStorage 冷启动直接进 tv 时没有 oldValue，兜底 `'classic'`（原生）。
+   强制深色只改 `dataset.theme`，不动 `settings.theme`；设置里「明暗」整行 `hidden`（`updateThemeAvailability`
+   的 `darkOnly` 数组要含 `'tv'`）。
+10. **窄窗降级**：`window.innerWidth > 960` 才 `tvActivate`，≤960 时 TV 层 `hidden` 并摘掉 `body.tv-*`
+    类（虽然 CSS 媒体查询本来就把它关在 ≥961 里，但 `#tvRoot` 的 fixed 层不摘会盖住原生界面）。
+11. **主题行按钮数变了要重采 `tools/test/fixtures/drawers.json`**（`node tools/smoke/drawers-shape.js <BASE> --write`）：
+    重采前先看 diff，确认只是按钮增删与说明文案，没有别的节点漂移。2026-12-17 删卡片那次的 diff 只该有
+    三处：主题行说明少了「卡片＝频道墙；」、删掉 `{"tag":"button","text":"卡片"}`、以及并行会话改的
+    「功能一览」文案（经 `build:all` 进 `b-drawers.js`）；`layout-themes.js` 里主题行断言已改回四档
+    `classic:原生,focus:深色,cinema:影院,tv:TV`。
+12. **换台抽屉里按 ← 弹「分组」浮层**（`TV.gopen`，只在 `tv-switch` 态生效）：分组序列直接吃 `railParts()`
+    的 `quick.concat(cats)`（收藏 / 最近观看 / 各分类 / 全部频道），不另起一套；切换复用侧栏 `pickCat` 的
+    同一条路 `stateW.activeCat(val)` + `renderList()`，列表吃新的 `state.visibleRows`，**切完必须重算
+    `TV.rows`、`TV.rowSig = tvRowSig(TV.rows)`、把 `TV.foc` 落回当前台或 0**，否则 `tvTick` 的每秒行签名对账
+    会把列表当「外部变脸」整屏重建（丢焦点）。键位层级：`play` 任意方向键 → `switch`；`switch` 无浮层时
+    `←` 开分组、`→`/`Esc` 关抽屉；浮层开着时 `↑↓` 选组、回车切换、`←`/`Esc` 只关浮层不关抽屉。
+    `tvSetMode` / `tvOpenSwitch` / `tvActivate` 离开 switch 一律清 `gopen`。浮层几何：`left = --tv-col-w + 12u`、
+    宽 `330u`、`max-width` 保证不压右上「即将切换」浮卡（`grpRect.x + grpRect.w <= peek.x`）、`z-index:3`、
+    `pointer-events:auto`；底部键位提示的 `kbd` 走 `.tv-grp-ft kbd`（与 `.tv-hint kbd` 同一套令牌字级）。
+
+### 闸门
+
+- `node tools/smoke/tv-mode.js <BASE>`（42 条，已进 `tools/smoke/run-web.sh`，紧跟 `layout-themes`）：
+  设置里点 TV → 强制深色 + 明暗行隐藏 → 设置视图 Esc 只关设置；首页预览窗与 `.tv-pv-hit` 同框、
+  30 张卡、真实 EPG 文本；↓ 防抖真切台（`state.current` 同步）、→ 上预览窗；回车铺满整窗、HUD
+  3.2s 淡出 + 鼠标唤醒；↓ 换台抽屉几何（贴左通高、宽≈`--tv-col-w`、右上浮卡、右下胶囊）、↓ 浮卡
+  变「即将切换」、回车切台 + OSD；Esc 三层（换台→首页→退出回 classic 并写回存储）——**冷启动兜底是
+  `'classic'` 不是 card**；刷新从 localStorage 恢复；≤960 隐藏 / >960 恢复；第 8 组 = 分组浮层：← 弹出且
+  行数 ≥4、当前分组带「当前」且焦点落在它、浮层不压浮卡、↑↓ 选到「全部频道」回车 → `activeCat===''`、
+  `visibleRows` 与卡片数一致、抽屉标题变「全部频道」、OSD「分组：全部频道」、浮层里 `←`/`Esc` 只关浮层
+  不关抽屉；pageerror 0。
+- `node tools/smoke/layout-themes.js <BASE>`：三个老主题（classic / focus / cinema）无回归 + 主题行四档按钮。
+- `bash tools/test/run.sh`：169 项单测 + coupling（0 对双向）+ fn-coupling + 菜单接线 + 四道词汇表闸门。
+- 真机（Tauri 壳）未验：静态服务里 `#screen` 背后没有 mpv 画面，`VideoGeometry` 的实际上报与
+  真机拖拽窗宽下的 mpv 跟随只在真包上看得出来 —— 发版前用真机切一次 TV、看一眼预览窗是否真出画面。

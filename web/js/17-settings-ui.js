@@ -52,8 +52,9 @@ function applySettings() {
      写回后下一次任何一次保存就把它彻底换掉。 */
   if (settings.layout !== layout) settings.layout = layout;
   /* 2026-12-17：03 深色（focus）同影院一样一律按深色渲染；
-     05 卡片（card）不是暗色主题，明暗照常由 theme 轴决定（07 沉浸已移除）。 */
-  const darkOnly = layout === 'cinema' || layout === 'focus';
+     07 沉浸与 05 卡片（card）已移除；明暗照常由 theme 轴决定。 */
+  /* 2026-12-17：第 5 个主题 TV（tv）同样是压着画面的深色浮层，一律按深色渲染。 */
+  const darkOnly = layout === 'cinema' || layout === 'focus' || layout === 'tv';
   document.documentElement.dataset.layout = layout;
   document.documentElement.dataset.theme = darkOnly ? 'dark' : t;
   /* Dock 图标跟明暗走 + 图标组（2026-12-14 夜，2026-12-15 自选 → 三改浅/深各存各的；
@@ -710,22 +711,22 @@ function widenAppearanceUI() {
     }
   }
 
-  /* 2026-12-17 用户定：保留 03 深色与 05 卡片，**去掉 07 沉浸**；卡片排最后。
-     顺序：原生 → 深色 → 影院 → 卡片。
+  /* 2026-12-17 用户定：05 卡片与 07 沉浸已移除，主题行只留 原生 / 深色 / 影院 / TV。
+     顺序：原生 → 深色 → 影院 → TV。
      幂等：已存在的按钮跳过，所以面板重开 / 部分存在都不会重复注入。 */
   let layoutSeg = $('setLayout');
   if (!layoutSeg && rowEl && rowEl.parentNode) {
     // 插在配色行**之前**：主题是第一等公民，配色是它上面的着色
     rowEl.insertAdjacentHTML('beforebegin', [
       '<div class="row"><div class="row-label">主题',
-      '<em>原生＝双轨导航；深色＝石墨深色 + 频道库抽屉；影院＝画面铺满整窗；卡片＝频道墙</em>',
+      '<em>原生＝双轨导航；深色＝石墨深色 + 频道库抽屉；影院＝画面铺满整窗；TV＝十尺大预览台（遥控五键）</em>',
       '<em id="setLayoutNote" class="row-note" hidden>窗口宽度需 ≥ 961px 才生效；当前窗口自动按「原生」显示</em>',
       '</div><div class="seg" id="setLayout"></div></div>'
     ].join(''));
     layoutSeg = $('setLayout');
   }
   if (layoutSeg) {
-    [['classic', '原生'], ['focus', '深色'], ['cinema', '影院'], ['card', '卡片']].forEach(([v, label]) => {
+    [['classic', '原生'], ['focus', '深色'], ['cinema', '影院'], ['tv', 'TV']].forEach(([v, label]) => {
       if (layoutSeg.querySelector('[data-v="' + v + '"]')) return;
       const b = document.createElement('button');
       b.type = 'button';
@@ -775,7 +776,7 @@ function updateThemeAvailability() {
 
   const themeSeg = $('setTheme');
   const themeRow = themeSeg && themeSeg.closest('.row');
-  const darkOnly = typeof settings !== 'undefined' && ['cinema', 'focus'].indexOf(settings.layout) >= 0;
+  const darkOnly = typeof settings !== 'undefined' && ['cinema', 'focus', 'tv'].indexOf(settings.layout) >= 0;
   if (themeRow) themeRow.hidden = darkOnly;
 }
 
@@ -858,8 +859,7 @@ function bindSettingsUI() {
     layoutBox.addEventListener('click', (e) => {
       const b = e.target.closest && e.target.closest('button');
       if (!b || b.disabled) return;
-      /* 卡片（card）的频道墙是主内容、不收起；深色（focus）的抽屉与影院的浮层默认收起
-         （focus 的抽屉走 body.lib-open，与 rail-collapsed 无关） */
+      /* 深色（focus）的抽屉与影院的浮层默认收起（focus 的抽屉走 body.lib-open，与 rail-collapsed 无关） */
       saveSettings({ railCollapsed: ['cinema', 'focus'].indexOf(b.dataset.v) >= 0 });
     });
   }

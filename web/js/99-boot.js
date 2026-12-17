@@ -9,6 +9,8 @@ bindAll();
 // 失败不许拖垮启动——这是增强层，不是播放链路。
 try { if (typeof bindCinemaHelp === 'function') bindCinemaHelp(); } catch (e) { ktLog('cinema-help 挂载失败：' + e); }
 boot();
+// TV 模式（2026-12-17）：建 #tvRoot + 观察 data-layout；当前就是 tv 则直接挂上。失败不拖垮启动。
+try { if (typeof initTvMode === 'function') initTvMode(); } catch (e) { ktLog('tv-mode 挂载失败：' + e); }
 
 /* 启动态取证（2026-12-12 十九改）：用户报「打开应用就自己弹出提醒框、点 × 也关不掉」，
    但网页端复现不出来。这里在 boot 跑完之后记一行：五个抽屉此刻的属性与计算样式。

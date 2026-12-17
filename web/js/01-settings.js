@@ -34,7 +34,7 @@ const SETTINGS_DEFAULTS = Object.freeze({
     // 合成一档的话「跟随系统」就没法回答「系统切深色时用哪个皮肤」，见 theme.css 的皮肤块。
     skin: 'default',
     // layout：外壳骨架（2026-12-12 布局变体），'classic'（原生）| 'focus'（深色）
-    // | 'cinema'（影院）| 'card'（卡片）。**与 theme / skin 第三条正交轴**：theme 管明暗，
+    // | 'cinema'（影院）| 'tv'（TV 十尺模式）。**与 theme / skin 第三条正交轴**：theme 管明暗，
     // skin 管色相，layout 管顶栏/侧栏/舞台怎么摆。
     // 缺省 classic 就是零改动的那一套，所以旧配置文件里没有这个键也一切照旧。
     layout: 'classic',
@@ -89,12 +89,14 @@ if (SKINS.indexOf(settings.skin) < 0) settings.skin = 'default';
    数组里没有 'glass'，所以①界面不再出现这颗按钮 ②旧配置里存着 glass 的用户
    会被下一行的归一化自动落回 classic，不会卡在一个不存在的布局上。
    CSS 那 250 行已整体挪进 patches/glass.removed.css，要恢复照文件头的说明贴回。 */
-/* 2026-12-17 用户定：三个单独主题里保留两个，07 沉浸（ambient）已移除（用户：「去掉沉浸主题」）——
+/* 2026-12-17 用户定：单独的布局主题只保留「03 深色」与「影院」，07 沉浸（ambient）与
+ * 05 卡片（card）已按用户要求移除（「去掉沉浸主题」「把卡片主题删掉」）——
  *   'focus' = 03 深色主题（石墨深色 + 图标轨 + 频道库浮层抽屉）
- *   'card'  = 05 卡片主题（频道库变卡片墙：当前频道主卡 + 双列小卡），排在最后
- * classic 仍是第一项（缺省值）；样式见 theme.css 末尾「03 深色 / 05 卡片」段。
- * 旧配置里存着的 'ambient' 由下一行归一落回 classic。 */
-const LAYOUTS = ['classic', 'focus', 'cinema', 'card'];
+ * classic 仍是第一项（缺省值）；样式见 theme.css「03 深色」段。
+ * 旧配置里存着的 'ambient' / 'card' 由下一行归一落回 classic。
+ * 2026-12-17：加第 5 项 'tv' = 10 TV 模式（十尺界面：首页 T03 大预览台 + 播放中换台 V2 左抽屉同列；
+ *   强制深色；样式见 theme.css「10 TV 模式」段，交互见 19b-tv-mode.js）。 */
+const LAYOUTS = ['classic', 'focus', 'cinema', 'tv'];
 if (LAYOUTS.indexOf(settings.layout) < 0) settings.layout = 'classic';
 
 /* 应用图标图稿（2026-12-15 自选；2026-12-16 起 4 组 × 浅/深 = 8 张都可选）：
