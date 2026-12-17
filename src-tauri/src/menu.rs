@@ -16,7 +16,7 @@
 //! 为准，逐项对齐**（顶层顺序、标题、子菜单层级、文案、快捷键）。逐条对照见下面注释。
 //!
 //! 2026-12-17 菜单 V2（用户选定）：顶层重排为
-//! 〔小丑鱼〕/ 外观 / 播放 / 任务 / 高级 / 关于 —— 与 SET-V2 设置七类对齐：
+//! 〔小丑鱼〕/ 播放 / 任务 / 外观 / 高级 / 关于（当日二改：外观挪到高级前）—— 与 SET-V2 设置七类对齐：
 //!   外观 = 主题四档 / 五套配色 / 明暗 / 密度 / 重新载入 / 全屏；
 //!   播放 = 原「播放」+「频道」合并；任务 = 我的任务 / 新建预约 / 录制默认时长 / 开播前提醒；
 //!   高级 = AI 节目管家 / 节目指南 / 一起看；关于 = 关于面板 / 检查更新 / 键盘快捷键。
@@ -33,7 +33,7 @@
 //! `reload` / `fullscreen` / `recfolder` / `openurl`，见 `handle_native()`。
 
 use serde_json::Value;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{AboutMetadataBuilder, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager};
 
 struct Flags {
@@ -384,21 +384,31 @@ pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
         ],
     )?;
 
-    // ---- 关于（2026-12-17 菜单 V2 用户指定：独立一级菜单） ----
+    // ---- 关于（2026-12-17 菜单 V2 用户指定：独立一级菜单；弹窗带小丑鱼图标） ----
+    // 显式传 AboutMetadata.icon：系统标准 About 面板默认取 .app 包里的图标，
+    // 开发包（/tmp/NemoDev.app）没有图标资源会退成系统通用图标；传进去就与包无关。
+    let about_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/256x256.png"))?;
+    let about_meta = AboutMetadataBuilder::new()
+        .name(Some("小丑鱼"))
+        .version(Some(env!("CARGO_PKG_VERSION")))
+        .copyright(Some("© 2026 小丑鱼 · Nemo"))
+        .credits(Some("内置 libmpv 的 IPTV 直播客户端 · GPL-2.0"))
+        .icon(Some(about_icon))
+        .build();
     let about = Submenu::with_items(
         app,
         "关于",
         true,
         &[
-            &PredefinedMenuItem::about(app, Some("关于小丑鱼"), None)?,
+            &PredefinedMenuItem::about(app, Some("关于小丑鱼"), Some(about_meta))?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "checkupd", "检查更新…", true, Some("CmdOrCtrl+U"))?,
             &MenuItem::with_id(app, "settings-keys", "键盘快捷键…", true, None::<&str>)?,
         ],
     )?;
 
-    // 顶层 6 个：小丑鱼 / 外观 / 播放 / 任务 / 高级 / 关于（菜单 V2，2026-12-17 用户选定）。
-    let menu = Menu::with_items(app, &[&app_menu, &appear, &play, &task, &adv, &about])?;
+    // 顶层 6 个：小丑鱼 / 播放 / 任务 / 外观 / 高级 / 关于（菜单 V2，2026-12-17 用户选定；外观在高级前）。
+    let menu = Menu::with_items(app, &[&app_menu, &play, &task, &appear, &adv, &about])?;
     app.set_menu(menu)?;
     // 每次重建都把「这一轮按哪套勾位建的」记一行，勾位与内核档位是否一致必须能查。
     crate::bridge::append_line(

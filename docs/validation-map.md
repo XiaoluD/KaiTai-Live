@@ -147,7 +147,7 @@ ECS 路径需外网可达；Worker 路径只需 Worker 本身可达。
 bash tools/smoke/tauri-shell.sh --hotkey-test     # debug 包 + 上屏 + ⌘ 全表 + Esc 三态
 ```
 
-菜单结构由 `tauri-shell.sh` 核对自述行（菜单 V2：顶层 6 组 小丑鱼 / 外观 / 播放 / 任务 / 高级 / 关于）；
+菜单结构由 `tauri-shell.sh` 核对自述行（菜单 V2：顶层 6 组 小丑鱼 / 播放 / 任务 / 外观 / 高级 / 关于）；
 菜单项与 `cmds.on` 的对应由 `node tools/test/menu-wiring.js` 静态校验。
 判定标准：网页状态真的变了（不是菜单能点）。
 
