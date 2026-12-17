@@ -21,6 +21,10 @@ on:
 # 此前写的是 macos-14：该标签已不可调度，job 会被创建后 1 秒内 cancelled、runner 为空、
 # 0 个 step 执行——12-14 建这条工作流起 30 次运行全部如此，从未真正跑过。
 # 判断特征：job 的 runner_name 为空且 steps 为空。
+#
+# 另：不要在一次 push 里同时推两个指向同一 commit 的分支（如 main + 特性分支）——
+# 会生成两次同工作流运行抢 2 个 macOS 槽位，后拿到槽位的那次可能排队 15 分钟后被取消。
+# 发版/日常只推 main 即可。
 
 concurrency:
   group: tauri-${{ github.ref }}
