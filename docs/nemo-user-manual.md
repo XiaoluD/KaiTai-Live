@@ -1,6 +1,6 @@
 # 小丑鱼（Nemo）· 完整用户手册
 
-> **适用版本**：v2.1.1（2026-12-17）
+> **适用版本**：v2.1.2（2026-12-17）
 > **覆盖范围**：macOS 桌面版（Tauri 2 外壳 + 内嵌 libmpv）、网页层全部功能；Windows 已停止支持，最后版本 v1.9.7（见 §2.3）
 > **口径**：以仓库当前代码与文档为准（`README.md` / `src-tauri/tauri.conf.json` / `web-next/src/components/drawers/SettingsDrawer.vue` / `src-tauri/src/hotkeys.rs` / `src-tauri/src/paths.rs`），核对日期 2026-12-17
 > **项目地址**：github.com/XiaoluD/Nemo · GPL-2.0
@@ -369,14 +369,15 @@
 
 1. **进度可见**：对话框显示百分比、已下载 / 总大小、速度；可点「在后台继续」收起为**窗口顶部进度条**（`#updStrip`，不在顶栏内），状态依次切到「下载中 42%」→「正在解压…」→「即将重启…」。
 2. **下载**：边下边写盘（不整包读进内存）；失败显示原因并把按钮还原（重试 / 关闭）。
-3. **安装闸门**（`updater.rs::install` 顺序固定）：
+3. **双源（v2.1.2 起）**：查版本先读阿里云 OSS（上海）的 `latest.json`（`https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com/latest.json`，几百字节，8 秒超时；能读就以它为准），读不到才落回 GitHub `releases/latest`；下载按 **OSS → GitHub Releases** 顺序试，一个源下不下来或校验不过就换下一个；下载不设总超时（连接 10 秒 + 空闲读 30 秒），同一源内断线自动 `Range` 续传（最多 3 次）。双源只对 v2.1.2 及以后的客户端生效。
+4. **安装闸门**（`updater.rs::install` 顺序固定）：
    - 版本比较：只升不降（本地自构建版本若低于线上，App 启动后的自动更新会把它换回线上版本——本地验证时请用高于线上的版本号，或临时关掉「自动下载并安装更新」）；
-   - 包体哈希：下载 zip 与 `<zip>.sha256` 比对（缺失或非法 → **fail-closed 拒装**）；
+   - 包体哈希：优先取 `latest.json` 的 `sha256`，取不到才拉 `<zip>.sha256`；缺失或格式非法 → **fail-closed 拒装**；
    - 解压用 `ditto -x -k`（不用 `unzip`，避免 AppleDouble `._*` 文件破坏签名封条）；
    - 签名完整性：`codesign --verify --deep --strict`（失败即拒装并清掉临时目录）；替换前 `mv` 备份，换包失败**自动回滚**原版本；
    - 改名兼容：旧名时期安装的应用升级时，换包脚本会把新包落到「小丑鱼.app」并清理旧名 `.app`（备份目录在新数据目录下）。
-4. 边界说明：哈希 + 签名校验挡的是传输与落盘污染，不挡「Release 整体被替换」；Developer ID + 公证已做成条件启用（配证书与密钥即走），当前公开发布仍为 adhoc 签名。
-5. 改名兼容：同一个 Release 同时提供 `nemo-full-arm64.zip`（新名）与 `moyutai-full-arm64.zip`、`kaitai-full-arm64.zip`（旧名兼容副本，逐字节同内容），尚未升级的旧客户端仍能按旧名检查到更新并升到新版。
+5. 边界说明：哈希 + 签名校验挡的是传输与落盘污染，不挡「Release 整体被替换」；Developer ID + 公证已做成条件启用（配证书与密钥即走），当前公开发布仍为 adhoc 签名。
+6. 改名兼容：同一个 Release 同时提供 `nemo-full-arm64.zip`（新名）与 `moyutai-full-arm64.zip`、`kaitai-full-arm64.zip`（旧名兼容副本，逐字节同内容），尚未升级的旧客户端仍能按旧名检查到更新并升到新版。
 
 ---
 
@@ -460,7 +461,7 @@
 | `docs/ui-contract.md` | UI 契约：抽屉、主题、图标表、更新进度、对比度基线 |
 | `docs/validation-map.md` | 验证地图：改动 → 必跑对照表、冒烟用例清单、已知坑位 |
 | `docs/tauri2-migration.md` | Tauri 2 迁移记录（v2.0.0 外壳） |
-| `docs/nemo-test-cases.md` | 测试用例集（v2.1.1 口径） |
+| `docs/nemo-test-cases.md` | 测试用例集（v2.1.2 口径） |
 | `docs/verify-nemo.mjs` | 静态契约 + 单测层自检脚本（约 2 秒） |
 | `CHANGELOG.md` | 逐版更新日志（面向使用者） |
 | `AGENTS.md` | AI / 协作者改动前必读入口与交付纪律 |
@@ -483,7 +484,7 @@ bash tools/smoke/tauri-shell.sh --rec-probe     # 追加真录 6 秒并验 .ts �
 
 # 构建与发版（v2.0.0 起 macOS 发版唯一路径是 Tauri 2 打包脚本）
 cargo tauri build                           # 开发用空包（不含 libmpv/web 资源）
-bash scripts/package-macos.sh 2.1.1         # 发版包：nemo-full-arm64.zip + 旧名副本 + .sha256
+bash scripts/package-macos.sh 2.1.2         # 发版包：nemo-full-arm64.zip + 旧名副本 + .sha256
 ```
 
 > 说明：`README.md` 原 `./mac-app/build.sh` / `APP_VERSION=9.9.9` 属 Swift 壳时期写法，已于 2026-12-16 随 GitHub 仓库提交 `470d106` 更新为 Tauri 2 发版口径并重拍全部截图；v2.0.0 起 Swift 壳（`mac-app/`）不再随 Release 分发，只留作历史参考。
@@ -502,6 +503,10 @@ bash scripts/package-macos.sh 2.1.1         # 发版包：nemo-full-arm64.zip + 
 
 - **原生菜单栏 V2**：macOS 顶部菜单按设置七类重排为 **小丑鱼 / 播放 / 任务 / 外观 / 高级 / 关于** —— 外观（主题四档、配色五套、明暗、频道列表密度、重新载入、全屏）、播放（原「播放」「频道」合并，含画质增强、硬件解码、按名称排序、睡眠定时等）、任务（我的任务、新建预约、录制默认时长、开播前提醒、打开录制文件夹）、高级（AI 节目管家、节目指南、一起看）、关于（关于小丑鱼、检查更新、键盘快捷键）；当前档位带 ✓ 并与设置页即时同步；每个菜单尾部「…设置…」直达设置对应分类；「关于小丑鱼」弹窗显示小丑鱼图标；数据与更新（导入配置、恢复全部默认）不进菜单。
 - **TV 模式键位补全**：任意态按 `M` 弹四档主题面板（原生 / 深色 / 影院 / TV）随时切；首页 `Esc` 先弹「退出 TV 模式？」确认框（默认「否」防误退，`←→` 选、回车确认、`Esc` 留下），选「是」才退回进入前主题；全屏 `↑` / `↓` 直接切上一台 / 下一台，首页左列与预览窗按 `←` 弹分组浮层（预览窗回左列改 `Esc`）；原生壳下 TV 画面被不透明底色盖住、裸键 `Esc` 在 TV 里失效两处真机问题一并修复。
+
+### 17.5 v2.1.2 变更要点（摘要）
+
+- **更新源改走国内（阿里云 OSS），GitHub 兜底**：检查更新先读 OSS `latest.json`（毫秒级）；安装包优先从 OSS 下载，拿不到或校验不过自动回落 GitHub Releases；下载由 300 秒总超时改为「连接 10 秒 + 空闲读 30 秒」，断线 `Range` 续传（同一源最多 3 次）。校验底线不变（版本号只升不降、`sha256` 缺失或非法拒装、`codesign` 自检、失败回滚）；双源只对 v2.1.2 及以后客户端生效。
 
 ---
 

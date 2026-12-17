@@ -6,7 +6,7 @@
       "sha256": "1aad0eae5d84f431b6f7d63e626aca966eca20d5e1882a51d7c5ffa5b52810ac",
       "bytes": 1011,
       "inputs": {
-        "src-tauri/tauri.conf.json": "3e8932d4bfa46a3061cc8d253be12faf7d09a746f62d590afc195a1747799486",
+        "src-tauri/tauri.conf.json": "59b81598a39733ad7baa75241ce19871f8c861f5a0d6fb8f43e3028d132a3fbd",
         "web-next/package-lock.json": "07df8b7055ff4a3f009b867beb620f984ebe56e00781d55665376b51547a97b8",
         "web-next/package.json": "63f972ca50b8972f5fc76ff992ab82bca4e92468ad6ede03e0b843c83be1276e",
         "web-next/src/components/TopBar.vue": "3a1769ab5188584cdd0026c624310b592f595985c08a329b3580d5186b3f17b2",
@@ -15,10 +15,10 @@
       }
     },
     "b-sidebar.js": {
-      "sha256": "72a657a95537007e86a9edab4ee7ebf1213f5ad43b48c15a715f481b24bf42c4",
+      "sha256": "55cabf1b2281f7627913ae6d17f0744ad44b9be455cfdbc5ec04676c9a96de39",
       "bytes": 16867,
       "inputs": {
-        "src-tauri/tauri.conf.json": "3e8932d4bfa46a3061cc8d253be12faf7d09a746f62d590afc195a1747799486",
+        "src-tauri/tauri.conf.json": "59b81598a39733ad7baa75241ce19871f8c861f5a0d6fb8f43e3028d132a3fbd",
         "web-next/package-lock.json": "07df8b7055ff4a3f009b867beb620f984ebe56e00781d55665376b51547a97b8",
         "web-next/package.json": "63f972ca50b8972f5fc76ff992ab82bca4e92468ad6ede03e0b843c83be1276e",
         "web-next/src/components/ChanLogo.vue": "80ea1a6b25704fe890fd28e98ae746923a7284c73d73d2d447ac9fc832846fb0",
@@ -33,7 +33,7 @@
       "sha256": "0af49029bf5b4a91ca6036fb48f648e019cb35e30d62af0ccebeb4047f18cd8c",
       "bytes": 8092,
       "inputs": {
-        "src-tauri/tauri.conf.json": "3e8932d4bfa46a3061cc8d253be12faf7d09a746f62d590afc195a1747799486",
+        "src-tauri/tauri.conf.json": "59b81598a39733ad7baa75241ce19871f8c861f5a0d6fb8f43e3028d132a3fbd",
         "web-next/package-lock.json": "07df8b7055ff4a3f009b867beb620f984ebe56e00781d55665376b51547a97b8",
         "web-next/package.json": "63f972ca50b8972f5fc76ff992ab82bca4e92468ad6ede03e0b843c83be1276e",
         "web-next/src/components/NowBar.vue": "1c7eb7b2da6a33b1bbed1a4af661967ace748b78a81d16ccb40ac56c36c42311",
@@ -46,7 +46,7 @@
       "sha256": "320acb57a356d00a5c165509dfc09ae035e7c4bac2a9b8fc87233b8ca76a5fef",
       "bytes": 53797,
       "inputs": {
-        "src-tauri/tauri.conf.json": "3e8932d4bfa46a3061cc8d253be12faf7d09a746f62d590afc195a1747799486",
+        "src-tauri/tauri.conf.json": "59b81598a39733ad7baa75241ce19871f8c861f5a0d6fb8f43e3028d132a3fbd",
         "web-next/package-lock.json": "07df8b7055ff4a3f009b867beb620f984ebe56e00781d55665376b51547a97b8",
         "web-next/package.json": "63f972ca50b8972f5fc76ff992ab82bca4e92468ad6ede03e0b843c83be1276e",
         "web-next/src/components/drawers/AiDrawer.vue": "a256034da772bfebfa8abb88c2f777f6e6361a79441584be1761842724d7808f",

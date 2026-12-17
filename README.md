@@ -86,6 +86,8 @@
 
 「设置 › 数据与更新」检查更新，下载时窗口顶部出现进度条、按钮变成「下载中 42%」、下面一行给出体积与速度；下完依次切到「正在解压…」「即将重启…」。失败会说清原因并把按钮复原；安装包边下边写盘，不再整包读进内存。检查结果写在「关于」页的版本详情里。
 
+v2.1.2 起为国内双源：查版本先读阿里云 OSS（上海）的 `latest.json`（几百字节，毫秒级），安装包优先从 OSS 下载，拿不到或校验不过自动回落 GitHub Releases；下载不设总超时（30 秒无数据才算卡死），断线从断点续传（同一源最多 3 次）。双源只对 v2.1.2 及以后的客户端生效。
+
 <p align="center"><img src="docs/shots/upd-progress.png" width="860" alt="设置 · 关于 与下载进度"></p>
 
 ## ⌨️ 快捷键
@@ -111,15 +113,21 @@ macOS 2.0.0 起由 Tauri 2 外壳（`src-tauri/`）打包，发版脚本统一�
 
 ```bash
 # 正常发版：推 tag → GitHub Actions 自动构建并发布 Release
-git tag v2.1.1 && git push origin v2.1.1                 # macOS → dist/nemo-full-arm64.zip + 同名 .sha256（另附同内容旧名兼容副本 moyutai-full-arm64.zip、kaitai-full-arm64.zip + 各自 .sha256）
+git tag v2.1.2 && git push origin v2.1.2                 # macOS → dist/nemo-full-arm64.zip + 同名 .sha256（另附同内容旧名兼容副本 moyutai-full-arm64.zip、kaitai-full-arm64.zip + 各自 .sha256）
 
 # 本地出包（版本号 = tag = tauri.conf.json = Cargo.toml，脚本会校验）
-bash scripts/package-macos.sh 2.1.1                      # 构建 → 收拢 libmpv → 签名 → 打包，产物在 dist/
+bash scripts/package-macos.sh 2.1.2                      # 构建 → 收拢 libmpv → 签名 → 打包，产物在 dist/
 ./scripts/release.sh                                     # 版本号取 tauri.conf.json，等价于上一行
 
 # 可选：有 Developer ID 证书时自动硬化运行时 + 公证
 SIGN_IDENTITY="Developer ID Application: …" NOTARY_APPLE_ID=… NOTARY_TEAM_ID=… NOTARY_PASSWORD=… \
-  bash scripts/package-macos.sh 2.1.1
+  bash scripts/package-macos.sh 2.1.2
+```
+
+`release.yml` 在 GitHub Release 之后还会把 `dist/nemo-full-arm64.zip`（只主资产）与 `.sha256` 传到阿里云 OSS `xiaochouyu-nemo`（`releases/{tag}/`），最后覆盖 `latest.json` —— 这是国内更新的主源（`src-tauri/src/updater.rs` 的 `OSS_BASE`）。需要仓库 secrets `ALIYUN_OSS_AK` / `ALIYUN_OSS_SK`（RAM 子账号 `xiaochouyu`，自定义策略 `NemoOssUpload` 只授该桶 Get/Put/List）；**缺密钥或上传失败 job 直接标红**（不静默跳过：`latest.json` 不更新，已升级客户端会一直显示「已是最新」）。失败时本地补传（`--dry-run` 只校验不传）：
+
+```bash
+ALIYUN_OSS_AK=… ALIYUN_OSS_SK=… python3 tools/release/upload-oss.py v2.1.2
 ```
 
 测试（三层闸门：单测 → 页面冒烟 → 视觉体检）：
@@ -136,8 +144,8 @@ node tools/audit/visual-metrics.js --deep    # 六项视觉指标 → docs/audit
 
 | 文档 | 内容 |
 |---|---|
-| [docs/nemo-user-manual.md](docs/nemo-user-manual.md) | **用户手册**（v2.1.1）：安装、界面、快捷键、源/EPG、预约录制、AI、一起看、设置、外观、更新、排障 |
-| [docs/nemo-test-cases.md](docs/nemo-test-cases.md) | **测试用例集**：按 L0a 静态 / L0b 单测 / L1 冒烟 / L2 真机 / L3 人工分层（v2.1.1 口径） |
+| [docs/nemo-user-manual.md](docs/nemo-user-manual.md) | **用户手册**（v2.1.2）：安装、界面、快捷键、源/EPG、预约录制、AI、一起看、设置、外观、更新、排障 |
+| [docs/nemo-test-cases.md](docs/nemo-test-cases.md) | **测试用例集**：按 L0a 静态 / L0b 单测 / L1 冒烟 / L2 真机 / L3 人工分层（v2.1.2 口径） |
 | [docs/verify-nemo.mjs](docs/verify-nemo.mjs) | 静态契约 + 单测层自检脚本（`node docs/verify-nemo.mjs`，约 2 秒） |
 | [docs/architecture.md](docs/architecture.md) | 架构契约（Tauri 2）：进程与视图层级、JS→Rust 桥、菜单/快捷键、构建与发布、前端分层 |
 | [docs/ui-contract.md](docs/ui-contract.md) | UI 契约：抽屉、主题、图标表、更新进度、对比度基线 |
@@ -158,7 +166,7 @@ node tools/audit/visual-metrics.js --deep    # 六项视觉指标 → docs/audit
 
 - 频道可播性依赖上游，失效属 IPTV 固有属性；「更新播放源」可重新拉取清单
 - Windows 版：**已停止支持**。原 C# WebView2 壳已于 2026-12-16 移除，同日决定不再支持 Windows，Windows 专属代码分支、`windows-latest` CI 与 Windows 图标资产一并清除；最后可用版本为 v1.9.7
-- 应用内更新闸门：版本号只升不降 → 安装包 `.sha256`（清单缺失即拒装）→ 解包 `ditto -x -k` → `codesign --verify --deep --strict`（与 Swift 版同参，失败即拒装并清理临时目录）；adhoc 签名下这道校验只证「包内自洽」，不挡「Release 整体被替换」，后者的信任由 Developer ID + 公证条件启用提供
+- 应用内更新闸门：版本号只升不降 → 主源阿里云 OSS、GitHub Releases 兜底 → 安装包 `sha256`（哈希优先取 OSS `latest.json`，取不到才拉 `<zip>.sha256`；缺失或格式非法即拒装）→ 解包 `ditto -x -k` → `codesign --verify --deep --strict`（与 Swift 版同参，失败即拒装并清理临时目录）；adhoc 签名下这道校验只证「包内自洽」，不挡「Release 整体被替换」，后者的信任由 Developer ID + 公证条件启用提供
 - 合规：清单为公开网络收集，仅供个人自用，不得商用或对外分发
 
 ## License
