@@ -67,6 +67,94 @@ fn redirect_stderr_to_log() {
     }
 }
 
+/// WebView2 Runtime 是否已安装（Windows 启动前探测）。
+///
+/// 官方安装包（NSIS `webviewInstallMode: downloadBootstrapper`）会在装的时候把 Runtime
+/// 装上；但便携/被剥离的机器上如果没有 Runtime，Tauri 建窗会直接失败 —— 用户看到的
+/// 只是「双击没反应」。所以在建窗前先探一次注册表（Microsoft 文档给的判定键：
+/// EdgeUpdate\Clients\{F3017226-…} 的 `pv` 非空且不为 0.0.0.0），缺了就弹中文提示。
+#[cfg(windows)]
+fn webview2_runtime_installed() -> bool {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
+        KEY_READ,
+    };
+    const GUID: &str = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+    let wide = |s: &str| -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        std::ffi::OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    };
+    let value = wide("pv");
+    let subs = [
+        format!("SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{GUID}"),
+        format!("SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{GUID}"),
+    ];
+    for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+        for sub in &subs {
+            let mut hkey: HKEY = std::ptr::null_mut();
+            let rc = unsafe { RegOpenKeyExW(root, wide(sub).as_ptr(), 0, KEY_READ, &mut hkey) };
+            if rc != 0 {
+                continue;
+            }
+            let mut ty: u32 = 0;
+            let mut size: u32 = 0;
+            // 先问长度（lpData 给 null）
+            let rc = unsafe {
+                RegQueryValueExW(hkey, value.as_ptr(), std::ptr::null_mut(), &mut ty, std::ptr::null_mut(), &mut size)
+            };
+            let mut ok = false;
+            if rc == 0 && size >= 2 {
+                let mut buf: Vec<u16> = vec![0; (size as usize).div_ceil(2)];
+                let mut size2 = size;
+                let rc2 = unsafe {
+                    RegQueryValueExW(
+                        hkey,
+                        value.as_ptr(),
+                        std::ptr::null_mut(),
+                        &mut ty,
+                        buf.as_mut_ptr() as *mut u8,
+                        &mut size2,
+                    )
+                };
+                if rc2 == 0 {
+                    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                    let s = String::from_utf16_lossy(&buf[..end]);
+                    let s = s.trim();
+                    ok = !s.is_empty() && s != "0.0.0.0";
+                }
+            }
+            unsafe { RegCloseKey(hkey) };
+            if ok {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 缺 WebView2 Runtime 时的中文提示（模态框，然后退出）。
+#[cfg(windows)]
+fn prompt_missing_webview2() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    let wide = |s: &str| -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        std::ffi::OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    };
+    let text = "小丑鱼需要 Microsoft Edge WebView2 运行库才能显示界面。\n\n\
+                请先安装 WebView2 Runtime 后重新启动：\n\
+                https://developer.microsoft.com/microsoft-edge/webview2/\n\n\
+                （使用安装包安装时会自动安装，无需手动处理）";
+    let title = "小丑鱼 · 缺少 WebView2 运行库";
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            wide(text).as_ptr(),
+            wide(title).as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
 /// 上一次广播出去的「窗口是否全屏」。`on_window_event` 里只在翻转时 emit，
 /// 所以需要一份进程内的记忆（见那段注释：拖窗口边框会连续触发 Resized）。
 static FS_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -76,6 +164,12 @@ fn main() {
     #[cfg(windows)]
     {
         redirect_stderr_to_log();
+        // 缺 WebView2 Runtime：建窗必败，先给一句人话再退出（只在真的没有时触发）。
+        if !webview2_runtime_installed() {
+            eprintln!("[boot] 未检测到 WebView2 Runtime，弹出提示并退出");
+            prompt_missing_webview2();
+            std::process::exit(1);
+        }
         // panic 默认只打 stderr；这里额外落一行带线程名的标记，方便在 tick.log 里一眼找到。
         let prev = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
