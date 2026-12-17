@@ -16,7 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const page = await (await browser.newContext()).newPage();
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await sleep(2500);
-  await page.evaluate(() => localStorage.setItem('kaitai-auth-ok', 'ok'));
+  await page.evaluate(() => localStorage.setItem('nemo-auth-ok', 'ok'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await sleep(2500);
 

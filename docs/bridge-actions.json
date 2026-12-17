@@ -1,5 +1,5 @@
 {
-  "schema": "kaitai-bridge-actions/1",
+  "schema": "nemo-bridge-actions/1",
   "summary": "JS ↔ 原生桥的唯一 action 清单。新增或删除一个 action 只改三处：JS 调用点、本文件、src-tauri/src/bridge.rs 的 match 分支；跑 bash tools/test/run.sh 由 tools/test/bridge-contract.test.js 做三方比对（本文件 ↔ Rust 分支 ↔ JS 调用点）。",
   "actions": [
     { "name": "probe", "group": "自检", "callers": ["js"], "note": "外部播放器列表 + 内嵌内核标记 embedded + 版本号" },
@@ -27,7 +27,7 @@
     { "name": "ai-models", "group": "AI", "callers": ["js"], "note": "拉取模型列表" },
 
     { "name": "open", "group": "文件与外链", "callers": ["js"], "note": "用外部播放器打开 URL" },
-    { "name": "openurl", "group": "文件与外链", "callers": ["native"], "note": "当前直链交系统浏览器；只由原生菜单/快捷键发起，JS 只提供 __kaitaiCurrentURL" },
+    { "name": "openurl", "group": "文件与外链", "callers": ["native"], "note": "当前直链交系统浏览器；只由原生菜单/快捷键发起，JS 只提供 __nemoCurrentURL" },
     { "name": "download", "group": "文件与外链", "callers": ["js"], "note": "下载订阅源到本地" },
     { "name": "save", "group": "文件与外链", "callers": ["js"], "note": "写文件到应用数据区（playlists / prefs）" },
     { "name": "config-export", "group": "配置", "callers": ["js"], "note": "导出配置（系统保存面板）" },

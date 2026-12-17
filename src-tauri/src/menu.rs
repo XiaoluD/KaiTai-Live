@@ -73,13 +73,13 @@ pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
     // 一级「关于」菜单里了（见 main.swift 的注释），迁移时却又塞回这里，是错的。
     let app_menu = Submenu::with_items(
         app,
-        "摸鱼台",
+        "小丑鱼",
         true,
         &[
             &MenuItem::with_id(app, "settings", "设置…", true, Some("CmdOrCtrl+,"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, Some("隐藏摸鱼台"))?,
-            &PredefinedMenuItem::quit(app, Some("退出摸鱼台"))?,
+            &PredefinedMenuItem::hide(app, Some("隐藏小丑鱼"))?,
+            &PredefinedMenuItem::quit(app, Some("退出小丑鱼"))?,
         ],
     )?;
 
@@ -297,7 +297,7 @@ pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
         true,
         &[
             // 用系统标准关于面板，不自己造窗口（Swift 也是 orderFrontStandardAboutPanel）
-            &PredefinedMenuItem::about(app, Some("关于摸鱼台"), None)?,
+            &PredefinedMenuItem::about(app, Some("关于小丑鱼"), None)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "checkupd", "检查更新", true, Some("CmdOrCtrl+U"))?,
         ],
@@ -366,10 +366,10 @@ pub fn handle_native(app: &AppHandle, id: &str) -> bool {
         }
         "openurl" => {
             // 取直链必须问网页（当前频道只有它知道）。回传走已有的桥：
-            // 网页 `__kaitaiCurrentURL()` → postMessage {action:'openurl'} → bridge 里开浏览器。
+            // 网页 `__nemoCurrentURL()` → postMessage {action:'openurl'} → bridge 里开浏览器。
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.eval(
-                    "(function(){try{var u=window.__kaitaiCurrentURL?window.__kaitaiCurrentURL():'';\
+                    "(function(){try{var u=window.__nemoCurrentURL?window.__nemoCurrentURL():'';\
                      if(!u)return;var h=window.webkit&&window.webkit.messageHandlers&&\
                      window.webkit.messageHandlers.iptv;if(h)h.postMessage({action:'openurl',url:u});\
                      }catch(e){}})()",

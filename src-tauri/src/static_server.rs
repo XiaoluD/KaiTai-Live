@@ -46,7 +46,7 @@ pub fn start(root: PathBuf, overlay: PathBuf, app: tauri::AppHandle) -> std::io:
     log(&format!("静态服务 127.0.0.1:{port} root={:?}", ctx.root));
 
     std::thread::Builder::new()
-        .name("kaitai.http".into())
+        .name("nemo.http".into())
         .spawn(move || {
             for conn in listener.incoming() {
                 match conn {
@@ -92,8 +92,8 @@ fn handle(stream: TcpStream, ctx: &Ctx) -> std::io::Result<()> {
     let target = parts.next().unwrap_or("/");
     let head_only = method == "HEAD";
     // 请求日志：排查「网页到底有没有加载」时唯一可靠的证据（WebView 里看不到网络面板）。
-    // 默认关，`KAITAI_HTTP_LOG=1` 打开。
-    if std::env::var("KAITAI_HTTP_LOG").map(|v| v == "1").unwrap_or(false) {
+    // 默认关，`NEMO_HTTP_LOG=1` 打开。
+    if std::env::var("NEMO_HTTP_LOG").map(|v| v == "1").unwrap_or(false) {
         eprintln!("[http] {method} {target}");
     }
 

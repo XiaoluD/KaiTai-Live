@@ -60,8 +60,8 @@ async function grab(browser, base, theme) {
   // 网页端有访问密码门（16-auth.js），App 内免密；这里直接写放行标记
   await ctx.addInitScript((t) => {
     try {
-      document.cookie = 'kaitai-auth-ok=ok; path=/';
-      localStorage.setItem('kaitai-theme', t);
+      document.cookie = 'nemo-auth-ok=ok; path=/';
+      localStorage.setItem('nemo-theme', t);
     } catch (e) { /* 隐私模式：下面会如实失败 */ }
   }, theme);
   await page.goto(base, { waitUntil: 'domcontentloaded' });

@@ -71,7 +71,7 @@ const CONTENT = {
   // 一起看抽屉的打开函数有前置闸：`if (!WATCH.api) { toast(缺什么); return; }`。
   // 不配端点它就不开——这是既有行为，不是迁移问题，所以注入一个不可达端点把闸门放过去。
   await page.addInitScript(() => {
-    try { localStorage.setItem('kaitai-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' })); } catch (e) {}
+    try { localStorage.setItem('nemo-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' })); } catch (e) {}
   });
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await sleep(2000);

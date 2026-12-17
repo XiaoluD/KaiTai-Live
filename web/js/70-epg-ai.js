@@ -168,7 +168,7 @@ function aiChatRender(msgs) {
         el.innerHTML = icon('check', 13) + ' 已切到 ' + escapeHtml(p.channel);
         return;
       }
-      // 预约按钮：date+time+days 组装成 kaitai-book-list 条目（与手动添加同构）
+      // 预约按钮：date+time+days 组装成 nemo-book-list 条目（与手动添加同构）
       if (el.dataset.bi !== undefined) {
         const b = (msg.books || [])[+el.dataset.bi] || {};
         const days = ['all', 'weekday', 'weekend'].includes(b.days) ? b.days : 'once';

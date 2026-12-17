@@ -134,7 +134,7 @@ async function hostKeyOf(env, code) {
 /* ---------- 小工具 ---------- */
 
 const roomKey = (code) => 'room:' + code;
-const roomNameOf = (code) => 'kaitai-' + code;
+const roomNameOf = (code) => 'nemo-' + code;
 
 async function uniqueCode(env) {
   for (let i = 0; i < 8; i += 1) {

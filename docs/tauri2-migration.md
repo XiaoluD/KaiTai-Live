@@ -89,7 +89,7 @@ const nativeBridge =
 | `evaluateJavaScript("window.__mpv.apply(null, [kind, text])")` | `emit("mpv", [kind, text])` |
 | `pushUpdateProgress` → `window.__upd(stage, done, total)` | `emit("upd", {stage, done, total})` |
 | `pushUpdateFailed` → `window.__updErr(msg)` | `emit("updErr", {msg})` |
-| 菜单 → `window.__kaitaiMenu(action)` | `emit("menu", {id})` |
+| 菜单 → `window.__nemoMenu(action)` | `emit("menu", {id})` |
 
 垫片把这四个事件接回原来的全局函数，网页侧零改动。
 
@@ -292,7 +292,7 @@ cargo check
 cargo test
 
 # 渲染内核实测（需要 libmpv + 一段本地视频）
-KAITAI_TEST_VIDEO=/tmp/kt720.mp4 cargo test -- --ignored --nocapture
+NEMO_TEST_VIDEO=/tmp/kt720.mp4 cargo test -- --ignored --nocapture
 
 # 网页层全量（单测 + 7 项静态闸门）
 bash tools/test/run.sh
@@ -302,7 +302,7 @@ PORT=39198 bash tools/smoke/run-web.sh
 
 # 真机壳冒烟：构建 → 打包 .app → 上屏 → 判据（端口 / tick.log / 中继 / 窗口）
 bash tools/smoke/tauri-shell.sh
-KAITAI_OPEN_TEST=1 bash tools/smoke/tauri-shell.sh   # 额外真开一次外部播放器
+NEMO_OPEN_TEST=1 bash tools/smoke/tauri-shell.sh   # 额外真开一次外部播放器
 
 # 打包：开发用的空包（不含 libmpv / 不带 web 资源，只给真机调试）
 cargo tauri build          # 或 npx @tauri-apps/cli build
@@ -315,15 +315,15 @@ bash scripts/package-macos.sh 2.0.0
 
 | 包内位置 | 开发包（`tauri build`） | 发版包（`package-macos.sh`） |
 |---|---|---|
-| `Contents/Frameworks/libmpv.2.dylib` | 无（回落 `~/.kaitai/mpv` 前缀） | 有，+ 49 个依赖，全部 `@executable_path/../Frameworks/…` |
+| `Contents/Frameworks/libmpv.2.dylib` | 无（回落 `~/.nemo/mpv` 前缀） | 有，+ 49 个依赖，全部 `@executable_path/../Frameworks/…` |
 | `Contents/Resources/web/` | 无（回落编译期仓库路径） | 有（静态服务 `static_server.rs` 按目录起 HTTP，必须带） |
 | `Contents/Resources/LICENSE-GPL-2.0.txt` / `THIRD-PARTY.txt` | 无 | 有（libmpv 是 GPL 构建） |
 | 签名 | 仅链接期 adhoc（`codesign --verify --deep --strict` 不过） | 逐库 + 整个 .app 签过，verify 通过 |
 
 `ffi::candidates()` 会自己找：`Contents/Frameworks/libmpv.dylib` → `libmpv.2.dylib`；
-也可以用 `KAITAI_MPV=<路径>` 指定。
+也可以用 `NEMO_MPV=<路径>` 指定。
 
-四层测试的分工与判据设计见 `kaitai-native-test-4-layers.html`（交付在工作区）。
+四层测试的分工与判据设计见 `nemo-native-test-4-layers.html`（交付在工作区）。
 
 ### 9.1 本机实测读数（darwin arm64，2026-12-13）
 
@@ -331,7 +331,7 @@ bash scripts/package-macos.sh 2.0.0
 |---|---|
 | `cargo check` | 零 error 零 warning |
 | `cargo test` | 35 passed / 0 failed / 3 ignored |
-| `cargo test -- --ignored` | 3 passed（含外部播放器；缺 `KAITAI_OPEN_TEST_URL` 时跳过而非 panic） |
+| `cargo test -- --ignored` | 3 passed（含外部播放器；缺 `NEMO_OPEN_TEST_URL` 时跳过而非 panic） |
 | 渲染实测（带 libmpv） | **1280×720 stride=5120**，非黑像素 **806,035 / 921,600**（87.5%） |
 | `tools/test/run.sh` | **98 / 98** passed，**7** 项静态闸门全绿（新增原生编辑菜单闸门） |
 | `tools/smoke/run-web.sh` | **28 / 28** passed |
@@ -346,7 +346,7 @@ bash scripts/package-macos.sh 2.0.0
 
 需要真机双跑（同一 1080p 源）：
 
-1. `KAITAI_MPV` 指到同一份 libmpv，比较「首帧时间 / 25 秒内掉帧数 / CPU 占用」；
+1. `NEMO_MPV` 指到同一份 libmpv，比较「首帧时间 / 25 秒内掉帧数 / CPU 占用」；
 2. 流信息面板逐字段对账（w/h/fmt/fps/pos/buf 必须一致）；
 3. 录制 5 路并发跑 10 分钟，比对产物大小与 ffprobe 时长。
 

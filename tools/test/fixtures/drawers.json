@@ -550,7 +550,7 @@
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "原生＝保持现状；影院＝画面铺满整窗、侧栏浮在画面上"
+   "text": "原生＝双轨导航；深色＝石墨深色 + 频道库抽屉；影院＝画面铺满整窗；卡片＝频道墙"
   },
   {
    "depth": 8,
@@ -590,7 +590,23 @@
    "id": "",
    "cls": "",
    "hidden": false,
+   "text": "深色"
+  },
+  {
+   "depth": 9,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
    "text": "影院"
+  },
+  {
+   "depth": 9,
+   "tag": "button",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": "卡片"
   },
   {
    "depth": 8,
@@ -638,7 +654,7 @@
    "id": "",
    "cls": "row-label",
    "hidden": false,
-   "text": "配色"
+   "text": "原生配色"
   },
   {
    "depth": 8,
@@ -4606,7 +4622,7 @@
    "id": "",
    "cls": "about-name",
    "hidden": false,
-   "text": "摸鱼台 · KaiTai-Live"
+   "text": "小丑鱼 · Nemo"
   },
   {
    "depth": 8,
@@ -4767,6 +4783,30 @@
    "tag": "div",
    "id": "",
    "cls": "settings-head",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 3,
+   "tag": "button",
+   "id": "notifyBack",
+   "cls": "btn settings-back",
+   "hidden": false,
+   "text": "返回播放"
+  },
+  {
+   "depth": 4,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "path",
+   "id": "",
+   "cls": "",
    "hidden": false,
    "text": ""
   },
@@ -5746,6 +5786,30 @@
   },
   {
    "depth": 3,
+   "tag": "button",
+   "id": "watchBack",
+   "cls": "btn settings-back",
+   "hidden": false,
+   "text": "返回播放"
+  },
+  {
+   "depth": 4,
+   "tag": "svg",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 5,
+   "tag": "path",
+   "id": "",
+   "cls": "",
+   "hidden": false,
+   "text": ""
+  },
+  {
+   "depth": 3,
    "tag": "span",
    "id": "",
    "cls": "settings-title",
@@ -5822,7 +5886,7 @@
    "id": "",
    "cls": "tag-g",
    "hidden": false,
-   "text": "好友装了摸鱼台 App 时推荐"
+   "text": "好友装了小丑鱼 App 时推荐"
   },
   {
    "depth": 5,
@@ -5830,7 +5894,7 @@
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "朋友各自用自己的摸鱼台拉流，你换台他自动跟随，可语音聊天。朋友需要装有摸鱼台 App。"
+   "text": "朋友各自用自己的小丑鱼拉流，你换台他自动跟随，可语音聊天。朋友需要装有小丑鱼 App。"
   },
   {
    "depth": 4,
@@ -5862,7 +5926,7 @@
    "id": "",
    "cls": "",
    "hidden": false,
-   "text": "把你的画面（摸鱼台窗口 / 其他窗口 / 桌面）直接推给朋友，朋友用浏览器链接就能看，无需装 App。"
+   "text": "把你的画面（小丑鱼窗口 / 其他窗口 / 桌面）直接推给朋友，朋友用浏览器链接就能看，无需装 App。"
   },
   {
    "depth": 4,

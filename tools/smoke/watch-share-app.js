@@ -1,4 +1,4 @@
-// 冒烟：「共享摸鱼台节目画面」免系统选择器路径（captureStream 隐藏 video）
+// 冒烟：「共享小丑鱼节目画面」免系统选择器路径（captureStream 隐藏 video）
 // 前置：web/__test-pattern.mp4（ffmpeg 生成的测试片）
 // 断言：点 app 选项 → 走 captureStream（appCapture=true）→ 共享发布成功 → 停止后清理
 const { chromium } = require('./pw-launch.js');
@@ -20,7 +20,7 @@ const SVC = 'http://101.132.78.110:7882';
     const { code, key, token, wsUrl } = created;
     const ctx = await browser.newContext();
     await ctx.addInitScript(() => {
-      localStorage.setItem('__kaitai_current', JSON.stringify({ name: '测试台', url: '/__test-pattern.mp4' }));
+      localStorage.setItem('__nemo_current', JSON.stringify({ name: '测试台', url: '/__test-pattern.mp4' }));
     });
     const host = await ctx.newPage();
     const errs = [];

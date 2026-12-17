@@ -124,7 +124,7 @@ function normKey(e) {
   return k;
 }
 
-/* 快捷键统一入口：网页 keydown 与原生层兜底（window.__kaitaiKey）都走这里，
+/* 快捷键统一入口：网页 keydown 与原生层兜底（window.__nemoKey）都走这里，
  * 业务只在这一处实现，避免两条路径行为不一致。返回是否处理了该键。 */
 function handleShortcut(key) {
   if (!settings.hotkeys) return false;

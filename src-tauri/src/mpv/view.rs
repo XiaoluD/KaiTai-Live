@@ -491,6 +491,38 @@ pub struct MpvView {
 unsafe impl Send for MpvView {}
 unsafe impl Sync for MpvView {}
 
+
+/// 生成一张 1×1 的不透明纯色 CGImage，用于给底板图层当 `contents`。
+///
+/// 为什么底板不能只靠 `layer.backgroundColor`：2026-12-17 真机实测，透明窗口
+/// （`transparent(true)` + 非不透明 NSWindow）里，底板与视频视图这两层 backing
+/// layer 上设的 `backgroundColor` 都不会进入窗口的像素合成 —— 视频视图靠
+/// `layer.contents`（视频帧）才有画面，底板只有 backgroundColor 等于不存在。
+/// 于是视频按比例居中后，上下（或左右）留边的 letterbox 区在窗口里就是
+/// alpha=0 的镂空，直接透出桌面（用户：「播放器上下方也是透明的，难看」）。
+/// 反过来给底板 `contents` 塞一张 1×1 纯色图 + `contentsGravity=resize` 铺满，
+/// 实测能稳定上屏：letterbox 区由底板兜住，视频视图的透明区永远是 #12151b 实底。
+#[cfg(target_os = "macos")]
+unsafe fn solid_image(r: u8, g: u8, b: u8) -> *mut c_void {
+    use sys::*;
+    let px: [u8; 4] = [r, g, b, 255];
+    let data = CFDataCreate(std::ptr::null(), px.as_ptr(), 4);
+    if data.is_null() {
+        return std::ptr::null_mut();
+    }
+    let provider = CGDataProviderCreateWithCFData(data);
+    CFRelease(data);
+    if provider.is_null() {
+        return std::ptr::null_mut();
+    }
+    let cs = CGColorSpaceCreateDeviceRGB();
+    // premultipliedLast(1) + 默认字节序 = R,G,B,A
+    let img = CGImageCreate(1, 1, 8, 32, 4, cs, 1, provider, std::ptr::null(), true, 0);
+    CGDataProviderRelease(provider);
+    CGColorSpaceRelease(cs);
+    img
+}
+
 impl MpvView {
     /// 在宿主视图（窗口 contentView）里建视图，并插到 `below` 之下。
     ///
@@ -623,6 +655,22 @@ impl MpvView {
                     let dark = CGColorCreateGenericRGB(0.0706, 0.0824, 0.1059, 1.0);
                     msg_obj(pl, "setBackgroundColor:", dark);
                     CGColorRelease(dark);
+                    // 真正让底板"显形"的是 contents（见 solid_image 的说明）：
+                    // 1×1 的 #12151b 图按 resize 铺满整窗，letterbox 区由它兜底。
+                    let solid = solid_image(18, 21, 27);
+                    if !solid.is_null() {
+                        let ct = class("CATransaction");
+                        if !ct.is_null() {
+                            msg_void(ct, "begin");
+                            msg_void_bool(ct, "setDisableActions:", true);
+                        }
+                        msg_obj(pl, "setContents:", solid);
+                        msg_obj(pl, "setContentsGravity:", nsstring("resize"));
+                        if !ct.is_null() {
+                            msg_void(ct, "commit");
+                        }
+                        CGImageRelease(solid);
+                    }
                 }
                 // 【2026-12-15 模块化】底板不再靠 autoresizingMask 跟手。
                 // 以前底板 mask=2|16（AppKit 当帧排位）而视频 mask=0（走 apply），

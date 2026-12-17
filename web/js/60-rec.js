@@ -464,7 +464,7 @@ async function refreshNotifBanner() {
   const denied = st === 'denied';
   box.hidden = false;
   box.innerHTML = denied
-    ? '<span class="notif-ico bad">' + icon('warn', 15) + '</span>系统通知已被关闭——录制完成不会有任何提醒。请到 <b>系统设置 → 通知 → 摸鱼台</b> 打开「允许通知」。<button class="btn" id="notifTest" style="margin-left:8px">发测试通知验证</button>'
+    ? '<span class="notif-ico bad">' + icon('warn', 15) + '</span>系统通知已被关闭——录制完成不会有任何提醒。请到 <b>系统设置 → 通知 → 小丑鱼</b> 打开「允许通知」。<button class="btn" id="notifTest" style="margin-left:8px">发测试通知验证</button>'
     : '<span class="notif-ico">' + icon('info', 15) + '</span>通知权限还没确认。录制完成想收到提醒的话，点这里验证：<button class="btn" id="notifTest" style="margin-left:8px">发测试通知</button>';
   const btn = $('notifTest');
   if (btn) btn.addEventListener('click', () => recCall('rec-notif-test'));
@@ -504,7 +504,7 @@ async function recCurrentChannel(min) {
   if (!err) { updateRecBadge(); bus.emit(EV.recTasksChanged); }
 }
 
-/* 抽屉开/关独立成函数：按钮点击与菜单（__kaitaiMenu 'rec'/'ai'）共用同一路径。
+/* 抽屉开/关独立成函数：按钮点击与菜单（__nemoMenu 'rec'/'ai'）共用同一路径。
  * 2026-12-12 十改：录制与预约合成一个「提醒」面板，这里不再自己翻 hidden，
  * 统一走 00-core 的 openNotifyDrawer('rec') —— 分段切换、徽标重画、emit 都在那里。
  * 层级翻转后网页盖在 mpv 之上，抽屉天然压住画面，不需要「收画面层」的 overlay 指令。 */

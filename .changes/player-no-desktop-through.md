@@ -49,7 +49,7 @@ NSWindow.transparent(true)          ← main.rs
 加上它之后，整个 `#[cfg(target_os = "macos")]` 块后半段（`lower_traffic_lights`、
 `setFrameAutosaveName`）**全部不再执行**，`[mpv] 渲染器就绪` 消失，网页侧 `render` op
 退回 SW —— 也就是 `Player` 根本没建起来。而同一个二进制在命令行直跑时
-`libmpv` 加载是成功的（`[mpv] 已加载 ~/.kaitai/mpv/Cellar/mpv/0.42.0_1/lib/libmpv.dylib`），
+`libmpv` 加载是成功的（`[mpv] 已加载 ~/.nemo/mpv/Cellar/mpv/0.42.0_1/lib/libmpv.dylib`），
 所以不是库的问题。撤掉之后三条日志立刻都回来。
 
 推测是 `setBackgroundColor:` 在 Tauri 的 transparent 窗口上触发了 AppKit 异常，

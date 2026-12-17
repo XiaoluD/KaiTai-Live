@@ -15,7 +15,7 @@
 //! OpenGL 3.2 core 离屏上下文 + FBO 走 GPU renderer，让 `scale`/`deband`/`sharpen`
 //! 画质档位真正生效；`render_loop()` 启动时优先 GPU，创建/出帧失败自动回退软件渲染。
 //! 软件回退路径的画质档位由 `ffi.rs` 的 `sws-scaler` + `lavfi`（deband / unsharp）等效实现。
-//! 详见 `docs/tauri2-migration.md` §6 与 `docs/kaitai-live-legacy-audit.md`。
+//! 详见 `docs/tauri2-migration.md` §6 与 `docs/nemo-legacy-audit.md`。
 //!
 //! 软件渲染的格式契约（别改）：`rgb0` = 每像素 4 字节 R,G,B,X，
 //! CGImage 侧按 `noneSkipLast | byteOrder32Big` 解释。
@@ -391,7 +391,7 @@ impl Player {
             let shared = Arc::clone(&shared);
             let handle = player.handle;
             std::thread::Builder::new()
-                .name("kaitai.mpv.events".into())
+                .name("nemo.mpv.events".into())
                 .spawn(move || event_loop(handle, shared))
                 .ok();
         }
@@ -400,7 +400,7 @@ impl Player {
             let shared = Arc::clone(&shared);
             let handle = player.handle;
             std::thread::Builder::new()
-                .name("kaitai.mpv.render".into())
+                .name("nemo.mpv.render".into())
                 .spawn(move || render_loop(handle, shared))
                 .ok();
         }
@@ -445,14 +445,14 @@ impl Player {
         set("idle", "yes");
         set("keep-open", "no");
         set("terminal", "no");
-        // 环境变量 KAITAI_HWDEC=no 可强制软解（调试 interop 问题时用）
-        let hwdec = std::env::var("KAITAI_HWDEC").unwrap_or_else(|_| "videotoolbox".into());
+        // 环境变量 NEMO_HWDEC=no 可强制软解（调试 interop 问题时用）
+        let hwdec = std::env::var("NEMO_HWDEC").unwrap_or_else(|_| "videotoolbox".into());
         // 先按「GPU 渲染」的原样写进去（videotoolbox = 零拷贝进显存，原版就是这么设的）。
         // 万一 GPU 上下文建不起来，渲染线程会立刻改成 copy-back —— 那件事必须发生在
         // 任何一条流被加载之前，所以它紧跟上下文初始化，不等到第一次 play。
         // 见 `render_loop` 里 `gpu == false` 的兜底分支。
         set("hwdec", &hwdec);
-        set("audio-client-name", "摸鱼台");
+        set("audio-client-name", "小丑鱼");
         set("cache", "yes");
         set("demuxer-max-bytes", "48MiB");
         set("network-timeout", "15");
@@ -475,12 +475,12 @@ impl Player {
             "demuxer-lavf-o",
             &format!(
                 "reconnect_streamed=1,reconnect_delay_max=3,http_multiple=1{}",
-                // 诊断开关（2026-12-14）：`KAITAI_LIVE_INDEX=-1` 让 ffmpeg 从**最后一片**
+                // 诊断开关（2026-12-14）：`NEMO_LIVE_INDEX=-1` 让 ffmpeg 从**最后一片**
                 // 起播而不是默认的倒数第三片。真机观察：芒果 4K 首次切台稳定 5.5 秒，
                 // 而同一个台回切只要 0.5 秒 —— 怀疑就是这几片的前向下载。
                 // 之前用本地限速服务测过「只省 13ms」，但那是带宽不受限的场景，
                 // 真实 CDN 上每一片要走 3.4MB，值得在这个开关下重测一次。
-                std::env::var("KAITAI_LIVE_INDEX")
+                std::env::var("NEMO_LIVE_INDEX")
                     .ok()
                     .map(|v| format!(",live_start_index={}", v.trim()))
                     .unwrap_or_default()
@@ -1128,9 +1128,9 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
     // 必须在这条线程上建（见 `Player::new` 里的长注释）。顺序也和原版一致：
     // 先试 GPU，失败再退软件 —— 老机器上照样能播，只是画质档用不上。
     //
-    // 一键回退：`KAITAI_RENDER=sw` 强制走软件渲染。万一 GPU 路径在某台机器上有
+    // 一键回退：`NEMO_RENDER=sw` 强制走软件渲染。万一 GPU 路径在某台机器上有
     // 花屏/黑屏，改这一个环境变量就能退回改动前的行为，不用重编译。
-    let force_sw = std::env::var("KAITAI_RENDER").map(|v| v.trim() == "sw").unwrap_or(false);
+    let force_sw = std::env::var("NEMO_RENDER").map(|v| v.trim() == "sw").unwrap_or(false);
 
     #[cfg(target_os = "macos")]
     let mut glctx = if force_sw { None } else { gl::GlCtx::new() };
@@ -1187,7 +1187,7 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
         // 软件上下文吃不下纯 GPU 帧，hwdec 必须落回 copy-back。
         // 这一步必须赶在任何一条流被加载之前 —— 运行中改 hwdec 会把视频链改死，
         // 现场就是「有声音没画面」（见 sw_render_hwdec 的注释与实测数字）。
-        let want = std::env::var("KAITAI_HWDEC").unwrap_or_else(|_| "videotoolbox".into());
+        let want = std::env::var("NEMO_HWDEC").unwrap_or_else(|_| "videotoolbox".into());
         let mapped = Player::sw_render_hwdec(&want).to_string();
         let (ck, cv) = (ffi::cstr("hwdec"), ffi::cstr(&mapped));
         unsafe {

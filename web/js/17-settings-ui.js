@@ -51,7 +51,9 @@ function applySettings() {
      已不存在的名字一直留着 —— 面板里高亮也会因为 seg 找不到对应按钮而空掉。
      写回后下一次任何一次保存就把它彻底换掉。 */
   if (settings.layout !== layout) settings.layout = layout;
-  const darkOnly = layout === 'cinema';
+  /* 2026-12-17：03 深色（focus）同影院一样一律按深色渲染；
+     05 卡片（card）不是暗色主题，明暗照常由 theme 轴决定（07 沉浸已移除）。 */
+  const darkOnly = layout === 'cinema' || layout === 'focus';
   document.documentElement.dataset.layout = layout;
   document.documentElement.dataset.theme = darkOnly ? 'dark' : t;
   /* Dock 图标跟明暗走 + 图标组（2026-12-14 夜，2026-12-15 自选 → 三改浅/深各存各的；
@@ -66,8 +68,9 @@ function applySettings() {
      theme 决定走哪一套明暗值，skin 决定在那一套上叠哪个色相。
      非法值兜到 default：配置文件可能是手改的，写一个没被任何 CSS 块匹配的值
      等于「点了一下什么都没发生」。 */
-  document.documentElement.dataset.skin =
-    typeof SKINS !== 'undefined' && SKINS.indexOf(settings.skin) >= 0 ? settings.skin : 'default';
+  /* 03 深色主题固定石墨皮肤（原型：石墨深色）；settings.skin 本身不改，退出后回来。 */
+  document.documentElement.dataset.skin = layout === 'focus' ? 'graphite' :
+    (typeof SKINS !== 'undefined' && SKINS.indexOf(settings.skin) >= 0 ? settings.skin : 'default');
   // 主题/明暗两行的可用态跟着走：切到影院时「浅色/跟随系统」当场灰掉，
   // 不用等面板重开（否则面板开着切主题，会看到一排「能点但没用」的按钮）
   if (typeof updateThemeAvailability === 'function') updateThemeAvailability();
@@ -132,7 +135,7 @@ function pushDockTheme() {
 /* 设置→外观「应用图标」两行（#setAppIconLight / #setAppIconDark）的缩略图：
  * <img data-icon="gX-light|gX-dark"> → ./icons/dock/<data-icon>.png。
  * 缩略图是 128px 的 web/icons/dock/gX-{light,dark}.png，与原生 1024 PNG 同源
- * （工作区 moyutai-icons-final/），所以选的时候看到的就是 Dock 上会出现的那张。
+ * （工作区 nemo-icons-final/），所以选的时候看到的就是 Dock 上会出现的那张。
  * 2026-12-16 起两行各 8 个按钮（4 组 × 浅/深图稿，共 16 个 img），同一张图只填一次，
  * data-icon 已写全文件名，函数是幂等的（与明暗无关）。
  * 模板里不写静态 src：Vite 会把静态资源路径当模块解析（Sidebar 以前 brandIcon 踩过）。 */
@@ -225,6 +228,11 @@ function syncSettingsViewState(open) {
   if (open) {
     const eg = $('epgGridScrim');
     if (eg && !eg.hidden) closeDrawer('epgGridScrim');
+    // 视图互斥（TASK-VIEW / WATCH-VIEW，2026-12-17）：开设置先收起我的任务 / 一起看视图
+    ['notifyScrim', 'watchScrim'].forEach(function (id) {
+      const o = $(id);
+      if (o && !o.hidden) closeDrawer(id);
+    });
   }
   document.body.classList.toggle('settings-view', !!open);
   const btn = $('settingsBtn');
@@ -689,18 +697,42 @@ function widenAppearanceUI() {
   if (em && em.textContent.indexOf('青瓷') < 0) {
     em.textContent += '；青瓷＝青绿冷调；靛蓝＝深蓝紫，夜里不刺眼';
   }
+  /* 2026-12-17 用户定：「配色」行名改为「原生配色」（内置那 5 套配色）。
+     改 .row-label 里的文本节点而不是整块 innerHTML —— 说明 <em> 是 Vue 渲染的，重写会把监听外的结构冲掉。 */
+  if (rowEl) {
+    const lab = rowEl.querySelector('.row-label');
+    if (lab) {
+      Array.prototype.forEach.call(lab.childNodes, (n) => {
+        if (n.nodeType === 3 && /配色/.test(n.nodeValue) && !/原生配色/.test(n.nodeValue)) {
+          n.nodeValue = n.nodeValue.replace('配色', '原生配色');
+        }
+      });
+    }
+  }
 
-  if (!$('setLayout') && rowEl && rowEl.parentNode) {
+  /* 2026-12-17 用户定：保留 03 深色与 05 卡片，**去掉 07 沉浸**；卡片排最后。
+     顺序：原生 → 深色 → 影院 → 卡片。
+     幂等：已存在的按钮跳过，所以面板重开 / 部分存在都不会重复注入。 */
+  let layoutSeg = $('setLayout');
+  if (!layoutSeg && rowEl && rowEl.parentNode) {
     // 插在配色行**之前**：主题是第一等公民，配色是它上面的着色
     rowEl.insertAdjacentHTML('beforebegin', [
       '<div class="row"><div class="row-label">主题',
-      '<em>原生＝保持现状；影院＝画面铺满整窗、侧栏浮在画面上</em>',
+      '<em>原生＝双轨导航；深色＝石墨深色 + 频道库抽屉；影院＝画面铺满整窗；卡片＝频道墙</em>',
       '<em id="setLayoutNote" class="row-note" hidden>窗口宽度需 ≥ 961px 才生效；当前窗口自动按「原生」显示</em>',
-      '</div><div class="seg" id="setLayout">',
-      '<button type="button" data-v="classic">原生</button>',
-      '<button type="button" data-v="cinema">影院</button>',
-      '</div></div>'
+      '</div><div class="seg" id="setLayout"></div></div>'
     ].join(''));
+    layoutSeg = $('setLayout');
+  }
+  if (layoutSeg) {
+    [['classic', '原生'], ['focus', '深色'], ['cinema', '影院'], ['card', '卡片']].forEach(([v, label]) => {
+      if (layoutSeg.querySelector('[data-v="' + v + '"]')) return;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.v = v;
+      b.textContent = label;
+      layoutSeg.appendChild(b);
+    });
   }
 
   // 十八改：原来这里给「明暗」行补一条"影院强制深色"的说明。现在影院固定深色，
@@ -743,7 +775,7 @@ function updateThemeAvailability() {
 
   const themeSeg = $('setTheme');
   const themeRow = themeSeg && themeSeg.closest('.row');
-  const darkOnly = typeof settings !== 'undefined' && settings.layout === 'cinema';
+  const darkOnly = typeof settings !== 'undefined' && ['cinema', 'focus'].indexOf(settings.layout) >= 0;
   if (themeRow) themeRow.hidden = darkOnly;
 }
 
@@ -826,7 +858,9 @@ function bindSettingsUI() {
     layoutBox.addEventListener('click', (e) => {
       const b = e.target.closest && e.target.closest('button');
       if (!b || b.disabled) return;
-      saveSettings({ railCollapsed: b.dataset.v !== 'classic' });
+      /* 卡片（card）的频道墙是主内容、不收起；深色（focus）的抽屉与影院的浮层默认收起
+         （focus 的抽屉走 body.lib-open，与 rail-collapsed 无关） */
+      saveSettings({ railCollapsed: ['cinema', 'focus'].indexOf(b.dataset.v) >= 0 });
     });
   }
   // 面板打开时也重算一次可用态：窗口可能是在面板关着的时候被拖窄/拖宽的

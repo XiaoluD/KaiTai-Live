@@ -32,7 +32,7 @@ const BASE = process.argv[2] || 'http://127.0.0.1:39108';
 const SVC = 'http://101.132.78.110:7882';
 const fs = require('fs');
 // 截图目录可覆盖：默认落在系统临时目录，别写死某次任务的路径
-const SHOTS = process.env.KAITAI_SHOTS || require('path').join(require('os').tmpdir(), 'kaitai-smoke/meet');
+const SHOTS = process.env.NEMO_SHOTS || require('path').join(require('os').tmpdir(), 'nemo-smoke/meet');
 fs.mkdirSync(SHOTS, { recursive: true });
 
 // 页面内假 getDisplayMedia：彩色变化 canvas，断言依据 videoWidth + 帧非黑

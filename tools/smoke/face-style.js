@@ -215,14 +215,14 @@ async function grab(browser, base, theme) {
   await page.clock.setFixedTime(FIXED_TIME);
   await ctx.addInitScript((t) => {
     try {
-      document.cookie = 'kaitai-auth-ok=ok; path=/';
-      localStorage.setItem('kaitai-theme', t);
+      document.cookie = 'nemo-auth-ok=ok; path=/';
+      localStorage.setItem('nemo-theme', t);
     } catch (e) { /* 隐私模式：下面会如实失败 */ }
   }, theme);
   // 一起看的打开函数有前置闸（无 watchApi 直接 toast 返回），注入不可达端点把闸门放过去
   await ctx.addInitScript(() => {
     try {
-      localStorage.setItem('kaitai-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' }));
+      localStorage.setItem('nemo-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' }));
     } catch (e) { /* 同上 */ }
   });
   await page.goto(base, { waitUntil: 'domcontentloaded' });

@@ -229,6 +229,7 @@ const lum = (s) => {
     document.querySelector('#catView .vbtn:first-child').click();
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const head = document.querySelector('.rail-title-sub');
+    const ht = document.querySelector('.rail-head-title');
     const cardH = () => Math.round(document.querySelector('#list .chan').getBoundingClientRect().height);
     const wait2 = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const base = cardH();
@@ -239,15 +240,20 @@ const lum = (s) => {
     await wait2();
     const back = cardH();
     return {
-      headSize: head ? getComputedStyle(head).fontSize : '',
-      headText: head ? head.textContent.trim() : '',
+      headGone: !head,
+      htSize: ht ? getComputedStyle(ht).fontSize : '',
+      htText: ht ? ht.textContent.trim() : '',
       dbtn: document.querySelectorAll('.dbtn').length,
       drow: document.querySelectorAll('.density-row').length,
       base, compact, back,
     };
   });
-  ok(parseFloat(dens.headSize) >= 13, '「频道」标题字号 ≥13（原 11）', dens.headSize);
-  ok(dens.headText === '频道', '行头文字是「频道」', dens.headText);
+  /* 2026-12-17 用户定（3）：源更新按钮和左边「频道」行头一起删了；
+     2026-12-17 晚 选型 13：「频道库」三字换成字标「小丑鱼·Nemo」+ 下方版本胶囊。 */
+  ok(dens.headGone, '「频道」行头与源更新按钮已删（.rail-title-sub 不存在）', String(dens.headGone));
+  ok(/小丑鱼.*Nemo.*v\d+\.\d+\.\d+/.test(dens.htText) && parseFloat(dens.htSize) >= 13,
+    '头顶字标是「小丑鱼·Nemo」+ 版本胶囊（取代「频道库」），字号 ≥13',
+    `${dens.htText} @${dens.htSize}`);
   ok(dens.dbtn === 0 && dens.drow === 0, '行头不再有宽松/紧凑按钮（十四改删除）',
     `dbtn ${dens.dbtn} / density-row ${dens.drow}`);
   ok(dens.compact < dens.base && dens.back === dens.base,

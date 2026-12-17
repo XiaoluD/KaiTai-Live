@@ -24,7 +24,7 @@
 | **`system-tray`**（内置，需开 feature） | 关窗口不退出、后台继续播声音、托盘里切收藏台 | 直播工具的标准形态；现在关窗就退 | 中：Cargo 要开 `tray-icon` feature，且「关窗≠退出」会改变现有退出语义，要同步改菜单与 `on_window_event` |
 | **`global-shortcut`** | 静音 / 暂停 / 录制开关在**应用失焦时**仍可用 | 现在 `hotkeys.rs` 是进程内 NSEvent，窗口失焦就收不到 | 低：但要注意与进程内监听谁先谁后 |
 | **`autostart`** | 开机自启 | 看直播的用户会想要 | 极低 |
-| **`deep-link`** | `kaitai://play?url=…`、`kaitai://room/<码>` | 分享链接直接进播放；与「一起看」房间码天然配合。现在 single-instance 只接 `_argv` | 低：需注册 scheme + 处理冷启动 |
+| **`deep-link`** | `nemo://play?url=…`、`nemo://room/<码>` | 分享链接直接进播放；与「一起看」房间码天然配合。现在 single-instance 只接 `_argv` | 低：需注册 scheme + 处理冷启动 |
 | **`clipboard-manager`** | 复制频道地址（`10-mpv-pip.js:575`）、房间码（`83-watch-share.js:288`） | 现在是 `navigator.clipboard`。在 `http://127.0.0.1` 上通常可用，但它依赖 secure context 与 WebKit 的剪贴板权限，失败时**静默无提示** | 极低 |
 | **`positioner`** | 画中画窗口初始定位 | 本轮手写了「贴主窗口右下角」（`bridge.rs` `pip_set`）；positioner 能做多屏与边界钳制 | 极低 |
 

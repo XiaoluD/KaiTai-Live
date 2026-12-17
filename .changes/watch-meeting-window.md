@@ -10,7 +10,7 @@
 ## 新页面 web/meeting.html（独立「一起看」窗口，原型屏4 腾讯会议式浅窗）
 - 参数 code/token/ws/nick/host/key，直连 LiveKit（复用主程序 token，不重复签证）
 - 布局：顶栏（房间码点击复制邀请）/ 主区（共享画面优先，⇄ 切宫格）/ 右侧参会者+聊天 / 底部控制条（开麦·AEC / 摄像头 / 共享三选一 / 邀请 / 离开）
-- 共享走 getDisplayMedia（窗口/桌面带 displaySurface 偏好；「开台窗口」=选择器里选它）
+- 共享走 getDisplayMedia（窗口/桌面带 displaySurface 偏好；「小丑鱼窗口」=选择器里选它）
 - 心跳 3s；pagehide 发 open:false；离开广播 bye 并请求原生关窗
 - 冒烟 tools/smoke/watch-meeting.js：5 断言全绿（进房+心跳/访客链接进房/双向聊天/关窗归零），零 pageerror
 

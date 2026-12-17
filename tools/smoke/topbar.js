@@ -25,7 +25,7 @@ const ok = (cond, label, extra) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   // 网页端有访问密码门（16-auth.js），App 内免密；这里直接写放行标记
   await ctx.addInitScript(() => {
-    try { document.cookie = 'kaitai-auth-ok=ok; path=/'; } catch (_) { /* 隐私模式：下面会如实失败 */ }
+    try { document.cookie = 'nemo-auth-ok=ok; path=/'; } catch (_) { /* 隐私模式：下面会如实失败 */ }
   });
   const page = await ctx.newPage();
   const errs = [];
@@ -60,7 +60,8 @@ const ok = (cond, label, extra) => {
          没有意义（隐藏的键本来就没得点）。 */
       controls: [...document.querySelectorAll(sel)].filter((el) => !el.hidden && el.offsetParent !== null).length,
       controlsRaw: document.querySelectorAll(sel).length,
-      dupIds: ['railToggle', 'themeToggle', 'notifyBtn', 'notifyBadge', 'railExpand', 'q',
+      /* 2026-12-17 晚：#railExpand 已按用户要求从顶栏删除，不再参与 id 唯一性清单 */
+      dupIds: ['railToggle', 'themeToggle', 'notifyBtn', 'notifyBadge', 'q',
         'watchBtn', 'settingsBtn']
         .filter((id) => document.querySelectorAll('#' + id).length !== 1),
       topRight: Math.round(hb.right),
@@ -105,25 +106,35 @@ const ok = (cond, label, extra) => {
       // 只放图标：按钮里不许再有文字（title/aria-label 不算 textContent）
       labelLeft: btns.filter((b) => b.text !== '').map((b) => b.id + ':' + b.text),
       btnSizes: btns.map((b) => b.w + 'x' + b.h).join(','),
+      /* 2026-12-16 日常双轨：外观 / 提醒搬去图标轨（#rb-theme / #rb-notify），入口从页脚上移到
+         左侧 64px 轨 —— 这里是「换位置」的判据（轨上有、页脚按钮组隐藏）。 */
+      railWatch: !!document.querySelector('.rb-railbar #rb-watch'),
+      railSettings: !!document.querySelector('.rb-railbar #rb-settings'),
+      railWatchSize: (() => {
+        const b = document.querySelector('.rb-railbar #rb-watch');
+        if (!b) return '';
+        const r = b.getBoundingClientRect();
+        return Math.round(r.width) + 'x' + Math.round(r.height);
+      })(),
+      footBtnsHidden: (() => {
+        const fb = document.querySelector('.foot-btns');
+        return !!fb && getComputedStyle(fb).display === 'none';
+      })(),
       // 顶栏左缘必须**恰好**接住侧栏右缘：这条是「--rail-w 是唯一宽度源」的检测点，
       // 任一处把 300 抄成字面量，这里就会差几十像素。
       topLeft: Math.round(hb.left),
       railRight: rb ? Math.round(rb.right) : -1,
       railWidth: rb ? Math.round(rb.width) : -1,
       brandPadLeft: Math.round(parseFloat(getComputedStyle(h).paddingLeft) || 0),
-      // 2026-12-12 三改：左上角的台标与「摸鱼台」四个字被删掉，品牌区只剩抽屉开关。
+      // 2026-12-12 三改：左上角的台标与「小丑鱼」四个字被删掉，品牌区只剩抽屉开关。
       // 这里从「文案与台标都渲染出来了」反过来守 —— 少了这两样才是对的状态。
       brandGone: !document.querySelector('.brand-name') && !document.querySelector('.brand-mark'),
-      /* 2026-12-12 五改：抽屉开关搬进侧栏（用户要求「放到边栏左侧」），
-         顶栏这一格留的是**回程键** railExpand（只在收起时显示）。
-         所以「画在哪儿」才是判据：railToggle 必须住在 .rail 里，railExpand 必须住在
-         header 里，两者都不能同时可见。 */
+      /* 2026-12-12 五改：抽屉开关搬进侧栏（用户要求「放到边栏左侧」）。
+         2026-12-17 晚：顶栏左上角的边栏展开键 #railExpand 已按用户要求删除 ——
+         这里改守「它真的不在了」：DOM 里查无此节点，顶栏只剩空 .brand。
+         展开频道库的路径改走图标轨「频道库」键（#rb-list → toggleRailCollapse）。 */
       railToggleInRail: !!document.querySelector('.rail #railToggle'),
-      railExpandInHeader: !!document.querySelector('.brand #railExpand'),
-      railExpandHidden: (() => {
-        const b = document.getElementById('railExpand');
-        return !!(b && b.offsetParent === null);
-      })(),
+      railExpandGone: !document.getElementById('railExpand') && !document.querySelector('.brand button'),
       rows: document.querySelectorAll('#list .chan').length,
     };
     return out;
@@ -137,24 +148,30 @@ const ok = (cond, label, extra) => {
      而那时 sendHeaderControls 的上报数量会跟着变，必须一起改（下一条守的就是它）。 */
   ok(s.kids.length === 1 && /brand/.test(s.kids[0]),
     '顶栏只有品牌一段（右端工具组已于十三改清空）', s.kids.join(','));
-  ok(s.topbarControls === 0, '顶栏内没有可见的可交互控件（回程键收起时才显示）',
+  ok(s.topbarControls === 0, '顶栏内没有可见的可交互控件（边栏按钮已删，顶栏无按钮）',
     '实际 ' + s.topbarControls + ' 个');
-  /* 上报数量从 5 变 3：顶栏按钮全没了，只剩侧栏头顶 3 颗（收起 / 外观 / 提醒）。
-     这个数字是 sendHeaderControls 上报给原生拖动条穿透用的**矩形数量**：
-     少报一个，那颗键的点击就被拖拽区吃掉 —— 而侧栏头顶那 52px 恰好在拖动条下方，
-     少报就是「真机点不动、网页端一切正常」的那种死键。加键时这里要跟着改。 */
-  ok(s.controls === 3, 'sendHeaderControls 上报 3 个可见控件（侧栏头顶三键）',
+  /* 2026-12-16 日常双轨：侧栏头顶那排的「外观 / 提醒」两颗已搬去图标轨（#rb-theme / #rb-notify），
+     可见控件从 3 变成 1（只剩收起键）。图标轨在 x<64，不在原生拖动条（x≥80）的覆盖范围里，
+     所以上报少了两颗是「换了位置」而不是「漏报」。 */
+  ok(s.controls === 1, 'sendHeaderControls 上报 1 个可见控件（双轨：侧栏头顶只剩收起键）',
     `实际 ${s.controls}（含隐藏命中 ${s.controlsRaw} 个）`);
-  ok(s.dupIds.length === 0, '8 个控件 id 各只有 1 个节点', s.dupIds.join(',') || '无重复');
-  /* 「一起看搬去侧栏」的判据是**住在哪儿**，光有 id 不算：
-     id 还在顶栏里时这一条会假绿，而用户要的正是位置。 */
-  ok(s.watchInFoot, '一起看住在侧栏页脚（.foot-btns 里）');
-  /* 2026-12-12 十四改：AI 键搬走，页脚只剩一起看 + 设置两颗。 */
-  ok(s.watchLeftOfSettings && s.footOrder === 'watchBtn,settingsBtn',
-    '页脚顺序：一起看 → 设置（页脚只剩两颗键）', s.footOrder);
+  ok(s.dupIds.length === 0, '7 个控件 id 各只有 1 个节点', s.dupIds.join(',') || '无重复');
+  /* 「一起看搬去侧栏」的判据是**住在哪儿**，光有 id 不算：id 还在顶栏里时这一条会假绿。
+     2026-12-16 双轨后页脚那颗隐藏，入口在图标轨 —— 两处一起验：DOM 还在页脚、轨上可点。 */
+  ok(s.watchInFoot, '一起看 DOM 仍住在侧栏页脚（.foot-btns 里）');
+  /* 2026-12-12 十四改：AI 键搬走，页脚只剩一起看 + 设置两颗；2026-12-16 双轨把这两颗藏起、
+     入口上移到图标轨（#rb-watch / #rb-settings），DOM 顺序不变。 */
+  /* 双轨下按钮组 display:none：两颗键的几何矩形为 0（box() 直接返回 null，量不了左右），
+     这时退一步只判 DOM 顺序（footOrder）—— 位置关系由「隐藏在页脚、入口在图标轨」两条兜住。 */
+  ok((s.watchLeftOfSettings || s.footBtnsHidden) && s.footOrder === 'watchBtn,settingsBtn',
+    '页脚 DOM 顺序：一起看 → 设置（双轨下按钮组隐藏，按 DOM 序判）', s.footOrder);
+  ok(s.railWatch && s.railSettings && s.footBtnsHidden,
+    '双轨入口在图标轨上（#rb-watch / #rb-settings），页脚按钮组隐藏',
+    `rail ${s.railWatch}/${s.railSettings} footHidden ${s.footBtnsHidden}`);
   ok(s.aiBtnGone, '侧栏搜索行不再有 AI 管家键（2026-12-16 用户要求删除）');
   ok(s.countClipped === false, '页脚读数「显示 N / M 个频道」没被省略号截断', s.countText);
-  ok(s.footRowH > 0 && s.footRowH <= s.footBtnH,
+  /* 页脚一行：双轨下按钮组隐藏，footBtnH 读不到（-1）—— 改判「行高不超过一颗 36px 按钮」 */
+  ok(s.footRowH > 0 && s.footRowH <= Math.max(s.footBtnH, 36),
     '页脚是一行（折行会顶掉频道列表一截高度）',
     `行 ${s.footRowH}px / 按钮 ${s.footBtnH}px`);
   ok(s.gridBtnGone && s.stageTopGone, '顶栏右端节目指南键与 .stage-top 容器都已删除');
@@ -165,13 +182,13 @@ const ok = (cond, label, extra) => {
     `topbar left ${s.topLeft} / rail right ${s.railRight} / 宽 ${s.railWidth}`);
   ok(s.brandPadLeft === 18, '品牌区内边距 18（红绿灯改由侧栏上沿让开，不再挤顶栏）', '实际 ' + s.brandPadLeft);
   ok(s.labelLeft.length === 0, '一起看只剩图标（无文字标签）', s.labelLeft.join(',') || '无文字');
-  ok(s.btnSizes === '36x36', '页脚的一起看键 36×36（十四改「边栏按钮大一点」）', s.btnSizes);
-  ok(s.brandGone, '左上角不再有台标与「摸鱼台」四个字（2026-12-12 三改）');
+  /* 双轨下图标轨的一起看键：50×46 纯图标（2026-12-16 用户定：轨上不要文字，整列居中） */
+  ok(s.railWatchSize === '50x46', '图标轨的一起看键 50×46（纯图标居中）', s.railWatchSize);
+  ok(s.brandGone, '左上角不再有台标与「小丑鱼」四个字（2026-12-12 三改）');
   /* 2026-12-12 五改：功能键一个都没删，只是**换了位置**。
      收起键跟着侧栏走（住在 .rail 里），顶栏这一格留给回程键（收起后才露出来）。 */
   ok(s.railToggleInRail, '抽屉开关搬进了侧栏（收起的键在 .rail 里）');
-  ok(s.railExpandInHeader && s.railExpandHidden,
-    '顶栏左边只剩回程键，且未收起时不显示（两个收起/展开键永不同时出现）');
+  ok(s.railExpandGone, '顶栏左上角的边栏展开键 #railExpand 已删除（2026-12-17 晚用户要求）');
 
   // 输入 → 过滤 → 清空还原（走 onSearchInput 的 120ms 节流）
   const before = s.rows;

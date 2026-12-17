@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
- * 摸鱼台（KaiTai-Live）自检脚本 · 供 AI / 维护者改动后 30 秒内判断有没有踩坏契约
+ * 小丑鱼（Nemo）自检脚本 · 供 AI / 维护者改动后 30 秒内判断有没有踩坏契约
  *
  * 用法：
- *   node docs/verify-kaitai-live.mjs                # 仓库根目录执行：自动定位仓库
- *   node verify-kaitai-live.mjs --repo <仓库路径>    # 显式指定仓库
- *   KAITAI_REPO=/path/to/KaiTai-Live node docs/verify-kaitai-live.mjs
+ *   node docs/verify-nemo.mjs                # 仓库根目录执行：自动定位仓库
+ *   node verify-nemo.mjs --repo <仓库路径>    # 显式指定仓库
+ *   NEMO_REPO=/path/to/Nemo node docs/verify-nemo.mjs
  *
  * 定位：只覆盖「静态契约 + 项目自带单测」这一层（约 2 秒）。
  *      浏览器冒烟（tools/smoke/run-web.sh，约 4 分钟）与真机验收见
- *      kaitai-live-test-cases.md 的 L1 / L2 层，不在这里重复。
+ *      nemo-test-cases.md 的 L1 / L2 层，不在这里重复。
  */
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
@@ -17,13 +17,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-// 脚本放在仓库 docs/ 下时自动定位仓库根；否则退回 --repo / KAITAI_REPO / 默认工作副本
+// 脚本放在仓库 docs/ 下时自动定位仓库根；否则退回 --repo / NEMO_REPO / 默认工作副本
 const IN_REPO_DOCS = existsSync(join(HERE, '..', 'web', 'index.html')) ? resolve(HERE, '..') : null;
 const argRepoIdx = process.argv.indexOf('--repo');
 const REPO = resolve(
   argRepoIdx >= 0 && process.argv[argRepoIdx + 1]
     ? process.argv[argRepoIdx + 1]
-    : process.env.KAITAI_REPO || IN_REPO_DOCS || '/Users/sean/WorkBuddy/2026-12-12-01-03-14/work/KaiTai-Live'
+    : process.env.NEMO_REPO || IN_REPO_DOCS || resolve(process.cwd())
 );
 
 const results = [];
@@ -57,14 +57,14 @@ function listJs(dirRel) {
   return readdirSync(dir).filter((f) => f.endsWith('.js')).sort();
 }
 
-console.log(`\n摸鱼台自检 · 仓库：${REPO}\n${'─'.repeat(72)}`);
+console.log(`\n小丑鱼自检 · 仓库：${REPO}\n${'─'.repeat(72)}`);
 
 /* ══════════════ A. 仓库与版本 ══════════════ */
 let conf = {};
 check('A1', 'Tauri 配置：产品名 / 标识 / 版本', () => {
   conf = JSON.parse(read('src-tauri/tauri.conf.json'));
-  must(conf.productName === '摸鱼台', `productName=${conf.productName}`);
-  must(conf.identifier === 'top.wusi321.kaitai', `identifier=${conf.identifier}`);
+  must(conf.productName === '小丑鱼', `productName=${conf.productName}`);
+  must(conf.identifier === 'top.wusi321.nemo', `identifier=${conf.identifier}`);
   must(/^\d+\.\d+\.\d+$/.test(conf.version), `version=${conf.version}`);
   return `v${conf.version} · ${conf.identifier}`;
 });
@@ -78,9 +78,9 @@ check('A3', '许可证文件存在且为 GPL-2.0', () => {
   must(/GNU GENERAL PUBLIC LICENSE/.test(lic) && /Version 2/.test(lic), 'LICENSE 不是 GPL-2.0');
   return 'GPL-2.0';
 });
-check('A4', '发版工作流资产口径（moyutai + 旧名兼容 + sha256 自检）', () => {
+check('A4', '发版工作流资产口径（nemo + 旧名兼容 + sha256 自检）', () => {
   const yml = read('.github/workflows/release.yml');
-  for (const key of ['moyutai-full-arm64.zip', 'kaitai-full-arm64.zip', '.sha256', '出厂自检']) {
+  for (const key of ['nemo-full-arm64.zip', 'moyutai-full-arm64.zip', 'kaitai-full-arm64.zip', '.sha256', '出厂自检']) {
     must(yml.includes(key), `release.yml 缺 ${key}`);
   }
   return '主资产 + 旧名副本 + 哈希出厂自检';
@@ -193,7 +193,7 @@ check('C5', '默认设置关键值（README/手册口径）', () => {
 check('C6', '服务端点不硬编码（配置层 + 一起看/启动脚本无裸 URL）', () => {
   const cfg = read('web/js/00-config.js');
   const st = read('web/js/00-store.js');
-  must(st.includes("endpointStore: 'kaitai-endpoints'"), '缺 STORE_KEYS.endpointStore');
+  must(st.includes("endpointStore: 'nemo-endpoints'"), '缺 STORE_KEYS.endpointStore');
   must(cfg.includes('STORE_KEYS.endpointStore'), '00-config 未走 STORE_KEYS.endpointStore');
   const files = ['web/js/00-config.js', 'web/js/80-watch.js', 'web/js/84-watch-boot.js'];
   const hits = [];
@@ -218,11 +218,20 @@ check('C7', '内置源清单（sources.json 只含只读内置源且文件存在
   }
   return `${arr.length} 个内置源 · ${arr.map((s) => s.id).join(', ')}`;
 });
-check('C8', '录制默认目录口径（Movies/摸鱼台，兼容旧 Movies/KaiTai）', () => {
+check('C8', '录制默认目录口径（Movies/小丑鱼，兼容旧 Movies/摸鱼台 与 Movies/KaiTai）', () => {
   const rs = read('src-tauri/src/paths.rs');
-  must(rs.includes('"摸鱼台"') && rs.includes('"KaiTai"'), '录制默认目录常量缺失');
+  must(rs.includes('"小丑鱼"') && rs.includes('"摸鱼台"') && rs.includes('"KaiTai"'), '录制默认目录常量缺失');
   must(rs.includes('default_recording_root'), '缺 default_recording_root');
-  return '新默认 ~/Movies/摸鱼台 · 旧目录存在则沿用';
+  return '新默认 ~/Movies/小丑鱼 · 旧目录（摸鱼台 / KaiTai）存在则沿用';
+});
+check('C9', '存储键改名迁移与旧 bundle 数据接管就位', () => {
+  const st = read('web/js/00-store.js');
+  must(st.includes('LEGACY_STORE_KEYS') && st.includes("'kaitai-book-list'"), '缺 00-store 旧键迁移');
+  const rs = read('src-tauri/src/paths.rs');
+  must(rs.includes('adopt_legacy_data_home') && rs.includes('top.wusi321.kaitai'), '缺 paths.rs 旧 bundle 数据接管');
+  const main = read('src-tauri/src/main.rs');
+  must(main.indexOf('adopt_legacy_data_home()') < main.indexOf('tauri::Builder::default()'), '数据接管必须在 Builder 之前');
+  return 'localStorage 旧键复制 + 旧 bundle 数据/WebView 存储接管';
 });
 
 /* ══════════════ D. 项目自带测试闸门 ══════════════ */
@@ -300,7 +309,7 @@ check('E4', 'CHANGELOG 顶层版本 = 当前版本', () => {
 });
 check('E5', 'README 关键信息（改名 / 首次打开 Gatekeeper / 测试入口）', () => {
   const md = read('README.md');
-  for (const s of ['摸鱼台', 'xattr -dr com.apple.quarantine', 'tools/smoke/run-all.sh', 'tools/test/run.sh', 'user-prefs.json']) {
+  for (const s of ['小丑鱼', 'xattr -dr com.apple.quarantine', 'tools/smoke/run-all.sh', 'tools/test/run.sh', 'user-prefs.json']) {
     must(md.includes(s), `README 缺「${s}」`);
   }
   return '改名声明 + 首次打开说明 + 三层测试命令';

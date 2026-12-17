@@ -1926,25 +1926,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kaitai"
-version = "2.0.2"
-dependencies = [
- "block2 0.5.1",
- "libloading 0.8.9",
- "objc2 0.5.3",
- "once_cell",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-notification",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "ureq",
-]
-
-[[package]]
 name = "keyboard-types"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2179,6 +2160,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
+]
+
+[[package]]
+name = "nemo"
+version = "2.0.2"
+dependencies = [
+ "block2 0.5.1",
+ "libloading 0.8.9",
+ "objc2 0.5.3",
+ "once_cell",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-notification",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "ureq",
 ]
 
 [[package]]

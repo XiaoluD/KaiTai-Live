@@ -17,14 +17,14 @@
 #   bash tools/smoke/tauri-shell.sh --hotkey-test  # 额外验整张 ⌘ 键表（造事件，会真的触发动作）
 #   bash tools/smoke/tauri-shell.sh --rec-probe    # 额外真录 6 秒并验「.ts → .mp4」转封装
 #   bash tools/smoke/tauri-shell.sh --play-probe   # 额外真播一路，验画质档位真的落到内核（联网）
-#   KAITAI_OPEN_TEST=1 bash tools/smoke/tauri-shell.sh   # 额外真开一次 IINA
+#   NEMO_OPEN_TEST=1 bash tools/smoke/tauri-shell.sh   # 额外真开一次 IINA
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
 ROOT="$(pwd)"
-APP="/tmp/KaiTaiDev.app"
-BIN="src-tauri/target/debug/kaitai"
-DATA="$HOME/Library/Application Support/top.wusi321.kaitai/tick.log"
+APP="/tmp/NemoDev.app"
+BIN="src-tauri/target/debug/nemo"
+DATA="$HOME/Library/Application Support/top.wusi321.nemo/tick.log"
 PORT=39107
 BUILD=1
 KEEP=0
@@ -42,7 +42,7 @@ for a in "$@"; do
     # （暂停、开抽屉、加音量），是"功能测试"不是"冒烟"。开法：--hotkey-test。
     --hotkey-test) HOTKEY_TEST=1 ;;
     # 录制全链路（2026-12-14 加）。会真录 6 秒再转封装，产出落进录制目录后自动删掉。
-    # 需要一个本地样本：默认取录制目录里最新的 .ts，也可以用 KAITAI_REC_SAMPLE 指定。
+    # 需要一个本地样本：默认取录制目录里最新的 .ts，也可以用 NEMO_REC_SAMPLE 指定。
     --rec-probe) REC_PROBE=1 ;;
     # 真播一路 + 画质档位回读（2026-12-14 加）。要联网（走本地中继拉 CCTV1）。
     --play-probe) PLAY_PROBE=1 ;;
@@ -67,20 +67,20 @@ fi
 ok "二进制就位（$(du -h "$BIN" | cut -f1)）"
 
 step "打包 .app"
-pkill -f "MacOS/kaitai" 2>/dev/null
+pkill -f "MacOS/nemo" 2>/dev/null
 sleep 1
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-cp "$BIN" "$APP/Contents/MacOS/kaitai"
+cp "$BIN" "$APP/Contents/MacOS/nemo"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>摸鱼台</string>
-  <key>CFBundleDisplayName</key><string>摸鱼台</string>
-  <key>CFBundleIdentifier</key><string>top.wusi321.kaitai.dev</string>
-  <key>CFBundleExecutable</key><string>kaitai</string>
+  <key>CFBundleName</key><string>小丑鱼</string>
+  <key>CFBundleDisplayName</key><string>小丑鱼</string>
+  <key>CFBundleIdentifier</key><string>top.wusi321.nemo.dev</string>
+  <key>CFBundleExecutable</key><string>nemo</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.9.11</string>
   <key>CFBundleVersion</key><string>1.9.11</string>
@@ -125,30 +125,30 @@ if [ "$FS_PROBE" = 1 ] || [ "$HOTKEY_TEST" = 1 ] || [ "$REC_PROBE" = 1 ] || [ "$
   # 辅助功能授权，本机实测 -10004），所以探针参数走这个文件（见 main.rs 的 smoke_param）。
   # 用「先清空再逐条追加」：之前是覆盖写，两个探针一起开就会互相抹掉。
   : > /tmp/kt-smoke.env
-  if [ "$FS_PROBE" = 1 ]; then printf 'KAITAI_SMOKE_FS=6\n' >> /tmp/kt-smoke.env; fi
-  if [ "$HOTKEY_TEST" = 1 ]; then printf 'KAITAI_SMOKE_HOTKEY=1\n' >> /tmp/kt-smoke.env; fi
+  if [ "$FS_PROBE" = 1 ]; then printf 'NEMO_SMOKE_FS=6\n' >> /tmp/kt-smoke.env; fi
+  if [ "$HOTKEY_TEST" = 1 ]; then printf 'NEMO_SMOKE_HOTKEY=1\n' >> /tmp/kt-smoke.env; fi
   if [ "$PLAY_PROBE" = 1 ]; then
     # 直接给本地中继地址：这条链路本身也是播放路径的一部分（网页拿到的就是它）
-    printf 'KAITAI_SMOKE_SWITCH=http://127.0.0.1:%s/ysp/cctv1.m3u8\n' "$PORT" >> /tmp/kt-smoke.env
-    printf 'KAITAI_SMOKE_SWITCH_DELAY=6\n' >> /tmp/kt-smoke.env
+    printf 'NEMO_SMOKE_SWITCH=http://127.0.0.1:%s/ysp/cctv1.m3u8\n' "$PORT" >> /tmp/kt-smoke.env
+    printf 'NEMO_SMOKE_SWITCH_DELAY=6\n' >> /tmp/kt-smoke.env
   fi
   if [ "$REC_PROBE" = 1 ]; then
     # 录制的源用一段**真实 MPEG-TS**。为什么不现造：`stream-record` 是字节级落盘，
     # 源必须是真容器，否则录出来的东西连 ffprobe 都不认，验不了转封装。
-    SAMPLE="${KAITAI_REC_SAMPLE:-$(ls -t "$HOME/Movies/KaiTai"/*.ts 2>/dev/null | head -1)}"
+    SAMPLE="${NEMO_REC_SAMPLE:-$(ls -t "$HOME/Movies/Nemo"/*.ts 2>/dev/null | head -1)}"
     if [ -n "$SAMPLE" ] && [ -f "$SAMPLE" ]; then
       cp "$SAMPLE" /tmp/kt-rec-sample.ts
       ( python3 -m http.server 8099 --bind 127.0.0.1 --directory /tmp >/tmp/kt-rec-srv.log 2>&1 & )
       sleep 1
       if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:8099/kt-rec-sample.ts)" = 200 ]; then
         ok "录制样本已就绪（$(du -h /tmp/kt-rec-sample.ts | cut -f1)，取自 $(basename "$SAMPLE")）"
-        printf 'KAITAI_SMOKE_REC=http://127.0.0.1:8099/kt-rec-sample.ts\n' >> /tmp/kt-smoke.env
-        printf 'KAITAI_SMOKE_REC_SECS=6\n' >> /tmp/kt-smoke.env
+        printf 'NEMO_SMOKE_REC=http://127.0.0.1:8099/kt-rec-sample.ts\n' >> /tmp/kt-smoke.env
+        printf 'NEMO_SMOKE_REC_SECS=6\n' >> /tmp/kt-smoke.env
       else
         bad "样本服务起不来（8099 端口），--rec-probe 会空跑"
       fi
     else
-      bad "找不到 .ts 样本：设 KAITAI_REC_SAMPLE=<文件>，或先随便录一段"
+      bad "找不到 .ts 样本：设 NEMO_REC_SAMPLE=<文件>，或先随便录一段"
     fi
   fi
 fi
@@ -161,14 +161,14 @@ for _ in $(seq 1 40); do
 done
 [ "$PORT_OK" = 1 ] && ok "静态服务已监听 127.0.0.1:$PORT" || bad "10 秒内没等到端口 $PORT"
 
-# 注意匹配串用「MacOS/kaitai」而不是整个 $APP 路径：/tmp 在进程列表里是 /private/tmp，
+# 注意匹配串用「MacOS/nemo」而不是整个 $APP 路径：/tmp 在进程列表里是 /private/tmp，
 # 带前缀匹配会一个都找不到。另外变量一律写成 ${PID} —— macOS 自带的是 bash 3.2，
 # `$PID）` 这种「变量紧贴中文全角括号」它会把括号的字节吃进变量名，报 unbound variable。
-PID=$(pgrep -f "MacOS/kaitai" | head -1)
+PID=$(pgrep -f "MacOS/nemo" | head -1)
 [ -n "${PID}" ] && ok "进程在跑（pid ${PID}）" || bad "进程没起来"
 
-WINDOWS=$(swift tools/smoke/winlist.swift 摸鱼台 2>/dev/null | grep -c "layer=0" || true)
-[ "${WINDOWS:-0}" -ge 1 ] && ok "窗口已在屏幕上（L0 层，$(swift tools/smoke/winlist.swift 摸鱼台 2>/dev/null | head -1 | sed 's/.*size=/size=/')）" \
+WINDOWS=$(swift tools/smoke/winlist.swift 小丑鱼 2>/dev/null | grep -c "layer=0" || true)
+[ "${WINDOWS:-0}" -ge 1 ] && ok "窗口已在屏幕上（L0 层，$(swift tools/smoke/winlist.swift 小丑鱼 2>/dev/null | head -1 | sed 's/.*size=/size=/')）" \
   || bad "屏幕上找不到窗口（沙箱里直接跑二进制就会这样）"
 
 # ---------- 3. 壳内自检（tick.log） ----------
@@ -192,7 +192,7 @@ fi
 
 # 窗口位置记忆。原版靠 setFrameAutosaveName 一行，这里同一行 ——
 # 「已启用」才说明 AppKit 真的接了这个名字（返回 NO 时窗口位置不会被记住，且不会报错）。
-if echo "$NEW" | grep -q '\[window\] setFrameAutosaveName("KaiTaiMainWindow") → 已启用'; then
+if echo "$NEW" | grep -q '\[window\] setFrameAutosaveName("NemoMainWindow") → 已启用'; then
   ok "窗口位置/大小记忆已启用（setFrameAutosaveName）"
 else
   WLINE=$(echo "$NEW" | grep "\[window\]" | head -1)
@@ -209,10 +209,10 @@ if [ -n "$MENU" ]; then
   # 两次都是同一个病因：拿"一般 macOS 应用该有什么"代替读源码。
   # 所以这里不做"个数"断言，只钉**完整序列**：6 个名字按顺序都在，才通过。
   case "$MENU" in
-    *摸鱼台/播放/频道/显示/高级/关于*)
+    *小丑鱼/播放/频道/显示/高级/关于*)
       ok "菜单顶层与原版一致：${MENU#\[menu\] 顶层=}" ;;
     *)
-      bad "菜单顶层与原版不一致（应为 摸鱼台/播放/频道/显示/高级/关于，6 组）：$MENU" ;;
+      bad "菜单顶层与原版不一致（应为 小丑鱼/播放/频道/显示/高级/关于，6 组）：$MENU" ;;
   esac
 else
   bad "没有菜单自述行（menu::install 可能没跑）"
@@ -398,10 +398,10 @@ if [ "$FS_PROBE" = 1 ]; then
 fi
 
 # ---------- 6. 可选：真开一次外部播放器 ----------
-if [ "${KAITAI_OPEN_TEST:-0}" = "1" ]; then
+if [ "${NEMO_OPEN_TEST:-0}" = "1" ]; then
   step "外部播放器（会真的弹窗）"
   export PATH="$HOME/.cargo/bin:$PATH"
-  OUT=$(KAITAI_OPEN_TEST_URL="http://127.0.0.1:$PORT$M3U8" \
+  OUT=$(NEMO_OPEN_TEST_URL="http://127.0.0.1:$PORT$M3U8" \
         cargo test --manifest-path src-tauri/Cargo.toml -- --ignored --nocapture open_external_launches 2>&1)
   PLAYER=$(printf '%s\n' "$OUT" | grep -o '已交给 [A-Za-z ]*' | head -1 | sed 's/已交给 //')
   if [ -n "$PLAYER" ]; then
@@ -476,7 +476,7 @@ fi
 pkill -f "http.server 8099" 2>/dev/null
 rm -f /tmp/kt-rec-sample.ts
 if [ "$KEEP" = 0 ]; then
-  pkill -f "MacOS/kaitai" 2>/dev/null
+  pkill -f "MacOS/nemo" 2>/dev/null
 fi
 
 printf '\n== 结果：%d 通过 / %d 失败\n' "$PASS" "$FAIL"

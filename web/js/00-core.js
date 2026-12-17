@@ -66,6 +66,12 @@ const ICON_PATHS = {
      回拨弧沿用 Lucide 的成熟写法（缺口留在左上，箭头指回起点）。
      calGrid 是新加的「节目指南」入口，日历外形 + 两行条纹 = 节目表，不跟 list/grid 撞形状。 */
   star: '<path d="M12 3.5 14.47 8.9 20.37 9.58 15.99 13.6 17.17 19.42 12 16.5 6.83 19.42 8.01 13.6 3.63 9.58 9.53 8.9z"/>',
+  /* heart（2026-12-17 用户定）：「最左边栏的收藏图标改为爱心」—— 侧栏快捷项与图标轨共用这一颗。
+     单段闭合心形（Lucide heart 的成熟写法，底尖落在 (12,21) 附近），1.8 描边下 20px 仍清晰。 */
+  heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  /* pin（2026-12-17 用户定）：中间栏头顶那颗键（原 panel「收起侧栏」）换成图钉。
+     针尖朝下（Lucide pin）：<path> 针脚 + 闭合钉身；选中态（.on）用品牌色 + 淡底标出「已钉住」。 */
+  pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
   history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
   calGrid: '<rect x="3.4" y="5.2" width="17.2" height="15.4" rx="2.6"/><path d="M3.4 10h17.2"/><path d="M8.2 3.2v3.4M15.8 3.2v3.4"/><path d="M7.8 14.2h3.2M7.8 17.6h7.4"/>',
   clock: '<circle cx="12" cy="12" r="8.6"/><path d="M12 7.2V12l3.55 2.1"/>',
@@ -258,6 +264,11 @@ function closeDrawer(id) {
     const gb = document.querySelector('#rail [data-guide]');
     if (gb) gb.setAttribute('aria-pressed', 'false');
   }
+  /* TASK-VIEW / WATCH-VIEW（2026-12-17）：我的任务与一起看和设置 / 指南同构，是停靠在内容区
+     的视图。Esc / hideAllDrawers / 视图互斥 / 返回播放都走 closeDrawer，摘类名必须跟着做。 */
+  if (id === 'notifyScrim' || id === 'watchScrim') {
+    if (document.body && document.body.classList) document.body.classList.remove(id === 'notifyScrim' ? 'notify-view' : 'watch-view');
+  }
   bus.emit(EV.drawerClosed, id);
 }
 
@@ -296,6 +307,12 @@ function placeNotifyPopup() {
   if (!sc || !btn) return;
   const pop = sc.querySelector('.settings-notify');
   if (!pop) return;
+  /* TASK-VIEW（2026-12-17）：视图态下面板由 CSS 铺满内容区（position:static），浮层坐标
+     没有意义 —— 顺手撤掉上次浮层态留下的 inline left/top，避免退出视图后残留脏值。 */
+  if (document.body && document.body.classList && document.body.classList.contains('notify-view')) {
+    pop.style.left = ''; pop.style.top = '';
+    return;
+  }
   const pad = 10;
   const r = btn.getBoundingClientRect();
   const w = pop.offsetWidth || 400;
@@ -317,14 +334,14 @@ function ktLog(msg) {
   try {
     if (typeof bus !== 'undefined' && bus && typeof bus.log === 'function') { bus.log(msg); return; }
   } catch (e) { /* 落到 console */ }
-  try { if (typeof console !== 'undefined') console.warn('[KaiTai] ' + msg); } catch (e) {}
+  try { if (typeof console !== 'undefined') console.warn('[Nemo] ' + msg); } catch (e) {}
 }
 
 /* 谁把它打开的（2026-12-12 十九改）。
  * 背景：用户报「打开应用就自己弹出提醒框，点 × 也关不掉」，但网页端复现不出来
  * （启动时 hidden 为真、display 为 none、点 × 能关）。这类「只在真机出现」的问题
  * 不能靠猜 —— 让它自己交代：每次打开记一行「有没有用户手势 + 调用栈」，
- * 经 bus.log → jslog 落到 ~/Library/Application Support/KaiTai/tick.log。
+ * 经 bus.log → jslog 落到 ~/Library/Application Support/Nemo/tick.log。
  * 正常路径（点铃铛 / 菜单 / ⇧⌘T）act 都是 true，只有「没人碰就开了」才是 false。 */
 function recordNotifyOpen(pane) {
   try {
@@ -343,8 +360,15 @@ function openNotifyDrawer(pane) {
   const sc = $('notifyScrim');
   if (!sc) return;
   recordNotifyOpen(pane);
+  /* TASK-VIEW（2026-12-17）：任务面板是主界面的一个停靠视图（body.notify-view 唯一开关，
+     见 theme.css TASK-VIEW 段）。视图互斥：开它先收起设置 / 节目指南 / 一起看。 */
+  ['settingsScrim', 'epgGridScrim', 'watchScrim'].forEach(function (id) {
+    const o = $(id);
+    if (o && !o.hidden) closeDrawer(id);
+  });
   sc.hidden = false;
-  // 先定位再滚动：位置没定下来时 scrollIntoView 算的视口是错的
+  document.body.classList.add('notify-view');   // 轨道高亮由 19-railbar 的 body class 观察者自动重算
+  // 先定位再滚动：位置没定下来时 scrollIntoView 算的视口是错的（视图态下 placeNotifyPopup 自行跳过）
   placeNotifyPopup();
   setNotifyPane(pane || notifyPane);
   refreshNotifyBadge();

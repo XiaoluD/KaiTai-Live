@@ -20,7 +20,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const checks = await page.evaluate(() => {
     const $ = (id) => document.getElementById(id);
     return {
-      title: document.title.includes('摸鱼台'),
+      title: document.title.includes('小丑鱼'),
       hasLivekit: typeof window.LivekitClient !== 'undefined',
       railList: !!$('list'),
       groups: !!$('groups'),

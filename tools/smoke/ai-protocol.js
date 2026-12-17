@@ -8,7 +8,7 @@
  *   - 桥不回包 → 输入框永远「思考中…」，aiBusy 卡死，之后每次发送都静默 return。
  * 这些靠人眼盯不出来，只能靠断言把链路走一遍。
  *
- * 做法：addInitScript 在页面脚本**之前**塞假原生桥（__kaitaiCaps={ai:true} + webkit.messageHandlers.iptv），
+ * 做法：addInitScript 在页面脚本**之前**塞假原生桥（__nemoCaps={ai:true} + webkit.messageHandlers.iptv），
  *   按 system prompt 形态区分两次调用：
  *     · S1 意图解析（含「只输出一个 JSON 对象」）→ 回 window.__stubIntent（JSON）
  *     · S3 精排 / 方案 A → 回 window.__stubContent（含三类指令块 + 一条不存在的台）
@@ -34,7 +34,7 @@ const ok = (cond, label, extra) => {
   page.on('pageerror', (e) => errors.push(String(e)));
 
   await page.addInitScript(() => {
-    window.__kaitaiCaps = { ai: true };
+    window.__nemoCaps = { ai: true };
     window.__bridgeCalls = [];
     window.__stubIntent = '{}';
     window.__stubContent = '';
@@ -60,11 +60,11 @@ const ok = (cond, label, extra) => {
       },
     };
     try {
-      localStorage.setItem('kaitai-ai-cfg', JSON.stringify({ url: 'http://stub.local/v1', key: 'k', model: 'stub-model' }));
-      localStorage.removeItem('kaitai-ai-chat');
-      localStorage.removeItem('kaitai-guide-share');
-      localStorage.removeItem('kaitai-book-list');
-      localStorage.removeItem('kaitai-settings');
+      localStorage.setItem('nemo-ai-cfg', JSON.stringify({ url: 'http://stub.local/v1', key: 'k', model: 'stub-model' }));
+      localStorage.removeItem('nemo-ai-chat');
+      localStorage.removeItem('nemo-guide-share');
+      localStorage.removeItem('nemo-book-list');
+      localStorage.removeItem('nemo-settings');
     } catch (e) {}
   });
 
@@ -133,11 +133,13 @@ const ok = (cond, label, extra) => {
       bound: !!window.__aiBound,
     };
   });
-  ok(setup.bound === true, 'setupAI 已绑定（__kaitaiCaps 打开 + 假桥）', 'window.__aiBound=' + setup.bound);
+  ok(setup.bound === true, 'setupAI 已绑定（__nemoCaps 打开 + 假桥）', 'window.__aiBound=' + setup.bound);
   ok(setup.aiBtnGone === true, '侧栏搜索行 AI 管家键已删除（2026-12-16）');
 
   // ---------- 1. 侧栏节目指南入口：打开工作区（#guideRoot + AI 常驻栏），不是旧 #aiScrim 抽屉 ----------
-  await page.click('#rail [data-guide]');
+  /* 2026-12-16 双轨：侧栏 quick-row 里的 .qbtn[data-guide] 被图标轨入口取代并隐藏，
+     用户真正点得到的是图标轨的 #rb-epg（它转发 click 给同一个 .qbtn[data-guide]）。 */
+  await page.click('#rb-epg');
   await page.waitForSelector('#guideRoot:not([hidden])', { timeout: 5000 });
   const opened = await page.evaluate(() => {
     const root = document.getElementById('guideRoot');
@@ -288,22 +290,22 @@ const ok = (cond, label, extra) => {
   const share1 = await page.evaluate(() => ({
     id: document.getElementById('gbtShareId').textContent,
     token: document.getElementById('gbtShareToken').textContent,
-    stored: JSON.parse(localStorage.getItem('kaitai-guide-share') || '{}'),
+    stored: JSON.parse(localStorage.getItem('nemo-guide-share') || '{}'),
   }));
   ok(/^MT-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}$/.test(share1.id),
     '分享 ID 格式 MT-XXXX-XXXX（去掉易混字符）', share1.id);
   ok(/^mt_[a-z0-9]{24}$/.test(share1.token), 'Token 格式 mt_ + 24 位小写字母数字', share1.token.slice(0, 12) + '…');
   ok(share1.stored.id === share1.id && share1.stored.token === share1.token && share1.stored.v === 1 && share1.stored.server === null,
-    '分享码已落库（kaitai-guide-share，v=1，server=null）');
+    '分享码已落库（nemo-guide-share，v=1，server=null）');
 
   await page.click('#gbtRegen');
   const share2 = await page.evaluate(() => ({
     id: document.getElementById('gbtShareId').textContent,
     token: document.getElementById('gbtShareToken').textContent,
-    stored: JSON.parse(localStorage.getItem('kaitai-guide-share') || '{}'),
+    stored: JSON.parse(localStorage.getItem('nemo-guide-share') || '{}'),
     toast: (document.getElementById('toast') || {}).textContent || '',
-    rotatedAt: JSON.parse(localStorage.getItem('kaitai-guide-share') || '{}').rotatedAt,
-    createdAt: JSON.parse(localStorage.getItem('kaitai-guide-share') || '{}').createdAt,
+    rotatedAt: JSON.parse(localStorage.getItem('nemo-guide-share') || '{}').rotatedAt,
+    createdAt: JSON.parse(localStorage.getItem('nemo-guide-share') || '{}').createdAt,
   }));
   ok(share2.id !== share1.id && share2.token !== share1.token, '重新生成后 ID 与 Token 都变了');
   ok(share2.stored.token === share2.token && /^mt_[a-z0-9]{24}$/.test(share2.token), '新 Token 已落库（旧 Token 立即失效）');

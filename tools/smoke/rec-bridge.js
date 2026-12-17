@@ -11,7 +11,7 @@
  *   ② 桥的三种失败：回错误、抛异常、**永不回包**。第三种是 2026-12-12 修的那条
  *      超时 —— 没有它，Promise 永不 settle，调用方永远卡在 loading。
  *
- * 能力开关走 window.__kaitaiCaps（03-bridge 的 capOn），不再靠伪造 window.webkit
+ * 能力开关走 window.__nemoCaps（03-bridge 的 capOn），不再靠伪造 window.webkit
  * 来「碰巧」让 REC_SUPPORT 成立。
  *
  * 用法：node tools/smoke/rec-bridge.js http://127.0.0.1:39107
@@ -35,7 +35,7 @@ const ok = (cond, label, extra) => {
 
   // 能力开关 + 假桥。必须在页面脚本之前：capOn 在启动时被 setupRecording 调用。
   await page.addInitScript(() => {
-    window.__kaitaiCaps = { rec: true, ai: false };
+    window.__nemoCaps = { rec: true, ai: false };
     window.__sent = [];
     // 每条请求按 action 决定怎么「失败」，用例里用 window.__mode 切换
     window.__mode = 'ok';
@@ -72,9 +72,9 @@ const ok = (cond, label, extra) => {
     //    关掉之后必须当场拒绝，且一条请求都不发。这条同时证明「网页版/降级环境」那条
     //    分支是活的 —— 以前 REC_SUPPORT 是常量，这分支除了重载页面根本走不到。
     window.__sent.length = 0;
-    window.__kaitaiCaps = { rec: false };
+    window.__nemoCaps = { rec: false };
     const [, errCap] = await R.recCreate('http://x/a.m3u8', 'CCTV1', 'x', 1, 0);
-    window.__kaitaiCaps = { rec: true };
+    window.__nemoCaps = { rec: true };
     put('cap-off', errCap === '录制仅 App 内可用' && window.__sent.length === 0,
       `err=${errCap} sent=${window.__sent.length}`);
 

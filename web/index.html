@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <!-- viewport-fit=cover：iPhone 刘海/灵动岛与底部横条内容延伸，布局用 safe-area 补偿 -->
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
-<title>摸鱼台 · 网络电视</title>
+<title>小丑鱼 · 网络电视</title>
 <meta name="theme-color" content="#101216">
 <!-- iOS 添加到主屏幕（PWA） -->
 <link rel="manifest" href="./manifest.json">
@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="摸鱼台">
+<meta name="apple-mobile-web-app-title" content="小丑鱼">
 <!-- 原生 App 壳探测：给 <html> 打 native 标记，样式层据此翻转 mpv/网页层级（网页透明盖在视频上）
      ⚠️ 这段必须留在 <head>：native 类决定 body/.screen 是不是透明，晚一步打上，
      首帧出来时页面还是实底 —— 视频被网页盖住，观感就是「有声音没画面」。
@@ -112,8 +112,8 @@
 <!-- 访问密码门（网页/PWA）：App 端免密 -->
 <div id="authGate" hidden>
   <div class="auth-card">
-    <img class="auth-logo" src="./icons/icon-192.png" alt="摸鱼台">
-    <div class="auth-title">摸鱼台</div>
+    <img class="auth-logo" src="./icons/icon-192.png" alt="小丑鱼">
+    <div class="auth-title">小丑鱼</div>
     <div class="auth-sub">私人频道站 · 请输入访问密码</div>
     <input id="authInput" aria-label="访问密码" type="password" inputmode="numeric" autocomplete="off" placeholder="访问密码">
     <button id="authBtn" class="btn">进 入</button>
@@ -223,6 +223,7 @@
 <script src="./js/17-settings-ui.js"></script>
 <script src="./js/18-app-update.js"></script>
 <script src="./js/19-railbar.js"></script>
+<script src="./js/19a-layout-themes.js"></script>
 <script src="./js/19z-cinema-help.js"></script>
 <script src="./js/20-pwa-boot.js"></script>
 <script src="./js/30-sources-domain.js"></script>

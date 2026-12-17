@@ -39,7 +39,7 @@ function boot(opts) {
   };
   const sandbox = { console, JSON, Object, String, Array, Error };
   sandbox.localStorage = localStorage;
-  if (o.injected) sandbox.KAITAI_ENDPOINTS = o.injected;
+  if (o.injected) sandbox.NEMO_ENDPOINTS = o.injected;
   sandbox.window = sandbox;          // 源码用 window.xxx 取值
   vm.createContext(sandbox);
   // 与 web/index.html 同序：00-store 先于 00-config（STORE_KEYS / store 是后者的依赖）
@@ -67,7 +67,7 @@ test('没配时的提示直接给出界面去处，不让人去翻 localStorage'
 });
 
 test('本地存了值 → 读得到，且去掉尾部斜杠', () => {
-  const { get } = boot({ store: { 'kaitai-endpoints': JSON.stringify({ watchApi: 'http://10.0.0.5:7882//' }) } });
+  const { get } = boot({ store: { 'nemo-endpoints': JSON.stringify({ watchApi: 'http://10.0.0.5:7882//' }) } });
   assert.strictEqual(get('ENDPOINTS').get('watchApi'), 'http://10.0.0.5:7882');
 });
 
@@ -80,7 +80,7 @@ test('部署注入的值在本地没存时生效', () => {
 
 test('用户显式设置压过部署注入（2026-12-08 修订的优先级）', () => {
   const { get } = boot({
-    store: { 'kaitai-endpoints': JSON.stringify({ watchApi: 'http://192.168.1.8:7882' }) },
+    store: { 'nemo-endpoints': JSON.stringify({ watchApi: 'http://192.168.1.8:7882' }) },
     injected: { watchApi: 'https://wk.example.workers.dev' },
   });
   const E = get('ENDPOINTS');
@@ -90,16 +90,16 @@ test('用户显式设置压过部署注入（2026-12-08 修订的优先级）', 
 
 test('脏值一律当没配（空白 / 数字 / null / 纯斜杠）', () => {
   for (const bad of ['   ', '///', 12, null, {}, []]) {
-    const { get } = boot({ store: { 'kaitai-endpoints': JSON.stringify({ watchApi: bad }) } });
+    const { get } = boot({ store: { 'nemo-endpoints': JSON.stringify({ watchApi: bad }) } });
     assert.strictEqual(get('ENDPOINTS').get('watchApi'), '', '脏值没被挡住：' + JSON.stringify(bad));
   }
 });
 
 test('存储里是坏 JSON / 数组 / 字符串 → 不抛异常，当没存', () => {
   for (const raw of ['{坏掉的 json', '[1,2,3]', '"just a string"', 'null']) {
-    const { get, store } = boot({ store: { 'kaitai-endpoints': raw } });
+    const { get, store } = boot({ store: { 'nemo-endpoints': raw } });
     assert.strictEqual(get('ENDPOINTS').get('watchApi'), '', '输入 ' + raw + ' 时没有安全退化');
-    assert.ok(store.has('kaitai-endpoints'), '这条用例前提是存储里确实有脏数据');
+    assert.ok(store.has('nemo-endpoints'), '这条用例前提是存储里确实有脏数据');
   }
 });
 
@@ -110,13 +110,13 @@ test('save 立刻改内存值（不必重启），并落盘', () => {
   assert.strictEqual(r.persisted, true);
   assert.strictEqual(r.value, 'http://127.0.0.1:7882');
   assert.strictEqual(E.get('watchApi'), 'http://127.0.0.1:7882', '内存值没跟着变＝保存了但界面没反应');
-  const saved = JSON.parse(store.get('kaitai-endpoints'));
+  const saved = JSON.parse(store.get('nemo-endpoints'));
   assert.strictEqual(saved.watchApi, 'http://127.0.0.1:7882');
 });
 
 test('save 空串 = 删掉本地键，回落到部署注入值（不是「存一个空」）', () => {
   const { get } = boot({
-    store: { 'kaitai-endpoints': JSON.stringify({ watchApi: 'http://192.168.1.8:7882' }) },
+    store: { 'nemo-endpoints': JSON.stringify({ watchApi: 'http://192.168.1.8:7882' }) },
     injected: { watchApi: 'https://wk.example.workers.dev' },
   });
   const E = get('ENDPOINTS');
@@ -126,12 +126,12 @@ test('save 空串 = 删掉本地键，回落到部署注入值（不是「存一
 });
 
 test('save 空串且没有部署值 → 真停用', () => {
-  const { get, store } = boot({ store: { 'kaitai-endpoints': JSON.stringify({ watchApi: 'http://x:1' }) } });
+  const { get, store } = boot({ store: { 'nemo-endpoints': JSON.stringify({ watchApi: 'http://x:1' }) } });
   const E = get('ENDPOINTS');
   const r = E.save('watchApi', '');
   assert.strictEqual(r.value, '');
   assert.strictEqual(E.sourceOf('watchApi'), 'none');
-  assert.strictEqual(JSON.parse(store.get('kaitai-endpoints')).watchApi, undefined);
+  assert.strictEqual(JSON.parse(store.get('nemo-endpoints')).watchApi, undefined);
 });
 
 test('系统拒写时 persisted=false，但本次会话仍生效（如实告知，不假装成功）', () => {

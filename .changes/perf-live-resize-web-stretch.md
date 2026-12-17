@@ -89,7 +89,7 @@ AppKit 同步改窗口与 WKWebView 的 bounds，但 WebContent 进程是**异�
   `[mpv] 首帧已上屏 … frame=(296,60 1092x823) host=1388x935`。
 - ⚠️ **未做真机拖动验眼**：验证期间本机处于锁屏状态（`CGSSessionScreenIsLocked=1`），
   AX / 真实鼠标拖拽 / 截屏窗口均被系统拦下，无法驱动窗口 resize。解锁后拖动一次窗口边框，
-  看观感是否同步；同时 `~/Library/Application Support/top.wusi321.kaitai/tick.log` 应出现
+  看观感是否同步；同时 `~/Library/Application Support/top.wusi321.nemo/tick.log` 应出现
   `[resize] 呈现同步 开（已提交 …×… → 窗口 …×…）` 与 `[geom] epoch1 内缩 … 已提交 …×…（拉伸换算）→ 落地（窗口缩放）`，
   停下 180ms 后 `[geom] … 实时 → 落地（缩放停止）`。
 

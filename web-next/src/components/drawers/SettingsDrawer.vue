@@ -531,7 +531,7 @@
             <div class="about-hero">
               <span class="about-mark" aria-hidden="true">摸</span>
               <div class="about-info">
-                <div class="about-name">摸鱼台 · KaiTai-Live</div>
+                <div class="about-name">小丑鱼 · Nemo</div>
                 <em class="about-ver" id="aboutVersionDetail">—</em>
               </div>
             </div>

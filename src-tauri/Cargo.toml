@@ -1,7 +1,7 @@
 [package]
-name = "kaitai"
+name = "nemo"
 version = "2.0.2"
-description = "摸鱼台 — Tauri 2 外壳"
+description = "小丑鱼 — Tauri 2 外壳"
 edition = "2021"
 rust-version = "1.77"
 publish = false

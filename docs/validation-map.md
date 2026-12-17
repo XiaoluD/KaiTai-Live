@@ -1,11 +1,11 @@
-# 摸鱼台 · 验证地图（Validation Map）
+# 小丑鱼 · 验证地图（Validation Map）
 
 > 改了什么，最低成本跑什么。原则：**先跑最便宜的能证明改动的验证，再谈更贵的**。
 > 所有脚本默认从仓库根目录执行。
 >
 > **2026-12-16 校订（v2.0.0）**：外壳已换 Tauri 2。Shell 层验证入口统一为
 > `bash tools/smoke/tauri-shell.sh`（`--hotkey-test` / `--fs-probe` / `--rec-probe` / `--play-probe`），
-> 环境变量前缀 `KAITAI_SMOKE_*`；文中散见的 Swift 壳时期开关（`IPTV_HOTKEY_TEST` / `IPTV_MENU_ACT` /
+> 环境变量前缀 `NEMO_SMOKE_*`；文中散见的 Swift 壳时期开关（`IPTV_HOTKEY_TEST` / `IPTV_MENU_ACT` /
 > `IPTV_EVAL` / `IPTV_BRIDGE_TEST` / `APP_VERSION=9.9.9 ./mac-app/build.sh`）已随 `mac-app/` 退役，
 > 只在标注「Swift 时期 / 历史」的条目录里作留档。
 
@@ -19,8 +19,8 @@ for f in web/js/*.js; do node --check "$f" || break; done
 
 # 构建产物核对（打包后必做，防误装旧包）
 bash scripts/package-macos.sh 2.0.0          # Tauri 2：产品包在 dist/；版本号 = tag = tauri.conf.json = Cargo.toml
-diff -r web src-tauri/target/release/bundle/macos/摸鱼台.app/Contents/Resources/web 2>/dev/null || \
-  diff -r web /tmp/KaiTaiDev.app/Contents/Resources/web   # 路径以实际产物为准
+diff -r web src-tauri/target/release/bundle/macos/小丑鱼.app/Contents/Resources/web 2>/dev/null || \
+  diff -r web /tmp/NemoDev.app/Contents/Resources/web   # 路径以实际产物为准
 # 本地改前端后的真机调试走 tools/smoke/tauri-shell.sh（debug 构建 + 上屏 + 探针），见 §2.4b
 # ⚠️ 任何构建命令都别 `| grep xxx` —— 管道吞退出码，构建失败也会"成功"
 ```
@@ -86,7 +86,7 @@ PORT=39198 bash tools/smoke/run-web.sh # 换端口（默认 39199，被占会直
   子目录全 404），表现成「Vue 没加载、UI 全红」，排查半小时才发现测的不是自己的服务。
   `run-web.sh` 现在先探端口，再抽样 `js/00-config.js` 与 `vendor/b-topbar.js` 确认是自己的服务
   —— 只验 `/index.html` 200 恰恰是「连到别人服务」的特征。
-- **地址只认环境变量，别在脚本里写死端口。** `run-web.sh` 导出 `KAITAI_BASE` / `KAITAI_URL`。
+- **地址只认环境变量，别在脚本里写死端口。** `run-web.sh` 导出 `NEMO_BASE` / `NEMO_URL`。
   写死 `39107` 的脚本（`drawer-hidden.js`）在 CI 上直接 `ERR_CONNECTION_REFUSED`；更坏的是
   本机 *恰好* 那个端口上有服务时会假绿。同理，断言别绑绝对像素（「卡高 < 45」），要写成
   相对判据（「比宽松档更矮」）—— 见 `chan-card.js` 2026-12-12 的订正。
@@ -147,14 +147,14 @@ ECS 路径需外网可达；Worker 路径只需 Worker 本身可达。
 bash tools/smoke/tauri-shell.sh --hotkey-test     # debug 包 + 上屏 + ⌘ 全表 + Esc 三态
 ```
 
-菜单结构由 `tauri-shell.sh` 核对自述行（顶层 6 组：摸鱼台 / 播放 / 频道 / 显示 / 高级 / 关于）；
+菜单结构由 `tauri-shell.sh` 核对自述行（顶层 6 组：小丑鱼 / 播放 / 频道 / 显示 / 高级 / 关于）；
 菜单项与 `cmds.on` 的对应由 `node tools/test/menu-wiring.js` 静态校验。
 判定标准：网页状态真的变了（不是菜单能点）。
 
 ### 2.4b 键盘自检（App 内，⌘ 全表 + Esc 三态）
 
 ```bash
-bash tools/smoke/tauri-shell.sh --hotkey-test   # 设 KAITAI_SMOKE_HOTKEY=1，跑完自动退出
+bash tools/smoke/tauri-shell.sh --hotkey-test   # 设 NEMO_SMOKE_HOTKEY=1，跑完自动退出
 ```
 
 不需要人工配合，也不需要辅助功能权限：自检用 `NSApp.postEvent` 把合成的键事件塞进**真实事件队列**，
@@ -173,7 +173,7 @@ Esc 自检 焦点被抢走: 抽屉已关（webIsEditing=true）
   判定是 `runShortcutAction` 记下的动作名 vs 期望值，**不是人读日志**。
   2026-12-10 之前这里是手抄的 12 条，⇧⌘A / ⇧⌘W / ⇧⌘B / ⇧⌘G / ⇧⌘P / ⇧⌘T / ⌃⌘F 七条从未被验过。
 - **Esc 段必须三轮全绿**，对应 Esc 在 App 里的三种处境（少一轮就会出现「假绿」）：
-  1. 没在输入（`webIsEditing=false`）→ 监视器吞掉事件，走 `window.__kaitaiKey('Escape')`；
+  1. 没在输入（`webIsEditing=false`）→ 监视器吞掉事件，走 `window.__nemoKey('Escape')`；
   2. 正在输入（`=true`）→ 监视器放行，事件进 webview 走 `document` keydown；
   3. 正在输入但 first responder 被抢走 → 监视器放行**之前**先 `takeWebFocus()` 把焦点交回网页。
   第 3 轮是唯一能抓住「Esc 关不掉面板」的闸门：把 `takeWebFocus()` 注释掉，它立刻红
@@ -932,8 +932,15 @@ bash tools/test/run.sh                        # 92 → 全绿
 | 档 | 浅色 bg / sidebar / brand | 深色 bg / surface / brand |
 |---|---|---|
 | 默认 | `#f5f5f7` / `#eeeff2` / `#b8400a` | `#0e1014` / `#171b22` / `#ff7a54` |
-| 石墨 | `#e4e9f1` / `#dde3ec` / `#a83a0f` | `#1a1d22` / `#242830` / `#ff8a5c` |
+| 石墨 | `#e4e9f1` / `#dde3ec` / `#3f5b86` | `#1a1d22` / `#242830` / `#93b4e0` |
 | 宣纸 | `#faf3e4` / `#f4ebda` / `#9a3412` | `#221a0d` / `#2b2114` / `#e8834a` |
+
+> 2026-12-17 二十改：石墨 brand 由 `#a83a0f`/`#ff8a5c` 改为冷钢青 `#3f5b86`/`#93b4e0`（与框线同源）；
+> 宣纸补 `--color-brand-from/to`（`#b85a30→#6e230a` / `#ee9a68→#d96f36`）；青瓷/靛蓝浅色
+> `--color-on-brand` 由取空的 `var(--kt-on-dark)` 改实写 `#ffffff`。审计口径：枚举五肤×浅深
+> `getComputedStyle(html)` 全部自定义属性 + 关过渡后扫全部可见元素（含伪元素）计算色是否残留
+> 默认档品牌字面量（`184,64,10` / `232,89,12` / `255,159,69` / `255,78,107` 等）：修后石墨/宣纸/
+> 青瓷/靛蓝浅深全部 0 处，默认档 105 处（其自身色板）。
 
 - 默认档**一个值都没改**（线上观感不变），只动石墨与宣纸。
 - 两档之间 `bg` 的 ΔE 最小 5.6（默认↔石墨浅色），最大 13.1（石墨↔宣纸浅色）。
@@ -1052,7 +1059,7 @@ node tools/smoke/ysp-retry.js
   **教训：耦合数字变小先怀疑工具，别急着庆祝。**
 - **无头 Chrome 里 stageTop/REC 按钮 hidden**：REC_SUPPORT=false，recBtn 点击无反应是正常现象，别误判为回归
 - **双端测试房服务器残留**：watch-svc 有 cleanup 自动清理，测试房间码无需手工删
-- **网页版访问密码门**：演示/冒烟脚本先 `localStorage.setItem('kaitai-auth-ok','ok')` 再 reload 绕过（密码 8800，App 内免密）
+- **网页版访问密码门**：演示/冒烟脚本先 `localStorage.setItem('nemo-auth-ok','ok')` 再 reload 绕过（密码 8800，App 内免密）
 - **中继重复响应头（2026-12-02 已修）**：YspRelay 的 `.ts`/`.m3u8` 曾自带 Content-Length/Cache-Control，与 main.swift respond 统一拼装层重复——curl 能忍但 Node 等严格客户端直接 `Parse Error` 断开。已改为只在响应体构造层写 Content-Type，长度与缓存头一律由拼装层出
 - **无头截图黑画面**：Chrome CDP 截图不含视频合成层，且 4K 台多为 HEVC 无法解码（videoWidth=0）；要真实画面用 H.264 台（如湖南卫视 /ysp 中继线）+ canvas drawImage 抓帧
 - **连麦无声根因（2026-12-02 已修）**：LiveKit SDK 订阅远端音轨后**不会自动挂载** `<audio>` 元素（`attachedElements` 为空），订阅成功≠能出声。必须监听 `trackSubscribed` 显式 `track.attach()`。验证音频链路看 `attachedElements.length`，别数 DOM 里的 `<audio>`——attach 的元素不进 DOM 也能出声。WKWebView 侧另需 `mediaTypesRequiringUserActionForPlayback = []` 放开有声 autoplay
@@ -1060,13 +1067,47 @@ node tools/smoke/ysp-retry.js
 - **屏幕共享在 WKWebView 的版本门槛**：macOS Sonoma 之前的 WebKit 没有 getDisplayMedia（WebKit 274896），App 需 Sonoma+ 且首次弹系统「屏幕录制」授权；headless Chrome 冒烟用 `--auto-select-desktop-capture-source` 自动选源，无源环境断言跳过不判负
 - **中继上游误走系统代理（2026-12-02 已修）**：URLSession 默认跟随系统代理；Clash 类订阅规则没覆盖 `cctv.cn`（只写了 `cctv.com`）时，取票/分片从境外节点出，被上游地域限制——症状是「源有效但间歇播不了，IINA 稍后能播」。YspRelay 已显式关代理（`connectionProxyDictionary` 三个 Enable=false）。自验：系统代理开着时 `curl http://127.0.0.1:<port>/ysp/cctv1.m3u8` 仍应秒回 200
 - **网页版信令分流（2026-12-03）**：watch-svc 下发的 `livekitWsUrl` 保持 `ws://101.132.78.110:7880`（App/本地直连不绕 nginx）；https 网页版（https://watch.wusi321.top）在客户端强制改写为 `wss://watch.wusi321.top/lk`。**不要把 config.json 直接改成 wss 域名**——域名 DNS 若失效，App 连麦会跟着全断。媒体流量永远走 ECS UDP 7881-7891（SFU），App 与网页版流量消耗相同，不存在 P2P 省流路径
-- **ECS 部署要点**：站点 `/etc/nginx/sites-enabled/watch.wusi321.top`（静态 `/var/www/kaitai` + `/api`→7882 + `/lk`→7880 wss），通配证书 `*.wusi321.top`；DNS 在阿里云解析（无通配记录，新子域要单独加 A 记录）；watch-svc 配置备份在 `/opt/livekit/config.json.bak-20261203`
+- **ECS 部署要点**：站点 `/etc/nginx/sites-enabled/watch.wusi321.top`（静态 `/var/www/nemo` + `/api`→7882 + `/lk`→7880 wss），通配证书 `*.wusi321.top`；DNS 在阿里云解析（无通配记录，新子域要单独加 A 记录）；watch-svc 配置备份在 `/opt/livekit/config.json.bak-20261203`
 - **上游 CDN 按 token 拒清单（2026-12-03，v1.8.1 已加回退）**：本机直连取票成功后，清单 URL 可能被 CDN WAF 按 token 403（`access control configuration`，错误页带本机真实 IP——证明请求是直连的），**同 IP 拉别的出口签的票却 200**；分片（.ts）不受影响。与代理、代码、UA 均无关，疑为上游对密集取票的临时风控，几小时自行恢复。排查时**别急着怀疑本地网络/代理**，先用对照实验（别的出口签的票同机拉取）分清「IP 被封」还是「token 被封」。验证回退：`curl -i http://127.0.0.1:<port>/ysp/cctv1.m3u8` 在本地失败时应返回远程中继的 `#EXTM3U` 清单（远程也不可用时 502 + 双方原因）；远程中继频道表与本机一致（ysp-<id>），分片为绝对上游地址播放器直连
 - **裸 302 回退是毒丸（2026-12-03 二修）**：v1.8.1 的 302 回退没考虑远程中继自身失败时回的是「200 + 错误文本」——mpv 当清单解析失败抛 EOF，界面显示「播放已结束」，比直接报错更误导，自动重连也落空。**任何把播放器指给第三方地址的回退，都要先由中继验证响应是合法 HLS（#EXTM3U 头）再放行**。ysp 线路的 `ended` 事件现已纳入自动重连（直播没有「播完」，EOF 即故障）
 - **resolvePlayUrl 分支改动别丢声明（2026-12-03 已修）**：网页分支改动把 `let m` 移进分支后，App 分支第一处 `m` 引用变成未声明变量——strict 模式 ReferenceError，App 内每次选台必炸、且 node --check 查不出（语法合法）。改动后必须跑 ysp-retry.js（它 stub App 环境走这条路径），别只跑 health
 - **票据复用后的换票前提（2026-12-03）**：refresh 默认复用 `st.urls` 里的旧票，**任何需要"真的换一张票"的场景（分片全灭换 CDN 家族、票被 403）都必须先清空 `st.urls`/`firstSid`/`sameWindow` 再调 refresh**，否则 refresh 只会拿旧票刷清单，换票静默不发生。验证复用是否生效看日志：`票#N` 应远小于 `复用#N`（健康时买票 1~2 张/分钟）；`票#` 还在持续上涨说明复用没生效（比如上游清单地址真的是一次性快照——sameWindow≥4 的废票兜底会自动退回旧行为，功能不坏但降频失效，要回来查）
 - **央视频 403 的官方对照**：akira/iptv 作者 issue #247 实锤「央视频 403 是探测太多太频繁」；其 kankanews 模块（commit d8bb3c83）同款 token 限频的官方修法=在途合并+按 token 排队+403 即弃票+换票限频。我们票据层改动先看这套范式，别另起炉灶
 - **风控冷却期的现象不是回归（2026-12-03）**：买票成功但清单仍 403 会触发 5 分钟冷却，期间 `/ysp/<id>.m3u8` 毫秒级回 502（不撞上游）——这是设计行为，别当成中继挂了。判断是否冷却看日志「疑似上游风控 → 冷却 5 分钟走回退」。刷新间隔已随机化（st.nextRefreshGap 3.5~7s），minTicketGap 只剩远程回退缓存在用，改它不再影响本地节奏
+
+- **EPG / 频道列表原生配色 = `EPG-SKIN` 派生令牌，不按皮肤写覆盖（2026-12-17 二十一改）**：
+  `theme.css` 新增 `:root { --epg-* / --chan-* / --grp-hd-bg }`（全部是 `color-mix()` 引上游
+  `--color-brand/-surface/-line/-ink/-bg`），`.eg-*` 与 `.chan/.grp-hd` 规则只 `var()` 这些令牌；
+  换皮肤时 html 上的 `--color-brand` 变，整组自动跟随。深浅只在 `html[data-theme='dark']`
+  换 `--epg-now-from/to/edge` 三个变量；影院布局只在 `html[data-layout=cinema]` 换 `--grp-hd-bg`
+  （品牌 5% 混 `--color-bg`）。「正在播」块彻底不引 `--color-danger`（含 `.eg-live`、`.eg-live::before`、
+  `.eg-nowline`、`.tl-bar`、`.epg-tag.live`），石墨/青瓷/靛蓝浅深实测红色残留 0。
+  **踩坑 1**：`html[data-theme='dark'] .eg-block { background: var(--color-surface-2) }`（0,2,1）会压过
+  `.eg-block.now/.next`（0,2,0）—— 2026-12-17 实测深色正在播渐变被整条换成纯色（`backgroundImage: none`），
+  已删该冗余规则。**给 `.eg-*` 加深色覆盖前先算特异性**。
+  **注意**：侧栏置顶卡 `.now-card` 里的 `.now-live` 红色 LIVE 胶囊不在节目单范围，是设计保留，
+  扫红时别误判。
+  **验证**：`epg-chan-skins/probe-app-epg.cjs` 无头测五肤×浅深（打开工作区节目单 + 频道列表）：
+  无头 0 红残留、真实 token 派生、`probe-grp.cjs` 验证 `.grp-hd` 10 组组合各不相同（含影院）；
+  `probe-tokens/audit/onbrand` 仍可用。
+- **开发版 vs 正式版加载的网页资源不同（2026-12-17 实测）**：静态服务 `paths::web_root` 依次找
+  `<resource_dir>/web` → `CARGO_MANIFEST_DIR/../web`。`/tmp/NemoDev.app` 没打包 `Resources/web`，
+  所以 **直接读仓库 `web/` 目录**：改完 `theme.css` 只需 `npm run build:all` + 重启开发版即生效
+  （无需重编 cargo）；`/Applications/小丑鱼.app` 读的是 `Contents/Resources/web`（打包拷贝），
+  要更新正式版得重新打包发布。
+- **皮肤配色别只查 `brand` 一个值（2026-12-17 二十改）**：用户「石墨还是有好些内容颜色与预期不符」，
+  根因不止一个 —— ①石墨/宣纸皮肤块漏写 `--color-brand-from/to`，所有吃渐变的地方（`.tb-logo`
+  圆徽、`.ctl.primary`、`.switch[aria-checked=true]`、`.now-eq`、`.rec-badge`）继承默认档橙→粉；
+  ②青瓷/靛蓝浅色 `--color-on-brand: var(--kt-on-dark)`，而该变量只在 `data-layout=cinema` 块内有定义，
+  classic/focus/card 下算出来是空串，白字退回继承深色；③规则里写死的暖色字面量（录制徽标粉影
+  `rgba(255,78,107,.5)`、节目单/时间轴 `rgba(229,72,77,…)`、`--sh` 暖白扫光）不随皮肤走。
+  **排查口径**：切 `data-skin` 后先关 `transition/animation`（否则计算色停在过渡起点、满屏假阳性），
+  再枚举 `getComputedStyle(html)` 的全部自定义属性找空串/缺项，最后逐皮肤×浅深扫可见元素（含
+  `::before/::after`）的计算色是否含默认档品牌 RGB 字面量。CSS 规则里能引 token 就引 token，
+  要透明度用 `color-mix(in srgb, var(--color-*) N%, transparent)`，别写死 rgba。
+- **`web-next/src/style.css` 不进应用**：`index.html` 只加载 `./vendor/b-theme.css`（由
+  `theme.css` 构建），改 `style.css` 里的 token 不会生效；同理改完 `theme.css` 必须
+  `npm run build:all` 再重启应用，否则真机仍是旧 `b-theme.css`。
 
 ## 4. 维护规则
 

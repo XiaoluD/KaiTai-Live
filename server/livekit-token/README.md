@@ -50,7 +50,7 @@ npx wrangler secret put LIVEKIT_API_SECRET
 
 ```bash
 npx wrangler deploy
-# 记下输出里的地址，形如 https://kaitai-livekit-token.<你的子域>.workers.dev
+# 记下输出里的地址，形如 https://nemo-livekit-token.<你的子域>.workers.dev
 ```
 
 ## 回填到客户端
@@ -67,8 +67,8 @@ npx wrangler deploy
 **B. 部署时注入（多机统一下发时用）** — 新建 `web/config.js`（已在 `.gitignore`，别提交）：
 
 ```js
-window.KAITAI_ENDPOINTS = {
-  watchApi: 'https://kaitai-livekit-token.xxx.workers.dev',
+window.NEMO_ENDPOINTS = {
+  watchApi: 'https://nemo-livekit-token.xxx.workers.dev',
 };
 ```
 
@@ -81,7 +81,7 @@ window.KAITAI_ENDPOINTS = {
 **C. 临时调试** — 浏览器控制台或 App 的 WebView 里：
 
 ```js
-localStorage.setItem('kaitai-endpoints', JSON.stringify({ watchApi: 'https://...workers.dev' }));
+localStorage.setItem('nemo-endpoints', JSON.stringify({ watchApi: 'https://...workers.dev' }));
 ```
 
 没配置时点「一起看」会提示缺哪个端点，不会静默失败、也不会回落到某个写死的 IP。

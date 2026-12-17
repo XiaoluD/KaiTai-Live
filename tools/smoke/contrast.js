@@ -116,9 +116,9 @@ const SCAN = `(() => {
     const ctx = await browser.newContext({ viewport: VIEWPORT });
     await ctx.addInitScript((t) => {
       try {
-        document.cookie = 'kaitai-auth-ok=ok; path=/';
-        localStorage.setItem('kaitai-theme', t);
-        localStorage.setItem('kaitai-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' }));
+        document.cookie = 'nemo-auth-ok=ok; path=/';
+        localStorage.setItem('nemo-theme', t);
+        localStorage.setItem('nemo-endpoints', JSON.stringify({ watchApi: 'http://127.0.0.1:1/__smoke' }));
       } catch (e) { /* 隐私模式：下面会如实失败 */ }
     }, theme);
     const page = await ctx.newPage();

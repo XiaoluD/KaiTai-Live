@@ -22,6 +22,11 @@
 <template>
   <div class="settings" role="dialog" aria-label="一起看">
     <div class="settings-head">
+      <!-- WATCH-VIEW（2026-12-17）：同 TASK-VIEW —— 停靠视图 + 左上角「返回播放」胶囊。 -->
+      <button type="button" class="btn settings-back" id="watchBack" aria-label="返回播放">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        返回播放
+      </button>
       <span class="settings-title">一起看</span>
       <button class="iconbtn" id="watchClose" aria-label="关闭">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -32,12 +37,12 @@
       <div id="watchLobby">
         <div class="watch-sec">发起一起看</div>
         <div class="watch-mode-card sel" id="watchModeFollow">
-          <b>① 一起跟随看 <span class="tag-g">好友装了摸鱼台 App 时推荐</span></b>
-          <p>朋友各自用自己的摸鱼台拉流，你换台他自动跟随，可语音聊天。朋友需要装有摸鱼台 App。</p>
+          <b>① 一起跟随看 <span class="tag-g">好友装了小丑鱼 App 时推荐</span></b>
+          <p>朋友各自用自己的小丑鱼拉流，你换台他自动跟随，可语音聊天。朋友需要装有小丑鱼 App。</p>
         </div>
         <div class="watch-mode-card" id="watchModeShare">
           <b>② 共享我的屏幕 <span class="tag-o">好友没装 App / 用 iPad 时推荐</span></b>
-          <p>把你的画面（摸鱼台窗口 / 其他窗口 / 桌面）直接推给朋友，朋友用浏览器链接就能看，无需装 App。</p>
+          <p>把你的画面（小丑鱼窗口 / 其他窗口 / 桌面）直接推给朋友，朋友用浏览器链接就能看，无需装 App。</p>
         </div>
         <div class="watch-row" style="margin-top:10px">
           <input id="watchNick" aria-label="昵称" class="src-input" placeholder="你的昵称" maxlength="16" autocomplete="off">

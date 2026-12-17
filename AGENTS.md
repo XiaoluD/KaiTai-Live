@@ -22,14 +22,14 @@ bash tools/test/run.sh                 # 单测 + 耦合闸门 + 菜单接线 + 
 bash tools/smoke/run-web.sh            # 页面契约冒烟 29 项（需 playwright-core；约 4 分钟；CI 用 SMOKE_VISUAL=0）
 bash tools/smoke/tauri-shell.sh        # 动了 src-tauri：debug 构建 + 包 .app 上屏 + 探针（--hotkey-test / --fs-probe / --rec-probe / --play-probe）
 bash tools/smoke/run-all.sh            # 发版前：连真 App（127.0.0.1:39107）跑原生能力用例
-node docs/verify-kaitai-live.mjs       # 静态契约 + L0 单测自检（约 2 秒）
+node docs/verify-nemo.mjs       # 静态契约 + L0 单测自检（约 2 秒）
 node tools/smoke/watch-pair.js         # 动了 watch / 桥消息时追加
 ```
 
 依赖与工具链：
 - `playwright-core`：`npm i --no-save playwright-core`（`tools/smoke/run-web.sh` 需要；浏览器用本机 Chrome）
 - Rust：本机工具链在 `~/.cargo/bin`，默认 PATH 里没有时先 `export PATH="$HOME/.cargo/bin:$PATH"`；改动 Rust 先 `cargo check --manifest-path src-tauri/Cargo.toml`（Windows 端已于 2026-12-16 停止支持，CI 只跑 `macos-14`）
-- Rust `#[ignore]` 测试 19 条（需网络 / 本地视频 / 联网流）：`cargo test --manifest-path src-tauri/Cargo.toml -- --ignored`——`cargo test` 默认不跑，发版前有网环境手动补跑一次（见 `docs/kaitai-live-test-cases.md` TC-REL-09）
+- Rust `#[ignore]` 测试 19 条（需网络 / 本地视频 / 联网流）：`cargo test --manifest-path src-tauri/Cargo.toml -- --ignored`——`cargo test` 默认不跑，发版前有网环境手动补跑一次（见 `docs/nemo-test-cases.md` TC-REL-09）
 - 构建后核对产物 mtime / 退出码（防管道吞退出码误装旧包）
 
 ## 交付纪律

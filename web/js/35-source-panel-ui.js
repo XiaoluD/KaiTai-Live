@@ -191,7 +191,9 @@ function bindSourceManager(syncers) {
  * 且 video 反映的是真实解码能力，比 HTTP 探活准（FLV 能返回 200 但播不了）。
  */
 function setupUpdateButton() {
-  const st = $('updStatus');
+  /* 2026-12-17：行头「频道 + 源更新键 + 状态字」已按用户要求删除（Sidebar.vue）。
+     run 里仍会往 st 写进度文案 —— 节点不在时给一个离屏 span 兜底，不让桥接/日志链路抛错。 */
+  const st = $('updStatus') || document.createElement('span');
   // 自建源现在也带 url（服务端精选清单），一并纳入更新范围——原先按 local 排除，
   // 导致「服务端补了 CCTV-5/6，App 里永远看不到」，这是 11-24 那次事故的根因
   // 停用的源不参与：用户点「更新源」是刷新正在用的清单，没必要把 667 条的全量源也拉一遍
@@ -228,8 +230,9 @@ function setupUpdateButton() {
   const btn = $('update');
   if (nativeBridge && remote.length) btn.addEventListener('click', run);
 
-  // 三端可见按钮（侧边栏底部，齿轮旁）：App 走原生桥，网页/PWA 走前端管线
-  $('updSourcesBtn').addEventListener('click', run);
+  // 侧栏里的「更新源」键已删（2026-12-17）；存在才绑（设置面板的隐藏 #update 仍走上面那条）
+  const ub = $('updSourcesBtn');
+  if (ub) ub.addEventListener('click', run);
 }
 
 /* 探测本机装了哪个外部播放器，有才显示按钮，并把名字写进文案 */

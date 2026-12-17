@@ -24,7 +24,7 @@ const check = (name, ok) => {
   });
   const page = await (await browser.newContext()).newPage();
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-  await page.evaluate(() => localStorage.setItem('kaitai-auth-ok', 'ok'));
+  await page.evaluate(() => localStorage.setItem('nemo-auth-ok', 'ok'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await sleep(2500);
 

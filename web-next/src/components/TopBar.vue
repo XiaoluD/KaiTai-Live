@@ -28,15 +28,15 @@
  *   五个按钮统一成 32×32 的图标按钮（.iconbtn / .screen-btn），可访问名全靠
  *   title + aria-label —— 文字没了，这两样就是唯一的名字，不能省。
  */
-// 2026-12-12 三改后这里**不再需要台标路径**：左上角的 img 与「摸鱼台」都删了。
+// 2026-12-12 三改后这里**不再需要台标路径**：左上角的 img 与「小丑鱼」都删了。
 // （当初写运行期字符串而不是静态 src 的原因仍成立——静态 src 会被 plugin-vue 当模块解析，
 //  lib 构建报 Module not found。以后要往顶栏加图，照这个写法来，别写 src="./…"。）
 </script>
 
 <template>
   <div class="brand">
-    <!-- 2026-12-12 三改：左上角的**台标与「摸鱼台」四个字一起删掉**（用户原话
-         「上边栏左上角，摸鱼台图标和『摸鱼台』四个字，全部删掉」）。
+    <!-- 2026-12-12 三改：左上角的**台标与「小丑鱼」四个字一起删掉**（用户原话
+         「上边栏左上角，小丑鱼图标和『小丑鱼』四个字，全部删掉」）。
          父容器仍叫 .brand 没改名：50-bindings 不按类名取节点，改名只会让
          face-style 基线和这里的注释对不上。同理 App 图标还在 Dock 与关于面板里，
          删的只是**窗口内**的重复标识。 -->
@@ -47,12 +47,29 @@
          所以两个 id、两个节点、同一件事：railToggle 在侧栏里（收起），
          railExpand 在这里（展开，只在 body.rail-collapsed 时显示）。
          ⚠️ 别为了"省一个节点"把它们合成一个 —— 一个节点不能同时待在两处。 -->
-    <button id="railExpand" class="iconbtn rail-expand" title="展开频道列表" aria-label="展开频道列表">
-      <!-- 图标与侧栏里那颗「收起」是**同一枚**（panel：面板 + 左列分割线）。
-           两颗键永不同时出现，所以不需要靠图形区分「收起 / 展开」；
-           换成一个反向人字反而会让人以为是两个不同的按钮。 -->
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="4.6" width="17.6" height="14.8" rx="2.6"/><path d="M9.2 4.8v14.4"/></svg>
-    </button>
+    <!-- 2026-12-17 晚：用户「上边栏，这个边栏按钮，直接删掉」—— 回程键 #railExpand 已删除。
+         顶栏左上的 .brand 保留成空容器：topbar.js 断言顶栏只有一个子节点 .brand，
+         且 body.mac 的 18px 左内衬（让开红绿灯）还挂在 .topbar 上，容器没了会被判成
+         「顶栏剩空壳」的假红。收起频道库后的展开入口仍有三条（图标轨「频道库」键 /
+         收藏·最近二次点击的展开逻辑 / 快捷键），不依赖这颗键。 -->
+    <!-- 2026-12-17 晚 选型 A01「在播面包屑」：空顶栏改成在播信息行。
+         左端：品牌渐变圆徽 + 台名 › 节目名 + 已播 % 胶囊。
+         （2026-12-17 13:10 用户「右上角时间星期日期拿掉」→ 已删，顶栏不再有时钟/日期。）
+         · 全部只读、**不放按钮** —— 不占原生拖动条（顶部 52px）的命中区，无需上报；
+         · 本组件仍是「全静态、挂载一次不 patch」：值由 web/js/31-sources-ui.js 的
+           renderTopNow() 命令式写入（与 #now / #nowProgA 同一套路，
+           不引 ref —— 一次 re-render 会把命令式写的状态抹回初值）；
+         · 随色：圆徽吃 --color-brand-from/to + brand 26% 光环，其余全是既有令牌 →
+           五套皮肤 × 浅深自动跟，样式见 theme.css 末尾「A01 在播面包屑」一节。 -->
+    <span class="tb-now">
+      <span class="tb-logo" aria-hidden="true">
+        <svg viewBox="0 0 32 24" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" fill="currentColor" d="M2 12C5 5.5 11 3.5 16 3.5c5.5 0 9.5 3 11.5 8.5-2 5.5-6 8.5-11.5 8.5C11 20.5 5 18.5 2 12Zm7.4-8.2h2.6v15.6H9.4V3.8Zm6.6-.3h2.6v16.2h-2.6V3.5ZM27 12l4.6-5.4v10.8L27 12Z"/></svg>
+      </span>
+      <span class="tb-chan" id="tbChan">未播放</span>
+      <span class="tb-sep" id="tbSep" aria-hidden="true" hidden>›</span>
+      <span class="tb-prog" id="tbProg"></span>
+      <span class="tb-pct" id="tbPct" hidden></span>
+    </span>
   </div>
 
   <!-- 2026-12-12 十三改：右端**清空了**。

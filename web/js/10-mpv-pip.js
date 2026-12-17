@@ -169,7 +169,7 @@ async function mpvRefreshMedia() {
 // 见文件末尾的 cmds.on 块）。这样菜单层不再需要逐个认识各功能模块。
 
 // 原生「在浏览器打开」先取当前直链，再交给 NSWorkspace
-window.__kaitaiCurrentURL = function () {
+window.__nemoCurrentURL = function () {
   return state.current ? absChannelUrl(state.current.url) : '';
 };
 

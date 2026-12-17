@@ -8,9 +8,9 @@
 //!   * 逆向调参数时能换库不重编。
 //!
 //! 查找顺序（第一个能 dlopen 的胜出）：
-//!   1. 环境变量 `KAITAI_MPV`（指向 dylib 本身）
+//!   1. 环境变量 `NEMO_MPV`（指向 dylib 本身）
 //!   2. `<.app>/Contents/Frameworks/libmpv.dylib`
-//!   3. `~/.kaitai/mpv/Cellar/mpv/*/lib/libmpv.dylib`（本机 setup-mpv-local.py 的前缀）
+//!   3. `~/.nemo/mpv/Cellar/mpv/*/lib/libmpv.dylib`（本机 setup-mpv-local.py 的前缀）
 //!   4. `/opt/homebrew/lib/libmpv.dylib`、`/usr/local/lib/libmpv.dylib`
 //!
 //! ⚠️ 常量不是抄文档抄来的：`mpv_render_param_type` 的序数在 0.36 之后改过一次
@@ -202,10 +202,10 @@ unsafe impl Sync for Lib {}
 
 static LIB: once_cell::sync::OnceCell<Option<Lib>> = once_cell::sync::OnceCell::new();
 
-/// 候选路径。带 `KAITAI_MPV` 环境变量时只认它——调试换库时不该被别的路径抢走。
+/// 候选路径。带 `NEMO_MPV` 环境变量时只认它——调试换库时不该被别的路径抢走。
 fn candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Ok(p) = std::env::var("KAITAI_MPV") {
+    if let Ok(p) = std::env::var("NEMO_MPV") {
         if !p.is_empty() {
             out.push(PathBuf::from(p));
             return out;
@@ -221,7 +221,7 @@ fn candidates() -> Vec<PathBuf> {
         }
     }
     if let Some(home) = std::env::var_os("HOME") {
-        let cellar = PathBuf::from(home).join(".kaitai/mpv/Cellar/mpv");
+        let cellar = PathBuf::from(home).join(".nemo/mpv/Cellar/mpv");
         if let Ok(rd) = std::fs::read_dir(&cellar) {
             for e in rd.flatten() {
                 out.push(e.path().join("lib/libmpv.dylib"));
@@ -368,7 +368,7 @@ mod tests {
     /// 默认不跑（要 300 MB 的本地前缀）：`cargo test -- --ignored render`
     /// 常量按 0.37+ 排布；若这里报 INVALID_PARAMETER(-9)，就是序数不对。
     #[test]
-    #[ignore = "需要本机 libmpv（~/.kaitai/mpv）"]
+    #[ignore = "需要本机 libmpv（~/.nemo/mpv）"]
     fn render_ctx_sw_smoke() {
         let lib = match load() {
             Some(l) => l,
@@ -398,12 +398,12 @@ mod tests {
     /// 要等真渲染才报错。所以这里直接起一个 headless 实例播一段本地 mp4，
     /// 等出帧后用 SW 参数渲一次，再把像素读回来看「是否非全黑」。
     ///
-    /// 跑法：`KAITAI_TEST_VIDEO=/tmp/kt720.mp4 cargo test -- --ignored render`
+    /// 跑法：`NEMO_TEST_VIDEO=/tmp/kt720.mp4 cargo test -- --ignored render`
     #[test]
-    #[ignore = "需要本机 libmpv + 一段本地视频（KAITAI_TEST_VIDEO）"]
+    #[ignore = "需要本机 libmpv + 一段本地视频（NEMO_TEST_VIDEO）"]
     fn render_frame_sw_smoke() {
-        let Ok(video) = std::env::var("KAITAI_TEST_VIDEO") else {
-            eprintln!("跳过：没设 KAITAI_TEST_VIDEO");
+        let Ok(video) = std::env::var("NEMO_TEST_VIDEO") else {
+            eprintln!("跳过：没设 NEMO_TEST_VIDEO");
             return;
         };
         let Some(lib) = load() else { return };
@@ -493,18 +493,18 @@ mod tests {
     ///   back → off   ：与第一次逐字节相同（能撤销，不是单向污染）
     ///
     /// 跑法：
-    ///   KAITAI_TEST_VIDEO=/tmp/kt-test.ts cargo test -- --ignored --nocapture probe_video_quality
+    ///   NEMO_TEST_VIDEO=/tmp/kt-test.ts cargo test -- --ignored --nocapture probe_video_quality
     #[test]
-    #[ignore = "需要 KAITAI_TEST_VIDEO=本地视频路径"]
+    #[ignore = "需要 NEMO_TEST_VIDEO=本地视频路径"]
     fn probe_video_quality() {
-        let Ok(video) = std::env::var("KAITAI_TEST_VIDEO") else {
-            eprintln!("跳过：没设 KAITAI_TEST_VIDEO");
+        let Ok(video) = std::env::var("NEMO_TEST_VIDEO") else {
+            eprintln!("跳过：没设 NEMO_TEST_VIDEO");
             return;
         };
         // **不要**写成 `let Some(lib) = load() else { return }` —— 那样加载失败时
         // 测试会"通过"，给出一个什么都没验的绿。这条测试存在的意义就是判真假，
         // 必须让失败显形。
-        let lib = load().expect("libmpv 加载失败（用 KAITAI_MPV + DYLD_LIBRARY_PATH 指到 Frameworks）");
+        let lib = load().expect("libmpv 加载失败（用 NEMO_MPV + DYLD_LIBRARY_PATH 指到 Frameworks）");
 
         // 三档对应的 vf 串。与网页 `HQ_BASE` 的意图一一对应，但换成软件渲染能吃的实现：
         //   deband  —— ffmpeg 的 deband（mpv 的 --deband 是 GPU 选项，SW 下无效）
@@ -704,16 +704,16 @@ mod tests {
     /// 一次 stop、还可能上游 403 被当成流结束。真正的原因只有 mpv 的 log message 有。
     ///
     /// 跑法：
-    ///   KAITAI_PROBE_URL=http://…/a.m3u8 KAITAI_PROBE_SECS=12 \
+    ///   NEMO_PROBE_URL=http://…/a.m3u8 NEMO_PROBE_SECS=12 \
     ///     cargo test -- --ignored --nocapture probe_url
     #[test]
-    #[ignore = "会真的联网拉流；需要 KAITAI_PROBE_URL"]
+    #[ignore = "会真的联网拉流；需要 NEMO_PROBE_URL"]
     fn probe_url_prints_mpv_log() {
-        let Ok(url) = std::env::var("KAITAI_PROBE_URL") else {
-            eprintln!("跳过：没设 KAITAI_PROBE_URL");
+        let Ok(url) = std::env::var("NEMO_PROBE_URL") else {
+            eprintln!("跳过：没设 NEMO_PROBE_URL");
             return;
         };
-        let secs: f64 = std::env::var("KAITAI_PROBE_SECS")
+        let secs: f64 = std::env::var("NEMO_PROBE_SECS")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(10.0);
@@ -726,7 +726,7 @@ mod tests {
                 (lib.mpv_set_option_string)(h, ck.as_ptr(), cv.as_ptr());
             };
             // 与 Player::apply_options 保持一致：任何一处不同都可能改变结论。
-            // hwdec 允许用 KAITAI_PROBE_HWDEC 覆盖：软件渲染上下文里 `videotoolbox`
+            // hwdec 允许用 NEMO_PROBE_HWDEC 覆盖：软件渲染上下文里 `videotoolbox`
             // 与 `videotoolbox-copy` 是两条不同的路径，4K HEVC 只有后者能跟得上。
             set("vo", "libmpv");
             set("idle", "yes");
@@ -734,7 +734,7 @@ mod tests {
             set("terminal", "no");
             set(
                 "hwdec",
-                &std::env::var("KAITAI_PROBE_HWDEC").unwrap_or_else(|_| "videotoolbox".into()),
+                &std::env::var("NEMO_PROBE_HWDEC").unwrap_or_else(|_| "videotoolbox".into()),
             );
             set("cache", "yes");
             set("demuxer-max-bytes", "48MiB");
@@ -891,18 +891,18 @@ mod tests {
     ///   3. 里面能找到 `avc1` 与 `mp4a`（视频轨和音频轨都搬过来了，没被静默丢掉）
     ///
     /// 跑法：
-    ///   KAITAI_TEST_TS=/tmp/kt-test.ts cargo test -- --ignored --nocapture probe_remux
+    ///   NEMO_TEST_TS=/tmp/kt-test.ts cargo test -- --ignored --nocapture probe_remux
     #[test]
-    #[ignore = "需要 KAITAI_TEST_TS=本地 .ts 路径"]
+    #[ignore = "需要 NEMO_TEST_TS=本地 .ts 路径"]
     fn probe_remux_in_process() {
-        let Ok(src) = std::env::var("KAITAI_TEST_TS") else {
-            eprintln!("跳过：没设 KAITAI_TEST_TS");
+        let Ok(src) = std::env::var("NEMO_TEST_TS") else {
+            eprintln!("跳过：没设 NEMO_TEST_TS");
             return;
         };
-        let out = std::env::var("KAITAI_TEST_OUT").unwrap_or_else(|_| "/tmp/kt-remux.mp4".into());
+        let out = std::env::var("NEMO_TEST_OUT").unwrap_or_else(|_| "/tmp/kt-remux.mp4".into());
         let _ = std::fs::remove_file(&out);
         // 同上一条：加载失败必须显形，不能 `else { return }`
-        let lib = load().expect("libmpv 加载失败（用 KAITAI_MPV + DYLD_LIBRARY_PATH 指到 Frameworks）");
+        let lib = load().expect("libmpv 加载失败（用 NEMO_MPV + DYLD_LIBRARY_PATH 指到 Frameworks）");
 
         let ended;
         unsafe {
@@ -1012,13 +1012,13 @@ mod tests {
     ///   ffmpeg -i 样本.ts -c copy -f hls -hls_time 3 -hls_list_size 6 \
     ///          -hls_flags omit_endlist -hls_segment_filename '/tmp/kt-hls/s%d.ts' /tmp/kt-hls/index.m3u8
     ///   (cd /tmp/kt-hls && python3 -m http.server 8098 >/dev/null 2>&1 &)
-    ///   KAITAI_TEST_HLS=http://127.0.0.1:8098/index.m3u8 \
+    ///   NEMO_TEST_HLS=http://127.0.0.1:8098/index.m3u8 \
     ///     cargo test -- --ignored --nocapture probe_first_frame_cost
     #[test]
     #[ignore]
     fn probe_first_frame_cost() {
-        let Ok(url) = std::env::var("KAITAI_TEST_HLS") else {
-            eprintln!("跳过：没设 KAITAI_TEST_HLS（指向本地 m3u8 的 http 地址）");
+        let Ok(url) = std::env::var("NEMO_TEST_HLS") else {
+            eprintln!("跳过：没设 NEMO_TEST_HLS（指向本地 m3u8 的 http 地址）");
             return;
         };
         let lib = load().expect("libmpv 加载失败");
@@ -1215,8 +1215,8 @@ mod tests {
     #[test]
     #[ignore]
     fn probe_deband_cost() {
-        let Ok(url) = std::env::var("KAITAI_TEST_HLS") else {
-            eprintln!("跳过：没设 KAITAI_TEST_HLS");
+        let Ok(url) = std::env::var("NEMO_TEST_HLS") else {
+            eprintln!("跳过：没设 NEMO_TEST_HLS");
             return;
         };
         const LAVF: &str = "reconnect_streamed=1,reconnect_delay_max=3,http_multiple=1";
@@ -1250,13 +1250,13 @@ mod tests {
     ///
     /// 全部在本地限速环境跑，一次上游请求都不发：
     ///   python3 /tmp/throttle_srv.py /tmp/kt-hls4k 8099 8000000 30 2>/tmp/kt-hls4k-serve.log &
-    ///   KAITAI_TEST_HLS=http://127.0.0.1:8099/live.m3u8 \
+    ///   NEMO_TEST_HLS=http://127.0.0.1:8099/live.m3u8 \
     ///     cargo test -- --ignored --nocapture probe_start_knobs
     #[test]
     #[ignore]
     fn probe_start_knobs() {
-        let Ok(url) = std::env::var("KAITAI_TEST_HLS") else {
-            eprintln!("跳过：没设 KAITAI_TEST_HLS");
+        let Ok(url) = std::env::var("NEMO_TEST_HLS") else {
+            eprintln!("跳过：没设 NEMO_TEST_HLS");
             return;
         };
         const LAVF: &str = "reconnect_streamed=1,reconnect_delay_max=3,http_multiple=1";
@@ -1345,16 +1345,16 @@ mod tests {
     ///          -f hls -hls_time 4 -hls_list_size 0 -hls_segment_filename 's%d.ts' index.m3u8
     ///   grep -v EXT-X-ENDLIST index.m3u8 > live.m3u8      # 去掉 ENDLIST 才会被当直播
     ///   python3 /tmp/throttle_srv.py /tmp/kt-hls4k 8099 8000000 30 2>/tmp/kt-hls4k-serve.log &
-    ///   KAITAI_TEST_HLS=http://127.0.0.1:8099/live.m3u8 KAITAI_PROBE_RUNS=4 \
+    ///   NEMO_TEST_HLS=http://127.0.0.1:8099/live.m3u8 NEMO_PROBE_RUNS=4 \
     ///     cargo test -- --ignored --nocapture probe_live_edge
     #[test]
     #[ignore]
     fn probe_live_edge() {
-        let Ok(url) = std::env::var("KAITAI_TEST_HLS") else {
-            eprintln!("跳过：没设 KAITAI_TEST_HLS");
+        let Ok(url) = std::env::var("NEMO_TEST_HLS") else {
+            eprintln!("跳过：没设 NEMO_TEST_HLS");
             return;
         };
-        let runs: usize = std::env::var("KAITAI_PROBE_RUNS")
+        let runs: usize = std::env::var("NEMO_PROBE_RUNS")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(4);

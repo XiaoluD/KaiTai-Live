@@ -55,7 +55,15 @@ const BUILD_STATIC_INPUTS = [
   'web-next/package.json',
   'web-next/package-lock.json',
   'web-next/vite.lib.config.js',
+  'src-tauri/tauri.conf.json',
 ]
+
+// 版本号唯一真相 = src-tauri/tauri.conf.json 的 version（原生包的包版本）。构建期注入成
+// __APP_VERSION__ 字面量 —— 网页端（双击 index.html / PWA）没有原生桥，靠它也能在字标下
+// 显示版本胶囊；原生运行期还有 window.__appVersion 兜底（Sidebar.vue onMounted 优先用它）。
+const APP_VERSION = JSON.parse(
+  fs.readFileSync(path.join(REPO_ROOT, 'src-tauri/tauri.conf.json'), 'utf8'),
+).version
 
 // 把「这一面产物由哪些源文件编出来」落成清单，供 scripts/stamp-manifest.mjs 汇总进
 // web/vendor/b-manifest.json。单测 tools/test/b-vendor-fresh.test.js 只读清单和源文件
@@ -77,7 +85,7 @@ function toRepoRel(id) {
 function stampBanner(text, face, mode) {
   let inputs = []
   return {
-    name: 'kaitai-stamp-banner',
+    name: 'nemo-stamp-banner',
     generateBundle(_opts, bundle) {
       const seen = new Set()
       for (const chunk of Object.values(bundle)) {
@@ -103,6 +111,9 @@ function stampBanner(text, face, mode) {
 export default defineConfig(({ mode }) => {
   const face = FACES[mode] || FACES.topbar
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(APP_VERSION),
+    },
     plugins: [
       vue(),
       stampBanner('自动生成，别手改。源文件 ' + face.source + '，改完跑 cd web-next && npm run build:lib', face, mode),
@@ -120,7 +131,7 @@ export default defineConfig(({ mode }) => {
       lib: {
         entry: path.resolve(HERE, face.entry),
         // IIFE 的全局名：本产物只自执行、不导出，名字只是给 rollup 交差
-        name: 'KaiTai' + mode.charAt(0).toUpperCase() + mode.slice(1),
+        name: 'Nemo' + mode.charAt(0).toUpperCase() + mode.slice(1),
         formats: ['iife'],
         fileName: () => face.out,
       },

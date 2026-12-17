@@ -51,7 +51,7 @@ window.__L.ok = true;
   // 0) 分层后的两个文件都真的到位
   // 菜单命令登记数量：静态测试只比对名字，这里确认真的是 34 个都登记上了
   // （某文件加载失败会让它的命令整体缺失，表现为菜单「点了没反应」）
-  const cmdCount = await page.evaluate('(function(){return (window.__kaitaiCmdNames||function(){return []})().length})()');
+  const cmdCount = await page.evaluate('(function(){return (window.__nemoCmdNames||function(){return []})().length})()');
   ok(cmdCount === 34, '菜单命令登记 34 个（与 menu.rs 菜单项一致）', cmdCount);
 
   const wired = await L(`{

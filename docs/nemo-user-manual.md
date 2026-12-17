@@ -1,15 +1,15 @@
-# 摸鱼台（KaiTai-Live）· 完整用户手册
+# 小丑鱼（Nemo）· 完整用户手册
 
 > **适用版本**：v2.0.0（2026-12-15，commit `602b660`，tag `v2.0.0`）
 > **覆盖范围**：macOS 桌面版（Tauri 2 外壳 + 内嵌 libmpv）、网页层全部功能；Windows 已停止支持，最后版本 v1.9.7（见 §2.3）
 > **口径**：以仓库当前代码与文档为准（`README.md` / `src-tauri/tauri.conf.json` / `web-next/src/components/drawers/SettingsDrawer.vue` / `src-tauri/src/hotkeys.rs` / `src-tauri/src/paths.rs`），核对日期 2026-12-16
-> **项目地址**：github.com/XiaoluD/KaiTai-Live · GPL-2.0
+> **项目地址**：github.com/XiaoluD/Nemo · GPL-2.0
 
 ---
 
 ## 1. 这是什么
 
-摸鱼台（MoYuTai，原名「开台直播 / KaiTai-Live」，2026-12 改名）是一个**内置 libmpv 播放内核的网络电视直播客户端**：点开频道就出画面，无广告、无外链依赖、关窗即释放资源。
+小丑鱼（Nemo，曾用名「摸鱼台 / MoYuTai」「开台直播 / KaiTai」，2026-12 改名）是一个**内置 libmpv 播放内核的网络电视直播客户端**：点开频道就出画面，无广告、无外链依赖、关窗即释放资源。
 
 | 能力 | 说明 |
 |---|---|
@@ -33,10 +33,10 @@
 
 | 平台 | 主资产（v2.0.0 起新名） | 兼容旧名副本 | 校验文件 |
 |---|---|---|---|
-| macOS（Apple Silicon，arm64） | `moyutai-full-arm64.zip` | `kaitai-full-arm64.zip`（同内容） | 各自 `.sha256` |
-| Windows（x64） | v1.9.7 及以前：`moyutai-windows-x64.zip` / `kaitai-windows-x64.zip` | ❌ **已停止支持**，最后版本 v1.9.7（见 §2.3） | 各自 `.sha256`（历史版本） |
+| macOS（Apple Silicon，arm64） | `nemo-full-arm64.zip` | `nemo-full-arm64.zip`（同内容） | 各自 `.sha256` |
+| Windows（x64） | v1.9.7 及以前：`nemo-windows-x64.zip` / `nemo-windows-x64.zip` | ❌ **已停止支持**，最后版本 v1.9.7（见 §2.3） | 各自 `.sha256`（历史版本） |
 
-- 新旧名压缩包逐字节同内容；应用内标识仍为 `top.wusi321.kaitai`，仓库地址与更新地址不变。
+- 新旧名压缩包逐字节同内容；应用内标识仍为 `top.wusi321.nemo`，仓库地址与更新地址不变。
 - 解压即用（绿色版）；应用内「设置 › 关于」支持检查更新与静默升级。
 
 ### 2.2 macOS 首次打开（必读）
@@ -44,7 +44,7 @@
 安装包使用 **adhoc 签名**（仓库未购买 Apple 开发者证书），系统会拦一次并提示「无法验证开发者」。属签名提示，不是包损坏。二选一，**做一次就够**：
 
 1. 在「应用程序」中**右键点图标 → 打开 → 再点「打开」**；
-2. 终端执行：`xattr -dr com.apple.quarantine "/Applications/摸鱼台.app"`。
+2. 终端执行：`xattr -dr com.apple.quarantine "/Applications/小丑鱼.app"`。
 
 ### 2.3 Windows
 
@@ -198,7 +198,7 @@
 | 项 | 选项 / 说明 |
 |---|---|
 | 保存格式 | `mp4`（无损转封装）或 `ts`（原样流拷贝，零 CPU） |
-| 保存位置 | 默认 `~/Movies/摸鱼台`（老用户若 `~/Movies/KaiTai` 已存在且新目录未建则继续沿用）；「更改…」自选目录，「恢复默认」一键还原 |
+| 保存位置 | 默认 `~/Movies/小丑鱼`（老用户若 `~/Movies/Nemo` 已存在且新目录未建则继续沿用）；「更改…」自选目录，「恢复默认」一键还原 |
 | 录制后压缩 | 开：HEVC 1080p 硬件转码，体积约减半（需等转码完成，画质略有折损） |
 | 立即录制 | 设置 › 录制 → 拖「录制时长」档位（不限 / 30分 / 1时 / 2时 / 4时 / 8时 / 12时）→ 点「开始录制」 |
 | 定时录制 | 选频道 → 重复方式（仅一次 / 每天 / 仅工作日 / 仅周末）→ 开始时间 → 时长 5–600 分钟 → 添加；点节目单行自动填开播时间 |
@@ -250,7 +250,7 @@
 
 | 模式 | 适合 | 好友要装 App？ | 说明 |
 |---|---|---|---|
-| ① 一起跟随看 | 好友装了摸鱼台 App | 是 | 朋友各自用自己的摸鱼台拉流；你切台他自动跟随；可语音聊天 |
+| ① 一起跟随看 | 好友装了小丑鱼 App | 是 | 朋友各自用自己的小丑鱼拉流；你切台他自动跟随；可语音聊天 |
 | ② 共享我的屏幕 | 好友没装 App / 用 iPad | 否 | 把你的画面（本窗 / 其他窗口 / 整个桌面）推给朋友，朋友用浏览器链接就能看 |
 
 ### 11.3 使用流程
@@ -357,8 +357,8 @@
 
 | 平台 | 数据根目录 | 说明 |
 |---|---|---|
-| macOS | `~/Library/Application Support/top.wusi321.kaitai/` | Tauri 应用数据目录（`app_data_dir`） |
-| Windows（仅 v1.9.7 及以前） | `%APPDATA%\top.wusi321.kaitai\` | 同上相对结构；Windows 已停止支持 |
+| macOS | `~/Library/Application Support/top.wusi321.nemo/` | Tauri 应用数据目录（`app_data_dir`） |
+| Windows（仅 v1.9.7 及以前） | `%APPDATA%\top.wusi321.nemo\` | 同上相对结构；Windows 已停止支持 |
 
 | 文件 / 目录 | 内容 |
 |---|---|
@@ -370,7 +370,7 @@
 | `recordings.json` | 录制任务清单 |
 | `tick.log` | 预约 / 录制调度日志（排查到点未触发时看这里） |
 
-**录制产物**：默认 `~/Movies/摸鱼台`（按频道分目录；旧默认 `~/Movies/KaiTai` 存在且新目录未建时沿用旧目录）；可在 `设置 › 录制` 更改。
+**录制产物**：默认 `~/Movies/小丑鱼`（按频道分目录；旧默认 `~/Movies/Nemo` 存在且新目录未建时沿用旧目录）；可在 `设置 › 录制` 更改。
 
 ### 14.2 备份与迁移
 
@@ -384,7 +384,7 @@
 
 | # | 症状 | 原因 | 处理 |
 |---|---|---|---|
-| 1 | macOS 提示「无法验证开发者」 | adhoc 签名（无付费证书） | 右键 → 打开 → 打开；或 `xattr -dr com.apple.quarantine "/Applications/摸鱼台.app"`（一次即可） |
+| 1 | macOS 提示「无法验证开发者」 | adhoc 签名（无付费证书） | 右键 → 打开 → 打开；或 `xattr -dr com.apple.quarantine "/Applications/小丑鱼.app"`（一次即可） |
 | 2 | 冷启动几秒空白 | 正常启动链路 1.2–2.4s | 看光条动画；2.6s 有兜底；长期纯色 → 重启应用，确认不是升级后仍装旧包 |
 | 3 | 某个频道黑屏 / 一直转圈 | 上游源失效或线路故障 | 按 `R` 重试；换同名线路；`更新播放源` 重新实测筛选 |
 | 4 | 列表空 / 分类消失 | 源被停用、或只看收藏过滤后为空、或更新失败 | 检查 `设置 › 播放` 源启用开关；关闭「只看收藏」；重新更新源 |
@@ -446,15 +446,15 @@ bash tools/smoke/tauri-shell.sh --rec-probe     # 追加真录 6 秒并验 .ts �
 
 # 构建与发版（v2.0.0 起 macOS 发版唯一路径是 Tauri 2 打包脚本）
 cargo tauri build                           # 开发用空包（不含 libmpv/web 资源）
-bash scripts/package-macos.sh 2.0.0         # 发版包：moyutai-full-arm64.zip + 旧名副本 + .sha256
+bash scripts/package-macos.sh 2.0.0         # 发版包：nemo-full-arm64.zip + 旧名副本 + .sha256
 ```
 
 > 说明：`README.md` 原 `./mac-app/build.sh` / `APP_VERSION=9.9.9` 属 Swift 壳时期写法，已于 2026-12-16 随 GitHub 仓库提交 `470d106` 更新为 Tauri 2 发版口径并重拍全部截图；v2.0.0 起 Swift 壳（`mac-app/`）不再随 Release 分发，只留作历史参考。
-> 本手册配套的 `docs/verify-kaitai-live.mjs` 覆盖「静态契约 + L0 单测」层（约 2 秒，27 项检查：26 通过 + 1 条件跳过），不替代 L1 / L2。
+> 本手册配套的 `docs/verify-nemo.mjs` 覆盖「静态契约 + L0 单测」层（约 2 秒，27 项检查：26 通过 + 1 条件跳过），不替代 L1 / L2。
 
 ### 17.3 v2.0.0 变更要点（摘要）
 
-- 改名「摸鱼台」：发行资产 `moyutai-*`，保留 `kaitai-*` 同内容副本；标识 `top.wusi321.kaitai` 不变。
+- 改名「小丑鱼」：发行资产 `nemo-*`，保留 `nemo-*` 同内容副本；标识 `top.wusi321.nemo` 不变。
 - 外壳切到 Tauri 2（Rust + 系统 WebView），网页层零改动；内嵌 libmpv 改为 dlopen，缺失时退化为外部播放器形态。
 - 内嵌播放版新增画中画（置顶小窗 / 拖动 / 双击或 Esc 回主窗）。
 - 画面右上角显示当前频道台标；应用冷启动页（2px 光条 + 2.6s 兜底）。
@@ -462,4 +462,4 @@ bash scripts/package-macos.sh 2.0.0         # 发版包：moyutai-full-arm64.zip
 
 ---
 
-*本手册由仓库代码与文档核对生成；功能行为若与后续版本不一致，以 `CHANGELOG.md` 与 `docs/` 为准。配套测试用例见 `kaitai-live-test-cases.md`，可执行自检见 `docs/verify-kaitai-live.mjs`。*
+*本手册由仓库代码与文档核对生成；功能行为若与后续版本不一致，以 `CHANGELOG.md` 与 `docs/` 为准。配套测试用例见 `nemo-test-cases.md`，可执行自检见 `docs/verify-nemo.mjs`。*

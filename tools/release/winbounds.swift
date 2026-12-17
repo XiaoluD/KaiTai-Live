@@ -10,7 +10,7 @@ var found = false
 if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] {
     for w in list {
         let owner = w[kCGWindowOwnerName as String] as? String ?? "?"
-        guard owner == "摸鱼台" || owner.contains("KaiTai") else { continue }
+        guard owner == "小丑鱼" || owner.contains("Nemo") else { continue }
         let layer = w[kCGWindowLayer as String] as? Int ?? -1
         guard layer == 0 else { continue }          // 只要主窗口层，跳过面板/悬浮层
         let num = w[kCGWindowNumber as String] as? Int ?? -1

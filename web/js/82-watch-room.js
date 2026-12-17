@@ -283,7 +283,15 @@ function openWatchDrawer() {
     return;
   }
   try {
+    /* WATCH-VIEW（2026-12-17）：一起看与设置 / 指南同构，是停靠在内容区的视图
+       （body.watch-view 唯一开关，见 theme.css）。视图互斥：开它先收起另外三个内容区视图。 */
+    ['settingsScrim', 'epgGridScrim', 'notifyScrim'].forEach((id) => {
+      const o = $(id);
+      if (o && !o.hidden) closeDrawer(id);
+    });
     $('watchScrim').hidden = false;
+    document.body.classList.add('watch-view');
+    if (typeof syncRailbar === 'function') { try { syncRailbar(); } catch (e) { /* 轨未建好 */ } }
     // （原 mpvCall('overlay') 已退役：层级翻转后网页盖在 mpv 之上，抽屉天然可见）
     if (!WATCH.joined && !WATCH.delegated
         && (!WATCH.room || WATCH.room.state !== 'connected')) watchSetRoomUI(false);

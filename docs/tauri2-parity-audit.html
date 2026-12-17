@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>摸鱼台 · Tauri 2 迁移对等性审计</title>
+<title>小丑鱼 · Tauri 2 迁移对等性审计</title>
 <style>
   :root{
     --ink:#15181d; --ink2:#4a5260; --line:#e2e5ea; --bg:#fbfbfc; --card:#fff;
@@ -55,7 +55,7 @@
 <h1>Tauri 2 迁移对等性审计</h1>
 <div class="sub">基准：<code>mac-app/</code>（Swift 原版，5,533 行）· 受检：<code>src-tauri/</code>（11,076 行）· 2026-12-13 · 逐条给证据，不做"已迁移"的口头结论</div>
 <div style="margin:14px 0;padding:12px 16px;border:1px solid #e0b252;background:#fff7e0;border-radius:8px;font-size:14px;line-height:1.6">
-  <b>2026-12-16 校订：</b>本页是 2026-12-13 的审计快照。表中 12 行问题项（3×P0 / 5×P1 / 4×P2）其后已陆续落地：画中画、一起看会议窗、键盘兜底、台标、窗口记忆、红绿灯下移、录制 ts→mp4 转封装、Info.plist 隐私声明、⌘V 粘贴转发均已闭环；原仅余「应用内更新缺 codesign 签名校验」一项代码差异，已于 2026-12-16 补进 <code>updater.rs::verify_signature</code>（与 Swift 同参）；当前代码层无未闭环实质遗留（详见 <code>docs/kaitai-live-legacy-audit.md</code>）。
+  <b>2026-12-16 校订：</b>本页是 2026-12-13 的审计快照。表中 12 行问题项（3×P0 / 5×P1 / 4×P2）其后已陆续落地：画中画、一起看会议窗、键盘兜底、台标、窗口记忆、红绿灯下移、录制 ts→mp4 转封装、Info.plist 隐私声明、⌘V 粘贴转发均已闭环；原仅余「应用内更新缺 codesign 签名校验」一项代码差异，已于 2026-12-16 补进 <code>updater.rs::verify_signature</code>（与 Swift 同参）；当前代码层无未闭环实质遗留（详见 <code>docs/nemo-legacy-audit.md</code>）。
 </div>
 
 <div class="verdict">
@@ -89,7 +89,7 @@
   <tr><th style="width:150px">路径</th><th>做法</th><th style="width:150px">产出</th></tr>
   <tr><td>集合对账</td><td>解析 Swift <code>switch action</code> / <code>handleMpv</code> / <code>buildMenu</code>，与 Rust <code>match action</code> / <code>handle_mpv</code> / <code>menu.rs</code> 做差集</td><td class="n">缺项 1 / 多 1 / 多 2</td></tr>
   <tr><td>分支体审查</td><td>逐个 action 打印实现首行，标出只返回 <code>Err</code> 的"空壳"</td><td class="n">4 个空壳</td></tr>
-  <tr><td>真机探针</td><td>新增 <code>KAITAI_SMOKE_FETCH</code> + <code>/__probe</code> 回传口，在真实 WKWebView 里跑 JS 并把结果写进 tick.log</td><td class="n">ATS / CORS 实测</td></tr>
+  <tr><td>真机探针</td><td>新增 <code>NEMO_SMOKE_FETCH</code> + <code>/__probe</code> 回传口，在真实 WKWebView 里跑 JS 并把结果写进 tick.log</td><td class="n">ATS / CORS 实测</td></tr>
 </table>
 
 <div class="note">
@@ -130,16 +130,16 @@
   <p>原版为这件事专门写了 60 行（注释都是踩坑记录）：</p>
   <div class="ev">main.swift:1667  NSEvent.addLocalMonitorForEvents(matching: .keyDown)
   ① ⌘ 系列精确匹配 keyCode → 不再依赖菜单 keyEquivalent
-  ② 裸键（空格/方向键/数字/f m r e）→ 转 window.__kaitaiKey
+  ② 裸键（空格/方向键/数字/f m r e）→ 转 window.__nemoKey
   ③ 输入法激活时 WebKit 会整段吞键 → 这一层兜住
   ④ webIsEditing 时全部放行（否则拼音字母被当快捷键）</div>
   <p>Tauri 侧：</p>
   <div class="ev">bridge.rs:95   "editing" =&gt; Ok(json!({ "ok": true }))   ← 只回 ok，不记录
-网页 50-bindings.js:593  window.__kaitaiKey = ...              ← 定义了，没人调用</div>
+网页 50-bindings.js:593  window.__nemoKey = ...              ← 定义了，没人调用</div>
   <div class="kv"><b>后果排序：</b>菜单快捷键（⌘P/⌘F）走 NSMenuItem，大概率还能用；但
   <b>输入法激活时的裸键</b>和 <b>⇧⌘ 组合</b>正是原版当年实测失效才加这层的，迁移等于把修好的洞重新打开。</div>
   <div class="kv"><b>修法：</b>用 objc2 在 Rust 侧装同一个 local monitor（复用 <code>mpv/view.rs</code> 已有的 objc 调用姿势），
-  把命中的键转发到 <code>w.eval("window.__kaitaiKey(...)")</code>。这是"对齐原版"，不是新增功能。</div>
+  把命中的键转发到 <code>w.eval("window.__nemoKey(...)")</code>。这是"对齐原版"，不是新增功能。</div>
 </div>
 
 <h2>4. P1 详证</h2>
@@ -168,8 +168,8 @@ bridge.rs:452       "logo" =&gt; Err("台标叠加未迁移")</div>
 
 <div class="card p1">
   <h4>P1-3 窗口位置/大小不记忆</h4>
-  <div class="ev">main.swift:849  win.setFrameUsingName("KaiTaiMainWindow")   ← 必须先 setFrame 再 autosave
-main.swift:859  win.setFrameAutosaveName("KaiTaiMainWindow")</div>
+  <div class="ev">main.swift:849  win.setFrameUsingName("NemoMainWindow")   ← 必须先 setFrame 再 autosave
+main.swift:859  win.setFrameAutosaveName("NemoMainWindow")</div>
   <p>Tauri 侧固定 <code>inner_size(1280, 840)</code> + <code>ensure_window_visible</code>（只处理"窗口落在已拔掉的显示器"），
   没有记住尺寸。<b>修法：加 <code>tauri-plugin-window-state</code>，一行注册。</b></p>
 </div>
@@ -188,7 +188,7 @@ main.swift:859  win.setFrameAutosaveName("KaiTaiMainWindow")</div>
   我上一轮判断"少了窗口菜单 → ⌘M 失效"，于是补了一级「窗口」，还写进了测试判据：</p>
   <div class="ev">menu.rs:271   // 2026-12-13 补：整棵重排时把原版的「窗口」漏掉了（原版是 7 个）  ← 这句是错的
 menu.rs:18    // 顶层顺序（原版）：… / 关于 —— 完全一致                                 ← 与 271 行自相矛盾
-tauri-shell.sh  断言写死 "摸鱼台/播放/频道/显示/窗口/高级/关于"</div>
+tauri-shell.sh  断言写死 "小丑鱼/播放/频道/显示/窗口/高级/关于"</div>
   <div class="kv"><b>处理建议：</b>删掉这一级，恢复 6 项与原版一致。我加它的理由（"少了窗口菜单 → ⌘M 失效"）
   本身也没验证过：原版没有这一级，⌘M 到底响不响应<b>未实测</b>，不该拿未验证的推断去改已经对齐的结构。
   要保留就明确写成"新增"，别写成"补回"。</div>
@@ -270,7 +270,7 @@ GitHubRepo / NSApplicationDescription                        ← 更新与关于
   <div class="kv"><b>改法：</b>改用软件路径真正吃的 libavfilter 链：
   <code>vf=lavfi=[deband=…,unsharp=5:5:1.2:5:5:0]</code>；顺带确认 <code>sws-scaler</code>
   原值已是 <code>lanczos</code>（SW 下对应 <code>--scale</code> 的键，已是最优，不该动）。</div>
-  <div class="ev">$ KAITAI_TEST_VIDEO=/tmp/kt-test.ts cargo test -- --ignored --nocapture probe_video_quality
+  <div class="ev">$ NEMO_TEST_VIDEO=/tmp/kt-test.ts cargo test -- --ignored --nocapture probe_video_quality
 [quality] off→std   改动像素 17879/921600 (1.94%) 平均通道差 0.163
 [quality] off→sharp 改动像素 83785/921600 (9.09%) 平均通道差 2.743
 [quality] off→off   改动像素     0/921600 (0.00%) 平均通道差 0.000   ← 能干净撤销，读数可信</div>
@@ -400,7 +400,7 @@ GitHubRepo / NSApplicationDescription                        ← 更新与关于
 <div class="card p1">
   <h4>第一步：中继侧 A/B —— 两版等价，不是差异源</h4>
   <div class="kv"><b>怎么比：</b>同一个序列（三个<b>全新</b>频道，每次间隔 0.6 秒）直接打两个进程
-  各自的本地中继。原版 <code>/Applications/摸鱼台.app</code> 起来后监听 49911，本版 39107。
+  各自的本地中继。原版 <code>/Applications/小丑鱼.app</code> 起来后监听 49911，本版 39107。
   票池那道 1.5 秒全局间隔、200ms 轮询、6 秒上限，两版源码逐字相同，所以这一条不测就下结论是赌。</div>
   <table>
     <tr><th style="width:120px">序列</th><th>本版（Rust）</th><th>原版（Swift）</th><th style="width:150px">判断</th></tr>
@@ -612,11 +612,11 @@ GitHubRepo / NSApplicationDescription                        ← 更新与关于
 <b>② 两个实例会互相抢 GPU，读数直接假一倍。</b>
 有一轮读回是 36~65ms、帧率 20fps，另一轮同样配置是 15ms、50fps。
 差别是上一次 <code>TaskStop</code> 没杀干净，两个进程同时解 4K + 各自 <code>glReadPixels</code>。
-后面每次测都先 <code>pkill -f target/debug/kaitai</code> 并确认只有一个实例。
+后面每次测都先 <code>pkill -f target/debug/nemo</code> 并确认只有一个实例。
 <b>凡是「同一份代码两次读数差一倍」，先数进程数。</b>
 </div>
 
-<div class="kv"><b>回退开关：</b><code>KAITAI_RENDER=sw ./src-tauri/target/debug/kaitai</code>
+<div class="kv"><b>回退开关：</b><code>NEMO_RENDER=sw ./src-tauri/target/debug/nemo</code>
 —— 一行回到改动前的软件渲染，其余逻辑不变（hwdec 会自动落 copy-back）。</div>
 
 <h3>11.5 第四轮：用户说"还是没原版流畅"（同一天，两处真改动）</h3>
@@ -663,7 +663,7 @@ GitHubRepo / NSApplicationDescription                        ← 更新与关于
 <footer>
 证据均可在仓库内复核：<code>src-tauri/src/bridge.rs</code>、<code>src-tauri/src/menu.rs</code>、
 <code>mac-app/main.swift</code>、<code>web/js/10-mpv-pip.js</code>、<code>web/js/84-watch-boot.js</code>；
-真机读数见 <code>~/Library/Application Support/top.wusi321.kaitai/tick.log</code> 的 <code>[probe]</code> 行。
+真机读数见 <code>~/Library/Application Support/top.wusi321.nemo/tick.log</code> 的 <code>[probe]</code> 行。
 </footer>
 
 </div>

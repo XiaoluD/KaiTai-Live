@@ -76,5 +76,5 @@ jobs:
       - name: 失败时打印静态服务日志
         if: failure()
         run: |
-          echo "---- /tmp/kaitai-smoke-web.log ----"
-          tail -40 /tmp/kaitai-smoke-web.log 2>/dev/null || echo "(无日志)"
+          echo "---- /tmp/nemo-smoke-web.log ----"
+          tail -40 /tmp/nemo-smoke-web.log 2>/dev/null || echo "(无日志)"

@@ -32,7 +32,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   await page.addInitScript(() => {
     try {
-      ['kaitai-book-list', 'kaitai-settings', 'kaitai-guide-share', 'kaitai-ai-chat'].forEach((k) => localStorage.removeItem(k));
+      ['nemo-book-list', 'nemo-settings', 'nemo-guide-share', 'nemo-ai-chat'].forEach((k) => localStorage.removeItem(k));
     } catch (e) {}
   });
   await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
@@ -135,10 +135,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const sr = sc.getBoundingClientRect(), rr = root.getBoundingClientRect(), rl = rail.getBoundingClientRect();
     const cs = getComputedStyle(sc);
     const gb = document.querySelector('#rail [data-guide]');
+    /* 2026-12-17：body 底不再是纯色 —— 非原生网页壳换成了同色系极浅对角染色（shell-wash 渐变），
+       getComputedStyle(body).backgroundColor 恒为透明，拿它比会永远失败。遮罩要的是「同主界面底色」
+       → 直接拿 --color-bg 的实际计算值（探针元素）与 guideRoot 的底色一起对齐。 */
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;visibility:hidden;background:var(--color-bg)';
+    document.body.appendChild(probe);
+    const bgToken = getComputedStyle(probe).backgroundColor;
+    probe.remove();
     return {
       bodyCls: document.body.classList.contains('guide-view'),
       settingsCls: document.body.classList.contains('settings-view'),
-      bg: cs.backgroundColor, bodyBg: getComputedStyle(document.body).backgroundColor,
+      bg: cs.backgroundColor, bgToken, rootBg: getComputedStyle(root).backgroundColor,
       top: Math.round(sr.top), left: Math.round(sr.left), right: Math.round(sr.right), bottom: Math.round(sr.bottom),
       railRight: Math.round(rl.right), vw: window.innerWidth, vh: window.innerHeight,
       rW: Math.round(rr.width), rH: Math.round(rr.height), sW: Math.round(sr.width), sH: Math.round(sr.height),
@@ -150,7 +158,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok(view.top === 52 && view.left === view.railRight && view.right === view.vw && view.bottom === view.vh,
     '停靠在顶栏下、频道栏右侧（无全屏遮罩；顶栏/频道栏原地不动）',
     `top=${view.top} left=${view.left}=rail右${view.railRight} right=${view.right}/${view.vw} bottom=${view.bottom}/${view.vh}`);
-  ok(view.bg === view.bodyBg, '遮罩底色换成主界面底色（不再压暗）', view.bg);
+  ok(view.bg === view.bgToken && view.rootBg === view.bgToken,
+    '遮罩底色换成主界面底色（= --color-bg，不再压暗）', `scrim ${view.bg} / root ${view.rootBg} / token ${view.bgToken}`);
   ok(view.rW === view.sW && view.rH === view.sH && view.radius === '0px' && view.shadow === 'none',
     '#guideRoot 铺满内容区（去圆角/阴影）', `${view.rW}×${view.rH}（scrim ${view.sW}×${view.sH}） r=${view.radius}`);
   ok(view.pressed === 'true', '侧栏节目指南键标为当前页（aria-pressed=true）');
@@ -448,7 +457,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (fb) fb.click();
     await new Promise((r) => setTimeout(r, 80));
     out.off = document.getElementById('guideRoot').classList.contains('ai-col-off');
-    out.stored = JSON.parse(localStorage.getItem('kaitai-settings') || '{}').guideAiCol;
+    out.stored = JSON.parse(localStorage.getItem('nemo-settings') || '{}').guideAiCol;
     out.resizerHidden = getComputedStyle(document.getElementById('guideResizer')).display === 'none';
     const rb = document.getElementById('gAiReopen');
     out.reopenDisplay = rb ? getComputedStyle(rb).display : 'missing';
@@ -458,7 +467,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (rb) rb.click();
     await new Promise((r) => setTimeout(r, 80));
     out.reopenBack = !document.getElementById('guideRoot').classList.contains('ai-col-off');
-    out.storedBack = JSON.parse(localStorage.getItem('kaitai-settings') || '{}').guideAiCol;
+    out.storedBack = JSON.parse(localStorage.getItem('nemo-settings') || '{}').guideAiCol;
     out.reopenBackExpanded = rb ? rb.getAttribute('aria-expanded') : '';
     // 头部「AI 栏」键仍可折叠/展开（双入口同步）
     document.getElementById('gAiToggle').click();
@@ -485,7 +494,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const R = window.__R;
     const btn = document.getElementById('gAiToggle');
     btn.click(); await new Promise((r) => setTimeout(r, 60));
-    const stored1 = JSON.parse(localStorage.getItem('kaitai-settings') || '{}');
+    const stored1 = JSON.parse(localStorage.getItem('nemo-settings') || '{}');
     const out = {
       off: document.getElementById('guideRoot').classList.contains('ai-col-off'),
       w: Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width),
@@ -496,7 +505,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     };
     btn.click(); await new Promise((r) => setTimeout(r, 60));
     out.backW = Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width);
-    out.storedBack = JSON.parse(localStorage.getItem('kaitai-settings') || '{}').guideAiCol;
+    out.storedBack = JSON.parse(localStorage.getItem('nemo-settings') || '{}').guideAiCol;
     out.offBack = document.getElementById('guideRoot').classList.contains('ai-col-off');
     return out;
   });
@@ -643,7 +652,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     headWrap: document.getElementById('guideRoot').querySelector('.guide-head').scrollWidth <= document.getElementById('guideRoot').querySelector('.guide-head').clientWidth + 2,
   }));
   ok(reopenAndResize && narrow.aiW === 296, '≤1080 断点：AI 栏收窄到 296px', narrow.aiW + 'px');
-  ok(narrow.railHidden === true && narrow.scrimLeft === 0, '≤1099 断点：频道栏让位、节目指南视图从左边 0 起（同 SET-VIEW 规则 4）', `left=${narrow.scrimLeft} railHidden=${narrow.railHidden}`);
+  /* 2026-12-16 双轨：≤1099 时频道库让位、图标轨（64px）仍在 → 节目指南从 64 起，不再从 0 起 */
+  ok(narrow.railHidden === true && narrow.scrimLeft === 64,
+    '≤1099 断点：频道库让位、节目指南从图标轨右缘（64px）起（同 SET-VIEW 规则 4）',
+    `left=${narrow.scrimLeft} railHidden=${narrow.railHidden}`);
   ok(narrow.rootW <= 1000 && narrow.headWrap === true, '窄屏工作区不超视口、头部不溢出', `root=${narrow.rootW}px`);
   const narrowHead = await page.evaluate(() => {
     const h = document.querySelector('#guideRoot .bt-head');
@@ -678,7 +690,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const h = document.querySelector('#guideRoot .bt-head');
     return { overflow: h.scrollWidth > h.clientWidth + 1, aiW: Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width) };
   });
-  ok(mid.overflow === false && mid.aiW === 344, '1280 宽：预约表头不溢出、AI 栏 344px', `ai=${mid.aiW}px`);
+  /* 2026-12-16 双轨：内容列 = 视口 − 图标轨 64 − 频道库 300 → 指南响应式断点整体右移 64，
+     1280 宽落进原 1220 档（AI 栏 320）。表头分享码允许收缩省略 → 不溢出。 */
+  ok(mid.overflow === false && mid.aiW === 320, '1280 宽（双轨）：预约表头不溢出、AI 栏 320px', `ai=${mid.aiW}px`);
   await page.setViewportSize({ width: 1440, height: 900 });
   await sleep(120);
 
@@ -698,7 +712,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.mouse.up();
   await sleep(150);
   const dragRes = await page.evaluate(() => {
-    const st = JSON.parse(localStorage.getItem('kaitai-settings') || '{}');
+    const st = JSON.parse(localStorage.getItem('nemo-settings') || '{}');
     const root = document.getElementById('guideRoot');
     return {
       w: Math.round(document.getElementById('guideAiCol').getBoundingClientRect().width),
@@ -722,7 +736,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     document.getElementById('guideResizer').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await new Promise((r) => setTimeout(r, 80));
     const off = document.getElementById('guideRoot').classList.contains('ai-col-off');
-    const stored = JSON.parse(localStorage.getItem('kaitai-settings') || '{}').guideAiCol;
+    const stored = JSON.parse(localStorage.getItem('nemo-settings') || '{}').guideAiCol;
     document.getElementById('gAiToggle').click();
     await new Promise((r) => setTimeout(r, 80));
     // 复位成 CSS 响应式默认宽度（不污染后续用例）

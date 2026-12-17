@@ -1,5 +1,5 @@
 {
-  "schema": "kaitai-vue-globals/1",
+  "schema": "nemo-vue-globals/1",
   "summary": "B 版（web-next）脚本层对经典脚本（web/js）顶层全局符号的引用清单，单一真相来源。web-next 源码在构建期编译、不 import 任何 web/js 文件，靠运行时全局作用域直接调这些符号——JS 侧改名/删除，构建照过，只有线上静默失效。改 web-next 新增全局引用、或改 web/js 改名/搬文件时同步本清单：tools/test/vue-global-contract.test.js 双向比对（清单↔web/js 顶层声明↔web-next 脚本扫描），跑 bash tools/test/run.sh 判定。口径：只扫 .vue 的 <script> 块与 .js/.ts/.mjs，剥注释与字符串/模板字面量后按裸标识符匹配（排除同文件局部声明与 import）；模板里 ${...} 插值内的调用不在扫描范围。",
   "globals": [
     {
