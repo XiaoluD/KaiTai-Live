@@ -453,6 +453,45 @@
           if (typeof window.addEventListener === 'function') {
             window.addEventListener('resize', function () { setTimeout(syncMax, 80); });
           }
+          // ---- Windows 键盘：F11 全屏 + Ctrl 组合键 ----
+          // 为什么不靠菜单 accelerator：popup 菜单（window.popup_menu）不保证派发 muda 的
+          // 加速键（见 menu.rs handle_native 注释）。所以带 Ctrl 的组合在这里接；
+          // 单键（空格 / F / ↑↓ / 数字 / M / R / E / Esc）仍由 50-bindings.js 的
+          // handleShortcut 处理，互不重叠。菜单命令统一走 window.__nemoMenu(id)。
+          document.addEventListener('keydown', function (e) {
+            if (e.key === 'F11') {
+              e.preventDefault();
+              if (typeof toggleFullscreen === 'function') toggleFullscreen();
+              return;
+            }
+            if (!e.ctrlKey || e.altKey || e.metaKey) return;
+            var tag = (e.target && e.target.tagName || '').toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+            var k = (e.key || '').toLowerCase();
+            var id = null;
+            if (k === 'r' && e.shiftKey) id = 'retry';
+            else if (k === 'r') { e.preventDefault(); location.reload(); return; }
+            else if (k === 'p' && e.shiftKey) id = 'pip';
+            else if (k === 'p') id = 'pause';
+            else if (k === 'f' && e.shiftKey) { e.preventDefault(); if (typeof toggleFullscreen === 'function') toggleFullscreen(); return; }
+            else if (k === ',') id = 'settings';
+            else if (k === '=' || k === '+') id = 'volup';
+            else if (k === '-') id = 'voldown';
+            else if (k === 'c' && e.shiftKey) id = 'copy';
+            else if (k === 'd' && e.shiftKey) id = 'fav';
+            else if (k === 't' && e.shiftKey) id = 'rec';
+            else if (k === 'b' && e.shiftKey) id = 'book';
+            else if (k === 'a' && e.shiftKey) id = 'ai';
+            else if (k === 'g' && e.shiftKey) id = 'epggrid';
+            else if (k === 'w' && e.shiftKey) id = 'watch';
+            else if (k === 'u' && e.shiftKey) id = 'update';
+            else if (k === 'o' && e.shiftKey) id = 'openurl';
+            else if (k === 'u') id = 'checkupd';
+            if (id) {
+              e.preventDefault();
+              if (typeof window.__nemoMenu === 'function') window.__nemoMenu(id);
+            }
+          }, true);
           syncMax();
           wlog('标题栏按钮已安装');
         } catch (e) {
