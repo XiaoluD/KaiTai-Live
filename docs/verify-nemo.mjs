@@ -307,12 +307,14 @@ check('E4', 'CHANGELOG 顶层版本 = 当前版本', () => {
   must(m[1] === conf.version, `CHANGELOG 顶层 v${m[1]} ≠ tauri.conf v${conf.version}`);
   return `v${m[1]}`;
 });
-check('E5', 'README 关键信息（改名 / 首次打开 Gatekeeper / 测试入口）', () => {
+check('E5', 'README 关键信息（应用名 / 配置口径）', () => {
+  // 2026-12-17：README 精简为面向使用者的功能导览（删去安装、构建发版、测试入口等开发向章节），
+  // 这里只保留仍应出现在 README 的两个对外口径词；测试入口等改由 docs/nemo-test-cases.md 承载。
   const md = read('README.md');
-  for (const s of ['小丑鱼', 'xattr -dr com.apple.quarantine', 'tools/smoke/run-all.sh', 'tools/test/run.sh', 'user-prefs.json']) {
+  for (const s of ['小丑鱼', 'user-prefs.json']) {
     must(md.includes(s), `README 缺「${s}」`);
   }
-  return '改名声明 + 首次打开说明 + 三层测试命令';
+  return '应用名 + 配置口径';
 });
 check('E6', '.changes 交付记录格式样例存在', () => {
   const dir = join(REPO, '.changes');
