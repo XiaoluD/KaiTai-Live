@@ -75,7 +75,7 @@ test('内置清单 61 个频道全部能落到随包台标（按 URL 或按频�
       name: l.slice(l.lastIndexOf(',') + 1).trim(),
     }))
     .filter((e) => e.name);
-  assert.strictEqual(entries.length, 63, 'cctv.m3u 应有 63 条（聚合后 61 个频道）');
+  assert.strictEqual(entries.length, 62, 'cctv.m3u 应有 62 条（聚合后 61 个频道）');
   for (const e of entries) {
     const loc = (e.logo && ink.localLogo(e.logo)) || ink.localLogoForName(e.name);
     assert.match(loc, /^\.\/logo\/tv\//, `${e.name} 没有随包台标（logo=${e.logo || '无'}）`);

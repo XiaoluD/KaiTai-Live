@@ -1,6 +1,6 @@
 #EXTM3U x-tvg-url="https://fastly.jsdelivr.net/gh/fanmingming/live@master/e.xml http://epg.51zmt.top:8000/e.xml https://peterhchina.github.io/iptv/EPG.xml"
-# 小丑鱼 · 默认央视源（63 台）
-# 央视频公开频道 30 台 + 全国卫视 33 台 | 台标/EPG 用 fanmingming/live 公开图床
+# 小丑鱼 · 默认央视源（62 台）
+# 央视频公开频道 30 台 + 全国卫视 32 台 | 台标/EPG 用 fanmingming/live 公开图床
 # 央视频线路是 App 内置中继的相对地址（/ysp/<台>.m3u8），App 内直连官方 CDN；
 # 网页版需自建中继网关路由 /ysp/* 后才可播 | 10 个会员剧场台匿名接口不可播，未收录
 #EXTINF:-1 tvg-id="CCTV1" tvg-name="CCTV1" catchup="none" tvg-logo="https://fastly.jsdelivr.net/gh/fanmingming/live@master/tv/CCTV1.png" group-title="央视频",CCTV1综合
@@ -63,8 +63,10 @@
 /ysp/cetv1.m3u8
 #EXTINF:-1 catchup="none" group-title="央视频",国学频道
 /ysp/gxpd.m3u8
-#EXTINF:-1 tvg-id="湖南卫视" tvg-name="湖南卫视" tvg-logo="https://fastly.jsdelivr.net/gh/fanmingming/live@master/tv/%E6%B9%96%E5%8D%97%E5%8D%AB%E8%A7%86.png" group-title="卫视",湖南卫视4K
-http://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/Y2RuZXhfaWQ9YWxfaGxzX2xkdnQmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8
+# 2026-12-18：移除「湖南卫视4K」直连 mgtv（hlsal-ldvt.qing.mgtv.com / HNWSZGST.m3u8）——
+#   实测 3840×2160@25fps 但 5 秒分片仅 458 KB、视频 ES ≈ 630 kbps（音频 40 kbps），
+#   是低码率压缩的假 4K（公开论坛亦记为约 1.3 Mbps「满屏马赛克」）；同页 浙江卫视4K
+#   （cztv 官方）6 秒分片 5.5 MB ≈ 7 Mbps@50fps。湖南台改用下方 /ysp/hnws.m3u8（1080p）。
 #EXTINF:-1 tvg-id="浙江卫视" tvg-name="浙江卫视" tvg-logo="https://fastly.jsdelivr.net/gh/fanmingming/live@master/tv/%E6%B5%99%E6%B1%9F%E5%8D%AB%E8%A7%86.png" group-title="卫视",浙江卫视4K
 http://ali-xwl.cztv.com/live/channel4k2160p.m3u8
 #EXTINF:-1 tvg-id="东方卫视" tvg-name="东方卫视" catchup="none" tvg-logo="https://fastly.jsdelivr.net/gh/fanmingming/live@master/tv/%E4%B8%9C%E6%96%B9%E5%8D%AB%E8%A7%86.png" group-title="卫视",东方卫视

@@ -10,7 +10,7 @@
       "default": true,
       "enabled": true,
       "file": "playlists/cctv.m3u",
-      "note": "默认源 | 63 台：央视频公开频道 30（CCTV1-17 / 5+ / 4K / CGTN 六套 / CETV1 / 国学）+ 全国卫视 33 | 央视频线路是 App 内置中继（YspRelay）的相对地址 /ysp/<台>.m3u8，网页版需路由 /ysp/* 才可播 | 10 个会员剧场台匿名接口不可播，未收录"
+      "note": "默认源 | 62 台：央视频公开频道 30（CCTV1-17 / 5+ / 4K / CGTN 六套 / CETV1 / 国学）+ 全国卫视 32（湖南台走 /ysp/hnws.m3u8 1080p，原 mgtv「湖南卫视4K」实测仅 ~0.63 Mbps 假 4K，已移除） | 央视频线路是 App 内置中继（YspRelay）的相对地址 /ysp/<台>.m3u8，网页版需路由 /ysp/* 才可播 | 10 个会员剧场台匿名接口不可播，未收录"
     }
   ]
 }

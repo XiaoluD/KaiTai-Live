@@ -734,3 +734,23 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 文档契约 | `node docs/verify-nemo.mjs` | 见下（本次改动后重跑） |
 
 备注：本机 `python3 -m http.server` 在无头 Chrome 并发拉 `/js/*.js` 时会 `ERR_CONNECTION_RESET`（`tools/smoke/run-web.sh` 自起的就是它），本轮改用工作区 `_tools/serve.js`（node 静态服务，`node _tools/serve.js web 39211`）+ `NEMO_CHROME='C:/Program Files\Google\Chrome\Application\chrome.exe'` 逐项直跑；`chan-select-sync` 已进 `run-web.sh` 的 `SCRIPTS` 清单，mac / CI 上随清单跑。
+
+### 9.12 湖南卫视4K 假 4K 实测与换源（2026-12-18 晚）
+
+用户反馈「湖南台的解码有问题、不够清晰」。只测了湖南卫视4K / 浙江卫视4K 两条直连流（未动 ysp）：
+
+| 频道 | 源 | 分片 | 视频编码 | 帧率 | 视频码率 | 音频 |
+|---|---|---|---|---|---|---|
+| 湖南卫视4K | `hlsal-ldvt.qing.mgtv.com/.../HNWSZGST.m3u8` | 458,156 B / 5 s | HEVC（ts stream_type 0x24） | 125 PES/5 s = 25 fps | ≈ 630 kbps（每帧 ~3.1 KB） | AAC 40 kbps |
+| 浙江卫视4K | `ali-xwl.cztv.com/live/channel4k2160p.m3u8` | 5,539,420 B / 6 s | HEVC（0x24） | 300 PES/6 s = 50 fps | ≈ 7.0 Mbps | AAC 136 kbps |
+
+- 结论：湖南「4K」是低码率转发的假 4K（公开论坛也记为「个人爱好者压缩转发、约 1.3 Mbps、满屏马赛克」），
+  糊是源本身；Rust/ffmpeg 解复用、`hwdec=d3d11va` 硬解、渲染参数都正常（首帧 3840×2160、`hwdec=d3d11va`）。
+  29 次湖南4K 播放里只在 20:57:37 出现一次 `hevc: Could not find ref with POC` / `Error constructing the frame RPS`
+  连发 30 条 —— 对应上游 TS 丢包 / 拼接（同段 `mpegts: Packet corrupt`），是流内容损坏，不是 d3d11va 配置问题。
+- 处理：从 `web/playlists/cctv.m3u` 移除「湖南卫视4K」直连 mgtv 的两行（原处留注释记读数），
+  湖南台统一走 `/ysp/hnws.m3u8`（1920×1080，2026-12-18 12:34 冒烟首帧 500 ms；同中继 fhd 台分片 2~2.5 MB）。
+  内置源 63 → 62 台（30 央视频 + 32 卫视），同步更新 `web/sources.json`、`docs/verify-nemo.mjs`、
+  `tools/test/logo-local.test.js`、`tools/test/fixtures/drawers.json`、测试用例与用户手册里的台数。
+- 复测法（不要再对 mgtv 反复拉流）：`curl -A "<Safari UA>" -e "http://hlsal-ldvt.qing.mgtv.com/" <分片>`；
+  注意本机 curl 默认 UA 会被 AdGuard 拦截脚本注入成 403 HTML（1593 B），带 Safari UA 才拿到真 TS。

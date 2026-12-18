@@ -35,7 +35,7 @@
 |---|---|---|
 | `自检 A1–A4` | 产品身份 / 版本与 tag / GPL / 发版资产口径（主资产 + 旧名副本） | TC-ENV-01、TC-REL-01、TC-REL-02 |
 | `自检 B1–B5` | 脚本清单一一对应、JS 语法、挂载锚点、静态资源、Vue 产物 | TC-UI-01、TC-BOOT-03 |
-| `自检 C1–C9` | 设置 7 页签（SET-V2）、⌘ 键表 19 条、AI 预设、EPG 三源/63 台、默认值、端点不硬编码、内置源、录制默认目录、改名迁移（存储键 + 旧 bundle 数据接管） | TC-SET-01、TC-HK-03、TC-AI-01、TC-EPG-01、TC-SET-02、TC-WATCH-01、TC-CH-01、TC-REC-06、TC-ENV-10、TC-ENV-11 |
+| `自检 C1–C9` | 设置 7 页签（SET-V2）、⌘ 键表 19 条、AI 预设、EPG 三源/62 台、默认值、端点不硬编码、内置源、录制默认目录、改名迁移（存储键 + 旧 bundle 数据接管） | TC-SET-01、TC-HK-03、TC-AI-01、TC-EPG-01、TC-SET-02、TC-WATCH-01、TC-CH-01、TC-REC-06、TC-ENV-10、TC-ENV-11 |
 | `自检 D1–D4` | 单测 169 例、冒烟清单 33 项、依赖探测、CI 平台 | TC-REL-05、TC-REL-06 |
 | `自检 E1–E6` | 无凭据泄漏、敏感文件未跟踪、文档齐全、CHANGELOG 顶层、README 关键说明、交付记录 | TC-REL-03、TC-REL-04 |
 | `run-web.sh` 33 项 | 见 §2 清单（28 项页面契约 + 5 项视觉快照：health / buttons / topbar / sidebar / stage / playbar-click / drawers / chan-card / ai-protocol / guide-workspace / book-tick / playback-failover / rec-bridge / stream-info / rail-manage / layout-themes / tv-mode / responsive / contrast / focus-ring / 5 面视觉快照） | 各模块自动列已标注 |
@@ -121,7 +121,7 @@
 
 | 编号 | P | 前置与步骤 | 期望结果 | 自动化 |
 |---|---|---|---|---|
-| TC-CH-01 | P0 | 查看 `web/sources.json`、`web/playlists/cctv.m3u` | 内置源仅「央视」且 `builtin:true`、无远程 `url`、清单文件存在；`cctv.m3u` 63 台（30 央视频 + 33 卫视） | 自检 C7、C4 |
+| TC-CH-01 | P0 | 查看 `web/sources.json`、`web/playlists/cctv.m3u` | 内置源仅「央视」且 `builtin:true`、无远程 `url`、清单文件存在；`cctv.m3u` 62 台（30 央视频 + 32 卫视） | 自检 C7、C4 |
 | TC-CH-02 | P1 | 打开 `设置 › 播放与频道 › 高级设置 › 播放源` 源列表 | 显示内置源（频道数、启用开关、只读）+ 自定义源（启用开关、删除键）；切换状态即时生效并保存 | L1 `health` 相关 + 人工 |
 | TC-CH-03 | P1 | 添加自定义源：填名称（≤24 字）+ 合法 m3u 链接 → 添加（联网） | 源出现在列表；分类来自 `group-title` 且排序靠前；频道可切台播放；落盘 `sources-local.json` + `custom-*.m3u` | 人工（L3，联网） |
 | TC-CH-04 | P2 | 添加非法输入：空名称 / 非 http(s) 链接 / 超长名称 | 前端拒绝并给明确提示；不产生半条源记录 | 人工（L3） |

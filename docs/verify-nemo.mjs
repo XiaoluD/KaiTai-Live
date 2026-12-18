@@ -179,7 +179,7 @@ check('C4', 'EPG 兜底源与内置清单头（三源）', () => {
   const urls = (head.match(/https?:\/\/[^\s"]+/g) || []);
   must(urls.length === 3, `清单头 EPG 地址 ${urls.length} 条，应为 3`);
   const n = (m3u.match(/^#EXTINF/gm) || []).length;
-  must(n === 63, `内置央视源 ${n} 台，应为 63`);
+  must(n === 62, `内置央视源 ${n} 台，应为 62`);
   return `3 源 EPG · 内置源 ${n} 台`;
 });
 check('C5', '默认设置关键值（README/手册口径）', () => {
