@@ -317,6 +317,8 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 26 | `muda` 预定义项在 Windows 上「不服管」 | `PredefinedMenuItem::quit` → `PostQuitMessage(0)`（不发 `MenuEvent`、不走 `app.exit`、不存窗口几何）；`hide` → `ShowWindow(SW_HIDE)`（不发 `MenuEvent`）；`about` → 英文 TaskDialog（`Name:/Version:`，不吃当前图标）。Windows 分支改用自有 id `win-hide` / `win-quit` / `win-about` → `win_shell::{hide_main, quit_app}`（先 `win_rect::save` 再 `app.exit(0)`）与 `win_icon::show_about`（中文 `TaskDialogIndirect` + 当前图标 HICON） |
 | 27 | 托盘右键菜单与网页弹出菜单不能共用同一棵 `muda` 树；`on_menu_event` 会广播 | `menu::rebuild` 建两棵同源树（同一个 `build_menu`）：弹窗树存 `POPUP_MENU`，托盘树最前多 `tray-show` 后 `TrayIcon::set_menu`；`win_shell` **不注册**自己的 `on_menu_event`，全部由 main.rs 唯一的全局回调分发（`win_shell::handle_menu_event` 截 `pause` → `menu::handle_native` → `app.emit("menu")`）。另：`tools/test/menu-native.js` 的正则取源码里第一处 `Menu::with_items(app, &[...])` 数顶层组数 → 那一支必须排最前、正好 6 项，且它之前别写带 `&[...])` 的注释 |
 
+| 28 | 播放栏图标「全不生效」（点暂停 = 暂停又立刻恢复） | 不是原生/输入注入问题：网页里 `#pause` 的 click 处理器 `setPauseUI()` 重写自身 `innerHTML`，被点的 `<svg>` 脱离文档 → 冒泡到 `#screen` 时 `e.target.closest('.playbar')` 为 `null` → 被当成「点画面」再合成一次 `$('pause').click()` → 两次 toggle 抵消。`tick.log` 现场是同一毫秒 `pause=true` / `pause=false` 两条 `[mpv] pause=`。修法：`screenClickTarget` 改用派发时冻结的 `e.composedPath()` 判白名单（`50-bindings.js`）。L1 回归 `tools/smoke/playbar-click.js`（真鼠标点击：一次 = 一条 mpv pause；旧代码实测 2 条直接红） |
+
 ## 6. 待决 / 待办（滚动更新）
 
 **待决清单（需付费证书 / 外部资源，已确认不做）**
@@ -590,3 +592,24 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 **仍未拿到自然现场的三项**：
 - 缺陷 1（陈连接 0 ms）：两轮运行日志 `换新连接` 出现 **0 次**（原 14020 行里也只有 4 例，属低频）；
 - 缺陷 2 的自然换票风暴、缺陷 3 的自然「清单 200 分片全灭」：都需要「新签票可用」的放行窗口（本轮上游对新签票持续 403，清单层先失败，走不到分片层）。待上游放行后按 hnws/zjws 优先、遵守票池预算再复验。
+
+### 9.9 播放栏点按修复（2026-12-18 13:20–13:45，`feat/windows`）
+
+用户报告「播放栏图标均不生效」。真机 + 桩桥无头两条路定位到同一个点：**点一次暂停键发了两条相反的 `mpv pause`**（`tick.log` 同一毫秒 `pause=true` → `pause=false`，净效果为零）。根因与修法见 §5 坑 28 与 `docs/ui-contract.md`（`screenClickTarget` 改看 `composedPath()`）。顺带修掉本机（带触摸屏 → 无头 Chrome `maxTouchPoints=10`、安装版 `body.touch`）上 `body.touch .ctl{height:36px}` 把播放条五颗键压成 40×36 的契约偏离（`web-next/src/theme/theme.css` 新增 `body.touch .playbar .ctl{height:40px}`，重跑 `npm run build:theme`，`b-manifest` 同步）。
+
+| 闸门 | 命令 | 结果 |
+|---|---|---|
+| L0a 需求核对 | `node docs/verify-nemo.mjs` | PASS 28 · FAIL 0 · SKIP 0 |
+| L0b 单测 | `bash tools/test/run.sh` | 169 / 169 · EXIT 0（含 `b-theme.css` 产物新鲜度） |
+| L1 新增 | `node tools/smoke/playbar-click.js`（已进 `run-web.sh` 清单，32 → 33 项） | 桩桥下真鼠标点击：`#pause` 一次 = 1 条 `mpv pause:true`；再点 = 1 条 `false`；点画面 = 1 条；`#volico` = 1 条 `volume:0` 且不误触暂停；`#retry` = stop×1 + play×1。旧代码（未修 `50-bindings.js`）实测直接红：`["mpv:pause:true","mpv:pause:false"]` |
+| L1 全量 | `run-web.sh` 清单逐项（静态服务 127.0.0.2:39199；本机 Chrome 默认 `body.touch`：22/33） | 触摸态失败项：`topbar`（品牌内边距 12 是 `body.touch` 设计值）、`rail-manage`（触摸态 `#railToggle` 绑的是抽屉开合、不是钉住）、`layout-themes`/`responsive`（各项几何随 `body.touch` 变）；`stage` 的 40×36 是**真缺陷**（已修，修后触摸态 `STAGE: OK`） |
+| L1 桌面口径 | 同一清单加 `--blink-settings=maxTouchPoints=0`（`body` 无 `touch`）复跑 11 个失败项 | `topbar` / `stage` / `rail-manage` 转绿（合计 25/33）；剩余 8 项全是基线/字体度量：`topbar-style`（10 处）、5 面 `face-style`（macOS 基线，`run-web.sh` 已注「只在同一台机器上有意义，CI `SMOKE_VISUAL=0`」）、`layout-themes` 1 条（频道行高 54 vs 56，微软雅黑 vs 苹方行高）、`responsive` 仅 390 档 13 锚点（窄屏移动档 + Windows 经典滚动条） |
+| L2 出包 | `scripts/package-windows.ps1 -SkipBuild -SkipMpvSetup`（`tauri build --bundles nsis` 增量，4 min） | `dist/nemo-full-x64-setup.exe` 47,404,637 字节，SHA256 `076369d2305b1352ce5b5d025bad6e0fdf4cae69d27656a1937bd7a5b3b247d4`；内容断言 `mpv-2.dll, LICENSE-GPL-2.0.txt, web\index.html` ok |
+| 静默安装 | `dist\nemo-full-x64-setup.exe /S` | 退出码 0；13 个条目，`nemo.exe` 12,377,600（13:35:52）、`uninstall.exe` 84,715；`diff -rq web <安装目录>\web` 无差异；安装版 `50-bindings.js` 含 `composedPath`、`b-theme.css` 含 `body.touch .playbar .ctl{height:40px}` |
+| L2 安装版冒烟 | `tauri-win.ps1 -Exe %LOCALAPPDATA%\小丑鱼\nemo.exe -Pip -WaitSec 28`（新装后重跑） | **PASS**；`[mpv] 已加载 …\小丑鱼\mpv-2.dll (client api 2.7)`、静态服务 `127.0.0.2:39107 root=\\?\…\小丑鱼\web`、首帧 3840×2160 hwdec=d3d11va、`[pip] 已进入 … retarget=true` / `已退出`；截图 `play-1.png` mean=173.25 std=106.12、`play-2.png` mean=139.25 std=100.54 |
+| 真机点按（新装版，lavfi 720p 低负载，物理坐标 = 客户区原点(616,175) + CSS×1.5） | `click.ps1` 真鼠标：暂停 (1231,1384) 连点三次 | 每次点击恰好一条：`pause=true` → `pause=false` → `pause=true`（修复前同一击是 `true` 紧跟 `false` 两条） |
+| 真机点按（修复后先把 `50-bindings.js`/`b-theme.css` 同步进安装目录，逐颗；随后才重出包重装） | 暂停 / 静音 / 重试 / 画质 / 画中画 / 全屏 | `pause`：单条 `pause=true`，再点单条 `false`；`volico`：`[bridge] editing` + `[bridge] mpv`，无 pause 行（`tick.log` 不记 volume 数值，单条 `volume:0` 由 L1 `playbar-click` 证）；`retry`：`[mpv] stop` → `loadfile <当前台>` → `首帧 3840x2160 · loadfile 后 819ms · hwdec=d3d11va` → `首帧已上屏 visible=true`；`hqBtn`：`[bridge] uistate` + setopt 一串 + `[hq] 渲染器 GPU 档位=std 下发=10 项`（`hq` off→std，另有 mpv 报错见下）；`pipBtn`：`[pip] 已进入…retarget=true`；`fullscreen`：`[bridge] window-fs` → `[winfs] 网页请求 on=true` → `[web] fs-mode=1` |
+
+**遗留观察（未改，非本次回归）**：`hq` 从 off 切到 std 时 mpv 连打 7 条 `[mpv/error] Failed mapping filter function 'ewa_lanczossoft', no libplacebo analog?` —— 该预设里 `cscale: 'ewa_lanczossoft'`（`web/js/10-mpv-pip.js:280`）在随包的 shinchiro mpv-2.dll 里不被接受（无 libplacebo 模拟）。档位状态与持久化正常（`hq=std`），但这一项缩放器实际没生效，待后续单独评估换滤镜或换 mpv 构建。
+
+**环境备注**：本机为带触摸屏的 Windows，`03-bridge.js` 的 `IS_TOUCH`（`maxTouchPoints>0`）使安装版与无头 Chrome 都带 `body.touch`。真机点按测试时把 `%APPDATA%\top.wusi321.nemo\smoke.env` 临时写成只有 `NEMO_SMOKE_PLAY=av://lavfi:testsrc2=size=1280x720:rate=25` + `NEMO_SMOKE_PLAY_DELAY=2`（720p 软解，CPU 空），测完已删除；原 `smoke.env` 留在 `smoke.env.bak`（避免从开始菜单启动时误入 smoke 场景）。WebView2 localStorage 本轮清过一次（`nemo-last` 缓存），磁盘 `user-prefs.json` 的 `last` 现指向浙江卫视 4K（`ali-xwl.cztv.com`），重试/续播会拉起 4K 流并吃满一核。

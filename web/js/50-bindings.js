@@ -253,7 +253,22 @@ function bindAll() {
   // 点画面 = 暂停/播放；控制条/角标/状态浮层/流信息面板的点击不算画面点击（防冒泡误触）。
   // 双击 = 全屏：两次单击各自 toggle 暂停（净效果为零）+ dblclick 切全屏，
   // 这是 YouTube/IINA 同款的无歧义解法，不需要引入点击延迟。
-  const screenClickTarget = (e) => e.target.closest && e.target.closest('.playbar, #screenChip, .overlay, .stream-info, #streamInfoBtn');
+  //
+  // 2026-12-17 真机踩坑（Windows 安装版：点一次暂停键 = 暂停又立刻恢复，看起来「图标全不生效」）：
+  //   #pause 的 click 处理器里 setPauseUI() 会重写 $('pause').innerHTML，被点的那个 <svg> 当场脱离文档；
+  //   事件继续冒泡到 #screen，e.target.closest('.playbar') 对已脱离节点返回 null → 被误判成「点了画面」
+  //   → 合成一次 $('pause').click() → 再 toggle 一次。部分点击（落在按钮内边距/内部节点结构不同时）不触发，
+  //   所以表现成「有时灵有时不灵/全不灵」。判定必须用派发时冻结的 composedPath（事件路径），不能用 e.target.closest。
+  const PB_GUARD_SEL = '.playbar, #screenChip, .overlay, .stream-info, #streamInfoBtn';
+  const screenClickTarget = (e) => {
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+    if (path && path.length) {
+      return path.some((n) => n && n.nodeType === 1 && n.matches && n.matches(PB_GUARD_SEL));
+    }
+    // 兜底（非派发中调用、没有路径时）：已脱离文档的 target 一律不算画面点击
+    if (e.target && e.target.isConnected === false) return true;
+    return !!(e.target && e.target.closest && e.target.closest(PB_GUARD_SEL));
+  };
   $('screen').addEventListener('click', (e) => {
     pbWake();
     if (screenClickTarget(e)) return;

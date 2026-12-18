@@ -38,6 +38,8 @@ SCRIPTS=(
   "sidebar"
   "sidebar-race"
   "stage"
+  # 2026-12-17：播放栏真实鼠标点击 —— 点一次暂停 = 两条 mpv pause（暂停又恢复）的事故回归
+  "playbar-click"
   "fullscreen-native"
   "drawers-shape"
   "drawer-hidden"

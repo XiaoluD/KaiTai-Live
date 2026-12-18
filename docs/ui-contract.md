@@ -342,8 +342,15 @@ data-skin  = default | graphite | paper  ← 配色（中性灰 / 冷灰 / 米�
   **不靠按钮自己的 `:hover`** —— 那要求鼠标先精确压到一枚已经看不见的按钮上。
   面板开着时 `siWake` 见到 `siOpen` 就不起计时器，按钮保持常显。
 - 这些元素都在 `#screen` 内，点击会冒泡成「点画面 = 暂停」。新增任何画面内控件，**必须**同时
-  加进 `screenClickTarget()` 的选择器白名单，并自己 `stopPropagation`。漏了不报错，表现是
+  加进 `PB_GUARD_SEL`（`screenClickTarget()` 的选择器白名单），并自己 `stopPropagation`。漏了不报错，表现是
   「点一下控件，视频暂停了」。
+- **控件自己重写 innerHTML 时，`screenClickTarget` 只能看 `e.composedPath()`，不能看 `e.target.closest`**
+  （2026-12-17 真机事故，Windows 安装版「点暂停键 = 暂停又立刻恢复」）：`#pause` 的 click 处理器里
+  `setPauseUI()` 把 `$('pause').innerHTML` 换成新图标，被点的 `<svg>` 当场脱离文档；事件继续冒泡到
+  `#screen` 时 `e.target.closest('.playbar')` 对脱离节点返回 `null` → 被当成「点了画面」→ 再合成一次
+  `$('pause').click()` → 第二次 toggle 抵消第一次。`tick.log` 的现场是同一毫秒 `pause=true` 后紧跟
+  `pause=false`。事件路径在派发时冻结，`composedPath()` 里始终有 `.playbar`，所以白名单判定用它；
+  `e.target.isConnected === false` 也直接视为控件点击（兜底）。回归闸门：L1 `playbar-click`。
 - 全屏（`fs-mode`）下 `#nowbar` 隐藏，台名改由 `#screenChip` 承载 —— 两个东西来源同一份数据
   （`#now` 的文本），改一处文案要同步另一处。
 

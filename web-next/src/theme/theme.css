@@ -1337,6 +1337,13 @@ html.native .nowbar { position: relative; z-index: 1; }
    这里 24/40 = 0.6 略挤，但影院底栏只有 48px 高，按钮再大就会把画面吃掉一条。
    ⚠️ 显式 `display: block`：SVG 默认是 inline 替换元素，带字体基线偏移，
    在 flex 居中的容器里会往上浮 1~2px（"图标没跟文字/按钮对齐"的经典来源）。 */
+/* 2026-12-17：触屏机（Windows 带触摸屏的笔记本也是 body.touch，见 03-bridge.js 的 IS_TOUCH）
+   上的全局 `body.touch .ctl { height:36px }` 优先级高于 `.playbar .ctl`（0,2,1 > 0,2,0），
+   把播放条五颗键压成 40×36 —— 违反「播放条键都是 40×40」的契约（L1 stage.js 实测红）。
+   播放条尺寸是 2026-12-15 专门定的（图标 24 + 四周 8），不被触屏的通用矮化覆盖。 */
+body.touch .playbar .ctl {
+  height: 40px;
+}
 .playbar .ctl svg,
 .playbar #volico svg {
   width: 24px;

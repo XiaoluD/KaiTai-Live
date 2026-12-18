@@ -36,18 +36,18 @@
 | `自检 A1–A4` | 产品身份 / 版本与 tag / GPL / 发版资产口径（主资产 + 旧名副本） | TC-ENV-01、TC-REL-01、TC-REL-02 |
 | `自检 B1–B5` | 脚本清单一一对应、JS 语法、挂载锚点、静态资源、Vue 产物 | TC-UI-01、TC-BOOT-03 |
 | `自检 C1–C9` | 设置 7 页签（SET-V2）、⌘ 键表 19 条、AI 预设、EPG 三源/63 台、默认值、端点不硬编码、内置源、录制默认目录、改名迁移（存储键 + 旧 bundle 数据接管） | TC-SET-01、TC-HK-03、TC-AI-01、TC-EPG-01、TC-SET-02、TC-WATCH-01、TC-CH-01、TC-REC-06、TC-ENV-10、TC-ENV-11 |
-| `自检 D1–D4` | 单测 169 例、冒烟清单 32 项、依赖探测、CI 平台 | TC-REL-05、TC-REL-06 |
+| `自检 D1–D4` | 单测 169 例、冒烟清单 33 项、依赖探测、CI 平台 | TC-REL-05、TC-REL-06 |
 | `自检 E1–E6` | 无凭据泄漏、敏感文件未跟踪、文档齐全、CHANGELOG 顶层、README 关键说明、交付记录 | TC-REL-03、TC-REL-04 |
-| `run-web.sh` 32 项 | 见 §2 清单（27 项页面契约 + 5 项视觉快照：health / buttons / topbar / sidebar / stage / drawers / chan-card / ai-protocol / guide-workspace / book-tick / playback-failover / rec-bridge / stream-info / rail-manage / layout-themes / tv-mode / responsive / contrast / focus-ring / 5 面视觉快照） | 各模块自动列已标注 |
+| `run-web.sh` 33 项 | 见 §2 清单（28 项页面契约 + 5 项视觉快照：health / buttons / topbar / sidebar / stage / playbar-click / drawers / chan-card / ai-protocol / guide-workspace / book-tick / playback-failover / rec-bridge / stream-info / rail-manage / layout-themes / tv-mode / responsive / contrast / focus-ring / 5 面视觉快照） | 各模块自动列已标注 |
 | `tools/smoke/tauri-shell.sh` | L2 真机构建上屏、端口、tick.log、`--hotkey-test`、`--rec-probe` 等 | TC-BOOT、TC-HK、TC-REC-05/07 |
 
 ---
 
-## 2. 项目自带冒烟清单（L1，32 项）
+## 2. 项目自带冒烟清单（L1，33 项）
 
-`bash tools/smoke/run-web.sh --list` 输出（27 项页面契约 + 5 项视觉快照），均为无头 Chrome + 本地静态服务：
+`bash tools/smoke/run-web.sh --list` 输出（28 项页面契约 + 5 项视觉快照），均为无头 Chrome + 本地静态服务：
 
-`health` · `app-update` · `update-dialog` · `buttons` · `topbar` · `topbar-style` · `sidebar` · `sidebar-race` · `stage` · `fullscreen-native` · `drawers-shape` · `drawer-hidden` · `drawer-probe` · `layer-probe` · `chan-card` · `ai-protocol` · `guide-workspace` · `book-tick` · `playback-failover` · `rec-bridge` · `stream-info` · `rail-manage` · `layout-themes` · `tv-mode` · `responsive` · `contrast --deep` · `focus-ring --deep` · `face-style --face rail` · `face-style --face now` · `face-style --face drawers` · `face-style --face stage` · `face-style --face chrome`
+`health` · `app-update` · `update-dialog` · `buttons` · `topbar` · `topbar-style` · `sidebar` · `sidebar-race` · `stage` · `playbar-click` · `fullscreen-native` · `drawers-shape` · `drawer-hidden` · `drawer-probe` · `layer-probe` · `chan-card` · `ai-protocol` · `guide-workspace` · `book-tick` · `playback-failover` · `rec-bridge` · `stream-info` · `rail-manage` · `layout-themes` · `tv-mode` · `responsive` · `contrast --deep` · `focus-ring --deep` · `face-style --face rail` · `face-style --face now` · `face-style --face drawers` · `face-style --face stage` · `face-style --face chrome`
 
 - `SMOKE_VISUAL=0`：跳过 5 项 `face-style` 视觉快照（CI 口径，同一台机器上才可比的基线）。
 - 视觉相关改动（`web-next/src/theme/theme.css`）：必须重跑 `contrast --deep` + `focus-ring --deep` + 5 面快照，并做 `--inject sabotage.css` 反证（闸门能变红）。
@@ -103,7 +103,7 @@
 |---|---|---|---|---|
 | TC-PLAY-01 | P0 | 启动 App，点任一频道 | 自动开播出画面；信息条显示台名、节目名；列表高亮当前台 | L2 `tauri-shell.sh` + 人工 |
 | TC-PLAY-02 | P1 | `↑` / `↓` 切台；连按数字 `1`→`3` | 逐台切换；数字连按命中 CCTV13（台号自然序） | 人工（L2/L3） |
-| TC-PLAY-03 | P0 | 空格 / ⌘P 暂停再继续 | 画面暂停与恢复；信息条/控制条状态同步 | 人工（L3） |
+| TC-PLAY-03 | P0 | 空格 / ⌘P 暂停再继续；鼠标点控制条暂停键一次 | 画面暂停与恢复；信息条/控制条状态同步；**一次点击只切换一次**（不得出现暂停后立刻恢复） | L1 `playbar-click` + 人工（L3） |
 | TC-PLAY-04 | P1 | `←`/`→`、⌘=/⌘-、`M` | 音量每次 ±5 并显示提示；静音切换生效且图标状态一致 | 人工（L3） |
 | TC-PLAY-05 | P1 | 打开控制条画质菜单切换各档；对比 `设置 › 播放与频道 › 画质增强` 三档 | 控制条与设置面板是同一 `settings.hq`；切换即时生效并持久化 | L2 `--play-probe` + 人工 |
 | TC-PLAY-06 | P2 | 对同名多线路频道换线 | 同名线路聚合，一键换线后播放新线路，不丢当前台 | L1 `playback-failover` + 人工 |

@@ -473,7 +473,7 @@ bash tools/test/run.sh                      # 当前 169 例全绿
 
 # L1 页面契约冒烟（无头 Chrome + 本地静态服务；约 4 分钟）
 npm i --no-save playwright-core             # 仅首次
-bash tools/smoke/run-web.sh                 # 32 项 = 27 项页面契约 + 5 项视觉快照（CI 用 SMOKE_VISUAL=0 跳过 5 项视觉快照）
+bash tools/smoke/run-web.sh                 # 33 项 = 28 项页面契约 + 5 项视觉快照（CI 用 SMOKE_VISUAL=0 跳过 5 项视觉快照）
 bash tools/smoke/run-web.sh --list          # 只看清单
 
 # L2 真机壳冒烟（Tauri 2 debug 包上屏，判据取自进程外：端口 / tick.log / 连接表）
