@@ -66,6 +66,20 @@
         if (msg && msg.action === 'appupdate' && msg.op === 'check') {
           return invoke('app_update_check');
         }
+        // 内核类 op 改投线程池（2026-12-18 切画质卡死修复）。
+        //
+        // 主线程同步调 `mpv_set_property_string`（画质三档的 scale/deband…）会等
+        // VO 线程执行控制命令，而 macOS gpu-next VO 又会 dispatch_sync 回主队列改
+        // 窗口 alpha —— 两边互锁，整窗冻结。原生侧 `mpv_call` 标了 `(async)`，
+        // 跑在线程池上，主线程始终空着能接 VO 的回调。
+        //
+        // 只有三条留在主线程 `bridge` 路上：geometry/rect（要和网页同一次 runloop
+        // 落地）、pip（建窗搬 NSView，AppKit 必须主线程）、render（只读原子量）。
+        if (msg && msg.action === 'mpv' &&
+            msg.op !== 'geometry' && msg.op !== 'rect' &&
+            msg.op !== 'pip' && msg.op !== 'render') {
+          return invoke('mpv_call', { msg: msg });
+        }
         return invoke('bridge', { msg: msg });
       },
     };

@@ -16,6 +16,7 @@
   "permissions": [
     "allow-bridge",
     "allow-app-update-check",
+    "allow-mpv-call",
     "allow-win-zoom-toggle",
     "core:default",
     "core:event:default",

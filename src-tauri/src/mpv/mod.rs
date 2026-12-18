@@ -39,6 +39,17 @@ pub fn available() -> bool {
     ffi::load().is_some()
 }
 
+/// 出图方式（2026-12-18，方案 B 落地）：
+///   · 默认 = mpv 原生 VO：`vo=gpu-next` + `gpu-context=macvk` + `wid=<我们的视频 NSView>`，
+///     mpv 自己往视图里建 CAMetalLayer 直接出图（VideoToolbox → Metal 零拷贝），
+///     网页透明层照旧叠在上面。旧的离屏 GL/FBO/读回/CGImage 那条链整段不跑。
+///   · `NEMO_RENDER=libmpv` = 旧路（render API + 离屏 GL + 读回 + set_pixels），留作一键回退。
+pub fn use_mpv_vo() -> bool {
+    !std::env::var("NEMO_RENDER")
+        .map(|v| v.trim() == "libmpv")
+        .unwrap_or(false)
+}
+
 /// 当前线程是不是主线程（macOS 上即 AppKit 那条）。
 ///
 /// 为什么需要它：`AppHandle::run_on_main_thread` 是**投递**语义 —— 即使调用方
@@ -333,7 +344,13 @@ impl Player {
             eprintln!("[mpv] mpv_create 失败");
             return None;
         }
-        unsafe { Self::apply_options(lib, h) };
+        // 方案 B（默认）：把视频视图的 NSView 指针作为 wid 交给 mpv，让它自己出图。
+        let wid_mode = use_mpv_vo();
+        #[cfg(target_os = "macos")]
+        let wid_ptr = if wid_mode { Some(mpv_view.raw_ptr()) } else { None };
+        #[cfg(not(target_os = "macos"))]
+        let wid_ptr: Option<usize> = None;
+        unsafe { Self::apply_options(lib, h, wid_ptr) };
         let rc = unsafe { (lib.mpv_initialize)(h) };
         if rc < 0 {
             eprintln!("[mpv] mpv_initialize 失败: {}", err_str(lib, rc));
@@ -375,7 +392,7 @@ impl Player {
             last_w: AtomicI64::new(0),
             last_h: AtomicI64::new(0),
             buf: Mutex::new(Vec::new()),
-            gpu: AtomicBool::new(false),
+            gpu: AtomicBool::new(wid_mode),
             geometry: Mutex::new(Geometry {
                 insets: None, host_wh: (0.0, 0.0), epoch: 0, resize_seq: 0,
             }),
@@ -395,8 +412,35 @@ impl Player {
                 .spawn(move || event_loop(handle, shared))
                 .ok();
         }
-        // 渲染线程
-        {
+        if wid_mode {
+            // B 路：mpv 每次起播/换台都可能新建一个 NSWindow；没有回调可挂，100ms 轮询一次，
+            // 让 view::sync_mpv_window 把它收编成主窗口的子窗口并摆到视频区（双窗合一）。
+            {
+                let shared = Arc::clone(&shared);
+                std::thread::Builder::new()
+                    .name("nemo.mpv.surface".into())
+                    .spawn(move || {
+                        let enabled = std::env::var("NEMO_NO_SYNC").is_err();
+                        loop {
+                            std::thread::sleep(Duration::from_millis(100));
+                            if !enabled {
+                                continue;
+                            }
+                            let view = Arc::clone(&shared.view);
+                            let app = shared.app.clone();
+                            let _ = app.run_on_main_thread(move || {
+                                view.sync_mpv_window();
+                            });
+                        }
+                    })
+                    .ok();
+            }
+            crate::bridge::append_line(
+                &shared.app,
+                "[mpv] 出图方式 = mpv 原生 VO（vo=gpu-next / gpu-context=macvk / wid=视频视图）· 离屏渲染线程不启动",
+            );
+        } else {
+            // 渲染线程（旧路：render API + 离屏 GL + 读回 + set_pixels）
             let shared = Arc::clone(&shared);
             let handle = player.handle;
             std::thread::Builder::new()
@@ -431,7 +475,7 @@ impl Player {
     }
 
     /// 选项逐条对齐 Swift 的 `setupMPV()`。注释保留，因为每一条都对应一次实测故障。
-    unsafe fn apply_options(lib: &'static Lib, h: *mut c_void) {
+    unsafe fn apply_options(lib: &'static Lib, h: *mut c_void, wid_ptr: Option<usize>) {
         let set = |k: &str, v: &str| {
             let (ck, cv) = (ffi::cstr(k), ffi::cstr(v));
             let rc = unsafe { (lib.mpv_set_option_string)(h, ck.as_ptr(), cv.as_ptr()) };
@@ -439,9 +483,25 @@ impl Player {
                 eprintln!("[mpv] set_option {k}={v} 失败: {}", err_str(lib, rc));
             }
         };
-        // vo=libmpv 是 render API 的前提；idle=yes 让 END_FILE 之后句柄还活着，
-        // 可以继续 loadfile 下一个台，不用重建内核。
-        set("vo", "libmpv");
+        match wid_ptr {
+            // 方案 B：mpv 自己往我们的视频 NSView 里出图（Metal 层由 macvk 建在视图里）。
+            // wid 在 macOS 上就是 NSView 指针；必须在 mpv_initialize 之前设好。
+            Some(ptr) => {
+                // mpv 0.42 的 vo=gpu 已是 gpu-next 的别名，且只认 vulkan 后端（macOS 靠
+                // MoltenVK 提供 ICD）。gpu-context=macvk 是它的 Metal 上下文。
+                // 注意：mpv 的 macOS VO 不读 wid，照样自建独立窗口；由 view::sync_mpv_window
+                // 把那个窗口收编成主窗口的子窗口（双窗合一，2026-12-18）。
+                set("vo", "gpu-next");
+                set("gpu-context", "macvk");
+                set("wid", &ptr.to_string());
+                // 固定标题当识别标记 + 不要 mpv 自己的标题栏/圆角
+                set("title", "小丑鱼·画面");
+                set("border", "no");
+            }
+            // 方案 A（旧路）：vo=libmpv 是 render API 的前提
+            None => set("vo", "libmpv"),
+        }
+        // idle=yes 让 END_FILE 之后句柄还活着，可以继续 loadfile 下一个台，不用重建内核。
         set("idle", "yes");
         set("keep-open", "no");
         set("terminal", "no");
@@ -1032,6 +1092,37 @@ fn event_loop(handle: usize, shared: Arc<Shared>) {
                             serde_json::to_string(&info).unwrap_or_else(|_| "{}".into()),
                         );
                     }
+                }
+                // 方案 B（mpv 原生 VO）：没有渲染线程去「看第一帧像素」，首帧时刻取
+                // 「VO 已配置 + 有画面尺寸 + START_FILE 已过」这个组合。
+                if use_mpv_vo()
+                    && shared.playing.load(Ordering::SeqCst)
+                    && !shared.await_start.load(Ordering::SeqCst)
+                    && !shared.got_first.load(Ordering::SeqCst)
+                    && reader.string("vo-configured").as_deref() == Some("yes")
+                    && reader.i64("width").unwrap_or(0) > 0
+                {
+                    shared.got_first.store(true, Ordering::SeqCst);
+                    let since = crate::bridge::now_ms()
+                        - shared.load_started_ms.load(Ordering::SeqCst) as f64;
+                    let hwd = reader.string("hwdec-current").unwrap_or_else(|| "?".into());
+                    let interop = reader.string("hwdec-interop").unwrap_or_default();
+                    crate::bridge::append_line(
+                        &shared.app,
+                        &format!(
+                            "[mpv] 首帧（mpv 原生 VO） loadfile 后 {since}ms · hwdec={hwd} interop={interop}"
+                        ),
+                    );
+                    let view = Arc::clone(&shared.view);
+                    let app = shared.app.clone();
+                    let _ = app.clone().run_on_main_thread(move || {
+                        view.set_hidden(false);
+                        crate::bridge::append_line(
+                            &app,
+                            &format!("[mpv] 首帧已上屏（mpv VO） · 视图 {}", view.debug_state()),
+                        );
+                    });
+                    shared.emit("firstframe", String::new());
                 }
             }
             MPV_EVENT_PROPERTY_CHANGE => {

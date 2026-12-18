@@ -463,9 +463,18 @@ pub fn bridge(
 // ---------------- mpv 子操作 ----------------
 
 fn handle_mpv(app: &AppHandle, state: &State<'_, AppState>, msg: &Value) -> Result<Value, String> {
-    let guard = state.player.lock().unwrap();
-    let Some(player) = guard.as_ref() else {
-        return Ok(json!({ "ok": false, "reason": "内嵌播放器未就绪" }));
+    // 【锁只用来取 Arc，取完立刻放】（2026-12-18，与 mpv_call 同批）。
+    // 下面这些 op 在线程池上跑，有的（setopt → vo_control）会阻塞等 VO 线程，
+    // 而 VO 线程又要 dispatch_sync 回主线程。如果这把锁还攥在手里，主线程上
+    // 任何一处 `state.player.lock()`（窗口事件、web_stretch 重排）都会被卡住
+    // → 主队列不转 → VO 的 dispatch_sync 永远回不来 → 再一次互锁。
+    // 以前没出事是因为 handle_mpv 整个在主线程同步跑，锁和主线程是同一条线。
+    let player = {
+        let guard = state.player.lock().unwrap();
+        match guard.as_ref() {
+            Some(p) => Arc::clone(p),
+            None => return Ok(json!({ "ok": false, "reason": "内嵌播放器未就绪" })),
+        }
     };
     let op = s(msg, "op");
 
@@ -541,7 +550,7 @@ fn handle_mpv(app: &AppHandle, state: &State<'_, AppState>, msg: &Value) -> Resu
         // 「窗口自己那层网页」，拖拽条、关闭按钮都能用 HTML 写，不用碰 AppKit。
         "pip" => {
             let on = msg.get("on").and_then(|v| v.as_bool()).unwrap_or(false);
-            pip_set(app, player, on)?;
+            pip_set(app, &player, on)?;
             Ok(json!({ "ok": true }))
         }
         // 台标已改由网页 DOM 叠加层实现（web/js/11-overlay.js），原生这条 op 退役。
@@ -550,6 +559,27 @@ fn handle_mpv(app: &AppHandle, state: &State<'_, AppState>, msg: &Value) -> Resu
         "" => Err("unknown mpv op".into()),
         other => Err(format!("unknown mpv op: {other}")),
     }
+}
+
+/// 内核类 op（播放/属性读写）的异步入口 —— **不能跑在主线程**（2026-12-18）。
+///
+/// 为什么要单独拆这条命令：主线程同步调 `mpv_set_property_string`（画质三档的
+/// `scale`/`deband`/`cscale`…）会走 `vo_control` → 等 VO 线程执行控制命令；
+/// 而 macOS 的 gpu-next VO 在控制回调里 `MacCommon.update(alpha:)` 会
+/// `dispatch_sync` 回主队列改窗口 alpha —— 主线程正卡在等 VO，VO 又在等主线程，
+/// 直接互锁。现场栈：主线程 `mpv_set_property_string → vo_control →
+/// mp_cond_wait`，vo 线程 `control → MacCommon.update → _dispatch_sync_f_slow`。
+/// 用户看到的症状就是「一点切换画质按钮，整窗卡死」。
+///
+/// 判据：凡是可能碰 VO 控制的 op 都放线程池；只剩三条留在 `bridge` 主线程路上：
+///   · `geometry`/`rect` —— 要和网页层同一次 runloop 落地（见 apply_geometry_with 注释）
+///   · `pip` —— 要建窗/搬 NSView，AppKit 必须主线程
+///   · `render` —— 只读原子量，几十纳秒，没必要多绕一次 IPC
+#[tauri::command(async)]
+pub fn mpv_call(app: AppHandle, msg: Value) -> Result<Value, String> {
+    let state = app.state::<AppState>();
+    eprintln!("[bridge] mpv(async)");
+    handle_mpv(&app, &state, &msg)
 }
 
 // ---------------- 画中画 ----------------

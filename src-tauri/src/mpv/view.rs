@@ -312,6 +312,13 @@ pub(crate) mod sys {
         f(obj, sel(s), child, mode, rel)
     }
 
+    /// 对象 + NSInteger 参数（`-addChildWindow:ordered:` / `-removeChildWindow:` 单参另算）。
+    pub unsafe fn msg_obj_isize(obj: *mut c_void, s: &str, a: *mut c_void, b: isize) {
+        let f: extern "C" fn(*mut c_void, *mut c_void, *mut c_void, isize) =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel(s), a, b)
+    }
+
     pub unsafe fn nsstring(s: &str) -> *mut c_void {
         let c = CString::new(s).unwrap();
         // +[NSString stringWithUTF8String:]
@@ -817,6 +824,10 @@ impl MpvView {
             if !ct.is_null() {
                 msg_void(ct, "commit");
             }
+            if video_moved {
+                // 方案 B：视频占位视图就是透明洞的位置 —— 动完立刻把 mpv 子窗口摆到同一矩形
+                self.sync_mpv_window();
+            }
             plate_moved || video_moved
         }
     }
@@ -878,6 +889,9 @@ impl MpvView {
             if !ct.is_null() {
                 msg_void(ct, "commit");
             }
+            if moved {
+                self.sync_mpv_window();
+            }
             moved
         }
     }
@@ -902,7 +916,185 @@ impl MpvView {
 
     #[cfg(target_os = "macos")]
     pub fn set_hidden(&self, hidden: bool) {
-        unsafe { sys::msg_bool(self.raw, "setHidden:", hidden) }
+        use sys::*;
+        unsafe {
+            if crate::mpv::use_mpv_vo() {
+                // 方案 B（双窗合一）：视频画面不在这个视图里（在 mpv 自己的子窗口里）。
+                // 这里只切「不透明底板」：停播/切台/未首帧时盖住透明洞（露出 #12151b，
+                // 而不是桌面）；首帧到了把底板撤掉，透明洞透出下面的 mpv 子窗口。
+                if !self.plate.is_null() {
+                    // 注意取反：hidden=true（停播/切台/未首帧）→ 底板要**露出来**盖住透明洞
+                    msg_bool(self.plate, "setHidden:", !hidden);
+                }
+                // 本视图（旧路画帧用的黑底 NSView）在 B 路永远隐藏，免得盖住视频
+                msg_bool(self.raw, "setHidden:", true);
+                self.sync_mpv_window();
+                return;
+            }
+            msg_bool(self.raw, "setHidden:", hidden)
+        }
+    }
+
+    /// 方案 B：「双窗合一」—— 把 mpv 自己开的 NSWindow 收编为主窗口的子窗口（排在下面），
+    /// 并摆到视频占位视图的屏幕矩形上。
+    ///
+    /// 背景：mpv 0.42 的 macOS VO 根本不读 `wid`（只有 X11/Win32/Android 读），永远自建
+    /// NSWindow 出图（见 video/out/mac/window.swift）。所以只能退一步：不抢它的窗口，
+    /// 让它当主窗口的子窗口、排在主窗口之下 —— 主窗口视频区（网页 #screen 透明洞 +
+    /// 不透明底板已撤）就能透出它的画面；子窗口还会跟着父窗口移动/隐藏。
+    ///
+    /// 识别靠窗口标题：`apply_options` 里设了 `--title=小丑鱼·画面`；兜底认 mpv 默认
+    /// 标题后缀 ` - mpv`。每 100ms 由 nemo.mpv.surface 线程投递到主线程调用一次
+    /// （mpv 换台/重开时可能新建窗口）。返回是否动了任何东西。
+    #[cfg(target_os = "macos")]
+    pub fn sync_mpv_window(&self) -> bool {
+        use sys::*;
+        const MARKER: &str = "小丑鱼·画面";
+        unsafe {
+            let win = msg_0(self.raw, "window"); // 主窗口（NSWindow）
+            if win.is_null() || self.raw.is_null() {
+                return false;
+            }
+            let app = msg_0(class("NSApplication"), "sharedApplication");
+            if app.is_null() {
+                return false;
+            }
+            let wins = msg_0(app, "windows");
+            if wins.is_null() {
+                return false;
+            }
+            let n = msg_usize(wins, "count");
+            let trace = std::env::var("NEMO_SYNC_TRACE").is_ok();
+            // 先把**所有**同名窗口收出来，不能见到第一个就 break —— mpv 停播/换台时会关旧窗、
+            // 建新窗，而旧窗被我们设了 setReleasedWhenClosed:false，close 之后对象仍留在
+            // NSApp.windows 里。以前这里收编的常是那具「尸体」，真正出画面的新窗没人管，
+            // 症状就是两个窗口分开（2026-12-18）。
+            let mut matched: Vec<*mut c_void> = Vec::new();
+            for i in 0..n {
+                let w = msg_usize_obj(wins, "objectAtIndex:", i);
+                if w.is_null() || w == win {
+                    continue;
+                }
+                let t = msg_str_get(w, "title");
+                if t == MARKER || t.ends_with(" - mpv") {
+                    matched.push(w);
+                }
+            }
+            // 活窗的判据：先要可见（isVisible），可见的里面取 windowNumber 最大的
+            // （最近一次上屏的）。可见的都没有才退而取编号最大的，别让异常状态整条链路停摆。
+            let mut target: *mut c_void = std::ptr::null_mut();
+            let mut best_num: isize = -1;
+            let mut best_visible = false;
+            for &w in &matched {
+                let vis = msg_bool_get(w, "isVisible");
+                let num = msg_usize(w, "windowNumber") as isize;
+                if trace {
+                    let p = msg_0(w, "parentWindow");
+                    let f = msg_rect_get(w, "frame");
+                    eprintln!(
+                        "[sync] cand num={num} visible={vis} parent_main={} frame=({:.0},{:.0} {:.0}x{:.0})",
+                        p == win, f.origin.x, f.origin.y, f.size.width, f.size.height
+                    );
+                }
+                if (vis && !best_visible) || (vis == best_visible && num > best_num) {
+                    best_visible = vis;
+                    best_num = num;
+                    target = w;
+                }
+            }
+            // 其余同名窗都是 mpv 已关掉的旧窗：从主窗上摘下来、挪出屏幕，免得叠在洞口上装活。
+            let mut acted = false;
+            for &w in &matched {
+                if w == target || w.is_null() {
+                    continue;
+                }
+                let p = msg_0(w, "parentWindow");
+                if p == win {
+                    msg_obj(win, "removeChildWindow:", w);
+                    acted = true;
+                }
+                if msg_bool_get(w, "isVisible") {
+                    msg_obj(w, "orderOut:", std::ptr::null_mut());
+                    acted = true;
+                }
+            }
+            if target.is_null() {
+                return acted;
+            }
+
+            // ① 扒掉 mpv 自带的标题栏/圆角/阴影：它默认建的是带标题栏的普通窗。
+            //    styleMask==0 即「已收编过」的标记（无边框）。
+            if msg_usize(target, "styleMask") != 0 {
+                if trace { eprintln!("[sync] step setStyleMask"); }
+                msg_void_usize(target, "setStyleMask:", 0);
+                if trace { eprintln!("[sync] step setHasShadow"); }
+                msg_bool(target, "setHasShadow:", false);
+                if trace { eprintln!("[sync] step setIgnoresMouseEvents"); }
+                msg_bool(target, "setIgnoresMouseEvents:", true);
+                if trace { eprintln!("[sync] step setReleasedWhenClosed"); }
+                msg_bool(target, "setReleasedWhenClosed:", false);
+                if trace { eprintln!("[sync] step setBackgroundColor"); }
+                // 注意 NSWindow.backgroundColor 要的是 NSColor（不是 CALayer 吃的 CGColor，
+                // 传 CGColor 会抛 NSInvalidArgumentException 直接 abort —— 2026-12-18 踩过）
+                let black = msg_0(class("NSColor"), "blackColor");
+                msg_obj(target, "setBackgroundColor:", black);
+                acted = true;
+            }
+
+            // ② 挂成主窗口的子窗口，排在下面（Below = -1）。子窗口随父窗口移动。
+            let parent = msg_0(target, "parentWindow");
+            if parent != win {
+                if trace { eprintln!("[sync] step addChildWindow parent={:?}", parent); }
+                if !parent.is_null() {
+                    msg_obj(parent, "removeChildWindow:", target);
+                }
+                msg_obj_isize(win, "addChildWindow:ordered:", target, -1);
+                acted = true;
+            }
+
+            // ③ 摆到占位视图的屏幕矩形：视图 frame → 窗口坐标 → 屏幕坐标（都是现算，
+            //    和 apply_geometry 写进视图的是同一个 frame）。
+            if trace { eprintln!("[sync] step convert"); }
+            // 屏幕矩形 = 主窗口 frame.origin + 宿主（contentView）frame.origin + 视频占位视图 frame（都是 AppKit 坐标）。
+            // 不用 `-[NSView convertRect:toView:]`：实测这里 objc_msgSend 传 CGRect 参数+返回值
+            // 被放大成 2 倍（in_win 出来是 vf 的两倍），直接相加更稳（2026-12-18）。
+            let vf = msg_rect_get(self.raw, "frame");
+            let wf = msg_rect_get(win, "frame");
+            let sup = msg_0(self.raw, "superview");
+            let cf = if sup.is_null() { CGRect::new(0.0, 0.0, 0.0, 0.0) } else { msg_rect_get(sup, "frame") };
+            let scr = CGRect::new(
+                wf.origin.x + cf.origin.x + vf.origin.x,
+                wf.origin.y + cf.origin.y + vf.origin.y,
+                vf.size.width,
+                vf.size.height,
+            );
+            if trace { eprintln!("[sync] vf={:?} cf={:?} wf={:?} scr={:?}", (vf.origin.x, vf.origin.y, vf.size.width, vf.size.height), (cf.origin.x, cf.origin.y, cf.size.width, cf.size.height), (wf.origin.x, wf.origin.y, wf.size.width, wf.size.height), (scr.origin.x, scr.origin.y, scr.size.width, scr.size.height)); }
+            if scr.size.width <= 0.0 || scr.size.height <= 0.0 {
+                return acted;
+            }
+            let old = msg_rect_get(target, "frame");
+            let moved = (old.origin.x - scr.origin.x).abs() > 0.5
+                || (old.origin.y - scr.origin.y).abs() > 0.5
+                || (old.size.width - scr.size.width).abs() > 0.5
+                || (old.size.height - scr.size.height).abs() > 0.5;
+            if moved {
+                if trace { eprintln!("[sync] step setFrame"); }
+                msg_rect_bool(target, "setFrame:display:", scr, true);
+                acted = true;
+            }
+            acted
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn sync_mpv_window(&self) -> bool {
+        false
+    }
+
+    /// 视频视图的 NSView 指针（方案 B：作为 mpv 的 `wid` 选项交出去，让它自己出图）。
+    #[cfg(target_os = "macos")]
+    pub fn raw_ptr(&self) -> usize {
+        self.raw as usize
     }
 
     /// 把画面视图搬到另一个宿主（画中画 / 归还主窗口）。
@@ -952,6 +1144,11 @@ impl MpvView {
 
     #[cfg(not(target_os = "macos"))]
     pub fn set_hidden(&self, _hidden: bool) {}
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn raw_ptr(&self) -> usize {
+        0
+    }
 
     /// 一次性自述：视图到底可不可见、有没有 layer、在不在宿主可视区内、多大。
     ///
