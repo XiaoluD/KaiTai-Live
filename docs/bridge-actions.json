@@ -40,7 +40,7 @@
     { "name": "play", "callers": ["js"], "note": "播放 URL" },
     { "name": "stop", "callers": ["js"], "note": "停止播放" },
     { "name": "media", "callers": ["js"], "note": "请求画面参数快照" },
-    { "name": "render", "callers": ["js"], "note": "查询渲染器类型（gpu 布尔）" },
+    { "name": "render", "callers": ["none"], "note": "旧软件回退路已删除 → 恒 gpu=true；JS 画质档不再查询，Rust 保留 op 作契约墓碑" },
     { "name": "geometry", "callers": ["js"], "note": "画面内缩几何（单一契约入口，带 epoch 防乱序）" },
     { "name": "rect", "callers": ["legacy"], "note": "旧版几何上报，无 epoch 时的兼容分支；当前 JS 只发 geometry" },
     { "name": "pause", "callers": ["js"], "note": "暂停/继续" },

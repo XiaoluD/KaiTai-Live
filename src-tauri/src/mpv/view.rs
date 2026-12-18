@@ -312,13 +312,6 @@ pub(crate) mod sys {
         f(obj, sel(s), child, mode, rel)
     }
 
-    /// 对象 + NSInteger 参数（`-addChildWindow:ordered:` / `-removeChildWindow:` 单参另算）。
-    pub unsafe fn msg_obj_isize(obj: *mut c_void, s: &str, a: *mut c_void, b: isize) {
-        let f: extern "C" fn(*mut c_void, *mut c_void, *mut c_void, isize) =
-            std::mem::transmute(objc_msgSend as *const ());
-        f(obj, sel(s), a, b)
-    }
-
     pub unsafe fn nsstring(s: &str) -> *mut c_void {
         let c = CString::new(s).unwrap();
         // +[NSString stringWithUTF8String:]
@@ -844,10 +837,6 @@ impl MpvView {
             if !ct.is_null() {
                 msg_void(ct, "commit");
             }
-            if video_moved {
-                // 方案 B：视频占位视图就是透明洞的位置 —— 动完立刻把 mpv 子窗口摆到同一矩形
-                self.sync_mpv_window();
-            }
             plate_moved || video_moved
         }
     }
@@ -874,7 +863,7 @@ impl MpvView {
         false
     }
 
-    /// 非 macOS：没有原生视图可摆（`set_pixels` 也是空操作），几何同步恒为「没动」。
+    /// 非 macOS：没有原生视图可摆（`set_surface` 也是空操作），几何同步恒为「没动」。
     #[cfg(not(target_os = "macos"))]
     pub fn apply_geometry(
         &self,
@@ -908,9 +897,6 @@ impl MpvView {
             let moved = self.set_frame_pts_inner(x, fy, w, h);
             if !ct.is_null() {
                 msg_void(ct, "commit");
-            }
-            if moved {
-                self.sync_mpv_window();
             }
             moved
         }
@@ -961,188 +947,13 @@ impl MpvView {
     pub fn set_hidden(&self, hidden: bool) {
         use sys::*;
         unsafe {
-            if crate::mpv::use_mpv_vo() {
-                // 方案 B（双窗合一）：视频画面不在这个视图里（在 mpv 自己的子窗口里）。
-                // 这里只切「不透明底板」：停播/切台/未首帧时盖住透明洞（露出 #12151b，
-                // 而不是桌面）；首帧到了把底板撤掉，透明洞透出下面的 mpv 子窗口。
-                if !self.plate.is_null() {
-                    // 注意取反：hidden=true（停播/切台/未首帧）→ 底板要**露出来**盖住透明洞
-                    msg_bool(self.plate, "setHidden:", !hidden);
-                }
-                // 本视图（旧路画帧用的黑底 NSView）在 B 路永远隐藏，免得盖住视频
-                msg_bool(self.raw, "setHidden:", true);
-                self.sync_mpv_window();
-                return;
-            }
-            // A 路（render API + IOSurface → layer.contents）：视频就在本视图的图层里。
+            // 视频就在本视图的图层里（IOSurface → layer.contents）。
             // 有画面 → 露视频、撤底板；停播/未首帧 → 藏视频、露底板（#12151b 而不是透出桌面）。
             msg_bool(self.raw, "setHidden:", hidden);
             if !self.plate.is_null() {
                 msg_bool(self.plate, "setHidden:", !hidden);
             }
         }
-    }
-
-    /// 方案 B：「双窗合一」—— 把 mpv 自己开的 NSWindow 收编为主窗口的子窗口（排在下面），
-    /// 并摆到视频占位视图的屏幕矩形上。
-    ///
-    /// 背景：mpv 0.42 的 macOS VO 根本不读 `wid`（只有 X11/Win32/Android 读），永远自建
-    /// NSWindow 出图（见 video/out/mac/window.swift）。所以只能退一步：不抢它的窗口，
-    /// 让它当主窗口的子窗口、排在主窗口之下 —— 主窗口视频区（网页 #screen 透明洞 +
-    /// 不透明底板已撤）就能透出它的画面；子窗口还会跟着父窗口移动/隐藏。
-    ///
-    /// 识别靠窗口标题：`apply_options` 里设了 `--title=小丑鱼·画面`；兜底认 mpv 默认
-    /// 标题后缀 ` - mpv`。每 100ms 由 nemo.mpv.surface 线程投递到主线程调用一次
-    /// （mpv 换台/重开时可能新建窗口）。返回是否动了任何东西。
-    #[cfg(target_os = "macos")]
-    pub fn sync_mpv_window(&self) -> bool {
-        use sys::*;
-        const MARKER: &str = "小丑鱼·画面";
-        unsafe {
-            let win = msg_0(self.raw, "window"); // 主窗口（NSWindow）
-            if win.is_null() || self.raw.is_null() {
-                return false;
-            }
-            let app = msg_0(class("NSApplication"), "sharedApplication");
-            if app.is_null() {
-                return false;
-            }
-            let wins = msg_0(app, "windows");
-            if wins.is_null() {
-                return false;
-            }
-            let n = msg_usize(wins, "count");
-            let trace = std::env::var("NEMO_SYNC_TRACE").is_ok();
-            // 先把**所有**同名窗口收出来，不能见到第一个就 break —— mpv 停播/换台时会关旧窗、
-            // 建新窗，而旧窗被我们设了 setReleasedWhenClosed:false，close 之后对象仍留在
-            // NSApp.windows 里。以前这里收编的常是那具「尸体」，真正出画面的新窗没人管，
-            // 症状就是两个窗口分开（2026-12-18）。
-            let mut matched: Vec<*mut c_void> = Vec::new();
-            for i in 0..n {
-                let w = msg_usize_obj(wins, "objectAtIndex:", i);
-                if w.is_null() || w == win {
-                    continue;
-                }
-                let t = msg_str_get(w, "title");
-                if t == MARKER || t.ends_with(" - mpv") {
-                    matched.push(w);
-                }
-            }
-            // 活窗的判据：先要可见（isVisible），可见的里面取 windowNumber 最大的
-            // （最近一次上屏的）。可见的都没有才退而取编号最大的，别让异常状态整条链路停摆。
-            let mut target: *mut c_void = std::ptr::null_mut();
-            let mut best_num: isize = -1;
-            let mut best_visible = false;
-            for &w in &matched {
-                let vis = msg_bool_get(w, "isVisible");
-                let num = msg_usize(w, "windowNumber") as isize;
-                if trace {
-                    let p = msg_0(w, "parentWindow");
-                    let f = msg_rect_get(w, "frame");
-                    eprintln!(
-                        "[sync] cand num={num} visible={vis} parent_main={} frame=({:.0},{:.0} {:.0}x{:.0})",
-                        p == win, f.origin.x, f.origin.y, f.size.width, f.size.height
-                    );
-                }
-                if (vis && !best_visible) || (vis == best_visible && num > best_num) {
-                    best_visible = vis;
-                    best_num = num;
-                    target = w;
-                }
-            }
-            // 其余同名窗都是 mpv 已关掉的旧窗：从主窗上摘下来、挪出屏幕，免得叠在洞口上装活。
-            let mut acted = false;
-            for &w in &matched {
-                if w == target || w.is_null() {
-                    continue;
-                }
-                let p = msg_0(w, "parentWindow");
-                if p == win {
-                    msg_obj(win, "removeChildWindow:", w);
-                    acted = true;
-                }
-                if msg_bool_get(w, "isVisible") {
-                    msg_obj(w, "orderOut:", std::ptr::null_mut());
-                    acted = true;
-                }
-            }
-            if target.is_null() {
-                return acted;
-            }
-
-            // ① 扒掉 mpv 自带的标题栏/圆角/阴影：它默认建的是带标题栏的普通窗。
-            //    styleMask==0 即「已收编过」的标记（无边框）。
-            if msg_usize(target, "styleMask") != 0 {
-                if trace { eprintln!("[sync] step setStyleMask"); }
-                msg_void_usize(target, "setStyleMask:", 0);
-                if trace { eprintln!("[sync] step setHasShadow"); }
-                msg_bool(target, "setHasShadow:", false);
-                if trace { eprintln!("[sync] step setIgnoresMouseEvents"); }
-                msg_bool(target, "setIgnoresMouseEvents:", true);
-                if trace { eprintln!("[sync] step setReleasedWhenClosed"); }
-                msg_bool(target, "setReleasedWhenClosed:", false);
-                if trace { eprintln!("[sync] step setBackgroundColor"); }
-                // 注意 NSWindow.backgroundColor 要的是 NSColor（不是 CALayer 吃的 CGColor，
-                // 传 CGColor 会抛 NSInvalidArgumentException 直接 abort —— 2026-12-18 踩过）
-                let black = msg_0(class("NSColor"), "blackColor");
-                msg_obj(target, "setBackgroundColor:", black);
-                acted = true;
-            }
-
-            // ② 挂成主窗口的子窗口，排在下面（Below = -1）。子窗口随父窗口移动。
-            let parent = msg_0(target, "parentWindow");
-            if parent != win {
-                if trace { eprintln!("[sync] step addChildWindow parent={:?}", parent); }
-                if !parent.is_null() {
-                    msg_obj(parent, "removeChildWindow:", target);
-                }
-                msg_obj_isize(win, "addChildWindow:ordered:", target, -1);
-                acted = true;
-            }
-
-            // ③ 摆到占位视图的屏幕矩形：视图 frame → 窗口坐标 → 屏幕坐标（都是现算，
-            //    和 apply_geometry 写进视图的是同一个 frame）。
-            if trace { eprintln!("[sync] step convert"); }
-            // 屏幕矩形 = 主窗口 frame.origin + 宿主（contentView）frame.origin + 视频占位视图 frame（都是 AppKit 坐标）。
-            // 不用 `-[NSView convertRect:toView:]`：实测这里 objc_msgSend 传 CGRect 参数+返回值
-            // 被放大成 2 倍（in_win 出来是 vf 的两倍），直接相加更稳（2026-12-18）。
-            let vf = msg_rect_get(self.raw, "frame");
-            let wf = msg_rect_get(win, "frame");
-            let sup = msg_0(self.raw, "superview");
-            let cf = if sup.is_null() { CGRect::new(0.0, 0.0, 0.0, 0.0) } else { msg_rect_get(sup, "frame") };
-            let scr = CGRect::new(
-                wf.origin.x + cf.origin.x + vf.origin.x,
-                wf.origin.y + cf.origin.y + vf.origin.y,
-                vf.size.width,
-                vf.size.height,
-            );
-            if trace { eprintln!("[sync] vf={:?} cf={:?} wf={:?} scr={:?}", (vf.origin.x, vf.origin.y, vf.size.width, vf.size.height), (cf.origin.x, cf.origin.y, cf.size.width, cf.size.height), (wf.origin.x, wf.origin.y, wf.size.width, wf.size.height), (scr.origin.x, scr.origin.y, scr.size.width, scr.size.height)); }
-            if scr.size.width <= 0.0 || scr.size.height <= 0.0 {
-                return acted;
-            }
-            let old = msg_rect_get(target, "frame");
-            let moved = (old.origin.x - scr.origin.x).abs() > 0.5
-                || (old.origin.y - scr.origin.y).abs() > 0.5
-                || (old.size.width - scr.size.width).abs() > 0.5
-                || (old.size.height - scr.size.height).abs() > 0.5;
-            if moved {
-                if trace { eprintln!("[sync] step setFrame"); }
-                msg_rect_bool(target, "setFrame:display:", scr, true);
-                acted = true;
-            }
-            acted
-        }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    pub fn sync_mpv_window(&self) -> bool {
-        false
-    }
-
-    /// 视频视图的 NSView 指针（方案 B：作为 mpv 的 `wid` 选项交出去，让它自己出图）。
-    #[cfg(target_os = "macos")]
-    pub fn raw_ptr(&self) -> usize {
-        self.raw as usize
     }
 
     /// 把画面视图搬到另一个宿主（画中画 / 归还主窗口）。
@@ -1193,14 +1004,9 @@ impl MpvView {
     #[cfg(not(target_os = "macos"))]
     pub fn set_hidden(&self, _hidden: bool) {}
 
-    #[cfg(not(target_os = "macos"))]
-    pub fn raw_ptr(&self) -> usize {
-        0
-    }
-
     /// 一次性自述：视图到底可不可见、有没有 layer、在不在宿主可视区内、多大。
     ///
-    /// 为什么需要：`set_pixels` 遇到「没有 layer」是**静默返回**的，界面上就是
+    /// 为什么需要：`set_surface` 遇到「没有 layer」是**静默返回**的，界面上就是
     /// 「有声音没画面」，日志里一行都没有（2026-12-13 用户连着报了两次）。宁可在
     /// 首帧那一刻把这几件事写进 tick.log，也不要再靠猜。
     ///
@@ -1347,98 +1153,13 @@ impl MpvView {
         Err("非 macOS 平台无原生视图".into())
     }
 
-    /// 把一帧 RGB0 像素塞进 layer.contents。
+    /// 把一帧 IOSurface 直接塞进 `layer.contents`（零拷贝上屏）。
     ///
-    /// 每帧都新建 CGImage（CFData 复制一份字节，由 CoreFoundation 释放）：
-    /// CALayer 按图像**对象身份**缓存纹理，复用同一块内存原地改写会让画面
-    /// 冻在上一任频道的帧上（Swift 版实测）。多一次 8 MB 拷贝换正确性，值得。
-    #[cfg(target_os = "macos")]
-    pub fn set_pixels(&self, w: usize, h: usize, stride: usize, data: &[u8]) {
-        use sys::*;
-        if w == 0 || h == 0 || data.len() < stride * h {
-            return;
-        }
-        unsafe {
-            let layer = msg_0(self.raw, "layer");
-            if layer.is_null() {
-                return;
-            }
-            let cf = CFDataCreate(std::ptr::null(), data.as_ptr(), data.len() as isize);
-            if cf.is_null() {
-                return;
-            }
-            let provider = CGDataProviderCreateWithCFData(cf);
-            if provider.is_null() {
-                CFRelease(cf);
-                return;
-            }
-            let cs = CGColorSpaceCreateDeviceRGB();
-            // mpv 的 "rgb0" 内存序是 R,G,B,X → noneSkipLast(5) | byteOrder32Big
-            //
-            // ⚠️ 大端 32 位是 **4 << 12**，不是 1 << 12。CG 的四个常量依次是：
-            //      kCGBitmapByteOrder16Little = 1 << 12
-            //      kCGBitmapByteOrder32Little = 2 << 12
-            //      kCGBitmapByteOrder16Big    = 3 << 12
-            //      kCGBitmapByteOrder32Big    = 4 << 12
-            // 这里原来写成 1 << 12（16 位小端），与 32bpp + noneSkipLast 组合非法，
-            // `CGImageCreate` 直接返回 NULL。而下面 `if !img.is_null()` 是静默跳过 ——
-            // 结果就是：解码正常、渲染正常、每帧都在 setContents 之前就 return，
-            // 图层只剩 backgroundColor（黑），界面上「有声音没画面」，日志一行不报。
-            let bitmap_info: u32 = RGB0_BITMAP_INFO;
-            let img = CGImageCreate(
-                w,
-                h,
-                8,
-                32,
-                stride,
-                cs,
-                bitmap_info,
-                provider,
-                std::ptr::null(),
-                true,
-                0,
-            );
-            if img.is_null() {
-                // 建不出来就再也没有第二次机会 —— 但这条路上原来一行日志都没有，
-                // 于是「黑屏」被误判成解码问题，白查了两轮。只报一次，别刷屏。
-                static REPORTED: std::sync::atomic::AtomicBool =
-                    std::sync::atomic::AtomicBool::new(false);
-                if !REPORTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    eprintln!(
-                        "[view] CGImageCreate 失败（w={w} h={h} stride={stride} bitmap_info={bitmap_info}）"
-                    );
-                }
-            }
-            if !img.is_null() {
-                // ⚠️ 必须关掉隐式动画再改 contents —— 这是「首帧之后画面就冻住/发黑」的根因。
-                // CALayer 的 contents 是一个 animatable 属性：不关的话，每次赋值都会开一个
-                // 默认 0.25 秒的隐式动画（从上一张图过渡到这一张）。25fps 下每 40ms 就重启
-                // 一次动画，动画永远走不到终点 —— 屏幕上停在最初那张图上，或者干脆只剩
-                // layer 的 backgroundColor（我们设成了黑），表现就是「黑屏但音频在走」。
-                // Swift 版把它包在 CATransaction.setDisableActions(true) 里
-                // （mac-app/MpvPlayer.swift:present），移植时漏了这一步。
-                let txn = class("CATransaction");
-                msg_void(txn, "begin");
-                msg_void_bool(txn, "setDisableActions:", true);
-                msg_obj(layer, "setContents:", img);
-                msg_void(txn, "commit");
-                CGImageRelease(img);
-            }
-            CGDataProviderRelease(provider);
-            CFRelease(cf);
-            CGColorSpaceRelease(cs);
-        }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    pub fn set_pixels(&self, _w: usize, _h: usize, _stride: usize, _data: &[u8]) {}
-
-    /// 【A 路】把一帧 IOSurface 直接塞进 `layer.contents`（零拷贝上屏）。
-    ///
-    /// 和 `set_pixels` 的区别：像素帧是「CPU 内存 → CFData → CGImage → 上传」，每帧
-    /// 8~33MB 拷贝 + 一次 GPU 上传；这条是「GPU 显存里的 IOSurface → CA 合成」，
-    /// 全程没有 CPU 拷贝。CALayer.contents 原生接受 IOSurfaceRef（官方文档列明的类型）。
-    /// 同样必须关掉隐式动画（理由见 set_pixels 里的长注释）。
+    /// 唯一出图上屏口：GPU 显存里的 IOSurface → CA 合成，全程没有 CPU 拷贝。
+    /// CALayer.contents 原生接受 IOSurfaceRef（官方文档列明的类型）。
+    /// ⚠️ 必须关掉隐式动画再改 contents：CALayer.contents 是 animatable 属性，
+    /// 不关的话每次赋值都会开一个 0.25 秒的隐式动画（25fps 下每 40ms 重启一次，
+    /// 动画永远走不到终点 → 画面冻住/发黑）。
     #[cfg(target_os = "macos")]
     pub fn set_surface(&self, surface: *mut c_void, _w: usize, _h: usize) {
         use sys::*;
@@ -1582,12 +1303,6 @@ pub fn strip_menu_junk() -> usize {
     0
 }
 
-/// mpv `rgb0` 的 CGImage 位图信息：`kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big`。
-/// 单独抽成常量是为了让它可被测试钉住 —— 这处笔误（`1 << 12` 当成 32Big）曾让
-/// `CGImageCreate` 返回 NULL、`setContents` 从不执行，界面上就是「有声音没画面」
-/// 且日志一行不报，两个人各查了一轮。
-pub const RGB0_BITMAP_INFO: u32 = 5 | (4 << 12);
-
 /// 网页给的是左上原点的 CSS 坐标，AppKit 默认是左下原点。
 /// `flipped` 为真（宿主 view 覆写了 `isFlipped`）时两者一致，直接用。
 /// 「呈现同步」拉伸态下的内缩量换算（纯函数，便于单测）。
@@ -1642,15 +1357,6 @@ pub fn flip_y(host_h: f64, y: f64, h: f64, flipped: bool) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// 位图信息必须是「无 alpha，跳过最后一个分量」+ **32 位大端**。
-    /// CG 的四个字节序常量：16Little=1<<12、32Little=2<<12、16Big=3<<12、32Big=4<<12。
-    #[test]
-    fn rgb0_bitmap_info_is_none_skip_last_32big() {
-        assert_eq!(RGB0_BITMAP_INFO & 0xFF, 5, "alpha 位必须是 noneSkipLast");
-        assert_eq!(RGB0_BITMAP_INFO & 0xF000, 4 << 12, "字节序必须是 32Big");
-        assert_ne!(RGB0_BITMAP_INFO, 5 | (1 << 12), "1<<12 是 16 位小端，组合非法");
-    }
 
     /// 宿主高 840、网页报 y=52、高 728 → AppKit 里的 y 应该是 840-52-728 = 60。
     /// 这条是「有声音没画面」的根因断言：宿主高若按 0 算，y 会变成 -780，

@@ -474,18 +474,16 @@ const ok = (cond, label, extra) => {
   //   第一版只看见浮卡 `.rail`，让位写成「展开时让到 372、全屏撤回 0」，
   //   结果全屏照旧撞 —— 因为影院左下角有两件东西，图标轨是全屏也在的那一件。
   //
-  //   ① 图标轨 `.rb-railbar`（0…64，z=12，挂在 .layout 上，全屏不消失）；
-  //      最底下那颗 `#rb-settings` 就是"设置按钮"。全屏下 --ub-h 归零，它的
-  //      `padding-bottom: calc((var(--ub-h) - 44px)/2)` 算成 −22px、负数内边距被判无效
-  //      掉回 0，于是设置键贴到窗口最低一行：1280×840 全屏实测
-  //      `设置 10…54 y796…840`／`播放条 0…1280 y760…840`／`pause 14…50 y792…828` 正面对撞。
-  //      （2026-12-15：设置已按用户要求挪到「一起看」下面、不再贴底，那条 padding-bottom 也删了；
-  //       下面的断言保留作回归 —— 图标轨上的设置键无论在哪，都不能落进播放条矩形。）
+  //   ① 图标轨 `.rb-railbar`（0…64，z=12，挂在 .layout 上）。历史上全屏不消失，
+  //      最底下那颗 `#rb-settings` 就是"设置按钮"，全屏下曾和播放条正面对撞；
+  //      2026-12-18 用户反馈「全屏左边栏不消失」后改为**全屏隐藏**（见 theme.css 末尾
+  //      的 `html body.fs-mode …` 规则）：所以全屏的判据从「不让 64px」改成
+  //      「图标轨 display:none + 播放条 left 归零铺满整幅」。
   //   ② 浮卡 `.rail`（left:72 + clamp(260, --rail-w, 392)，底边还比播放条上沿低 66px），
   //      面板展开时卡片页脚（一起看 / 设置）落在播放条矩形里，反过来 pause/retry/vol 躲在卡片下。
   //
   // 判据一律用「矩形不相交」而不是某个具体间距 —— 侧栏能被 rail-resizer 拖宽，写死距离必翻车。
-  // 三件事都要钉：展开让到卡片右缘、全屏/收起只让 64（图标轨宽）、右缘仍贴画面右缘。
+  // 三件事都要钉：展开让到卡片右缘、收起只让 64（图标轨宽）、全屏左侧全收铺满整幅、右缘仍贴画面右缘。
   const pbGeo = await page.evaluate(() => {
     const html = document.documentElement;
     const body = document.body;
@@ -515,13 +513,15 @@ const ok = (cond, label, extra) => {
     const railbarW = railbar ? Math.round(r(railbar).width) : 0;
     const rbSet = document.getElementById('rb-settings');
 
-    // 全屏：卡片 display:none，只剩图标轨要让
+    // 全屏：卡片与图标轨都 display:none，播放条铺满整幅
     body.classList.add('fs-mode');
     const barFs = r(bar);
     const rbSetR = rbSet ? r(rbSet) : null;
     const fs = {
       barLeft: Math.round(barFs.left - scrR.left),
       width: Math.round(barFs.width),
+      railbarDisplay: railbar ? getComputedStyle(railbar).display : 'missing',
+      railDisplay: rail ? getComputedStyle(rail).display : 'missing',
       // 用户报的那一叠，直接钉它：设置按钮与播放条矩形不相交
       settingsOverlap: rbSetR ? hit(rbSetR, barFs) : null,
       settingsBox: rbSetR ? `${Math.round(rbSetR.left)}…${Math.round(rbSetR.right)} y${Math.round(rbSetR.top)}…${Math.round(rbSetR.bottom)}` : '没有设置键',
@@ -548,16 +548,22 @@ const ok = (cond, label, extra) => {
   ok(pbGeo.opened.rightFlush === 0,
     '影院布局：播放条右缘仍贴画面右缘（只挪左边界，没有两边一起缩）',
     `right 差=${pbGeo.opened.rightFlush}px`);
-  // ② 全屏：卡片没了，但仍要躲开图标轨那列的「设置」键（用户报的那一叠；该键现已上移）
-  ok(pbGeo.fs.barLeft === pbGeo.railbarW,
-    '全屏：播放条左边界让到图标轨右侧（卡片已隐藏，只让图标轨）',
-    `left=${pbGeo.fs.barLeft} / 图标轨宽=${pbGeo.railbarW}`);
+  // ② 全屏（2026-12-18 改）：左侧家具全收，播放条铺满整幅
+  ok(pbGeo.fs.railbarDisplay === 'none',
+    '全屏：左侧图标轨 display:none（用户反馈「全屏左边栏不消失」）',
+    pbGeo.fs.railbarDisplay);
+  ok(pbGeo.fs.railDisplay === 'none',
+    '全屏：频道库侧栏 display:none',
+    pbGeo.fs.railDisplay);
+  ok(pbGeo.fs.barLeft === 0,
+    '全屏：播放条左边界归零（不再给图标轨留 64px）',
+    `left=${pbGeo.fs.barLeft}`);
   ok(pbGeo.fs.settingsOverlap === false,
-    '全屏：图标轨的「设置」按钮不在播放条矩形里（用户报的叠加）',
+    '全屏：图标轨的「设置」按钮不在播放条矩形里（图标轨已隐藏，用户报的叠加不再可能）',
     `设置 ${pbGeo.fs.settingsBox}`);
-  ok(pbGeo.fs.width === pbGeo.vw - pbGeo.railbarW,
-    '全屏：播放条仍铺满图标轨右侧的整段（没有把右侧也缩掉）',
-    `width=${pbGeo.fs.width} / 视口 ${pbGeo.vw} − 轨 ${pbGeo.railbarW}`);
+  ok(pbGeo.fs.width === pbGeo.vw,
+    '全屏：播放条铺满整幅（左右都不缩）',
+    `width=${pbGeo.fs.width} / 视口 ${pbGeo.vw}`);
   // ③ 收起侧栏：卡片淡出，同样只让图标轨
   ok(pbGeo.collapsed.barLeft === pbGeo.railbarW,
     '收起侧栏：让位收到图标轨右侧（卡片已淡出，不再空让 372）',

@@ -68,8 +68,8 @@ fn main() {
             // 检查更新单独一条：它要发网络请求，不能跟 `bridge` 一起在主线程同步跑。
             // 见 `bridge::app_update_check` 头部两条理由。
             bridge::app_update_check,
-            // 内核播放/属性读写也单独一条：主线程同步调 mpv 会和 macOS gpu-next VO
-            // 互锁（2026-12-18 切画质卡死）。见 `bridge::mpv_call` 头注释。
+            // 内核播放/属性读写也单独一条：主线程同步调 mpv 会和 VO 线程互锁
+            // （2026-12-18 切画质卡死）。见 `bridge::mpv_call` 头注释。
             bridge::mpv_call,
             // 双击顶栏最大化/还原（逐帧动画，见 win_zoom.rs 头注释）
             win_zoom::win_zoom_toggle

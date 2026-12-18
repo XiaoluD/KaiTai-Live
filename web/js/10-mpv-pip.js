@@ -251,20 +251,13 @@ window.__mpv = function (kind, text) {
   }
 };
 
-/* ---------- 画质增强（三档）：按渲染器分两条路 ----------
+/* ---------- 画质增强（三档）：mpv 原生 GPU 着色器参数 ----------
  *
- * 2026-12-14 第二次重写。第一次（同日上午）把三档从 GPU 选项改成了 lavfi 滤镜，
- * 因为当时渲染上下文是 `MPV_RENDER_API_TYPE_SW`（软件），GPU 那些键软件渲染器压根不读。
- * 那个判断没错，但**方向反了**：问题不在「参数选错」，在于渲染器是软件。
- *
- * 现在渲染器改成 GPU 优先（`mpv/gl.rs`，OpenGL 离屏 FBO），于是：
- *   · GPU → 走 mpv **原生参数**，与 `mac-app/MpvPlayer.swift` 的 std/sharp 档逐项对齐。
- *     这些是 GPU 管线里的着色器与采样器，跑在**缩放之后**、在显卡上 —— 几乎不花时间。
- *   · 软件（GPU 上下文没建起来）→ 仍然走 lavfi。那条路在 CPU 上按**源分辨率**处理，
- *     4K 源的 deband 实测约 48ms/帧、首帧多 447ms（docs/tauri2-parity-audit.html §10）。
- *
- * 判据来自原生 `op=render`，不是猜。早期注释里那句「有内嵌内核就是 GPU」是错的：
- * GPU 上下文可能建不起来而静默回退，「猜」的代价正是画质档看着生效、其实没生效。
+ * 唯一出图路径是 GPU（mpv render API + OpenGL 离屏 FBO → IOSurface，见 mpv/gl.rs），
+ * 所以三档直接翻成 mpv 的 **GPU renderer 选项**（scale/cscale/dscale/deband/sharpen…），
+ * 与 `mac-app/MpvPlayer.swift` 的 std/sharp 档逐项对齐。这些是 GPU 管线里的着色器
+ * 与采样器，跑在**缩放之后**、在显卡上 —— 几乎不花时间。
+ * 旧的软件渲染回退路（lavfi 滤镜 `HQ_VF`）已随旧出图路径于 2026-12-18 一并删除。
  */
 const HQ_OFF = {
   scale: 'lanczos',
@@ -294,23 +287,13 @@ const HQ_GPU = {
   sharp: Object.assign({}, HQ_STD, { sharpen: '2.0' }),
 };
 
-/* 软件渲染路径专用（GPU 不可用时的兜底）。保留原样，因为老机器只能走这条。 */
-const HQ_VF = {
-  off: '',
-  std: 'lavfi=[deband=1thr=0.02:2thr=0.02:3thr=0.02:4thr=0.02:range=16]',
-  // unsharp 用 5x5 而不是 3x3：直播源普遍软编码 + 低码率，3x3 锐出来的主要是块效应。
-  sharp:
-    'lavfi=[deband=1thr=0.02:2thr=0.02:3thr=0.02:4thr=0.02:range=16,unsharp=5:5:1.2:5:5:0]',
-};
-
 let hqFailedFor = '';    // 上次报错的档位，避免同一档反复弹提示
-let hqGpu = null;        // 渲染器是否 GPU（首次查询后缓存；进程内不会变）
-/* 已经真正下发到内核的档位（"gpu|std" 这种键）。
+/* 已经真正下发到内核的档位（"std" 这种键）。
  * 为什么记这个（2026-12-14 加，用户第三次说「切台没原版流畅」时查出来的）：
  * 原来每次换台都在 `loadfile` 之后紧接着发 1 次 hwdec + 10 次画质参数，
  * 正好压在解复用器起播那个窗口里 —— 每改一次缩放/滤镜参数，mpv 都要重建视频链。
  * 实测同一条 4K 流里，切台后帧率会从 50 掉到 16~24 再慢慢爬回来，就是这个原因。
- * 选项在同一进程内不会因为换文件而"回落"，所以只在**档位或渲染器变了**时才下发。 */
+ * 选项在同一进程内不会因为换文件而"回落"，所以只在**档位变了**时才下发。 */
 let hqApplied = '';
 
 /* hwdec 的下发点只有这一处（2026-12-14）。
@@ -327,62 +310,14 @@ function applyHwdec() {
   });
 }
 
-async function rendererIsGPU() {
-  if (hqGpu !== null) return hqGpu;
-  const r = await mpvCallStrict('render');
-  hqGpu = !!(r.ok && r.data && r.data.gpu);
-  return hqGpu;
-}
-
 async function applyVideoQuality() {
   if (!mpvOn) return;   // 网页版没有内嵌内核
   const lv = hqLevel();
-  const gpu = await rendererIsGPU();
-  const key = (gpu ? 'gpu|' : 'sw|') + lv;
 
   /* 换台沿用已下发的档位：只回读、不重设。
      回读不是摆设 —— 它同时是「跳过」这件事的凭据：如果哪天内核真的在换流后
      把参数回落了，这两行日志会立刻显示值不对，而不是等用户看出画质变差。 */
-  if (hqApplied === key) {
-    const b1 = await mpvCallStrict('getopt', { key: gpu ? 'deband' : 'vf' });
-    const b2 = await mpvCallStrict('getopt', { key: gpu ? 'scale' : 'deband' });
-    const v1 = b1.ok && b1.data ? String(b1.data.value) : '（读不到）';
-    const v2 = b2.ok && b2.data ? String(b2.data.value) : '（读不到）';
-    if (nativeBridge) {
-      nativeBridge.postMessage({
-        action: 'jslog',
-        msg: '[hq] 换台沿用 渲染器=' + (gpu ? 'GPU' : 'SW') + ' 档位=' + lv +
-             ' 回读=' + (gpu ? 'deband:' + v1 + ' scale:' + v2 : 'vf:' + v1),
-      }).catch(() => {});
-    }
-    return;
-  }
-
-  if (gpu) {
-    // ---- GPU：原生着色器参数 ----
-    // 查表取不到（未知档位）就落到 off，宁可不变也不要拿猜的档去套。
-    const map = HQ_GPU[lv] || HQ_OFF;
-    for (const k of Object.keys(map)) {
-      const r = await mpvCallStrict('setopt', { key: k, value: map[k] });
-      if (!r.ok) {
-        if (hqFailedFor !== lv) {
-          hqFailedFor = lv;
-          toast('画质增强未生效（' + k + ' 被内核拒绝）');
-        }
-        if (nativeBridge) {
-          nativeBridge.postMessage({
-            action: 'jslog',
-            msg: '[hq] GPU 档位=' + lv + ' 设置 ' + k + '=' + map[k] + ' 失败：' + r.error,
-          }).catch(() => {});
-        }
-        return;
-      }
-    }
-    // 内核若还留着上一台/上一次的 lavfi 滤镜，会盖住 GPU 着色器（两者叠加还更慢）
-    await mpvCallStrict('setopt', { key: 'vf', value: '' });
-    hqFailedFor = '';
-    hqApplied = key;   // 下发成功才记：失败时下一次换台必须重试
-    // 回读两个最能说明问题的键：deband（着色器开关）、scale（采样器）
+  if (hqApplied === lv) {
     const b1 = await mpvCallStrict('getopt', { key: 'deband' });
     const b2 = await mpvCallStrict('getopt', { key: 'scale' });
     const v1 = b1.ok && b1.data ? String(b1.data.value) : '（读不到）';
@@ -390,41 +325,44 @@ async function applyVideoQuality() {
     if (nativeBridge) {
       nativeBridge.postMessage({
         action: 'jslog',
-        msg: '[hq] 渲染器=GPU 档位=' + lv + ' 下发=' + Object.keys(map).length +
-             ' 项 回读=deband:' + v1 + ' scale:' + v2,
+        msg: '[hq] 换台沿用 渲染器=GPU 档位=' + lv + ' 回读=deband:' + v1 + ' scale:' + v2,
       }).catch(() => {});
     }
     return;
   }
 
-  // ---- 软件渲染：lavfi 滤镜（CPU，按源分辨率处理） ----
-  const vf = HQ_VF[lv] || '';
-  const r = await mpvCallStrict('setopt', { key: 'vf', value: vf });
-  if (!r.ok) {
-    /* 失败必须说出来。这一档正是「看起来有效、其实没生效」的重灾区：
-       用户没法从画面上区分「档位没起作用」和「这一档本来就这样」。 */
-    if (hqFailedFor !== lv) {
-      hqFailedFor = lv;
-      toast('画质增强未生效（内核不支持该滤镜）');
+  // 查表取不到（未知档位）就落到 off，宁可不变也不要拿猜的档去套。
+  const map = HQ_GPU[lv] || HQ_OFF;
+  for (const k of Object.keys(map)) {
+    const r = await mpvCallStrict('setopt', { key: k, value: map[k] });
+    if (!r.ok) {
+      if (hqFailedFor !== lv) {
+        hqFailedFor = lv;
+        toast('画质增强未生效（' + k + ' 被内核拒绝）');
+      }
+      if (nativeBridge) {
+        nativeBridge.postMessage({
+          action: 'jslog',
+          msg: '[hq] 渲染器=GPU 档位=' + lv + ' 设置 ' + k + '=' + map[k] + ' 失败：' + r.error,
+        }).catch(() => {});
+      }
+      return;
     }
-    if (nativeBridge) {
-      nativeBridge.postMessage({ action: 'jslog', msg: '[hq] 设置 vf 失败：' + r.error }).catch(() => {});
-    }
-    return;
   }
+  // 清掉任何残留滤镜（vf 非空会和 GPU 着色器叠加，还更慢）
+  await mpvCallStrict('setopt', { key: 'vf', value: '' });
   hqFailedFor = '';
-  hqApplied = key;
-  /* 回读一次再落日志（2026-12-14）。
-     为什么非要回读：`setopt` 返回 ok 只说明"调用没报错"，不等于内核采纳了 ——
-     当初 `scale` / `cscale` / `deband` / `sharpen` 写进软件渲染器时 rc=0、不报错、画面不动，
-     全靠肉眼才发现。回读到的值才是事实，这也是随机抽查时唯一能从 tick.log
-     看出「这一档真的下去了」的凭据。 */
-  const back = await mpvCallStrict('getopt', { key: 'vf' });
-  const got = back.ok && back.data && typeof back.data.value === 'string' ? back.data.value : '（读不到）';
+  hqApplied = lv;   // 下发成功才记：失败时下一次换台必须重试
+  // 回读两个最能说明问题的键：deband（着色器开关）、scale（采样器）
+  const b1 = await mpvCallStrict('getopt', { key: 'deband' });
+  const b2 = await mpvCallStrict('getopt', { key: 'scale' });
+  const v1 = b1.ok && b1.data ? String(b1.data.value) : '（读不到）';
+  const v2 = b2.ok && b2.data ? String(b2.data.value) : '（读不到）';
   if (nativeBridge) {
     nativeBridge.postMessage({
       action: 'jslog',
-      msg: '[hq] 渲染器=SW 档位=' + lv + ' 下发=' + (vf || '(空)') + ' 回读=' + (got || '(空)'),
+      msg: '[hq] 渲染器=GPU 档位=' + lv + ' 下发=' + Object.keys(map).length +
+           ' 项 回读=deband:' + v1 + ' scale:' + v2,
     }).catch(() => {});
   }
 }

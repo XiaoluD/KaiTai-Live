@@ -14,9 +14,9 @@
 //!   4. `/opt/homebrew/lib/libmpv.dylib`、`/usr/local/lib/libmpv.dylib`
 //!
 //! ⚠️ 常量不是抄文档抄来的：`mpv_render_param_type` 的序数在 0.36 之后改过一次
-//! （DRM 相关项重排），本文件按 **0.37+** 的排布写。老库上 SW 渲染会报
-//! `MPV_ERROR_INVALID_PARAMETER`——`render_ctx_sw_smoke` 那个 #[ignore] 测试就是
-//! 用来当场验证这件事的。
+//! （DRM 相关项重排），本文件按 **0.37+** 的排布写。应用本身只走 OpenGL render
+//! API（见 `mpv/gl.rs`）；文件内的 SW_* 常量与 `sw` 渲染上下文只供 #[ignore] 的
+//! 诊断探针使用。
 
 #![allow(non_snake_case, dead_code)]
 
@@ -363,340 +363,6 @@ pub fn cstr(s: &str) -> CString {
 mod tests {
     use super::*;
 
-    /// 校验 SW 渲染的 param 序数是否与本机 libmpv 匹配。
-    ///
-    /// 默认不跑（要 300 MB 的本地前缀）：`cargo test -- --ignored render`
-    /// 常量按 0.37+ 排布；若这里报 INVALID_PARAMETER(-9)，就是序数不对。
-    #[test]
-    #[ignore = "需要本机 libmpv（~/.nemo/mpv）"]
-    fn render_ctx_sw_smoke() {
-        let lib = match load() {
-            Some(l) => l,
-            None => return,
-        };
-        unsafe {
-            let h = (lib.mpv_create)();
-            assert!(!h.is_null(), "mpv_create 返回空");
-            assert!((lib.mpv_initialize)(h) >= 0, "mpv_initialize 失败");
-
-            let api = cstr("sw");
-            let mut params = [
-                MpvRenderParam::new(MPV_RENDER_PARAM_API_TYPE, api.as_ptr() as *mut c_void),
-                MpvRenderParam::end(),
-            ];
-            let mut ctx: *mut c_void = std::ptr::null_mut();
-            let rc = (lib.mpv_render_context_create)(&mut ctx, h, params.as_mut_ptr());
-            assert!(rc >= 0, "render_context_create(sw) 失败 rc={rc}（param 序数可能不对）");
-            (lib.mpv_render_context_free)(ctx);
-            (lib.mpv_terminate_destroy)(h);
-        }
-    }
-
-    /// 端到端渲一帧：验证 SW_SIZE / SW_FORMAT / SW_STRIDE / SW_POINTER 四个序数。
-    ///
-    /// 前面那个 smoke 只能证明 API_TYPE 对；**SW_* 的四个序数错了照样能建 context**，
-    /// 要等真渲染才报错。所以这里直接起一个 headless 实例播一段本地 mp4，
-    /// 等出帧后用 SW 参数渲一次，再把像素读回来看「是否非全黑」。
-    ///
-    /// 跑法：`NEMO_TEST_VIDEO=/tmp/kt720.mp4 cargo test -- --ignored render`
-    #[test]
-    #[ignore = "需要本机 libmpv + 一段本地视频（NEMO_TEST_VIDEO）"]
-    fn render_frame_sw_smoke() {
-        let Ok(video) = std::env::var("NEMO_TEST_VIDEO") else {
-            eprintln!("跳过：没设 NEMO_TEST_VIDEO");
-            return;
-        };
-        let Some(lib) = load() else { return };
-        unsafe {
-            let h = (lib.mpv_create)();
-            assert!(!h.is_null());
-            let set = |k: &str, v: &str| {
-                let (ck, cv) = (cstr(k), cstr(v));
-                (lib.mpv_set_option_string)(h, ck.as_ptr(), cv.as_ptr());
-            };
-            // 与 Player::apply_options 同参：vo=libmpv 是 render API 的前提
-            set("vo", "libmpv");
-            set("idle", "yes");
-            set("terminal", "no");
-            set("audio", "no");
-            set("hwdec", "no");
-            assert!((lib.mpv_initialize)(h) >= 0, "initialize 失败");
-
-            let api = cstr("sw");
-            let mut params = [
-                MpvRenderParam::new(MPV_RENDER_PARAM_API_TYPE, api.as_ptr() as *mut c_void),
-                MpvRenderParam::end(),
-            ];
-            let mut ctx: *mut c_void = std::ptr::null_mut();
-            let rc = (lib.mpv_render_context_create)(&mut ctx, h, params.as_mut_ptr());
-            assert!(rc >= 0, "create(sw) 失败 rc={rc}");
-
-            let (a, b, c) = (cstr("loadfile"), cstr(&video), cstr("replace"));
-            let argv = [a.as_ptr(), b.as_ptr(), c.as_ptr(), std::ptr::null()];
-            assert!((lib.mpv_command)(h, argv.as_ptr()) >= 0, "loadfile 失败");
-
-            // 等到有画面尺寸 + update 说“有新帧”，最多 5 秒
-            let mut w = 0i64;
-            let mut hh = 0i64;
-            for _ in 0..250 {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-                let mut wv = 0i64;
-                let mut hv = 0i64;
-                let kw = cstr("width");
-                let kh = cstr("height");
-                (lib.mpv_get_property)(h, kw.as_ptr(), MPV_FORMAT_INT64, &mut wv as *mut i64 as *mut c_void);
-                (lib.mpv_get_property)(h, kh.as_ptr(), MPV_FORMAT_INT64, &mut hv as *mut i64 as *mut c_void);
-                if wv > 0 && hv > 0 && (lib.mpv_render_context_update)(ctx) & 1 == 1 {
-                    w = wv;
-                    hh = hv;
-                    break;
-                }
-            }
-            assert!(w > 0 && hh > 0, "5 秒内没拿到画面尺寸（视频没播起来？）");
-
-            let stride = (w as usize) * 4;
-            let mut buf = vec![0u8; stride * hh as usize];
-            let fmt = cstr("rgb0");
-            // SW_SIZE 是 int[2]；SW_POINTER 是画布指针本身（不是 void**）
-            let mut size: [i32; 2] = [w as i32, hh as i32];
-            let mut stride_v: usize = stride;
-            let mut rparams = [
-                MpvRenderParam::new(MPV_RENDER_PARAM_SW_SIZE, size.as_mut_ptr() as *mut c_void),
-                MpvRenderParam::new(MPV_RENDER_PARAM_SW_FORMAT, fmt.as_ptr() as *mut c_void),
-                MpvRenderParam::new(MPV_RENDER_PARAM_SW_STRIDE, &mut stride_v as *mut usize as *mut c_void),
-                MpvRenderParam::new(MPV_RENDER_PARAM_SW_POINTER, buf.as_mut_ptr() as *mut c_void),
-                MpvRenderParam::end(),
-            ];
-            let rc = (lib.mpv_render_context_render)(ctx, rparams.as_mut_ptr());
-            assert!(rc >= 0, "render 失败 rc={rc}（SW_* 序数可能不对）");
-
-            let non_black = buf.chunks(4).filter(|p| p[0] > 12 || p[1] > 12 || p[2] > 12).count();
-            eprintln!("[test] 渲染 {}x{} stride={}，非黑像素 {} / {}", w, hh, stride_v, non_black, buf.len() / 4);
-            assert!(non_black > 100, "渲出来是全黑，格式或指针序数不对");
-
-            (lib.mpv_render_context_free)(ctx);
-            (lib.mpv_terminate_destroy)(h);
-        }
-    }
-
-    /// 画质档位到底有没有动过像素 —— 同一帧 A/B 对比。
-    ///
-    /// 为什么需要这条：`scale` / `deband` / `sharpen` 是 **GPU renderer 选项**，
-    /// 而本壳的渲染上下文是 `MPV_RENDER_API_TYPE_SW`（软件）。软件渲染器不读它们，
-    /// 所以三档来回切画面没有任何变化（用户 2026-12-13 实测确认）。
-    /// 改用 libavfilter 在软件路径上做等效增强之后，必须拿像素差证明它真的生效 ——
-    /// 否则只是把「按钮无效」换成「按钮看起来有效」。
-    ///
-    /// 做法：暂停在同一帧上，切换 vf 前后各抓一次像素。
-    ///   off  → std   ：差异像素占比 > 0（滤镜动了画面）
-    ///   std  → sharp ：差异比 std 更大（锐化确实叠上去，不是重复同一个滤镜）
-    ///   back → off   ：与第一次逐字节相同（能撤销，不是单向污染）
-    ///
-    /// 跑法：
-    ///   NEMO_TEST_VIDEO=/tmp/kt-test.ts cargo test -- --ignored --nocapture probe_video_quality
-    #[test]
-    #[ignore = "需要 NEMO_TEST_VIDEO=本地视频路径"]
-    fn probe_video_quality() {
-        let Ok(video) = std::env::var("NEMO_TEST_VIDEO") else {
-            eprintln!("跳过：没设 NEMO_TEST_VIDEO");
-            return;
-        };
-        // **不要**写成 `let Some(lib) = load() else { return }` —— 那样加载失败时
-        // 测试会"通过"，给出一个什么都没验的绿。这条测试存在的意义就是判真假，
-        // 必须让失败显形。
-        let lib = load().expect("libmpv 加载失败（用 NEMO_MPV + DYLD_LIBRARY_PATH 指到 Frameworks）");
-
-        // 三档对应的 vf 串。与网页 `HQ_BASE` 的意图一一对应，但换成软件渲染能吃的实现：
-        //   deband  —— ffmpeg 的 deband（mpv 的 --deband 是 GPU 选项，SW 下无效）
-        //   unsharp —— ffmpeg 的 unsharp（对应 GPU 的 --sharpen）
-        const OFF: &str = "";
-        const STD: &str = "lavfi=[deband=1thr=0.02:2thr=0.02:3thr=0.02:4thr=0.02:range=16]";
-        const SHARP: &str =
-            "lavfi=[deband=1thr=0.02:2thr=0.02:3thr=0.02:4thr=0.02:range=16,unsharp=5:5:1.2:5:5:0]";
-
-        unsafe {
-            let h = (lib.mpv_create)();
-            assert!(!h.is_null());
-            let set = |k: &str, v: &str| {
-                let (ck, cv) = (cstr(k), cstr(v));
-                (lib.mpv_set_option_string)(h, ck.as_ptr(), cv.as_ptr());
-            };
-            set("vo", "libmpv");
-            set("idle", "yes");
-            set("terminal", "no");
-            set("audio", "no");
-            set("video-sync", "audio"); // 无音频时退化为 display-resample，但显式写死减少变数
-            set("hwdec", "no");
-            // 缓存拉满：本地文件也要等 demuxer 就绪
-            set("cache", "no");
-            assert!((lib.mpv_initialize)(h) >= 0, "initialize 失败");
-
-            let api = cstr("sw");
-            let mut params = [
-                MpvRenderParam::new(MPV_RENDER_PARAM_API_TYPE, api.as_ptr() as *mut c_void),
-                MpvRenderParam::end(),
-            ];
-            let mut ctx: *mut c_void = std::ptr::null_mut();
-            let rc = (lib.mpv_render_context_create)(&mut ctx, h, params.as_mut_ptr());
-            assert!(rc >= 0, "create(sw) 失败 rc={rc}");
-
-            let (a, b, c) = (cstr("loadfile"), cstr(&video), cstr("replace"));
-            let argv = [a.as_ptr(), b.as_ptr(), c.as_ptr(), std::ptr::null()];
-            assert!((lib.mpv_command)(h, argv.as_ptr()) >= 0, "loadfile 失败");
-
-            // 等到有画面尺寸
-            let mut w = 0i64;
-            let mut hh = 0i64;
-            for _ in 0..250 {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-                let mut wv = 0i64;
-                let mut hv = 0i64;
-                let kw = cstr("width");
-                let kh = cstr("height");
-                (lib.mpv_get_property)(h, kw.as_ptr(), MPV_FORMAT_INT64, &mut wv as *mut i64 as *mut c_void);
-                (lib.mpv_get_property)(h, kh.as_ptr(), MPV_FORMAT_INT64, &mut hv as *mut i64 as *mut c_void);
-                if wv > 0 && hv > 0 {
-                    w = wv;
-                    hh = hv;
-                    break;
-                }
-            }
-            assert!(w > 0 && hh > 0, "没拿到画面尺寸（视频没播起来？）");
-
-            let stride = ((w as usize) * 4 + 63) & !63;
-            let mut size: [i32; 2] = [w as i32, hh as i32];
-
-            // 抓一帧。必须先 update 消费掉"有新帧"标志，再 render。
-            let mut grab = |ctx: *mut c_void| -> Vec<u8> {
-                let mut buf = vec![0u8; stride * hh as usize];
-                let fmt = cstr("rgb0");
-                let mut stride_v: usize = stride;
-                let mut rparams = [
-                    MpvRenderParam::new(MPV_RENDER_PARAM_SW_SIZE, size.as_mut_ptr() as *mut c_void),
-                    MpvRenderParam::new(MPV_RENDER_PARAM_SW_FORMAT, fmt.as_ptr() as *mut c_void),
-                    MpvRenderParam::new(MPV_RENDER_PARAM_SW_STRIDE, &mut stride_v as *mut usize as *mut c_void),
-                    MpvRenderParam::new(MPV_RENDER_PARAM_SW_POINTER, buf.as_mut_ptr() as *mut c_void),
-                    MpvRenderParam::end(),
-                ];
-                (lib.mpv_render_context_update)(ctx);
-                let rc = (lib.mpv_render_context_render)(ctx, rparams.as_mut_ptr());
-                assert!(rc >= 0, "render 失败 rc={rc}");
-                buf.truncate(stride_v.min(stride) * hh as usize);
-                buf
-            };
-
-            // 先让它跑一会儿，再暂停 —— 刚起播时可能在解码还没稳定的帧上比，会被噪声带偏
-            std::thread::sleep(std::time::Duration::from_millis(1200));
-            let p1 = cstr("pause");
-            let y1 = cstr("yes");
-            (lib.mpv_set_property_string)(h, p1.as_ptr(), y1.as_ptr());
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            let _ = grab(ctx); // 丢弃：第一帧可能是暂停瞬间的半成品
-            std::thread::sleep(std::time::Duration::from_millis(200));
-
-            // vf 必须"先清空再设"：mpv 的 vf 是列表属性，
-            // 直接覆盖会触发重建，而追加（vf-add）会累积 —— 这里要的是"切换"
-            let set_vf = |v: &str| -> String {
-                let k = cstr("vf");
-                let cv = cstr(v);
-                let rc = (lib.mpv_set_property_string)(h, k.as_ptr(), cv.as_ptr());
-                // 回读一次：设进去不等于被接受（滤镜名写错会在这里暴露）
-                let got = (lib.mpv_get_property_string)(h, k.as_ptr());
-                let s = if got.is_null() {
-                    "<null>".to_string()
-                } else {
-                    let out = std::ffi::CStr::from_ptr(got).to_string_lossy().to_string();
-                    (lib.mpv_free)(got as *mut c_void);
-                    out
-                };
-                eprintln!("[quality] set vf={v:?} rc={rc} 回读={s:?}");
-                s
-            };
-
-            // 缩放算法：`--scale` 是 GPU 选项（SW 下无效），软件渲染的等效项是 `sws-scaler`。
-            // 先探可设性 —— 设进去但没人读，和根本没设，在界面上长得一模一样。
-            {
-                let k = cstr("sws-scaler");
-                let got = (lib.mpv_get_property_string)(h, k.as_ptr());
-                if got.is_null() {
-                    eprintln!("[quality] sws-scaler 不存在（本库不支持，缩放只能用默认）");
-                } else {
-                    let cur = std::ffi::CStr::from_ptr(got).to_string_lossy().to_string();
-                    (lib.mpv_free)(got as *mut c_void);
-                    let cv = cstr("lanczos");
-                    let rc = (lib.mpv_set_property_string)(h, k.as_ptr(), cv.as_ptr());
-                    let g2 = (lib.mpv_get_property_string)(h, k.as_ptr());
-                    let after = if g2.is_null() {
-                        "<null>".to_string()
-                    } else {
-                        let t = std::ffi::CStr::from_ptr(g2).to_string_lossy().to_string();
-                        (lib.mpv_free)(g2 as *mut c_void);
-                        t
-                    };
-                    eprintln!("[quality] sws-scaler 原有={cur:?} set(lanczos) rc={rc} 回读={after:?}");
-                }
-            }
-
-            let wait = || std::thread::sleep(std::time::Duration::from_millis(700));
-            let vf_off = set_vf(OFF);
-            wait();
-            let f_off = grab(ctx);
-            let vf_std = set_vf(STD);
-            wait();
-            let f_std = grab(ctx);
-            let vf_sharp = set_vf(SHARP);
-            wait();
-            let f_sharp = grab(ctx);
-            set_vf(OFF);
-            wait();
-            let f_off2 = grab(ctx);
-
-            // 判据：逐像素比 RGB，任一通道差 > 2 记为"这个像素被改过"
-            let diff = |x: &[u8], y: &[u8]| -> (usize, f64) {
-                let n = x.len().min(y.len()) / 4;
-                let mut changed = 0usize;
-                let mut sum = 0f64;
-                for i in 0..n {
-                    let (p, q) = (i * 4, i * 4);
-                    let d = (x[p] as i32 - y[q] as i32).abs()
-                        + (x[p + 1] as i32 - y[q + 1] as i32).abs()
-                        + (x[p + 2] as i32 - y[q + 2] as i32).abs();
-                    if d > 2 {
-                        changed += 1;
-                    }
-                    sum += d as f64;
-                }
-                (changed, sum / n.max(1) as f64)
-            };
-            let (c1, m1) = diff(&f_off, &f_std);
-            let (c2, m2) = diff(&f_off, &f_sharp);
-            let (c3, m3) = diff(&f_off, &f_off2);
-            let total = f_off.len() / 4;
-            eprintln!(
-                "[quality] off→std   改动像素 {c1}/{total} ({:.2}%) 平均通道差 {m1:.3}",
-                c1 as f64 * 100.0 / total as f64
-            );
-            eprintln!(
-                "[quality] off→sharp 改动像素 {c2}/{total} ({:.2}%) 平均通道差 {m2:.3}",
-                c2 as f64 * 100.0 / total as f64
-            );
-            eprintln!(
-                "[quality] off→off   改动像素 {c3}/{total} ({:.2}%) 平均通道差 {m3:.3}（应≈0）",
-                c3 as f64 * 100.0 / total as f64
-            );
-            eprintln!("[quality] vf 回读 off={vf_off:?} std={vf_std:?} sharp={vf_sharp:?}");
-
-            assert!(!vf_std.is_empty(), "std 档的 vf 没被接受（回读为空）");
-            assert!(!vf_sharp.is_empty(), "sharp 档的 vf 没被接受（回读为空）");
-            assert!(c3 * 20 < total.max(1), "off→off 也大面积变化（{c3}/{total}）：底色不稳定，本次读数不可信");
-            assert!(c1 > total / 100, "std 档几乎没有改动像素（{c1}/{total}）：滤镜没生效");
-            assert!(c2 >= c1, "sharp 档的改动不如 std（{c2} vs {c1}）：锐化没叠上去");
-
-            (lib.mpv_render_context_free)(ctx);
-            (lib.mpv_terminate_destroy)(h);
-        }
-    }
-
     /// 网络地址能不能播：**不开界面**，用与 Player 完全相同的选项加载一条地址，
     /// 把 mpv 的日志与 END_FILE 原因原样打出来。
     ///
@@ -1022,8 +688,8 @@ mod tests {
             return;
         };
         let lib = load().expect("libmpv 加载失败");
-        // hwdec 用真机同款：软件渲染上下文里只能吃 copy-back
-        let hw = crate::mpv::Player::sw_render_hwdec("videotoolbox");
+        // 这些探针起的是 SW render context（为量首帧/起播成本而留），只能吃 copy-back
+        let hw = "videotoolbox-copy".to_string();
 
         // 每一行 = 一组开关。base 是**真机现在用的那套**（MpvPlayer::new 里的关键项），
         // 其余每行只动一个变量 —— 这样差值能直接归因到那一个开关上。
@@ -1137,7 +803,7 @@ mod tests {
         url: &str,
         over: &[(&str, &str)],
     ) -> (f64, f64, f64) {
-        let hw = crate::mpv::Player::sw_render_hwdec("videotoolbox");
+        let hw = "videotoolbox-copy".to_string();
         unsafe {
             let h = (lib.mpv_create)();
             assert!(!h.is_null(), "mpv_create 失败");
@@ -1359,7 +1025,7 @@ mod tests {
             .and_then(|v| v.parse().ok())
             .unwrap_or(4);
         let lib = load().expect("libmpv 加载失败");
-        let hw = crate::mpv::Player::sw_render_hwdec("videotoolbox");
+        let hw = "videotoolbox-copy".to_string();
 
         // 真机用的那条 base 串（去掉了 live_start_index，那一项正是本探针要扫的变量）
         const BASE: &str = "reconnect_streamed=1,reconnect_delay_max=3,http_multiple=1";

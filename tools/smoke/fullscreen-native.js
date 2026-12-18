@@ -108,6 +108,40 @@ const ok = (cond, label, extra) => {
   ok(events.afterOff === false, 'winfs(false) → 退出 fs-mode（出）');
   ok(events.threw === false, '载荷缺失不抛（垫片统一 !!payload 收边）');
 
+  // ---- 2b. 全屏后左侧家具必须真的消失（2026-12-18 用户反馈「全屏左边栏不消失」） ----
+  const hidden = await page.evaluate(() => {
+    const fn = window.__winfs.winfs;
+    const cs = (el) => (el ? getComputedStyle(el).display : 'missing');
+    const oldLayout = document.documentElement.getAttribute('data-layout');
+    const out = {};
+    // classic（日常双轨）：64px 图标轨 + 侧栏列都该收
+    document.documentElement.setAttribute('data-layout', 'classic');
+    fn({ payload: true });
+    out.classicRail = cs(document.querySelector('.rb-railbar'));
+    out.classicSide = cs(document.getElementById('rail'));
+    out.vrail = getComputedStyle(document.body).getPropertyValue('--vrail-w').trim();
+    fn({ payload: false });
+    out.classicBack = cs(document.querySelector('.rb-railbar'));
+    // cinema：图标轨/侧栏卡片同样收，播放条不再让 64px
+    document.documentElement.setAttribute('data-layout', 'cinema');
+    fn({ payload: true });
+    out.cinemaRail = cs(document.querySelector('.rb-railbar'));
+    out.cinemaSide = cs(document.getElementById('rail'));
+    const pb = document.querySelector('.playbar');
+    out.cinemaPlaybar = pb ? getComputedStyle(pb).left : 'missing';
+    fn({ payload: false });
+    if (oldLayout === null) document.documentElement.removeAttribute('data-layout');
+    else document.documentElement.setAttribute('data-layout', oldLayout);
+    return out;
+  });
+  ok(hidden.classicRail === 'none', '全屏(classic)：左侧 64px 图标轨 display:none', hidden.classicRail);
+  ok(hidden.classicSide === 'none', '全屏(classic)：频道库侧栏 display:none', hidden.classicSide);
+  ok(hidden.vrail === '0px', '全屏：--vrail-w 归零（不留 64px 左空档）', hidden.vrail);
+  ok(hidden.classicBack === 'flex', '退出全屏：图标轨恢复显示', hidden.classicBack);
+  ok(hidden.cinemaRail === 'none', '全屏(cinema)：图标轨 display:none', hidden.cinemaRail);
+  ok(hidden.cinemaSide === 'none', '全屏(cinema)：侧栏卡片 display:none', hidden.cinemaSide);
+  ok(hidden.cinemaPlaybar === '0px', '全屏(cinema)：播放条 left 归零（不再让 64px）', hidden.cinemaPlaybar);
+
   // ---- 3. 退出全屏也要发 on:false（Esc / 再次点按钮都走这条路） ----
   const leave = await page.evaluate(async () => {
     window.__ipc.length = 0;

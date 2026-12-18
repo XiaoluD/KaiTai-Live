@@ -4,13 +4,9 @@
 //! **IOSurface 支撑的 FBO 颜色附件**，渲染线程只 `glFlush`，主线程把这块 IOSurface
 //! 直接赋给 `CALayer.contents`，由 WindowServer 合成上屏 —— **全程不 glReadPixels**。
 //!
-//! 三代上屏方式对比：
-//!   · 旧路（2.1.1 / 2.1.2）：离屏 FBO → glReadPixels 回读 8~33MB/帧 → CGImage →
-//!     layer.contents。CPU 40%+（实测旧路 44~46% 单核），还有 1080p 硬顶。
-//!   · B 路（2026-12-18 试做后放弃）：vo=gpu-next + MoltenVK + 自建 NSWindow 收编。
-//!     能跑，但依赖 mpv 未公开行为 + 被 Khronos 刚弃用的 MoltenVK（见当日记录）。
-//!   · A 路（本文件）：render API 还是 render API（IINA / Jellyfin / Zoggyfin 同一家族），
-//!     只把最后一公里换成 IOSurface 零拷贝。不引入 Vulkan/MoltenVK，不再有第二扇窗。
+//! 上屏链路：render API 还是 render API（IINA / Jellyfin / Zoggyfin 同一家族），
+//! 只把最后一公里换成 IOSurface 零拷贝。不引入 Vulkan/MoltenVK，没有第二扇窗；
+//! 旧的回读出图（glReadPixels → CGImage）与软件渲染回退已全部删除。
 //!
 //! 仍然保留 `read_pixels`：只给两处用 —— 换台首帧的「纯黑帧不算首帧」检查（每台一次）、
 //! 以及 `/tmp/kt-snap.flag` 诊断。

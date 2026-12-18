@@ -564,12 +564,12 @@ fn handle_mpv(app: &AppHandle, state: &State<'_, AppState>, msg: &Value) -> Resu
 /// 内核类 op（播放/属性读写）的异步入口 —— **不能跑在主线程**（2026-12-18）。
 ///
 /// 为什么要单独拆这条命令：主线程同步调 `mpv_set_property_string`（画质三档的
-/// `scale`/`deband`/`cscale`…）会走 `vo_control` → 等 VO 线程执行控制命令；
-/// 而 macOS 的 gpu-next VO 在控制回调里 `MacCommon.update(alpha:)` 会
-/// `dispatch_sync` 回主队列改窗口 alpha —— 主线程正卡在等 VO，VO 又在等主线程，
-/// 直接互锁。现场栈：主线程 `mpv_set_property_string → vo_control →
-/// mp_cond_wait`，vo 线程 `control → MacCommon.update → _dispatch_sync_f_slow`。
-/// 用户看到的症状就是「一点切换画质按钮，整窗卡死」。
+/// `scale`/`deband`/`cscale`…）会走 `vo_control` → 等 VO 线程执行控制命令；而
+/// render API 的 VO 线程在出帧/控制回调里可能同步回主线程（`dispatch_sync` 主队列）
+/// —— 主线程正卡在等 VO，VO 又在等主线程，直接互锁。现场栈：主线程
+/// `mpv_set_property_string → vo_control → mp_cond_wait`，vo 线程
+/// `control → … → _dispatch_sync_f_slow`。用户看到的症状就是「一点切换画质按钮，
+/// 整窗卡死」。
 ///
 /// 判据：凡是可能碰 VO 控制的 op 都放线程池；只剩三条留在 `bridge` 主线程路上：
 ///   · `geometry`/`rect` —— 要和网页层同一次 runloop 落地（见 apply_geometry_with 注释）

@@ -7472,3 +7472,23 @@ input, textarea, [contenteditable='true'] {
   .tv-osd.show { display: block; animation: tvOsdIn var(--dur-fast) var(--ease-out); }
   @keyframes tvOsdIn { from { opacity: 0; transform: translate(-50%, calc(8 * var(--tv-u))); } to { opacity: 1; transform: translate(-50%, 0); } }
 }
+
+/* ============================================================
+   全屏（body.fs-mode）：左侧家具一并隐藏，画面铺满窗口
+   ------------------------------------------------------------
+   用户 2026-12-18 反馈：「全屏的话，左边栏不消失（不符合预期动作）」。
+   根因：`body.fs-mode .topbar, body.fs-mode aside { display:none }`（权重 (0,1,2)）
+   只压得住 classic 的顶栏和 <aside class="rail">；左侧两件家具漏网 ——
+     ① 64px 图标轨 .rb-railbar（19-railbar.js 建，挂 .layout，fixed left:0）；
+     ② 各布局的 .rail 规则（html[data-layout=…] .rail，权重 (0,2,1) > (0,1,2)，
+        影院 / focus 照样 display:flex）。
+   这里用 `html body.fs-mode …`（权重 (0,2,2)）+ 文件末尾位置压过所有布局规则；
+   同时把 --vrail-w 归零，让依赖它的内容区/视图遮罩 left 不再留 64px 空档。
+   影院布局的播放条 .playbar 另有字面量 left:64px，全屏时一并归零。
+   退出全屏后 fs-mode 被移除，以上规则自然失效、三件家具原样恢复。
+   ============================================================ */
+html body.fs-mode { --vrail-w: 0px; }
+html body.fs-mode .topbar,
+html body.fs-mode .rb-railbar,
+html body.fs-mode .rail { display: none; }
+html[data-layout=cinema] body.fs-mode .playbar { left: 0; }

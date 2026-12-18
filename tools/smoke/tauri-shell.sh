@@ -471,10 +471,8 @@ fi
 
 # ---------- 8. 可选：真播一路 + 画质档位回读（--play-probe） ----------
 # 这一段补的是「画质三档到底有没有落到内核」的**端到端**证据。
-# 像素级证据在 `cargo test -- --ignored probe_video_quality`（同一帧 A/B 比像素），
-# 但那只证明"给 mpv 设 vf 有效"，不证明"网页设的那一下真的到了 mpv"。
-# 中间隔着 网页 → bridge setopt → mpv_set_property_string 三道，任一道断了界面都一样。
-# 判据：`[hq] 档位=… 下发=… 回读=…` 里的回读非空且含 deband（内核真的收下了）。
+# 网页 → bridge setopt → mpv_set_property_string 三道，任一道断了界面都一样。
+# 判据：`[hq] … 档位=… 下发=… 回读=…` 里的回读非空且含 deband（内核真的收下了）。
 if [ "$PLAY_PROBE" = 1 ]; then
   step "真播一路 + 画质回读（联网）"
   DEADLINE=$(( $(date +%s) + 90 ))
@@ -486,7 +484,7 @@ if [ "$PLAY_PROBE" = 1 ]; then
   PART=$(tail -n +"$((BEFORE+1))" "$DATA" 2>/dev/null || true)
   FIRST=$(echo "$PART" | grep -o "\[mpv\] 首帧 [0-9]*x[0-9]*.*" | head -1)
   [ -n "$FIRST" ] && ok "出画面：${FIRST}" || bad "没出首帧（源或解码有问题，看 [mpv] 日志）"
-  HQL=$(echo "$PART" | grep -o "\[hq\] 档位=.*" | head -1)
+  HQL=$(echo "$PART" | grep -o "\[hq\] .*档位=.*" | head -1)
   if echo "$HQL" | grep -q "回读=.*deband"; then
     ok "画质档位落到内核：${HQL}"
   else

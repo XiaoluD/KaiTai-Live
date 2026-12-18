@@ -168,7 +168,6 @@ cat > "$RES/THIRD-PARTY.txt" <<'NOTICE'
   FFmpeg     https://ffmpeg.org                  GPL-2.0-or-later（Homebrew 构建启用了 GPL 部分）
   libass     https://github.com/libass/libass    ISC
   libplacebo https://github.com/haasn/libplacebo LGPL-2.1-or-later
-  MoltenVK   https://github.com/KhronosGroup/MoltenVK  Apache-2.0
   LuaJIT     https://luajit.org                  MIT
   其他依赖见 Contents/Frameworks 下各 .dylib 与项目仓库
 

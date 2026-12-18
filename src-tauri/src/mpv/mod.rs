@@ -1,24 +1,21 @@
-//! 内嵌播放内核：libmpv + 软件渲染 + layer.contents 上屏。
+//! 内嵌播放内核：libmpv render API（`vo=libmpv`）→ OpenGL 离屏 FBO（IOSurface 支撑）
+//! → `CALayer.contents` 零拷贝上屏。
 //!
-//! 与 Swift 版（`mac-app/MpvPlayer.swift`，911 行）的对应关系，一处一处说清楚：
+//! 管线（唯一出图路径）：
 //!
-//! | Swift                                  | 这里                                   |
-//! |----------------------------------------|----------------------------------------|
-//! | `setupMPV()` 一串 set_option_string    | `Player::setup()` 同一份选项，逐条保留 |
-//! | `setupGPURenderContext`（离屏 GL+FBO） | `mpv/gl.rs`（2026-12-14 落地；失败自动回退 SW） |
-//! | `setupSWRenderContext` + `renderFrame`  | `render_loop()`                        |
-//! | `makeImage()` / `present()`             | `MpvView::set_pixels()`（CFData→CGImage）|
-//! | `startEventLoop` + `pushMediaInfo`      | `event_loop()` + `push_media_info()`   |
-//! | `onFirstFrame/onFailed/onEnded/onMediaInfo` | 统一走 `notify(kind, text)` → 网页 `window.__mpv` |
+//! | 环节 | 位置 |
+//! |---|---|
+//! | 渲染线程建 CGL 上下文 + mpv render context，渲进 IOSurface 环形 FBO | `render_loop()` + `mpv/gl.rs` |
+//! | 最新帧优先交接槽（只留一块 IOSurface 指针） | `FrameSlot::stage_surface()` |
+//! | 主线程 `layer.contents = IOSurface`（关隐式动画） | `MpvView::set_surface()` |
+//! | 事件线程（loadfile / file-loaded / end-file / 属性变化）| `event_loop()` |
+//! | 几何落地（内缩量 + 呈现同步，唯一出口）| `apply_geometry_with()` |
 //!
-//! **GPU 渲染（2026-12-14 已落地，原「先不迁」注记已过期）**：`mpv/gl.rs` 用
-//! OpenGL 3.2 core 离屏上下文 + FBO 走 GPU renderer，让 `scale`/`deband`/`sharpen`
-//! 画质档位真正生效；`render_loop()` 启动时优先 GPU，创建/出帧失败自动回退软件渲染。
-//! 软件回退路径的画质档位由 `ffi.rs` 的 `sws-scaler` + `lavfi`（deband / unsharp）等效实现。
-//! 详见 `docs/tauri2-migration.md` §6 与 `docs/nemo-legacy-audit.md`。
+//! 回读像素只留在两处：换台首帧的「纯黑帧不算首帧」检查（每台一次）与 `/tmp/kt-snap.flag`
+//! 诊断。曾经的「glReadPixels 每帧回读 → CGImage → layer.contents」旧路与
+//! 「vo=gpu-next + MoltenVK + 双窗收编」实验路已于 2026-12-18 全部删除，不要再加回来。
 //!
-//! 软件渲染的格式契约（别改）：`rgb0` = 每像素 4 字节 R,G,B,X，
-//! CGImage 侧按 `noneSkipLast | byteOrder32Big` 解释。
+//! 桌面上不支持的平台（非 macOS）没有原生视图，`pixel_dims()` 返回 (0,0)。
 
 pub mod ffi;
 #[cfg(target_os = "macos")]
@@ -37,19 +34,6 @@ use tauri::AppHandle;
 /// 内嵌内核是否可用（找不到 libmpv 就是 false，应用退化成外部播放器形态）
 pub fn available() -> bool {
     ffi::load().is_some()
-}
-
-/// 出图方式：
-///   · **默认 = A 路（2026-12-18 拍板）**：mpv render API（`vo=libmpv`）渲进
-///     IOSurface 支撑的 FBO → `layer.contents = IOSurface` 零拷贝上屏。IINA / Jellyfin /
-///     Zoggyfin 同属「render API + 宿主自己 GL + 系统合成」这条主流路线，不引入
-///     Vulkan/MoltenVK，也没有第二扇窗。回读只留在首帧黑帧检查与诊断开关上。
-///   · `NEMO_RENDER=wid` = 方案 B（gpu-next + macvk + MoltenVK + 双窗合一），
-///     2026-12-18 存档在分支 feat/mpv-vo-wid 的 ec04764，环境变量留作对照，不再默认。
-pub fn use_mpv_vo() -> bool {
-    std::env::var("NEMO_RENDER")
-        .map(|v| matches!(v.trim(), "wid" | "vo" | "gpu-next"))
-        .unwrap_or(false)
 }
 
 /// 当前线程是不是主线程（macOS 上即 AppKit 那条）。
@@ -129,15 +113,8 @@ struct Shared {
     /// 推送去重用的已报尺寸。**只在推送路径生效**，换台/重配置时清零。
     last_w: AtomicI64,
     last_h: AtomicI64,
+    /// 诊断/首帧黑帧检查的像素暂存区（A 路正常帧不读回，见 render_loop 的 need_pixels）。
     buf: Mutex<Vec<u8>>,
-    /// 渲染器是不是 GPU（OpenGL 离屏 FBO）。
-    ///
-    /// 由渲染线程在建上下文时写死，之后只读。两处要用：
-    ///   · `set_option("hwdec")` —— GPU 下必须保持 `videotoolbox`（零拷贝进显存），
-    ///     SW 下必须改成 `videotoolbox-copy`，映射反了就是「有声音没画面」；
-    ///   · 网页 `applyVideoQuality()` —— GPU 下画质档走 mpv 原生着色器参数，
-    ///     SW 下才用 lavfi 滤镜（见 bridge 的 op=render）。
-    pub gpu: AtomicBool,
     /// 画面矩形：**相对宿主（窗口 contentView）的四边内缩量**，单位 CSS px。
     /// `None` = 网页还没报过，别去摆视图（见 `apply_rect` 的早退）。
     ///
@@ -164,22 +141,12 @@ struct Shared {
     pending_first: AtomicBool,
 }
 
-/// 一次「要上屏」的帧。宽高都是渲染目标尺寸（A 路 GPU 下 = 视频视图的物理像素，
-/// 软件回退下 = 被钳到 1080p 的渲染尺寸），不是视频原始尺寸。
-enum FrameJob {
-    /// 软件渲染 / 诊断读回：一整块 CPU 像素（rgb0）。
-    Pixels {
-        w: usize,
-        h: usize,
-        stride: usize,
-        data: Vec<u8>,
-    },
-    /// A 路 GPU：GPU 显存里的 IOSurface 指针（零拷贝，主线程只管塞给 layer.contents）。
-    Surface {
-        ios: *mut c_void,
-        w: usize,
-        h: usize,
-    },
+/// 一次「要上屏」的帧：GPU 显存里的 IOSurface 句柄（零拷贝，主线程只管塞给
+/// `layer.contents`）。宽高 = 渲染目标尺寸（视频视图的物理像素，上限 4K）。
+struct FrameJob {
+    ios: *mut c_void,
+    w: usize,
+    h: usize,
 }
 
 // IOSurface 指针只在「渲染线程写 → 主线程读」之间移交给 CA，CA 持有的是那块显存
@@ -189,21 +156,16 @@ unsafe impl Send for FrameJob {}
 /// 渲染线程 → 主线程的交接槽：**只保留最新一帧**。
 ///
 /// 为什么不是「每帧一个闭包往主线程丢」（2026-12-14 改这里的原因）：
-/// 原来是每渲染出一帧就 `run_on_main_thread` 一个持 8.3MB `Vec` 的闭包。主线程一旦
-/// 跟不上 —— 换台那一千多毫秒正是它最忙的时候（拆流、重建视频链、每帧造 CGImage）——
+/// 主线程一旦跟不上 —— 换台那一千多毫秒正是它最忙的时候（拆流、重建视频链）——
 /// 闭包就在队列里堆起来。而 WKWebView 的 JS 也跑在主线程上，于是排队的是"渲染帧"，
 /// 被饿死的是"换台命令"。真机 tick.log 抓到过两次：
 ///   · 点击 → `[mpv] stop` 之间 **1230ms**（`stop` 排在一堆过期帧后面）
 ///   · `[mpv] 首帧` → `[mpv] 首帧已上屏` 之间 **1015ms**（常态是 6~9ms）
 /// 视频渲染器本来就不该把过期帧画出来：队列只需要一格，新的直接盖掉旧的。
-///
-/// 顺带把 8MB 的分配/释放去掉了（`recycle` 收回来的缓冲直接复用）——
-/// 25fps 下那是 200MB/s 的抖动，而这块内存的用途完全固定。
 struct FrameSlot {
     pending: Mutex<Option<FrameJob>>,
     /// 已经有一个主线程回调在途（保证同一时刻最多一个）。
     dispatched: AtomicBool,
-    spare: Mutex<Vec<Vec<u8>>>,
 }
 
 impl FrameSlot {
@@ -211,69 +173,20 @@ impl FrameSlot {
         FrameSlot {
             pending: Mutex::new(None),
             dispatched: AtomicBool::new(false),
-            spare: Mutex::new(Vec::new()),
         }
     }
 
-    /// 放一帧像素进去。返回 true 表示调用方需要派发主线程回调（槽位之前是空的）。
-    fn stage(&self, w: usize, h: usize, stride: usize, src: &[u8]) -> bool {
-        let mut slot = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        match slot.as_mut() {
-            Some(FrameJob::Pixels { w: pw, h: ph, stride: ps, data }) => {
-                // 已有一帧没被取走：它是过期的，直接覆盖
-                if data.len() < src.len() {
-                    data.resize(src.len(), 0);
-                }
-                data.truncate(src.len());
-                data.copy_from_slice(src);
-                *pw = w;
-                *ph = h;
-                *ps = stride;
-                false
-            }
-            Some(_) => {
-                // 槽里是上一轮的 Surface 帧：直接换成像素帧（缓冲从 spare 里拿）
-                let mut data = self.spare.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_default();
-                data.clear();
-                data.extend_from_slice(src);
-                *slot = Some(FrameJob::Pixels { w, h, stride, data });
-                false
-            }
-            None => {
-                let mut data = self.spare.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_default();
-                data.clear();
-                data.extend_from_slice(src);
-                *slot = Some(FrameJob::Pixels { w, h, stride, data });
-                true
-            }
-        }
-    }
-
-    /// 【A 路】放一帧 IOSurface 进去（最新优先）。返回 true 表示需要派发主线程回调。
+    /// 放一帧 IOSurface 进去（最新优先）。返回 true 表示需要派发主线程回调。
     fn stage_surface(&self, ios: *mut c_void, w: usize, h: usize) -> bool {
         let mut slot = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        match slot.as_mut() {
-            Some(p) => {
-                // 槽里若原本是像素帧，把它的缓冲还回池子，再覆盖成 Surface 帧
-                let old = std::mem::replace(p, FrameJob::Surface { ios, w, h });
-                if let FrameJob::Pixels { data, .. } = old {
-                    self.recycle(data);
-                }
-                false
-            }
-            None => {
-                *slot = Some(FrameJob::Surface { ios, w, h });
-                true
-            }
-        }
+        let was_empty = slot.is_none();
+        // 已有一帧没被取走：它是过期的，直接覆盖
+        *slot = Some(FrameJob { ios, w, h });
+        was_empty
     }
 
     fn take(&self) -> Option<FrameJob> {
         self.pending.lock().unwrap_or_else(|e| e.into_inner()).take()
-    }
-
-    fn recycle(&self, data: Vec<u8>) {
-        self.spare.lock().unwrap_or_else(|e| e.into_inner()).push(data);
     }
 
     /// 主线程回调进门第一件事：先放旗再干活。上屏本身要几毫秒到几十毫秒，这期间
@@ -387,13 +300,7 @@ impl Player {
             eprintln!("[mpv] mpv_create 失败");
             return None;
         }
-        // 方案 B（默认）：把视频视图的 NSView 指针作为 wid 交给 mpv，让它自己出图。
-        let wid_mode = use_mpv_vo();
-        #[cfg(target_os = "macos")]
-        let wid_ptr = if wid_mode { Some(mpv_view.raw_ptr()) } else { None };
-        #[cfg(not(target_os = "macos"))]
-        let wid_ptr: Option<usize> = None;
-        unsafe { Self::apply_options(lib, h, wid_ptr) };
+        unsafe { Self::apply_options(lib, h) };
         let rc = unsafe { (lib.mpv_initialize)(h) };
         if rc < 0 {
             eprintln!("[mpv] mpv_initialize 失败: {}", err_str(lib, rc));
@@ -435,7 +342,6 @@ impl Player {
             last_w: AtomicI64::new(0),
             last_h: AtomicI64::new(0),
             buf: Mutex::new(Vec::new()),
-            gpu: AtomicBool::new(wid_mode),
             geometry: Mutex::new(Geometry {
                 insets: None, host_wh: (0.0, 0.0), epoch: 0, resize_seq: 0,
             }),
@@ -455,35 +361,8 @@ impl Player {
                 .spawn(move || event_loop(handle, shared))
                 .ok();
         }
-        if wid_mode {
-            // B 路：mpv 每次起播/换台都可能新建一个 NSWindow；没有回调可挂，100ms 轮询一次，
-            // 让 view::sync_mpv_window 把它收编成主窗口的子窗口并摆到视频区（双窗合一）。
-            {
-                let shared = Arc::clone(&shared);
-                std::thread::Builder::new()
-                    .name("nemo.mpv.surface".into())
-                    .spawn(move || {
-                        let enabled = std::env::var("NEMO_NO_SYNC").is_err();
-                        loop {
-                            std::thread::sleep(Duration::from_millis(100));
-                            if !enabled {
-                                continue;
-                            }
-                            let view = Arc::clone(&shared.view);
-                            let app = shared.app.clone();
-                            let _ = app.run_on_main_thread(move || {
-                                view.sync_mpv_window();
-                            });
-                        }
-                    })
-                    .ok();
-            }
-            crate::bridge::append_line(
-                &shared.app,
-                "[mpv] 出图方式 = mpv 原生 VO（vo=gpu-next / gpu-context=macvk / wid=视频视图）· 离屏渲染线程不启动",
-            );
-        } else {
-            // 渲染线程（旧路：render API + 离屏 GL + 读回 + set_pixels）
+        // 渲染线程（唯一出图路径：render API + 离屏 GL + IOSurface 上屏）
+        {
             let shared = Arc::clone(&shared);
             let handle = player.handle;
             std::thread::Builder::new()
@@ -495,30 +374,8 @@ impl Player {
         Some(player)
     }
 
-    /// 软件渲染上下文能用的 hwdec。
-    ///
-    /// **这是本轮「有声音没画面」的根因**：网页每次开播都会发 `setopt hwdec=videotoolbox`，
-    /// 而我们的渲染路径是 `vo=libmpv` + **软件** render context（`MPV_RENDER_API_TYPE_SW`）。
-    /// 纯 `videotoolbox` 解出来的帧在 GPU 显存里，软件上下文取不到 —— 运行中把 hwdec
-    /// 改成它，视频链当场废掉，音频继续走，表现就是「有声音没画面」。
-    ///
-    /// 实测（2026-12-13，湖南卫视 4K HEVC 25fps，同一路流，12 秒窗口）：
-    ///   hwdec=videotoolbox       → hwdec-current=no，154 帧（≈13fps，纯软解）
-    ///   hwdec=videotoolbox-copy  → hwdec-current=videotoolbox-copy，268 帧（≈22fps）
-    /// copy-back 模式会把帧下载回系统内存，软件上下文才吃得下。
-    ///
-    /// `no` / 空 原样保留（用户主动关硬解的调试场景）；未知值不动，交回 mpv 判断。
-    /// Swift 版没有这个映射，是因为它的渲染上下文是 GPU（NSOpenGL + FBO），
-    /// videotoolbox 帧本来就放得进去 —— 移植到软件渲染后必须补这一步。
-    fn sw_render_hwdec(v: &str) -> &str {
-        match v.trim() {
-            "videotoolbox" | "auto" | "auto-safe" | "auto-copy" => "videotoolbox-copy",
-            other => other,
-        }
-    }
-
-    /// 选项逐条对齐 Swift 的 `setupMPV()`。注释保留，因为每一条都对应一次实测故障。
-    unsafe fn apply_options(lib: &'static Lib, h: *mut c_void, wid_ptr: Option<usize>) {
+    /// 选项逐条保留历史来由，每一条都对应一次实测故障。
+    unsafe fn apply_options(lib: &'static Lib, h: *mut c_void) {
         let set = |k: &str, v: &str| {
             let (ck, cv) = (ffi::cstr(k), ffi::cstr(v));
             let rc = unsafe { (lib.mpv_set_option_string)(h, ck.as_ptr(), cv.as_ptr()) };
@@ -526,34 +383,16 @@ impl Player {
                 eprintln!("[mpv] set_option {k}={v} 失败: {}", err_str(lib, rc));
             }
         };
-        match wid_ptr {
-            // 方案 B：mpv 自己往我们的视频 NSView 里出图（Metal 层由 macvk 建在视图里）。
-            // wid 在 macOS 上就是 NSView 指针；必须在 mpv_initialize 之前设好。
-            Some(ptr) => {
-                // mpv 0.42 的 vo=gpu 已是 gpu-next 的别名，且只认 vulkan 后端（macOS 靠
-                // MoltenVK 提供 ICD）。gpu-context=macvk 是它的 Metal 上下文。
-                // 注意：mpv 的 macOS VO 不读 wid，照样自建独立窗口；由 view::sync_mpv_window
-                // 把那个窗口收编成主窗口的子窗口（双窗合一，2026-12-18）。
-                set("vo", "gpu-next");
-                set("gpu-context", "macvk");
-                set("wid", &ptr.to_string());
-                // 固定标题当识别标记 + 不要 mpv 自己的标题栏/圆角
-                set("title", "小丑鱼·画面");
-                set("border", "no");
-            }
-            // 方案 A（旧路）：vo=libmpv 是 render API 的前提
-            None => set("vo", "libmpv"),
-        }
+        // vo=libmpv 是 render API 的前提（mpv 不自己开窗口、不自己建 VO）
+        set("vo", "libmpv");
         // idle=yes 让 END_FILE 之后句柄还活着，可以继续 loadfile 下一个台，不用重建内核。
         set("idle", "yes");
         set("keep-open", "no");
         set("terminal", "no");
         // 环境变量 NEMO_HWDEC=no 可强制软解（调试 interop 问题时用）
         let hwdec = std::env::var("NEMO_HWDEC").unwrap_or_else(|_| "videotoolbox".into());
-        // 先按「GPU 渲染」的原样写进去（videotoolbox = 零拷贝进显存，原版就是这么设的）。
-        // 万一 GPU 上下文建不起来，渲染线程会立刻改成 copy-back —— 那件事必须发生在
-        // 任何一条流被加载之前，所以它紧跟上下文初始化，不等到第一次 play。
-        // 见 `render_loop` 里 `gpu == false` 的兜底分支。
+        // 唯一出图路径是 GPU render API：videotoolbox 解出来的帧零拷贝进显存，
+        // 画质档的着色器直接吃得到。
         set("hwdec", &hwdec);
         set("audio-client-name", "小丑鱼");
         set("cache", "yes");
@@ -702,15 +541,11 @@ impl Player {
         };
     }
 
-    /// 渲染器是不是 GPU。
-    ///
-    /// 网页要用它决定画质档怎么下发（2026-12-14）：
-    ///   · GPU → mpv 原生参数（`deband` / `scale` / `sigmoid-upscaling` / `sharpen`），
-    ///     那是**着色器**，跑在缩放之后、在显卡上，和原版一模一样，几乎不花时间；
-    ///   · 软件 → 仍然是 `vf=lavfi=[deband…]`，CPU 上按 2160p 处理，约 48ms/帧。
-    /// 让网页猜（比如「有内嵌内核就是 GPU」）会猜错：GPU 上下文可能建不起来而回退。
+    /// 渲染器是不是 GPU：**恒为 true**（旧软件回退路已于 2026-12-18 删除，出图只有
+    /// GPU render API + IOSurface 一条路）。保留这个查询口是给 `op=render` 与网页画质档
+    /// 一个稳定契约：画质档永远走 mpv 原生着色器参数（deband/scale/sharpen），不再有 lavfi 分支。
     pub fn is_gpu(&self) -> bool {
-        self.shared.gpu.load(Ordering::SeqCst)
+        true
     }
 
     /// 画质档位的落地口：网页 `setopt` 传什么就设什么。
@@ -729,12 +564,7 @@ impl Player {
             return Err("bad key".into());
         }
         let lib = ffi::load().ok_or("内核不可用")?;
-        // 网页按「GPU 渲染内核」的习惯发 hwdec=videotoolbox：
-        //   · GPU 上下文里原样可以，显存零拷贝，画质档的着色器才吃得到帧；
-        //   · 软件上下文里必须落到 copy-back，否则视频链会被改死（见 sw_render_hwdec）。
-        // 判据是渲染线程写好的 `shared.gpu`，不是猜。
-        let gpu = self.shared.gpu.load(Ordering::SeqCst);
-        let value = if key == "hwdec" && !gpu { Self::sw_render_hwdec(value) } else { value };
+        // 值没变就不下发（去重标记放在真正下发成功之后见下）。
         {
             let mut applied = self.shared.applied_options.lock().unwrap();
             if applied.get(key).map(String::as_str) == Some(value) {
@@ -1136,37 +966,7 @@ fn event_loop(handle: usize, shared: Arc<Shared>) {
                         );
                     }
                 }
-                // 方案 B（mpv 原生 VO）：没有渲染线程去「看第一帧像素」，首帧时刻取
-                // 「VO 已配置 + 有画面尺寸 + START_FILE 已过」这个组合。
-                if use_mpv_vo()
-                    && shared.playing.load(Ordering::SeqCst)
-                    && !shared.await_start.load(Ordering::SeqCst)
-                    && !shared.got_first.load(Ordering::SeqCst)
-                    && reader.string("vo-configured").as_deref() == Some("yes")
-                    && reader.i64("width").unwrap_or(0) > 0
-                {
-                    shared.got_first.store(true, Ordering::SeqCst);
-                    let since = crate::bridge::now_ms()
-                        - shared.load_started_ms.load(Ordering::SeqCst) as f64;
-                    let hwd = reader.string("hwdec-current").unwrap_or_else(|| "?".into());
-                    let interop = reader.string("hwdec-interop").unwrap_or_default();
-                    crate::bridge::append_line(
-                        &shared.app,
-                        &format!(
-                            "[mpv] 首帧（mpv 原生 VO） loadfile 后 {since}ms · hwdec={hwd} interop={interop}"
-                        ),
-                    );
-                    let view = Arc::clone(&shared.view);
-                    let app = shared.app.clone();
-                    let _ = app.clone().run_on_main_thread(move || {
-                        view.set_hidden(false);
-                        crate::bridge::append_line(
-                            &app,
-                            &format!("[mpv] 首帧已上屏（mpv VO） · 视图 {}", view.debug_state()),
-                        );
-                    });
-                    shared.emit("firstframe", String::new());
-                }
+                // 视频尺寸变化只负责通知网页更新媒体信息；首帧时刻由渲染线程看真实帧决定。
             }
             MPV_EVENT_PROPERTY_CHANGE => {
                 if let Some(info) = reader.media_info() {
@@ -1257,17 +1057,13 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
     let h = handle as *mut c_void;
     let reader = RawProps { h, lib };
 
-    // ---------------- 渲染上下文：GPU 优先，软件兜底 ----------------
+    // ---------------- 渲染上下文：唯一路径 = OpenGL 离屏 FBO + IOSurface ----------------
     //
-    // 必须在这条线程上建（见 `Player::new` 里的长注释）。顺序也和原版一致：
-    // 先试 GPU，失败再退软件 —— 老机器上照样能播，只是画质档用不上。
-    //
-    // 一键回退：`NEMO_RENDER=sw` 强制走软件渲染。万一 GPU 路径在某台机器上有
-    // 花屏/黑屏，改这一个环境变量就能退回改动前的行为，不用重编译。
-    let force_sw = std::env::var("NEMO_RENDER").map(|v| v.trim() == "sw").unwrap_or(false);
-
+    // 必须在这条线程上建（见 `Player::new` 里的注释）：mpv 的 OpenGL render context
+    // 要求「创建线程 == 渲染线程」，跨线程用会在 mpv 建内部纹理时报
+    // INVALID_FRAMEBUFFER_OPERATION。
     #[cfg(target_os = "macos")]
-    let mut glctx = if force_sw { None } else { gl::GlCtx::new() };
+    let mut glctx = gl::GlCtx::new();
     #[cfg(not(target_os = "macos"))]
     let mut glctx: Option<()> = None;
 
@@ -1293,7 +1089,7 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
             crate::bridge::append_line(
                 &shared.app,
                 &format!(
-                    "[mpv] GPU 渲染上下文创建失败（{}）→ 回退软件渲染",
+                    "[mpv] GPU 渲染上下文创建失败（{}）→ 没有可用的出图路径，视频无法显示",
                     err_str(lib, rc)
                 ),
             );
@@ -1303,40 +1099,22 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
         }
     }
 
-    let gpu = !ctx.is_null();
-    if !gpu {
-        let api = ffi::cstr("sw");
-        let mut params = [
-            MpvRenderParam::new(MPV_RENDER_PARAM_API_TYPE, api.as_ptr() as *mut c_void),
-            MpvRenderParam::end(),
-        ];
-        let rc = unsafe { (lib.mpv_render_context_create)(&mut ctx, h, params.as_mut_ptr()) };
-        if rc < 0 || ctx.is_null() {
-            crate::bridge::append_line(
-                &shared.app,
-                &format!("[mpv] 渲染上下文创建失败（连软件渲染都不行）：{}", err_str(lib, rc)),
-            );
-            return;
-        }
-        // 软件上下文吃不下纯 GPU 帧，hwdec 必须落回 copy-back。
-        // 这一步必须赶在任何一条流被加载之前 —— 运行中改 hwdec 会把视频链改死，
-        // 现场就是「有声音没画面」（见 sw_render_hwdec 的注释与实测数字）。
-        let want = std::env::var("NEMO_HWDEC").unwrap_or_else(|_| "videotoolbox".into());
-        let mapped = Player::sw_render_hwdec(&want).to_string();
-        let (ck, cv) = (ffi::cstr("hwdec"), ffi::cstr(&mapped));
-        unsafe {
-            (lib.mpv_set_property_string)(h, ck.as_ptr(), cv.as_ptr());
-        }
-        crate::bridge::append_line(&shared.app, "[mpv] 渲染器就绪（软件渲染 · 画质增强走 lavfi，代价见 §10）");
-    } else {
+    if ctx.is_null() {
         crate::bridge::append_line(
             &shared.app,
-            "[mpv] 渲染器就绪（A 路 GPU / OpenGL render API + IOSurface 零拷贝上屏 · 画质增强为着色器，缩放与 deband 不上 CPU）",
+            "[mpv] 渲染器初始化失败：OpenGL render API 上下文不可用（旧软件回退路已删除）。请反馈此日志",
         );
+        shared.emit(
+            "fail",
+            "图形渲染上下文初始化失败，无法显示视频。请把这条日志反馈给开发者。".to_string(),
+        );
+        return;
     }
-    shared.gpu.store(gpu, Ordering::SeqCst);
+    crate::bridge::append_line(
+        &shared.app,
+        "[mpv] 渲染器就绪（A 路 GPU / OpenGL render API + IOSurface 零拷贝上屏 · 画质增强为着色器，缩放与 deband 不上 CPU）",
+    );
 
-    let fmt = ffi::cstr("rgb0");
     let mut first_black_checked = false;
     // 「有声音没画面」的现场：mpv 在放（音频还在走），但渲染线程拿不到新帧。
     // 这种情况界面上什么都不动，用户只能描述成「没画面」。给它一条落盘的事实。
@@ -1424,131 +1202,81 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
             std::thread::sleep(Duration::from_millis(4));
             continue;
         };
-        #[cfg(target_os = "macos")]
-        let gpu_path = gpu && glctx.is_some();
-        #[cfg(not(target_os = "macos"))]
-        let gpu_path = false;
-
         // ---- 渲染目标尺寸 ----
-        // A 路 GPU（2026-12-18）：按**视频视图的物理像素**出图 —— mpv 在 FBO 里做缩放
-        // 与黑边填充，IOSurface 的尺寸 == 图层要显示的像素数，层上 1:1。
-        // 4K 源不再被旧的 1080p 回读硬顶压扁（那道上限是为 glReadPixels 8~33MB/帧设的）。
-        // 视图还没摆好（0）时退回视频源分辨率；上限 4K（再大没有意义）。
-        // 软件回退：照旧钳 1080p（buf 在 CPU 上，4K 会把主线程压死）。
-        let (w, hh) = if gpu_path {
-            let (vw, vh) = view::pixel_dims();
-            let (rw, rh) = if vw >= 16 && vh >= 16 {
-                (vw, vh)
-            } else {
-                (src_w as usize, src_h as usize)
-            };
-            clamp_render_size(rw, rh, MAX_RENDER_W, MAX_RENDER_H)
+        // 按**视频视图的物理像素**出图 —— mpv 在 FBO 里做缩放与黑边填充，
+        // IOSurface 的尺寸 == 图层要显示的像素数，层上 1:1；上限 4K。
+        // 视图还没摆好（0）时退回视频源分辨率。
+        let (vw, vh) = view::pixel_dims();
+        let (rw, rh) = if vw >= 16 && vh >= 16 {
+            (vw, vh)
         } else {
-            clamp_render_size(src_w as usize, src_h as usize, MAX_SW_W, MAX_SW_H)
+            (src_w as usize, src_h as usize)
         };
-        // stride 按 64 字节对齐（Swift 版同款）。不对齐时 mpv 可能回一个更大的 stride，
-        // 下面「stride_v > stride 就跳过」的判断会把每一帧都跳掉 —— 表现是纯黑但解码正常。
+        let (w, hh) = clamp_render_size(rw, rh, MAX_RENDER_W, MAX_RENDER_H);
+        // stride 按 64 字节对齐（Swift 版同款），读回诊断时按它排版。
         let stride = (w * 4 + 63) & !63;
         let need = stride * hh;
 
-        // 这一帧要不要读回像素：
-        //   · 软件渲染：buf 就是画布，每帧都在写
-        //   · A 路 GPU：只有「首帧黑帧检查」（每台一次）与诊断开关才读，其余帧零回读
+        // 这一帧要不要读回像素：只有「首帧黑帧检查」（每台一次）与诊断开关才读，
+        // 其余帧零回读（画面以 IOSurface 直接交给 layer.contents）。
         // 换台后 1~2 帧是上一台的残留画面：等 START_FILE，或者等过 1.2 秒
         // （万一某些源不发这条事件）—— 两种条件任一满足才算「新流的帧」。
         let awaiting = shared.await_start.load(Ordering::SeqCst)
             && (crate::bridge::now_ms() - shared.load_started_ms.load(Ordering::SeqCst) as f64) < 1200.0;
         let show_first = !awaiting && !shared.got_first.load(Ordering::SeqCst);
         let need_black_check = show_first && !first_black_checked;
-        let need_pixels = !gpu_path || need_black_check || snap_dbg;
+        let need_pixels = need_black_check || snap_dbg;
 
         let mut rendered = false;
         let mut surface: *mut c_void = std::ptr::null_mut();
         let mut px_buf: Option<std::sync::MutexGuard<'_, Vec<u8>>> = None;
 
-        if gpu_path {
-            #[cfg(target_os = "macos")]
-            if let Some(g) = glctx.as_mut() {
-                // A 路：渲进 IOSurface 支撑的环形 FBO（GPU 着色器完成缩放 / deband /
-                // sharpen），渲染完只 glFlush —— 画面以 IOSurface 直接交给 layer.contents。
-                g.make_current();
-                let (fbo, fw, fh) = g.fbo_for(w as i32, hh as i32);
-                let mut fbo_p = MpvOpenGlFbo { fbo, w: fw, h: fh, internal_format: 0x8058 };
-                let mut block: c_int = 0;
-                let mut params = [
-                    MpvRenderParam::new(
-                        MPV_RENDER_PARAM_OPENGL_FBO,
-                        &mut fbo_p as *mut MpvOpenGlFbo as *mut c_void,
-                    ),
-                    MpvRenderParam::new(
-                        MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
-                        &mut block as *mut c_int as *mut c_void,
-                    ),
-                    MpvRenderParam::end(),
-                ];
-                let t0 = std::time::Instant::now();
-                let rc = unsafe { (lib.mpv_render_context_render)(ctx, params.as_mut_ptr()) };
-                let t1 = std::time::Instant::now();
-                if rc < 0 {
-                    eprintln!("[mpv] GPU render 失败: {}", err_str(lib, rc));
-                } else {
-                    g.flush();
-                    surface = g.surface();
-                    if !surface.is_null() {
-                        if need_pixels {
-                            let mut buf = shared.buf.lock().unwrap();
-                            if buf.len() < need {
-                                buf.resize(need, 0);
-                            }
-                            g.read_pixels(w as i32, hh as i32, stride, &mut buf[..need]);
-                            px_buf = Some(buf);
-                            if stats {
-                                stat_read += t1.elapsed();
-                            }
-                        }
-                        if stats {
-                            stat_render += t1 - t0;
-                            stat_n += 1;
-                        }
-                        rendered = true;
-                    }
-                }
-            }
-        } else {
-            // 软件渲染：buf 就是画布，渲染前先把锁拿到手
-            let mut buf = shared.buf.lock().unwrap();
-            if buf.len() < need {
-                buf.resize(need, 0);
-            }
-            // ⚠️ 两个类型陷阱，都是 Swift 版踩过之后写在注释里的：
-            //   · SW_SIZE 要的是 int[2]（32 位），不是 int64[2] —— 传 64 位会被判 INVALID_PARAMETER
-            //   · SW_POINTER 要的是**画布指针本身**（void*），不是 void**。
-            //     传 &mut ptr 会让 mpv 把「指针变量的栈地址」当画布，直接往栈上写（Swift 版注释原话）
-            let mut size: [i32; 2] = [w as i32, hh as i32];
-            let mut stride_v: usize = stride;
+        #[cfg(target_os = "macos")]
+        if let Some(g) = glctx.as_mut() {
+            // 渲进 IOSurface 支撑的环形 FBO（GPU 着色器完成缩放 / deband /
+            // sharpen），渲染完只 glFlush —— 画面以 IOSurface 直接交给 layer.contents。
+            g.make_current();
+            let (fbo, fw, fh) = g.fbo_for(w as i32, hh as i32);
+            let mut fbo_p = MpvOpenGlFbo { fbo, w: fw, h: fh, internal_format: 0x8058 };
+            let mut block: c_int = 0;
             let mut params = [
-                MpvRenderParam::new(MPV_RENDER_PARAM_SW_SIZE, size.as_mut_ptr() as *mut c_void),
-                MpvRenderParam::new(MPV_RENDER_PARAM_SW_FORMAT, fmt.as_ptr() as *mut c_void),
                 MpvRenderParam::new(
-                    MPV_RENDER_PARAM_SW_STRIDE,
-                    &mut stride_v as *mut usize as *mut c_void,
+                    MPV_RENDER_PARAM_OPENGL_FBO,
+                    &mut fbo_p as *mut MpvOpenGlFbo as *mut c_void,
                 ),
-                MpvRenderParam::new(MPV_RENDER_PARAM_SW_POINTER, buf.as_mut_ptr() as *mut c_void),
+                MpvRenderParam::new(
+                    MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                    &mut block as *mut c_int as *mut c_void,
+                ),
                 MpvRenderParam::end(),
             ];
+            let t0 = std::time::Instant::now();
             let rc = unsafe { (lib.mpv_render_context_render)(ctx, params.as_mut_ptr()) };
+            let t1 = std::time::Instant::now();
             if rc < 0 {
-                eprintln!("[mpv] render 失败: {}", err_str(lib, rc));
-                std::thread::sleep(Duration::from_millis(50));
-                continue;
+                eprintln!("[mpv] GPU render 失败: {}", err_str(lib, rc));
+            } else {
+                g.flush();
+                surface = g.surface();
+                if !surface.is_null() {
+                    if need_pixels {
+                        let mut buf = shared.buf.lock().unwrap();
+                        if buf.len() < need {
+                            buf.resize(need, 0);
+                        }
+                        g.read_pixels(w as i32, hh as i32, stride, &mut buf[..need]);
+                        px_buf = Some(buf);
+                        if stats {
+                            stat_read += t1.elapsed();
+                        }
+                    }
+                    if stats {
+                        stat_render += t1 - t0;
+                        stat_n += 1;
+                    }
+                    rendered = true;
+                }
             }
-            // stride 可能与 w*4 不同（mpv 可能按 32/64 对齐）；这里已按 w*4 申请，
-            // 若 mpv 报回更大的 stride，跳过这一帧比读越界好。
-            if stride_v > stride {
-                continue;
-            }
-            px_buf = Some(buf);
-            rendered = true;
         }
         if !rendered {
             std::thread::sleep(Duration::from_millis(4));
@@ -1626,14 +1354,8 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
         }
         // ---- 交给「最新帧优先」的槽位 ----
         // 槽位里已经有帧就直接覆盖：那是还没被主线程取走的过期帧，画出来也没有意义，
-        // 留着只会把换台命令继续往后顶。A 路 GPU 交的是 IOSurface 句柄（零拷贝），
-        // 软件回退交的仍是像素缓冲（从 spare 里复用，不每帧新分配 8MB）。
-        let need_dispatch = if gpu_path {
-            shared.frames.stage_surface(surface, w, hh)
-        } else {
-            let b = px_buf.as_deref().map(|v| &v[..]).unwrap_or(&[]);
-            shared.frames.stage(w, hh, stride, &b[..need])
-        };
+        // 留着只会把换台命令继续往后顶。交的是 IOSurface 句柄（零拷贝）。
+        let need_dispatch = shared.frames.stage_surface(surface, w, hh);
         drop(px_buf);
         last_frame_at = crate::bridge::now_ms();
         if stall_reported {
@@ -1675,18 +1397,8 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
                 loop {
                     let job = sh.frames.take();
                     let Some(job) = job else { break };
-                    // 上屏：A 路 GPU 是 IOSurface 零拷贝塞进 layer.contents；
-                    // 软件回退仍是像素 → CGImage。
-                    let recycled = match job {
-                        FrameJob::Pixels { w, h, stride, data } => {
-                            view.set_pixels(w, h, stride, &data);
-                            Some(data)
-                        }
-                        FrameJob::Surface { ios, w, h } => {
-                            view.set_surface(ios, w, h);
-                            None
-                        }
-                    };
+                    // 上屏：IOSurface 零拷贝塞进 layer.contents（唯一的出图出口）。
+                    view.set_surface(job.ios, job.w, job.h);
                     let first = sh.pending_first.swap(false, Ordering::SeqCst);
                     if first {
                         view.set_hidden(false);
@@ -1743,11 +1455,6 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
                             });
                         }
                     }
-                    // 缓冲还回池子：25fps 下每帧 8MB 的分配/释放是 200MB/s 的抖动，
-                    // 而这块内存的用途完全固定，复用它没有任何代价。（Surface 帧没有缓冲）
-                    if let Some(data) = recycled {
-                        sh.frames.recycle(data);
-                    }
                 }
             });
         }
@@ -1773,14 +1480,9 @@ fn frame_has_content(buf: &[u8]) -> bool {
     false
 }
 
-/// 软件渲染的像素上限。Swift 版把每帧渲染尺寸钳在 1080p（`maxW = 1920, maxH = 1080`），
-/// 理由写在那边注释里：「再高的分辨率也不值得每帧多写一倍内存」。这条是**硬约束**：
-/// 4K 台不钳就会把主线程压死，看上去像「这个台播不了」。
+/// 渲染目标尺寸上限（按视频视图像素出图；超过 4K 没有意义，4K 源也不再被压扁）。
 const MAX_RENDER_W: usize = 3840;
 const MAX_RENDER_H: usize = 2160;
-/// 软件回退（CPU 画布）的上限：4K 会把主线程压死，维持原 1080p 钳制。
-const MAX_SW_W: usize = 1920;
-const MAX_SW_H: usize = 1080;
 
 /// 等比缩到上限内，最小 8px（mpv 会拒绝 0）。
 fn clamp_render_size(w: usize, h: usize, max_w: usize, max_h: usize) -> (usize, usize) {
@@ -1850,28 +1552,20 @@ mod tests {
         }
     }
 
-    /// 4K 必须被钳到 1080p：这是 Swift 版的 `maxW/maxH`，漏了就等于 4K 台播不动。
+    /// 渲染尺寸上限 = 4K：4K 源不被压扁；超过 4K 的等比缩到 3840×2160 内；0 退回 8px。
     #[test]
-    fn render_size_is_capped_at_1080p() {
-        // 软件回退（CPU 画布）仍然钳在 1080p：4K 会把主线程压死。
-        assert_eq!(clamp_render_size(3840, 2160, MAX_SW_W, MAX_SW_H), (1920, 1080));
-        // 21:9 的 4K：按宽度钳，高度跟着缩
-        assert_eq!(clamp_render_size(3840, 1600, MAX_SW_W, MAX_SW_H), (1920, 800));
-        // 已经在上限内的一律不动（1080p 以下的台不该被放大）
-        assert_eq!(clamp_render_size(1920, 1080, MAX_SW_W, MAX_SW_H), (1920, 1080));
-        assert_eq!(clamp_render_size(1280, 720, MAX_SW_W, MAX_SW_H), (1280, 720));
-        assert_eq!(clamp_render_size(720, 576, MAX_SW_W, MAX_SW_H), (720, 576));
-        // 竖屏 / 超窄：按更严的那条钳，且不得为 0（2160 * 1080/3840 = 607.5，向下取整）
-        assert_eq!(clamp_render_size(2160, 3840, MAX_SW_W, MAX_SW_H), (607, 1080));
-        assert_eq!(clamp_render_size(0, 0, MAX_SW_W, MAX_SW_H), (8, 8));
-        // A 路 GPU（IOSurface 零拷贝）：上限放到 4K —— 4K 源不再被 1080p 硬顶压扁
+    fn render_size_is_capped_at_4k() {
         assert_eq!(clamp_render_size(3840, 2160, MAX_RENDER_W, MAX_RENDER_H), (3840, 2160));
         assert_eq!(clamp_render_size(5120, 2880, MAX_RENDER_W, MAX_RENDER_H), (3840, 2160));
         assert_eq!(clamp_render_size(2000, 1125, MAX_RENDER_W, MAX_RENDER_H), (2000, 1125));
+        // 21:9 的 5K：按宽度钳，高度跟着缩（5120 → 3840，比例 0.75，2160 → 1620）
+        assert_eq!(clamp_render_size(5120, 2160, MAX_RENDER_W, MAX_RENDER_H), (3840, 1620));
+        assert_eq!(clamp_render_size(1280, 720, MAX_RENDER_W, MAX_RENDER_H), (1280, 720));
+        assert_eq!(clamp_render_size(0, 0, MAX_RENDER_W, MAX_RENDER_H), (8, 8));
     }
 
     /// stride 必须 64 字节对齐：不对齐时 mpv 可能回更大的 stride，
-    /// 渲染循环会把每一帧都跳过 —— 解码正常但画面全黑。
+    /// 诊断读回会按错的行距取像素。
     #[test]
     fn stride_is_64_byte_aligned() {
         for w in [1280usize, 1920, 1600, 1000, 608, 8] {
@@ -1883,84 +1577,36 @@ mod tests {
 
     // MARK: 上屏帧交接槽（最新帧优先）
 
-    fn pixels(job: FrameJob) -> (usize, usize, usize, Vec<u8>) {
-        match job {
-            FrameJob::Pixels { w, h, stride, data } => (w, h, stride, data),
-            _ => panic!("应当是像素帧"),
-        }
-    }
-
-    /// 主线程跟不上时，槽位里只能留最新那一帧。留旧帧等于让用户多等一整轮，
-    /// 而画面本来就要被新的覆盖 —— 这是「连续切台」那一千多毫秒的直接来源。
+    /// 主线程跟不上时，槽位里只能留最新那一帧（IOSurface 句柄）。
+    /// 留旧帧等于让用户多等一整轮，而画面本来就要被新的覆盖 ——
+    /// 这是「连续切台」那一千多毫秒的直接来源。
     #[test]
-    fn only_the_newest_frame_survives() {
-        let slot = FrameSlot::new();
-        // 第一帧：槽位原来是空的 → 需要派发
-        assert!(slot.stage(2, 1, 8, &[1, 1, 1, 1, 0, 0, 0, 0]));
-        // 后面的帧在主线程还没来得及取走时到达 → 覆盖，不需要再派发
-        assert!(!slot.stage(2, 1, 8, &[2, 2, 2, 2, 0, 0, 0, 0]));
-        assert!(!slot.stage(2, 1, 8, &[9, 9, 9, 9, 0, 0, 0, 0]));
-
-        let (w, _h, stride, data) = pixels(slot.take().expect("应当拿到一帧"));
-        assert_eq!(data[0], 9, "应当是最新那一帧，不是最早那一帧");
-        assert_eq!(w, 2);
-        assert_eq!(stride, 8);
-        // 取走之后槽位空了，下一帧要重新派发
-        assert!(slot.take().is_none());
-        assert!(slot.stage(2, 1, 8, &[3, 3, 3, 3, 0, 0, 0, 0]));
-    }
-
-    /// 不同尺寸的帧覆盖同一格时不能越界，也不能留下上一帧的尾巴。
-    #[test]
-    fn staging_a_larger_frame_resizes_safely() {
-        let slot = FrameSlot::new();
-        assert!(slot.stage(2, 1, 8, &[7; 8]));
-        let big = vec![5u8; 64];
-        assert!(!slot.stage(4, 2, 16, &big));
-        let (_, _, stride, data) = pixels(slot.take().unwrap());
-        assert_eq!(data.len(), 64, "长度必须跟着新帧走");
-        assert_eq!(stride, 16);
-        assert!(data.iter().all(|b| *b == 5));
-    }
-
-    /// 归还的缓冲要真的被复用：25fps 下每帧新分配 8MB 是 200MB/s 的抖动。
-    #[test]
-    fn recycled_buffer_is_reused() {
-        let slot = FrameSlot::new();
-        assert!(slot.stage(2, 1, 8, &[1; 8]));
-        let (_, _, _, data) = pixels(slot.take().unwrap());
-        let cap = data.capacity();
-        slot.recycle(data);
-        assert!(slot.stage(2, 1, 8, &[2; 8]), "归还后槽位是空的，应当要派发");
-        let (_, _, _, again) = pixels(slot.take().unwrap());
-        assert_eq!(again.capacity(), cap, "应当复用同一块缓冲，不该重新分配");
-    }
-
-    /// 【A 路】Surface 帧：同样「最新优先」，且槽里是像素帧时覆盖它要把缓冲还回池子。
-    #[test]
-    fn surface_frames_are_latest_wins_and_recycle_pixels() {
+    fn only_the_newest_surface_survives() {
         let slot = FrameSlot::new();
         let a = 0x1000 as *mut c_void;
         let b = 0x2000 as *mut c_void;
-        assert!(slot.stage_surface(a, 2144, 1206), "空槽 → 需要派发");
-        assert!(!slot.stage_surface(b, 2144, 1206), "非空 → 覆盖，不重复派发");
-        match slot.take().unwrap() {
-            FrameJob::Surface { ios, .. } => assert_eq!(ios, b, "应当是最新那块 IOSurface"),
-            _ => panic!("应当是 Surface 帧"),
-        }
-        // 槽里已有像素帧 → Surface 覆盖它，像素缓冲应当回收（再 stage 像素帧能复用）
-        assert!(slot.stage(2, 1, 8, &[1; 8]));
-        let (_, _, _, data) = pixels(slot.take().unwrap());
-        let cap = data.capacity();
-        slot.recycle(data);
-        // 直接 stage_surface 覆盖一个待取的像素帧
-        assert!(slot.stage(2, 1, 8, &[1; 8]));
-        assert!(!slot.stage_surface(a, 2144, 1206));
-        assert!(matches!(slot.take().unwrap(), FrameJob::Surface { .. }));
-        // 池子里还留着那块缓冲 → 下一次像素帧复用它
-        assert!(slot.stage(2, 1, 8, &[4; 8]));
-        let (_, _, _, d2) = pixels(slot.take().unwrap());
-        assert_eq!(d2.capacity(), cap);
+        let c = 0x3000 as *mut c_void;
+        // 第一帧：槽位原来是空的 → 需要派发
+        assert!(slot.stage_surface(a, 2144, 1552), "空槽 → 需要派发");
+        // 后面的帧在主线程还没来得及取走时到达 → 覆盖，不需要再派发
+        assert!(!slot.stage_surface(b, 2144, 1552), "非空 → 覆盖，不重复派发");
+        assert!(!slot.stage_surface(c, 2144, 1552));
+        let job = slot.take().expect("应当拿到一帧");
+        assert_eq!(job.ios, c, "应当是最新那块 IOSurface，不是最早那一块");
+        assert_eq!((job.w, job.h), (2144, 1552));
+        // 取走之后槽位空了，下一帧要重新派发
+        assert!(slot.take().is_none());
+        assert!(slot.stage_surface(a, 2144, 1552), "取空后再放 → 重新派发");
+    }
+
+    /// 尺寸变化（拖窗/全屏）时覆盖的是同一格，宽高跟着最新帧走。
+    #[test]
+    fn surface_frame_dimensions_follow_latest() {
+        let slot = FrameSlot::new();
+        assert!(slot.stage_surface(0x1000 as *mut c_void, 2144, 1552));
+        assert!(!slot.stage_surface(0x2000 as *mut c_void, 2880, 1800));
+        let job = slot.take().unwrap();
+        assert_eq!((job.w, job.h), (2880, 1800));
     }
 
     /// 在途回调最多一个：抢到派发权的那个负责画，其余的只是覆盖槽位。

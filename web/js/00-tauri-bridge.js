@@ -69,8 +69,8 @@
         // 内核类 op 改投线程池（2026-12-18 切画质卡死修复）。
         //
         // 主线程同步调 `mpv_set_property_string`（画质三档的 scale/deband…）会等
-        // VO 线程执行控制命令，而 macOS gpu-next VO 又会 dispatch_sync 回主队列改
-        // 窗口 alpha —— 两边互锁，整窗冻结。原生侧 `mpv_call` 标了 `(async)`，
+        // VO 线程执行控制命令，而 VO 线程的出帧/控制回调可能 dispatch_sync 回主队列
+        // —— 两边互锁，整窗冻结。原生侧 `mpv_call` 标了 `(async)`，
         // 跑在线程池上，主线程始终空着能接 VO 的回调。
         //
         // 只有三条留在主线程 `bridge` 路上：geometry/rect（要和网页同一次 runloop
