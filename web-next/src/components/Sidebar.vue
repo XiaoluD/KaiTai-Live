@@ -310,14 +310,23 @@ function resetRailW() {
 }
 
 /* 切台后把当前卡片滚进视野。A 版是每次重画都 scrollIntoView，
-   这里加一道「url 变了才滚」的闸，避免搜索/收藏触发重算时列表自己跳。 */
+   这里加一道「url 变了才滚」的闸，避免搜索/收藏触发重算时列表自己跳。
+   2026-12-18：焦点跟着播放行走。鼠标点过某行后再按 ↑/↓ 或数字键换台，
+   换台只改 state.current，DOM 焦点留在最初点的那一行；Chromium 一切到键盘模态就给
+   那一行画 2px 实心品牌色焦点环，比 .chan.on 的淡底更像「选中」→ 画面里两个选中行。
+   只要焦点原本就在频道列表里（.chan），就把它搬到新的 .on 行；焦点在搜索框/抽屉时不抢。 */
 let lastUrl = null
 onUpdated(() => {
   const cur = state.current;
   if (!cur || cur.url === lastUrl) return;
   lastUrl = cur.url;
   const el = document.querySelector('#list .chan.on');
-  if (el) el.scrollIntoView({ block: 'nearest' });
+  if (!el) return;
+  el.scrollIntoView({ block: 'nearest' });
+  const act = document.activeElement;
+  if (act && act !== el && act.classList && act.classList.contains('chan') && act.closest('#list')) {
+    el.focus({ preventScroll: true });
+  }
 })
 </script>
 

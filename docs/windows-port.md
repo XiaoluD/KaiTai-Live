@@ -321,6 +321,23 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
     `win_shell::hide_main` 的日志改为 `[win] 隐藏主窗口（托盘 / 菜单 / 关闭确认）`；`win_close` 落 `[close] …` 日志（弹框结果 / 记住的选择 / 实际动作）；
   · 托盘 / 菜单里的「退出小丑鱼」（`win-quit` / `tray-quit`）是显式退出，不弹确认；要恢复每次询问：删掉 `native-prefs.json` 的 `closeAction`。
 
+### 中间栏「选中态与播放中频道不符」修复（2026-12-18 晚）
+
+用户反馈：中间栏高亮的频道行和正在播放的频道不是同一个（截图：焦点框在 CCTV5+，置顶卡 / 画面是 CCTV12）。
+
+- 定位（截图逐像素 + 代码 + 无头复现）：不是 URL 匹配错 —— `listModel()` 的 `playing` 与 `.chan.on` 确实在正在播的那一行（淡底 + Live 角标）。
+  错在**两套高亮同时存在**：行是 `<button class="chan">`，鼠标点过第 2 行后 DOM 焦点留在它身上，再用 ↑/↓（`51-keys.js` 的 `stepChannel`）或数字键（`playNth` / `chanBufResolve`）换台时只改 `state.current`，
+  `.chan.on` 移到新行，**焦点不动**；第一次按方向键后 Chromium 切到键盘模态，旧焦点行被画上 `:focus-visible`（`theme.css` 的 `.chans :where(:focus-visible){outline-offset:-2px}` + `:where(:focus-visible){outline:2px solid var(--color-brand)}`），
+  2px 实心品牌色框在卡片内侧（截图 x≈450–452、y≈503–581），比 `.chan.on` 当时的 5% 淡底 + 55% 描边抢眼得多 → 看成「选中错了」。
+- 修法两处（`web-next/src/components/Sidebar.vue` + `web-next/src/theme/theme.css`，`npm run build:all` 重编 `b-sidebar.js` / `b-theme.css`）：
+  · **焦点跟着播放行走**：`onUpdated` 里 `state.current.url` 变化时（原有「滚 `.on` 进视野」那道闸）顺带判断 `document.activeElement` 是不是 `#list` 里的 `.chan`，是则 `el.focus({ preventScroll: true })`；
+    焦点在搜索框 / 抽屉时不抢。点行（`play(r)`）本来就焦点在新行，不受影响。
+  · **选中态加重 + 焦点环让位**：`--chan-on-bg` 品牌 5%→11%、`--chan-on-edge` 55%→70%，新增 `--chan-on-bar: var(--color-brand)` 与 `.chan.on::before` 左侧 3px × 56% 高竖条（绝对定位不参与 `.col` 排版）；
+    网格形态本来用 `.chan.on::after` 画竖条，`.chans.grid-mode .chan.on::before{content:none}` 避免一左一右两根；`.chans .chan:not(.on):focus-visible{outline-color: color-mix(in srgb, var(--color-brand) 45%, transparent)}` 把非选中行的环降为淡环。
+    令牌仍是 `color-mix()` 派生（`tokens.lint` / 换皮肤自动跟随 / `layout-themes` 的「选中态品牌淡底」断言仍绿：bg 实色、border 不同、shadow none）。
+- 回归：新 `tools/smoke/chan-select-sync.js`（已加进 `tools/smoke/run-web.sh` 的 `SCRIPTS`）。步骤：点第 2 行 → 断言 on=焦点=第 2 行 → 按 ↓×3 → 断言 on=第 5 行、`focus===on`、Live 角标、置顶卡台名一致、底色 ΔRGB≥10、台名加粗 ≥600、`::before` 3px 竖条、普通行无竖条无环 → 再点第 3 行断言两者同步。
+  修前实测 `FAIL 焦点跟着播放行走 — focus=1 on=4` + `FAIL 播放行左侧有品牌竖条 — auto×auto`，修后 13 条全 `OK`。
+
 ## 5. 已知坑（Windows）
 
 | # | 坑 | 现状 / 对策 |
@@ -360,6 +377,7 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 32 | 主窗口关闭按钮要「隐藏到托盘 / 退出应用」确认，且 Alt+F4、任务栏关闭也要覆盖 | 关闭动作发生在壳层，只能在原生拦：`main.rs` 的 `CloseRequested`（Windows、`main`）先 `win_rect::save` 再 `win_close::on_close_requested` → `api.prevent_close()` → 弹 `TaskDialogIndirect`（`windows-sys` 的 `BOOL` 在 `windows_sys::core::BOOL`，不在 `Win32::Foundation`；`TaskDialogIndirect` 第 4 参 `*mut BOOL` 回填勾选框）。`quit_app` 内 `app.exit(0)` 不走 `CloseRequested`，不会二次弹框；托盘/菜单退出不弹确认。`win_close` 必须 `#![cfg(windows)]`，共享逻辑放 `win_icon.rs`（`dialog_icon()` / `visible_main_hwnd()`）避免 mac 交叉编译报未定义 |
 | 33 | 自动化脚本「按控件 id 点不到 TaskDialog 按钮、勾不上『记住』」 | `TaskDialogIndirect` 把按钮画在 `DirectUIHWND` 里：`EnumChildWindows(dlg)` 拿到的 `Button` 句柄 `GetDlgCtrlID` 恒为 0（文案仍是「隐藏到托盘」「退出小丑鱼」），「记住」勾选框不是独立 HWND、枚举不到。修法：按钮用 `TDM_CLICK_BUTTON = WM_USER + 102`（`SendMessage(dlg, 0x0400+102, id, 0)`，`wParam` = `TASKDIALOG_BUTTON.nButtonID` 100/101）；勾选框用 UI Automation `TogglePattern`（`AutomationElement.FromHandle(dlg)` → `ControlType.CheckBox` → `Toggle()`）。另：`[close] 关闭确认框` 日志在 `TaskDialogIndirect` 返回后才打，弹框期间 tick.log 只有 `[win] 窗口几何已保存` |
 | 34 | 真机冒烟脚本与关闭确认/单实例的三处互相干扰（2026-12-18 补） | ① 已有小丑鱼在跑时，explorer 拉起的第二个进程做完单实例转发就 `process::exit(0)`，而脚本 `Get-Process \| Where Path -eq $Exe \| Select -First 1` 抓到的可能是**旧进程**、tick.log 增量只有新进程的半截启动（`[mpv] 已加载` + `[tick] rules=0`，无 `[boot]/[icon]`）→ 启动前先挡「已有 nemo/小丑鱼 进程」；`-Exe` 要传绝对路径（`$_.Path -eq $Exe` 是字符串全等，相对路径必报 `process did not start`）；② 收尾 `WM_CLOSE` 后要等 `#32770` 出现并 `TDM_CLICK_BUTTON(101)` 点「退出小丑鱼」，日志才有 `[close] 关闭按钮 → 退出应用`，否则弹框滞留被 `Stop-Process -Force` 强杀；③ `smoke.env` 不删会留在 `%APPDATA%\top.wusi321.nemo\`，下次正常启动被 `spawn_smoke_win` 读走拉去播 lavfi 测试源 → 脚本收尾（含 `trap`）必须删。PS 5.1 带中文的 `.ps1` 必须 UTF-8 BOM，工具编辑后要复查首 3 字节 |
+| 35 | 鼠标点行 + 键盘换台后「看起来选中了另一行」 | 焦点在旧行、`:focus-visible` 2px 实心品牌环 vs `.chan.on` 淡底，两者都在卡片内侧且焦点环更醒目 → 视觉上像选错行。改选中态样式时别只调颜色：先把焦点随播放行搬走（`Sidebar.vue` 的 `onUpdated`），再保证 `.chan.on` 有「实底 + 加粗台名 + 左侧 3px 竖条 + Live 角标」四件套；`chan-select-sync.js` 用计算样式守（底色 ΔRGB、font-weight、`::before` 尺寸、`activeElement` 下标 = `.on` 下标）。注意 Chromium 在 `outline-style:none` 时 `outlineWidth` 仍报 `3px`，判「无环」要读 `outlineStyle` |
 
 ## 6. 待决 / 待办（滚动更新）
 
@@ -678,3 +696,17 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 冒烟脚本收尾补丁 | `tools/smoke/tauri-win.ps1` | ① 启动前挡「已有 nemo/小丑鱼进程」（单实例锁，见 §5 坑 34）；② 收尾 `WM_CLOSE` 后等 `#32770` 出现并 `TDM_CLICK_BUTTON(101)` 点「退出小丑鱼」，断言新增日志 `[close] 关闭按钮 → 退出应用`（不再弹框滞留被 `Stop-Process` 强杀）；③ 结束（含 `trap` 中途报错）删 `smoke.env`；旧 `smoke.env` / `smoke.env.bak` 已从 `%APPDATA%` 清掉（§9.9 环境备注里的 `.bak` 不再保留） |
 
 备注：关闭确认框按钮的点击与勾选框的自动化方式见 §5 坑 33（`DirectUIHWND` 子句柄 `GetDlgCtrlID` 恒 0 → `TDM_CLICK_BUTTON` + UIA `TogglePattern`）。托盘右键菜单底部「退出小丑鱼」（`tray-quit`，`menu.rs` 托盘树 `[…, &about, &sep2, &tray_quit]`）无日志出口（`[menu] 结构=` 只打弹窗树），由 `menu-native` / `menu-wiring` 静态闸门 + 真机冒烟 `[tray] 托盘右键菜单已挂载（完整应用菜单）` 覆盖，菜单观感仍待人工右击托盘确认。
+
+### 9.11 中间栏「选中态与播放中频道不符」修复验证（2026-12-18 晚，`feat/windows`）
+
+| 闸门 | 命令 | 结果 |
+|---|---|---|
+| Web 产物 | `cd web-next && npm run build:all` | `b-sidebar.js`（`Sidebar.vue` `onUpdated` 焦点随 `.on` 行）/ `b-theme.css`（`--chan-on-bg` 11% / `--chan-on-edge` 70% / `--chan-bar` 竖条 / 非选中行淡焦点环）/ `b-manifest.json` 已更新 |
+| L1 选中同步 | `node tools/smoke/chan-select-sync.js http://127.0.0.1:39211`（系统 Chrome 无头 + `_tools/serve.js` 静态服务） | **CHAN-SELECT-SYNC: OK** 13/13（修前：`焦点跟着播放行走 — focus=1 on=4` 红、`播放行左侧有品牌竖条 — auto×auto` 红）。关键读数：↓×3 后 `focus=4 on=4`（CCTV5体育）；播放行底色 `color(srgb 0.969 0.918 0.894)` vs 普通行 `rgb(255,255,255)`，ΔRGB 合计 55.8；台名 `font-weight 600`；`::before` 竖条 `3px × 29.1px`；普通行 `outline-style none`；pageerror 0 |
+| L1 侧栏契约 | `node tools/smoke/sidebar.js http://127.0.0.1:39211` | SIDEBAR: OK |
+| L1 卡片契约 | `node tools/smoke/chan-card.js http://127.0.0.1:39211` | CHAN-CARD: OK 24/24（本机 Windows 字体度量：卡片高 54，非 56） |
+| L1 主题契约 | `node tools/smoke/layout-themes.js http://127.0.0.1:39211` | 仅剩 2 条与本次无关的 Windows 基线差：列表底 740 vs 画面底 738（2px）、非选中卡片行高 54 vs 56（字体度量）；`频道行 04 选中态` 通过：`bg color(srgb 0.969 0.918 0.894)` / `border color(srgb 0.722 0.251 0.039 / 0.7)` / `shadow none` |
+| 静态闸门 + 单测 | `bash tools/test/run.sh` | 169 pass / 0 fail；`TOKENS-LINT: OK`、`B-VISUAL-LINT: OK`、`ICONS-LINT: OK` |
+| 文档契约 | `node docs/verify-nemo.mjs` | 见下（本次改动后重跑） |
+
+备注：本机 `python3 -m http.server` 在无头 Chrome 并发拉 `/js/*.js` 时会 `ERR_CONNECTION_RESET`（`tools/smoke/run-web.sh` 自起的就是它），本轮改用工作区 `_tools/serve.js`（node 静态服务，`node _tools/serve.js web 39211`）+ `NEMO_CHROME='C:/Program Files\Google\Chrome\Application\chrome.exe'` 逐项直跑；`chan-select-sync` 已进 `run-web.sh` 的 `SCRIPTS` 清单，mac / CI 上随清单跑。

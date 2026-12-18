@@ -995,9 +995,24 @@ body.compact .chan { padding: 4px 10px; }
   border-color: color-mix(in srgb, var(--color-brand) 40%, transparent);
 }
 .chan.on {
-  /* 选中 = 边框品牌 55% + 品牌 12%→7% 微染（EPG-SKIN 令牌，随皮肤切换） */
+  /* 选中 = 边框品牌 70% + 品牌 11% 实底 + 左侧 3px 品牌竖条（EPG-SKIN 令牌，随皮肤切换）。
+     2026-12-18：原来 5% 底 + 55% 边比键盘焦点环（2px 实心品牌色）轻太多，用户把焦点环当成了
+     选中行（真机截图：焦点停在 CCTV5+，在播的 CCTV12 只有淡底）。底色/描边加重，再加竖条。 */
   background: var(--chan-on-bg);
   border-color: var(--chan-on-edge);
+}
+.chan.on::before {
+  /* 在播竖条：绝对定位不参与 .col 排版；left 2px 贴在 1px 边框内侧，离台标留 5px 空隙 */
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 3px;
+  height: 56%;
+  transform: translateY(-50%);
+  border-radius: var(--radius-pill);
+  background: var(--chan-on-bar);
+  pointer-events: none;
 }
 .chan.on .nm { color: var(--chan-on-ink); font-weight: 600; }
 
@@ -1285,6 +1300,8 @@ body.compact .fav { top: 16px; bottom: 0; right: 5px; width: 16px; height: 16px;
   border-radius: var(--radius-pill);
   background: var(--color-brand);
 }
+/* 网格模式已有 ::after 竖条，列表态的 ::before 竖条在这里关掉，免得一左一右两根 */
+.chans.grid-mode .chan.on::before { content: none; }
 /* 收藏星：网格里挪到右上角，平时压淡，hover / 已收藏才实显。
    2026-12-12 卡片内边距从 8/10 收到 8，星跟着从 right:2 挪到 4，与图标行留出的空隙对齐。
    2026-12-12 二改：容器 20 → 18（星 16 → 13）。top/right 不动 —— 盒子小了 2px，
@@ -1903,14 +1920,17 @@ html[data-theme='dark'] .settings { background: var(--color-surface); border: 1p
 
   /* ---- 频道列表 ---- */
   /* 频道行 04「淡描边轻卡」（2026-12-17 用户选型，原型 guide-ai-preview/chan-list-20.html #04）：
-     底 = surface（不渐变）、边 = line 55%、选中 = 品牌 55% 边 + 品牌 5% surface 实底。
+     底 = surface（不渐变）、边 = line 55%、选中 = 品牌 70% 边 + 品牌 11% surface 实底 + 3px 品牌竖条。
      选中底必须是实色不是渐变：gradient 只写 background-image，backgroundColor 仍透明，
-     layout-themes 的「选中态品牌淡底」断言会挂（2026-12-17 归位）。 */
+     layout-themes 的「选中态品牌淡底」断言会挂（2026-12-17 归位）。
+     2026-12-18：选中 5%→11%、描边 55%→70%、新增 --chan-on-bar 竖条（真机截图：原选中态
+     压不过 2px 焦点环，看起来像选错了行）。 */
   --chan-bg: var(--color-surface);
   --chan-edge: color-mix(in srgb, var(--color-line) 55%, transparent);
-  --chan-on-bg: color-mix(in srgb, var(--color-brand) 5%, var(--color-surface));
-  --chan-on-edge: color-mix(in srgb, var(--color-brand) 55%, transparent);
+  --chan-on-bg: color-mix(in srgb, var(--color-brand) 11%, var(--color-surface));
+  --chan-on-edge: color-mix(in srgb, var(--color-brand) 70%, transparent);
   --chan-on-ink: color-mix(in srgb, var(--color-brand) 78%, var(--color-ink));
+  --chan-on-bar: var(--color-brand);
   --chan-prog-bg: color-mix(in srgb, var(--color-brand) 14%, var(--color-line));
   --grp-hd-bg: color-mix(in srgb, var(--color-brand) 5%, var(--color-surface));
 }
@@ -3570,6 +3590,9 @@ html, body { height: 100%; }
    2026-12-11：分类区不再是贴边的行（.qbtn / .cat-sel / .vbtn 都有边框与圆角，且 .groups
    已无 overflow），所以 .groups 从这条规则里移出——内缩环压在按钮自己的边框上会糊成一圈。 */
 .chans :where(:focus-visible) { outline-offset: -2px; }
+/* 2026-12-18：非选中行被聚焦（Tab 经过、或焦点尚未随播放行搬走）时只留淡环 ——
+   2px 实心品牌色环比 .chan.on 还像「选中」；实心的留给正在播放那一行（焦点已随它走）。 */
+.chans .chan:not(.on):focus-visible { outline-color: color-mix(in srgb, var(--color-brand) 45%, transparent); }
 
 /* 高度由 flex 接管（2026-12-10 界面优化 3）。
    原来 .layout 写的是 `height: calc(100% - 52px)`，而顶栏在 safe-area 那段被改成

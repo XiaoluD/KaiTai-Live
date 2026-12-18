@@ -46,6 +46,8 @@ SCRIPTS=(
   "drawer-probe"
   "layer-probe"
   "chan-card"
+  # 2026-12-18：频道行「选中态 = 正在播放」——点行后按 ↑/↓ 换台，焦点要跟着播放行走
+  "chan-select-sync"
   "ai-protocol"
   "guide-workspace"
   "book-tick"
