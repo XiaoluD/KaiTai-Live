@@ -218,6 +218,13 @@ window.__mpv = function (kind, text) {
         yspRelayHeal(relayUrl, '央视频线路暂时打不开');
         return;
       }
+      if (yspHealInFlight(relayUrl)) {
+        // 同一次加载失败 mpv 会连发两条 fail（真机 tick.log 里成对出现）：第一条已经交给
+        // 自愈流程，第二条不能再抢着把「这个源播不了」盖上去 —— 否则自愈若随后重播成功，
+        // 屏幕上还挂着失败提示。自愈结束（重播/放弃）后 healUrl 清空，后续 fail 才落到下面。
+        uilog('忽略重复 fail（中继自愈进行中）：' + (text || ''));
+        return;
+      }
       bus.emit(EV.playbackFailed, {
         detail: '央视频线路暂时打不开：' + (text || '未知原因') + '。',
       });
@@ -253,6 +260,10 @@ window.__mpv = function (kind, text) {
     const relayUrl = state.current ? resolvePlayUrl(state.current.url) : '';
     if (isYspRelayUrl(relayUrl) && state.yspRetried !== relayUrl) {
       yspRelayHeal(relayUrl, '直播流中断');
+      return;
+    }
+    if (isYspRelayUrl(relayUrl) && yspHealInFlight(relayUrl)) {
+      uilog('忽略重复 ended（中继自愈进行中）');
       return;
     }
     setOverlay('播放已结束', '这个台没有新数据了，换一个试试。', false, null, true);
@@ -441,47 +452,100 @@ async function applyVideoQuality() {
 /* 这三档属于「mpv 渲染参数」，跟播放内核一起放，避免启动文件既管设置又管 mpv 细节。
    档位归一（hqLevel）在 00-core，这里只负责把档位翻成 setopt 调用。 */
 
-/* 央视频中继线路的自动重连：探一次中继，恢复就直接重播，仍 502 亮出中继写的真实原因，
- * 并在 20 秒后再补最后一次（上游风控窗口通常几十秒到几分钟，第二次不用用户动手）。
- * 每次播放动作只补一轮（playChannel / 重试按钮会重置 yspRetried），防死循环。
+/* 央视频中继线路的自动重连（2026-12-18 重写为带令牌的状态机）。
+ *
+ * 旧实现的毛病不在「探几次」，而在**结果不可判定**：一个裸的 20 秒 setTimeout 加上
+ * 没有令牌的异步回调 —— 换台/重试之后旧的探测回来还会把新台的界面改掉；mpv 连发的
+ * 第二条 fail 会抢在自愈前面把「这个源播不了」盖上去；探测期间用户点重试后旧请求
+ * 回来又重播一次。真机现场（17:20 东方卫视）最后停在「正在连接…」就是这类竞态的产物。
+ *
+ * 现在的规则（与 ysp-retry 冒烟测试的 5 条断言一一对应）：
+ *   · 每次播放动作只补一轮：先探一次；仍是 502 → 覆盖层亮中继写的真实原因（副文案）；
+ *     等 yspHealRetryMs 再探最后一次；仍失败才 emit playbackFailed 亮 mpv 原始错误；
+ *   · 令牌 `healToken`：playChannel / 重试 / 新一次自愈都会 ++，旧探测回来发现令牌变了
+ *     就整段作废（stillHere），不会改到别的台的界面；
+ *   · `healUrl` 记录在途自愈的地址：期间同地址的重复 fail/ended 直接忽略（见 __mpv）；
+ *   · 每次探测带 8 秒超时（AbortController）：本地中继卡死时不会永远停在「恢复中…」；
+ *   · 每个分支都写一行 [ui] 日志（uilog），屏幕最后显示了什么只看 tick.log 就能还原。
  * yspHealRetryMs 是 let 不是 const：冒烟测试要把它调到几百毫秒，别真等 20 秒。 */
-/* 自愈失败后的兜底：走事件交给播放层（failPlayback 在 40-playback），
-   不直调——否则 10 ↔ 40 形成双向依赖（2026-12-08 合并闸门实测）。 */
 const healFail = (detail) => bus.emit(EV.playbackFailed, { detail });
 let yspHealRetryMs = 20000;
+let healToken = 0;
+let healTimer = null;
+let healPending = false;   // 有一条自愈正在等结果（__mpv 的重复 fail 判断用）
+let healUrl = '';          // 正在自愈的线路地址
+
+/* 有没有一条针对这个地址的自愈正在进行？
+   三个条件缺一不可：令牌流程在途、地址对得上、且本次播放动作的额度还没被重置
+   （playChannel / 重试按钮都会把 state.yspRetried 清空 —— 换台之后旧自愈的残留状态
+   不能把新台的真实 fail 当成「重复事件」吞掉）。 */
+function yspHealInFlight(url) {
+  return healPending && healUrl === url && state.yspRetried === url;
+}
+
+/* 作废在途自愈：新一次自愈 / 手动重试调用（旧探测的回调见令牌不符即自行退出） */
+function cancelYspHeal() {
+  healToken += 1;
+  clearTimeout(healTimer);
+  healTimer = null;
+  healPending = false;
+  healUrl = '';
+}
+
 function yspRelayHeal(relayUrl, failText) {
+  cancelYspHeal();
+  const token = healToken;
+  healPending = true;
+  healUrl = relayUrl;
   stateW.yspRetried(relayUrl);
   setOverlay('央视频中继开小差了，自动重连…', '', false);
-  const stillHere = () => state.current && resolvePlayUrl(state.current.url) === relayUrl;
-  fetch(relayUrl, { cache: 'no-store' })
-    .then(async (res) => {
-      if (!stillHere()) return;   // 探测期间用户已换台/停止：结果直接作废
-      if (res.ok) {
-        enablePause(true);
-        mpvPlay(relayUrl);
-        return;
-      }
-      const reason = (await res.text()).trim().replace(/\s+/g, ' ');
-      setOverlay('中继还在恢复中，稍后再自动试一次…', reason, false);
-      setTimeout(() => {
+  uilog('自愈开始 ' + relayUrl + '（' + failText + '）');
+  // 令牌一致 + 这次播放动作没被重置 + 仍是同一个台的同一条中继地址：三者都成立才算数
+  const stillHere = () =>
+    token === healToken && state.yspRetried === relayUrl && state.current &&
+    resolvePlayUrl(state.current.url) === relayUrl;
+  const settle = (detail) => {
+    if (token === healToken) { healPending = false; healUrl = ''; }
+    uilog('自愈放弃：' + detail);
+    healFail(detail);
+  };
+  const attempt = (n) => {
+    if (!stillHere()) return;
+    // 8 秒超时：原来没有超时，本地中继一旦卡住 fetch 就永远挂着，覆盖层停在「恢复中」不动
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const cut = ctl ? setTimeout(() => ctl.abort(), 8000) : null;
+    const opts = { cache: 'no-store' };
+    if (ctl) opts.signal = ctl.signal;
+    fetch(relayUrl, opts)
+      .then(async (res) => {
+        if (cut) clearTimeout(cut);
+        if (!stillHere()) return;   // 探测期间用户已换台/停止/重试：结果作废
+        if (res.ok) {
+          if (token === healToken) { healPending = false; healUrl = ''; }
+          uilog('自愈探测#' + (n + 1) + ' 成功 → 重播');
+          enablePause(true);
+          mpvPlay(relayUrl);
+          return;
+        }
+        let reason = '';
+        try { reason = (await res.text()).trim().replace(/\s+/g, ' '); } catch (e) {}
         if (!stillHere()) return;
-        fetch(relayUrl, { cache: 'no-store' })
-          .then((res2) => {
-            if (!stillHere()) return;
-            if (res2.ok) {
-              enablePause(true);
-              mpvPlay(relayUrl);
-            } else {
-              healFail(failText + '。中继说：' + reason);
-            }
-          })
-          .catch(() => { if (stillHere()) healFail(failText + '。本地中继无响应，请重启 App 后再试。'); });
-      }, yspHealRetryMs);
-    })
-    .catch(() => {
-      if (!stillHere()) return;
-      healFail(failText + '。本地中继无响应，请重启 App 后再试。');
-    });
+        uilog('自愈探测#' + (n + 1) + ' 仍失败 HTTP ' + res.status + '：' + reason);
+        if (n === 0) {
+          setOverlay('中继还在恢复中，稍后再自动试一次…', reason, false);
+          healTimer = setTimeout(() => { healTimer = null; attempt(1); }, yspHealRetryMs);
+        } else {
+          settle(failText + '。中继说：' + reason);
+        }
+      })
+      .catch(() => {
+        if (cut) clearTimeout(cut);
+        if (!stillHere()) return;
+        uilog('自愈探测#' + (n + 1) + ' 无响应/超时');
+        settle(failText + '。本地中继无响应，请重启 App 后再试。');
+      });
+  };
+  attempt(0);
 }
 
 /* ---------- 暂停 / 音量（两条播放路径共用） ---------- */

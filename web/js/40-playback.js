@@ -28,6 +28,16 @@ function failedPlayUrls() {
  *    比不显示更像「卡了一下」；350ms 是「闪一下」和「真的在等」之间比较稳妥的分界。
  *    超时这台机器上的观察值见 docs/tauri2-parity-audit.html §9。 */
 let connectTimer = null;
+/* 切台令牌：每次 stopConnectOverlay() 自增一次。350ms 的「正在连接…」定时器只在令牌
+   没变时才允许写覆盖层 —— 这样「首帧/失败/自愈/重试/再次换台」任一终局都能确定性地
+   作废它，不会再出现播放早已失败、画面却一直停在「正在连接…」的陈旧结果。
+   （2026-12-18 真机：东方卫视中继 502 之后覆盖层一直挂着「正在连接…」，而日志里
+   自愈、失败提示、重试都已执行过 —— 定时器与异步回调没有令牌，谁后到谁说了算。） */
+let connectEpoch = 0;
+function stopConnectOverlay() {
+  connectEpoch += 1;
+  if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
+}
 
 /* 播放信息条上的源切换：当前频道有多个源时显示，点一下换源接着播 */
 function renderSrcSwitch() {
@@ -113,9 +123,12 @@ function playChannel(ch, src, auto) {
   // 切台浮层：先清掉上一档的残留（不能留着旧错误文案），地址不显示，
   // 350ms 内出画面就什么都不亮 —— 见文件头 connectTimer 的说明。
   setOverlay(null);
-  clearTimeout(connectTimer);
+  stopConnectOverlay();
+  const epoch = connectEpoch;
   connectTimer = setTimeout(() => {
-    // 已经又换台了，或者已经弹出别的浮层（失败原因），都不要覆盖
+    connectTimer = null;
+    // 本次播放动作已经结束（首帧 / 失败 / 自愈 / 又换台了）→ 定时器作废，不再抢覆盖层
+    if (epoch !== connectEpoch) return;
     if (!state.current || state.current.url !== ch.url) return;
     if (!$('overlay').classList.contains('hide')) return;
     // 2026-12-15：切台空画面也放说明书（方案④）——这段画面本来就是空的，
@@ -329,6 +342,8 @@ function tryNextItemOnFail() {
 
 function failPlayback(detail) {
   clearTimeout(playerTimer);
+  stopConnectOverlay();   // 终局：作废「正在连接…」定时器，下面的 setOverlay 才是屏幕最终结果
+  if (typeof uilog === 'function') uilog('播放失败提示：' + (detail || '未知原因'));
   // 浏览器端自动换线路：同频道聚合了多条线路（如 FLV 失败切 HLS），试遍为止
   if (!hasEmbeddedPlayer && tryNextItemOnFail()) return;
   const hint = state.current ? urlHint(state.current.url) : '';
@@ -401,4 +416,4 @@ bus.on(EV.channelSwitched, () => { renderSrcSwitch(); });
 
 /* 首帧到了就把还没亮的那条「正在连接…」取消掉（2026-12-14）。
    没有这一行，350ms 的延迟浮层会在画面已经出来之后再闪一下 —— 比不延迟更烦。 */
-bus.on(EV.firstFrame, () => { clearTimeout(connectTimer); });
+bus.on(EV.firstFrame, () => { stopConnectOverlay(); });

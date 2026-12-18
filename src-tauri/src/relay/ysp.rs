@@ -67,18 +67,167 @@ const REMOTE_BACKOFF: Duration = Duration::from_secs(20);
 /// 远程中继地址前缀（用户自建 ECS 中继，频道 id 与本机一致）。
 const REMOTE_BASE: &str = "https://iptv.wusi321.top/akira/relay/ysp-";
 
-/// 本地路径熔断（2026-12-18，真机 tick.log 定位「换台 2~9 秒」）。
+/// 进程级「本地路径」闸门（2026-12-18 二次重做：从"403 熔断器"升级为三态状态机）。
 ///
-/// 上游按 IP/token 风控时，本地签出的清单会成片 403；这时远程中继反而是 40ms 正常
-/// 出清单、分片直连 CDN 也 200。但如果 403 只按频道各记各的 5 分钟冷却，每换到一个
-/// **新**频道都要先重走一遍「取票 → 403 → 冷却」：
-///   * 真机读数（同一进程内）：cctv5p 首开 2615ms、cctv6 首开 9736ms（其中 6s 是全局
-///     票池等位，见 acquire_ticket），而冷却过的频道再切回只要 599~998ms。
-/// 所以 403 改成进程级熔断：连续两次「买到票、清单仍 403」就熔断 90 秒，期间清单
-/// 直接走远程中继、不再取票（顺带省下每分钟 18 张的票池）；到点自动放行一次探测，
-/// 成功即恢复本地优先，仍 403 则立刻续熔断。非 403 的失败（接口拒绝、没节目）不熔断。
-const BREAKER_FAILS: u32 = 2;
-const BREAKER_OPEN: Duration = Duration::from_secs(90);
+/// ## 为什么重做
+///
+/// 原来只有一条规则：连续两次「买到票、清单仍 403」→ 熔断 90 秒。它只管了**清单层**，
+/// 而 2026-12-18 下午的真实故障是另一种形状：**票照发、清单照 200，分片层整段 502**
+/// （dfws 等中继台）。于是每个台各自走一遍 →
+///   清单成功(买 1 张票) → 2 片死 → 「分片路不通」45 秒 → **45 秒一到**又放行本地刷新
+///   → 再买 1 张票 → 再把一份"分片已经死了"的本地清单交给 mpv → 再黑一次。
+/// 冷却到期没有任何"先验证再放行"的关卡，换台只是把这套循环在每个台上重放一遍，
+/// 每 45 秒烧一张票、每 45 秒让播放器再撞一次南墙。
+///
+/// ## 规则（对照同类软件）
+///
+/// 与 IPTVnator `host-connectivity-guard` 同构（FAILURE_THRESHOLD / OPEN_DURATION /
+/// 半开只放一个请求），冷却时长按连续失败次数翻倍（Dispatcharr RateLimitGuard 的
+/// 60→600 s 退避同思路，这里 60→120→240→**300 s** 封顶，与单频道 403 冷却同值）：
+///
+/// | 状态 | 进入条件 | 期间的请求 |
+/// |---|---|---|
+/// | `Closed` 闭合 | 初始 / 探测通过 | 正常本地优先（缓存、刷新、取票照旧） |
+/// | `Open` 断开 | 连续 2 次失败（403 或 分片连灭判定），或半开探测失败 | **零取票、零本地刷新、零本地清单**：直接走远程中继；远程也没有 → 502 + 「熔断冷却中（还剩 N 秒）」 |
+/// | `HalfOpen` 半开 | `Open` 到期后的**第一个**请求（单张入场券） | 只允许它做一次探测：本地刷新 **且必须真取到一片分片（HTTP 200）**；成功 → `Closed`；失败 → 回 `Open` 并**续期更久**。其他并发请求在探测期间一律视为冷却中 |
+///
+/// 关键点：**探针的判据是分片，不是清单**。原来的 `record(ok)` 是拿"清单刷新成功"
+/// 当恢复信号 —— 而分片 502 的时候清单一直是成功的，这正是 45 秒循环的根。
+const GATE_FAILS: u32 = 2;
+/// 首次断开的冷却时长（原 `BREAKER_OPEN` 90 s；首次收到 60 s，给上游风控窗口一个更短的
+/// 恢复观察点，但每次失败探测都会翻倍，最长 300 s）。
+const GATE_OPEN_BASE: Duration = Duration::from_secs(60);
+/// 连续失败时冷却上限（与单频道 403 冷却同值：上游风控窗口的实测上限）。
+const GATE_OPEN_MAX: Duration = Duration::from_secs(300);
+/// 半开探测的「在途」时限：探测开始后这么久还没结论（线程崩了/被阻塞），允许下一个请求接替探测。
+const GATE_PROBE_STALE: Duration = Duration::from_secs(20);
+
+/// 第 `fails` 次连续失败后这次断开要冷却多久：60 → 120 → 240 → 300 → 300…
+fn gate_cooldown(fails: u32) -> Duration {
+    let step = fails.saturating_sub(GATE_FAILS).min(8);
+    let mult = 1u32.checked_shl(step).unwrap_or(u32::MAX);
+    GATE_OPEN_BASE.saturating_mul(mult).min(GATE_OPEN_MAX)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GateState {
+    Closed,
+    Open { until: Instant },
+    HalfOpen { since: Instant },
+}
+
+/// 一次 `admit` 的裁决。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GateAdmit {
+    /// 闭合：按常规本地优先处理。
+    Normal,
+    /// 半开：本次请求是唯一探针，必须验到真分片才算通过。
+    Probe,
+    /// 不放行本地：`wait` 后重试（`probing` = 别人正在探测，等待是探测在途时限）。
+    Blocked { wait: Duration, probing: bool },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct GateFail {
+    /// 这次失败是否导致（或续期）断开。
+    opened: bool,
+    /// 断开时长了多久（仅 `opened` 时有意义）。
+    open_for: Duration,
+    /// 连续失败次数。
+    fails: u32,
+}
+
+#[derive(Debug)]
+struct PathGate {
+    state: GateState,
+    fails: u32,
+}
+
+impl Default for PathGate {
+    fn default() -> Self {
+        PathGate { state: GateState::Closed, fails: 0 }
+    }
+}
+
+impl PathGate {
+    /// 申请一次本地路径入场。`Open` 到期后的第一个调用方转成 `HalfOpen` 并拿到探针资格；
+    /// 探测在途期间（< `GATE_PROBE_STALE`）其他调用方一律 `Blocked`。
+    fn admit(&mut self, now: Instant) -> GateAdmit {
+        match self.state {
+            GateState::Closed => GateAdmit::Normal,
+            GateState::Open { until } => {
+                if now < until {
+                    GateAdmit::Blocked { wait: until.duration_since(now), probing: false }
+                } else {
+                    self.state = GateState::HalfOpen { since: now };
+                    GateAdmit::Probe
+                }
+            }
+            GateState::HalfOpen { since } => {
+                let elapsed = now.duration_since(since);
+                if elapsed < GATE_PROBE_STALE {
+                    GateAdmit::Blocked { wait: GATE_PROBE_STALE - elapsed, probing: true }
+                } else {
+                    self.state = GateState::HalfOpen { since: now };
+                    GateAdmit::Probe
+                }
+            }
+        }
+    }
+
+    /// 真取到一片分片（或半开探测验到分片）：回 `Closed`，失败计数清零。
+    /// 返回是否是从「失败过 / 断开 / 半开」恢复过来的（只在那一下打恢复日志）。
+    fn ok(&mut self) -> bool {
+        let recovered = self.fails > 0 || !matches!(self.state, GateState::Closed);
+        self.fails = 0;
+        self.state = GateState::Closed;
+        recovered
+    }
+
+    /// 记一次失败（403 刷新失败 / 分片连灭判定 / 半开探测失败）。
+    /// 闭合态累计到 `GATE_FAILS` 才断开；半开态一次失败即断开并续期；**已断开态不重复累加**
+    /// （断开前已在播的频道仍可能送来迟到的分片死讯，不能让它把冷却越推越长）。
+    fn fail(&mut self, now: Instant) -> GateFail {
+        if matches!(self.state, GateState::Open { .. }) {
+            return GateFail { opened: false, open_for: Duration::ZERO, fails: self.fails };
+        }
+        let was_half_open = matches!(self.state, GateState::HalfOpen { .. });
+        self.fails = self.fails.saturating_add(1);
+        if self.fails < GATE_FAILS && !was_half_open {
+            return GateFail { opened: false, open_for: Duration::ZERO, fails: self.fails };
+        }
+        let open_for = gate_cooldown(self.fails);
+        self.state = GateState::Open { until: now + open_for };
+        GateFail { opened: true, open_for, fails: self.fails }
+    }
+}
+
+fn gate() -> &'static Mutex<PathGate> {
+    static G: OnceLock<Mutex<PathGate>> = OnceLock::new();
+    G.get_or_init(|| Mutex::new(PathGate::default()))
+}
+
+fn gate_admit(now: Instant) -> GateAdmit {
+    gate()
+        .lock()
+        .map(|mut g| g.admit(now))
+        .unwrap_or(GateAdmit::Blocked { wait: GATE_PROBE_STALE, probing: false })
+}
+
+fn gate_record_fail(now: Instant) -> GateFail {
+    gate()
+        .lock()
+        .map(|mut g| g.fail(now))
+        .unwrap_or(GateFail { opened: false, open_for: Duration::ZERO, fails: 0 })
+}
+
+/// 本地路径真取到一片分片：向闸门报成功。只有从「失败过 / 断开 / 半开」恢复时打一行日志。
+fn gate_record_ok() {
+    let recovered = gate().lock().map(|mut g| g.ok()).unwrap_or(false);
+    if recovered {
+        super::note("[ysp] 本地路径恢复可用（分片取到）→ 闸门闭合，回到本地优先");
+    }
+}
 
 /// 同一频道两次「分片全灭 → 换票」的最小间隔。
 ///
@@ -138,46 +287,6 @@ const SID_DEAD_HOLD: Duration = Duration::from_secs(20);
 const MANIFEST_FAIL_BACKOFF: Duration = Duration::from_secs(12);
 /// 死片负缓存表的上限（超了按最旧的丢）。
 const SID_DEAD_LIMIT: usize = 32;
-
-#[derive(Default)]
-struct LocalPathBreaker {
-    fails: u32,
-    open_until: Option<Instant>,
-}
-
-impl LocalPathBreaker {
-    fn is_open(&self, now: Instant) -> bool {
-        matches!(self.open_until, Some(t) if now < t)
-    }
-
-    /// 记一次本地刷新结果。返回 (本次刚熔断, 本次刚从失败/熔断里恢复)。
-    fn record(&mut self, ok: bool, forbidden: bool, now: Instant) -> (bool, bool) {
-        if ok {
-            let recovered = self.fails > 0 || self.open_until.is_some();
-            self.fails = 0;
-            self.open_until = None;
-            return (false, recovered);
-        }
-        if forbidden {
-            self.fails = self.fails.saturating_add(1);
-            let was_open = self.is_open(now);
-            if self.fails >= BREAKER_FAILS {
-                self.open_until = Some(now + BREAKER_OPEN);
-                return (!was_open, false);
-            }
-        }
-        (false, false)
-    }
-}
-
-fn breaker() -> &'static Mutex<LocalPathBreaker> {
-    static B: OnceLock<Mutex<LocalPathBreaker>> = OnceLock::new();
-    B.get_or_init(|| Mutex::new(LocalPathBreaker::default()))
-}
-
-fn breaker_is_open() -> bool {
-    breaker().lock().map(|b| b.is_open(Instant::now())).unwrap_or(false)
-}
 
 struct Slot {
     manifest: String,
@@ -325,22 +434,58 @@ pub fn manifest(id: &str) -> Response {
     let t0 = Instant::now();
     let mut st = arc.lock().unwrap_or_else(|e| e.into_inner());
 
-    // 刚判过 502 的短退避期：同台再来要清单直接复述原文，零上游请求（见 MANIFEST_FAIL_BACKOFF）。
-    // 必须放在最前面 —— 连缓存命中判断都不进，因为此刻手里那份清单正是被判定「不可信」的那份。
+    // 0) 刚判过 502 的短退避期：同台再来要清单直接复述原文，零上游请求（见 MANIFEST_FAIL_BACKOFF）。
+    //    必须放在最前面 —— 连缓存命中判断都不进，因为此刻手里那份清单正是被判定「不可信」的那份。
     if st.manifest_backoff(Instant::now()) {
         return Response::text(502, &st.fail_reason);
     }
 
-    // 播放器常在一秒内连打两三次清单，缓存期内直接给（熔断期间 / 分片路不通期间本地清单不可信，不给）
-    if !st.manifest.is_empty()
+    // 0.5) 进程级闸门（见 PathGate）：撞本地路径之前先拿入场券。
+    let now = Instant::now();
+    let admit = gate_admit(now);
+
+    // 闭合态的缓存快路：播放器常在一秒内连打两三次清单，缓存期内直接给。
+    // 冷却 / 探测中不给（此刻手里那份本地清单正是被判定不可信的那份）。
+    if matches!(admit, GateAdmit::Normal)
+        && !st.manifest.is_empty()
         && age(st.manifest_at) < st.next_refresh_gap
-        && !breaker_is_open()
-        && !st.seg_unhealthy(Instant::now())
+        && !st.seg_unhealthy(now)
     {
         return Response::m3u8(&st.manifest);
     }
 
-    // ---- 1. 本地路径在前（顺序与 Swift 版一致）----
+    // ---- 0.6) 闸门不放行本地：零取票、零本地刷新、不交本地清单，只问远程中继 ----
+    //
+    // 这是对「45 秒循环」的根治：旧实现里冷却到期就无条件放行本地刷新 + 交本地清单，
+    // 于是每个台每 45 秒烧一张票、让 mpv 再撞一次死分片。现在到期也只放一个探针，
+    // 探针通过之前所有请求都停在这一支，票一张不花、错误文案如实写「还剩多少秒」。
+    if let GateAdmit::Blocked { wait, probing } = admit {
+        let secs = (wait.as_secs() + u64::from(wait.subsec_millis() > 0)).max(1);
+        let local_why = if probing {
+            format!("半开探测进行中（最多再等 {secs} 秒，通过即恢复本地优先）")
+        } else {
+            format!("熔断冷却中（还剩 {secs} 秒）")
+        };
+        if let Some(remote) = fetch_remote(id, &mut st) {
+            st.manifest_fail_until = None;
+            st.fail_reason.clear();
+            super::note(&format!(
+                "[ysp] 清单 {id} 本地路径{local_why} → 走远程中继（总 {}ms，零取票）",
+                t0.elapsed().as_millis()
+            ));
+            return Response::m3u8(&remote);
+        }
+        let reason = format!("央视频中继暂不可用：本地路径 {local_why}；远程中继 {}", remote_why(&st));
+        st.fail_reason = reason.clone();
+        st.manifest_fail_until = Some(Instant::now() + MANIFEST_FAIL_BACKOFF);
+        super::note(&format!(
+            "[ysp] {id} 回 502（{reason}）→ {} 秒内同台不再打上游（闸门不放行，零取票）",
+            MANIFEST_FAIL_BACKOFF.as_secs()
+        ));
+        return Response::text(502, &reason);
+    }
+
+    // ---- 1) 本地路径在前（顺序与 Swift 版一致）----
     //
     // 2026-12-13 曾把远程放到前面，理由是「本地恒 403」。那个前提当晚就过期了
     // （见文件头的表：02 点远程 0 成功 / 本地 286 成功），而顺序写死之后，每次冷清单
@@ -351,14 +496,18 @@ pub fn manifest(id: &str) -> Response {
     // 2026-12-18 这种「本地成片 403」的时段它恰恰是慢的根源 —— 旧清单里的 sid 已被
     // CDN 撤掉，播放器拿它要分片只会 502 → 换票 → 再 502，直到 30 秒保鲜期过了才轮到
     // 远程。所以现在：本地**刚刷新失败**就先问远程，远程也不行才退回旧清单顶着。
-    let now = Instant::now();
+    //
+    // Normal = 常规刷新；Probe = 半开探测（闸门 Open 到期后的唯一探针，判据是分片）。
+    let probing = matches!(admit, GateAdmit::Probe);
     let cooling = st.waf_cooldown_until.map(|t| now < t).unwrap_or(false);
     let throttled = age(st.last_attempt_at) < st.next_refresh_gap;
-    let breaker_open = breaker_is_open();
     let seg_unhealthy = st.seg_unhealthy(now);
 
     let mut local_failed = false;
-    if !cooling && !throttled && !breaker_open && !seg_unhealthy {
+    let mut probe_failed = false;
+    // 探针不看单频道节流/冷却：整个进程只放这一张入场券，白白耗掉等于永远探不到结论。
+    let can_refresh = probing || (!cooling && !throttled && !seg_unhealthy);
+    if can_refresh {
         st.last_attempt_at = Some(Instant::now());
         let ok = refresh(&mut st, ch);
         let local_ms = t0.elapsed().as_millis();
@@ -372,30 +521,87 @@ pub fn manifest(id: &str) -> Response {
                 "[ysp] {id} 买票后清单仍 403，疑似上游风控 → 冷却 5 分钟（本频道内不再撞本地）"
             ));
         }
-        let (opened, recovered) = breaker()
-            .lock()
-            .map(|mut b| b.record(ok, forbidden, Instant::now()))
-            .unwrap_or((false, false));
-        if opened {
-            super::note(&format!(
-                "[ysp] 本地路径连续被 403 拒绝 → 熔断 {} 秒，期间清单直接走远程中继（不再取票）",
-                BREAKER_OPEN.as_secs()
-            ));
-        } else if recovered {
-            super::note("[ysp] 本地路径恢复可用 → 熔断解除，回到本地优先");
-        }
         super::note(&format!(
             "[ysp] 清单 {id} 本地刷新{} · 本地路径 {local_ms}ms · 票#{} {}",
             if ok { "成功" } else { "失败" },
             st.tickets,
             if ok { String::new() } else { format!("错误={}", st.last_error) }
         ));
+        // 403 才计入闸门失败（接口拒绝 / 没节目 / 票池满不是风控，别误伤本地路径）。
+        // 注意：清单刷新「成功」**不**向闸门报成功 —— 分片 502 的时候清单一直是成功的。
+        let mut forbidden_fail: Option<GateFail> = None;
+        if forbidden {
+            let gf = gate_record_fail(Instant::now());
+            if gf.opened {
+                super::note(&format!(
+                    "[ysp] 本地路径连续被 403 拒绝（连续第 {} 次）→ 闸门断开 {} 秒：期间所有频道清单走远程中继（零取票），到点只放一个探针",
+                    gf.fails,
+                    gf.open_for.as_secs()
+                ));
+            }
+            forbidden_fail = Some(gf);
+        }
         local_failed = !ok;
+
+        if probing {
+            // 半开探测：清单刷不出来直接算失败；刷出来了还必须验到「真分片」。
+            if !ok {
+                probe_failed = true;
+                let gf = forbidden_fail.unwrap_or_else(|| gate_record_fail(Instant::now()));
+                super::note(&format!(
+                    "[ysp] 半开探测 {id} 失败（本地清单没刷出来：{}）→ 闸门继续断开 {} 秒（连续第 {} 次失败，票#{}）",
+                    st.last_error,
+                    gf.open_for.as_secs(),
+                    gf.fails,
+                    st.tickets
+                ));
+            } else {
+                // 判据是「这份刚刷出来的清单里，最后一片必须真能取到（HTTP 200 且有字节）」。
+                // 入库时 prefetch 已经取过同一片的话直接复用，不重复发请求。
+                let last = last_sid_in(&st.manifest, id);
+                let validated = last.as_deref().and_then(|sid| {
+                    if st.prefetched_sid == sid && st.prefetched.is_some() {
+                        st.prefetched.clone()
+                    } else {
+                        fetch_segment(&mut st, sid, 1, 1)
+                    }
+                });
+                match validated {
+                    Some(buf) => {
+                        if let Some(sid) = last {
+                            st.prefetched_sid = sid;
+                            st.prefetched = Some(buf);
+                        }
+                        segment_ok(&mut st);
+                        gate_record_ok();
+                        super::note(&format!(
+                            "[ysp] 半开探测 {id} 通过（清单 200 + 分片可取）→ 闸门闭合，回到本地优先（票#{}）",
+                            st.tickets
+                        ));
+                    }
+                    None => {
+                        probe_failed = true;
+                        local_failed = true;
+                        if let Some(sid) = last {
+                            st.mark_sid_dead(&sid);
+                        }
+                        note_segment_dead(&mut st, id);
+                        let gf = gate_record_fail(Instant::now());
+                        super::note(&format!(
+                            "[ysp] 半开探测 {id} 失败（清单能刷出，但分片取不到）→ 闸门继续断开 {} 秒（连续第 {} 次失败，票#{}）",
+                            gf.open_for.as_secs(),
+                            gf.fails,
+                            st.tickets
+                        ));
+                    }
+                }
+            }
+        }
     }
 
-    // ---- 2. 本地清单可信（且不是刚失败/熔断）才直接用 ----
+    // ---- 2) 本地清单可信（且不是刚失败 / 判不通）才直接用 ----
     let fresh = !st.manifest.is_empty() && age(st.manifest_at) < STALE_LIMIT;
-    let local_trusted = fresh && !local_failed && !breaker_open && !seg_unhealthy;
+    let local_trusted = fresh && !local_failed && !seg_unhealthy;
     if local_trusted {
         st.manifest_fail_until = None;
         st.fail_reason.clear();
@@ -403,44 +609,45 @@ pub fn manifest(id: &str) -> Response {
         return Response::m3u8(&st.manifest);
     }
 
-    // ---- 3. 问远程中继（本地刚失败 / 熔断中 / 分片路不通 / 本地没有 30 秒内的清单）----
+    // ---- 3) 问远程中继（本地刚失败 / 探测失败 / 分片路不通 / 本地没有 30 秒内的清单）----
     if let Some(remote) = fetch_remote(id, &mut st) {
         st.manifest_fail_until = None;
         st.fail_reason.clear();
         super::note(&format!(
             "[ysp] 清单 {id} {} → 走远程中继（总 {}ms）",
-            if seg_unhealthy { "分片路不通（本地清单本身健康）" } else { "本地无可用清单" },
+            if probe_failed {
+                "半开探测失败（清单能刷、分片取不到）"
+            } else if seg_unhealthy {
+                "分片路不通（本地清单本身健康）"
+            } else {
+                "本地无可用清单"
+            },
             t0.elapsed().as_millis()
         ));
         return Response::m3u8(&remote);
     }
 
-    // ---- 4. 远程也拿不到 → 明确 502，**不再拿过期清单回 200** ----
+    // ---- 4) 远程也拿不到 → 明确 502，**不再拿过期清单回 200** ----
     //
     // 2026-12-18 下午改（真机日志定位「越切越被风控」的主放大器）。原来这里是
     // `if fresh { return m3u8(stale) }`，理由是「好过黑屏」。但走到这一步时本地路径刚失败 /
     // 熔断 / 分片路不通，旧清单里的 sid 在上游已经取不到：mpv 拿到 200 会真的去要分片 →
-    // 每片一轮「2 轮 × ≤4 候选」的扇出全灭 → 触发换票重刷（又一轮）→ 15 秒看门狗判无首帧 →
+    // 每片扇出全灭 → 触发换票重刷（又一轮）→ 15 秒看门狗判无首帧 →
     // 前端 yspRelayHeal 来探清单又拿到 200 → 再 loadfile 重来一遍。一次坏台切换就这样被放大成
     // 几十次上游请求，把「上游一时拒绝」撞成「持续拒绝」。
     // 现在 200 只代表「清单可信」：本地健康清单，或远程中继回的真媒体清单。其余一律 502，
     // 并把本地 / 远程两边原因写清楚；yspRelayHeal 拿到 502 会把原因直接亮在画面上，不再重播。
-    let local_why = if !st.last_error.is_empty() {
+    let local_why = if probe_failed {
+        "半开探测失败（清单能刷出，但分片取不到）".to_string()
+    } else if !st.last_error.is_empty() {
         st.last_error.clone()
     } else if seg_unhealthy {
         // 清单本身刷成功了（所以 last_error 是空的），但分片层已判定不通
         "分片连续不可用（清单正常）".to_string()
-    } else if breaker_open {
-        "熔断中".to_string()
     } else {
         "上游无响应".to_string()
     };
-    let remote_why = if st.remote_error.is_empty() {
-        "未返回可用清单".to_string()
-    } else {
-        st.remote_error.clone()
-    };
-    let reason = format!("央视频中继暂不可用：本地路径 {local_why}；远程中继 {remote_why}");
+    let reason = format!("央视频中继暂不可用：本地路径 {local_why}；远程中继 {}", remote_why(&st));
     st.fail_reason = reason.clone();
     st.manifest_fail_until = Some(Instant::now() + MANIFEST_FAIL_BACKOFF);
     super::note(&format!(
@@ -448,6 +655,15 @@ pub fn manifest(id: &str) -> Response {
         MANIFEST_FAIL_BACKOFF.as_secs()
     ));
     Response::text(502, &reason)
+}
+
+/// 拼 502 文案用的「远程中继为什么没成」。
+fn remote_why(st: &Slot) -> String {
+    if st.remote_error.is_empty() {
+        "未返回可用清单".to_string()
+    } else {
+        st.remote_error.clone()
+    }
 }
 
 /// 启动时预热远程中继的连接（DNS + TCP + TLS 握手）。
@@ -577,6 +793,7 @@ pub fn segment(id: &str, sid: &str) -> Response {
 
     if let Some(data) = fetch_segment(&mut st, sid, rounds, cand) {
         segment_ok(&mut st);
+        gate_record_ok();
         st.sid_dead.remove(sid);
         return Response::ts(data);
     }
@@ -600,7 +817,7 @@ pub fn segment(id: &str, sid: &str) -> Response {
                 format!("换票冷却中 {}s，连续第 {} 次", gap.as_secs(), st.reticket_streak)
             }
         );
-        note_segment_dead(&mut st, id);
+        segment_dead(&mut st, id);
         return Response::text(502, "segment unavailable");
     }
     st.last_reticket_at = Some(Instant::now());
@@ -614,11 +831,12 @@ pub fn segment(id: &str, sid: &str) -> Response {
     // 换票后的第二次尝试也只给「1 轮 × 1 个候选」：刚刚才全灭过，不再扇出
     if let Some(data) = fetch_segment(&mut st, sid, 1, 1) {
         segment_ok(&mut st);
+        gate_record_ok();
         st.sid_dead.remove(sid);
         return Response::ts(data);
     }
     eprintln!("[ysp] 分片 {id}/{sid} 在换票后仍不可用");
-    note_segment_dead(&mut st, id);
+    segment_dead(&mut st, id);
     Response::text(502, "segment unavailable")
 }
 
@@ -649,6 +867,23 @@ fn note_segment_dead(st: &mut Slot, id: &str) -> bool {
         SEG_UNHEALTHY_HOLD.as_secs()
     ));
     true
+}
+
+/// 一片彻底取不到之后：记频道级「分片路不通」窗口；刚好跨过门槛的那一下再向进程级
+/// 闸门报一次失败 —— 这就是「清单 200、分片全灭」触发全局断开的入口（旧实现只设
+/// 45 秒频道窗口，到期就无条件再买票、再交本地清单，于是每 45 秒黑一次）。
+fn segment_dead(st: &mut Slot, id: &str) {
+    if !note_segment_dead(st, id) {
+        return;
+    }
+    let gf = gate_record_fail(Instant::now());
+    if gf.opened {
+        super::note(&format!(
+            "[ysp] 闸门断开 {} 秒（连续第 {} 次失败）：期间所有频道清单走远程中继、零取票；到点只放一个探针，探针必须验到真分片才恢复本地优先",
+            gf.open_for.as_secs(),
+            gf.fails
+        ));
+    }
 }
 
 // MARK: - 刷新
@@ -1891,44 +2126,98 @@ mod tests {
     }
 
     #[test]
-    fn breaker_opens_after_two_403_and_recovers() {
-        let mut b = LocalPathBreaker::default();
+    fn gate_closed_normal_and_single_failure_does_not_open() {
+        let mut g = PathGate::default();
         let t = Instant::now();
-        assert!(!b.is_open(t));
-        // 第 1 次 403：只计一次（本频道另有 5 分钟冷却）
-        assert_eq!(b.record(false, true, t), (false, false));
-        // 第 2 次：全进程熔断
-        assert_eq!(b.record(false, true, t), (true, false));
-        assert!(b.is_open(t));
-        assert!(b.is_open(t + BREAKER_OPEN - Duration::from_millis(1)));
-        // 到点放行探测
-        let after = t + BREAKER_OPEN + Duration::from_millis(1);
-        assert!(!b.is_open(after));
-        // 探测仍 403：立刻续熔断
-        assert_eq!(b.record(false, true, after), (true, false));
-        assert!(b.is_open(after));
-        // 再到期，这次成功：解除
-        let later = after + BREAKER_OPEN + Duration::from_millis(1);
-        assert_eq!(b.record(true, false, later), (false, true));
-        assert!(!b.is_open(later));
-        assert_eq!(b.fails, 0);
+        assert_eq!(g.admit(t), GateAdmit::Normal);
+        // 第 1 次失败（403 或 一片连灭判定）：只计数，不断开
+        let f = g.fail(t);
+        assert!(!f.opened);
+        assert_eq!(f.fails, 1);
+        assert_eq!(g.admit(t), GateAdmit::Normal);
+        // 真取到一片分片：计数清零（这算一次「从失败里恢复」）
+        assert!(g.ok());
+        assert_eq!(g.fails, 0);
+        assert!(!g.ok());
     }
 
     #[test]
-    fn breaker_ignores_failures_that_are_not_403() {
-        // 接口拒绝 / 没节目 / 票池满不是风控，不该熔断（本地路径可能还好好的）
-        let mut b = LocalPathBreaker::default();
+    fn gate_opens_after_two_failures_with_backoff_and_caps() {
+        let mut g = PathGate::default();
         let t = Instant::now();
-        for _ in 0..5 {
-            assert_eq!(b.record(false, false, t), (false, false));
+        assert!(!g.fail(t).opened);
+        let f = g.fail(t);
+        assert!(f.opened);
+        assert_eq!(f.open_for, Duration::from_secs(60));
+        // 断开期间：不放行本地
+        match g.admit(t + Duration::from_millis(1)) {
+            GateAdmit::Blocked { wait, probing } => {
+                assert!(!probing);
+                assert!(wait > Duration::from_secs(59));
+            }
+            other => panic!("期望 Blocked，得到 {other:?}"),
         }
-        assert!(!b.is_open(t));
+        // 迟到死讯（已在播的频道）不把冷却越推越长
+        let late = g.fail(t + Duration::from_secs(10));
+        assert!(!late.opened);
+        assert!(matches!(g.admit(t + Duration::from_secs(11)), GateAdmit::Blocked { .. }));
     }
 
     #[test]
-    fn breaker_does_not_report_recovery_when_never_tripped() {
-        let mut b = LocalPathBreaker::default();
-        assert_eq!(b.record(true, false, Instant::now()), (false, false));
+    fn gate_half_open_admits_single_probe_and_closes_only_on_segment_ok() {
+        let mut g = PathGate::default();
+        let t = Instant::now();
+        g.fail(t);
+        g.fail(t);
+        let due = t + Duration::from_secs(60) + Duration::from_millis(1);
+        // 到期后的第一个请求拿到唯一探针资格
+        assert_eq!(g.admit(due), GateAdmit::Probe);
+        // 探测在途期间，其他请求一律 Blocked（probing=true）
+        match g.admit(due + Duration::from_millis(5)) {
+            GateAdmit::Blocked { probing, .. } => assert!(probing),
+            other => panic!("期望 Blocked(probing)，得到 {other:?}"),
+        }
+        // 探针验到真分片 → 闭合；第二次 ok 不再报恢复
+        assert!(g.ok());
+        assert_eq!(g.admit(due + Duration::from_millis(6)), GateAdmit::Normal);
+        assert!(!g.ok());
+        assert_eq!(g.fails, 0);
+    }
+
+    #[test]
+    fn gate_failed_probe_extends_cooldown_and_doubles_until_cap() {
+        let mut g = PathGate::default();
+        let t = Instant::now();
+        g.fail(t);
+        g.fail(t); // fails=2 → 60s
+        let d1 = t + Duration::from_secs(60) + Duration::from_millis(1);
+        assert_eq!(g.admit(d1), GateAdmit::Probe);
+        // 探针失败（清单 200 但分片取不到）→ 立刻续断开且更久（fails=3 → 120s）
+        let f = g.fail(d1 + Duration::from_secs(2));
+        assert!(f.opened);
+        assert_eq!(f.open_for, Duration::from_secs(120));
+        assert!(matches!(g.admit(d1 + Duration::from_secs(3)), GateAdmit::Blocked { .. }));
+        // 冷却时长序列：60 → 120 → 240 → 300 封顶，且不随 fails 无限增长
+        assert_eq!(gate_cooldown(2), Duration::from_secs(60));
+        assert_eq!(gate_cooldown(3), Duration::from_secs(120));
+        assert_eq!(gate_cooldown(4), Duration::from_secs(240));
+        assert_eq!(gate_cooldown(5), GATE_OPEN_MAX);
+        assert_eq!(gate_cooldown(50), GATE_OPEN_MAX);
+        // 探针在途超时（线程卡死）后允许下一个请求接替探测，而不是永远 Blocked
+        let d2 = d1 + Duration::from_secs(2) + Duration::from_secs(120) + Duration::from_millis(1);
+        assert_eq!(g.admit(d2), GateAdmit::Probe);
+        let stale = d2 + GATE_PROBE_STALE + Duration::from_millis(1);
+        assert_eq!(g.admit(stale), GateAdmit::Probe);
+    }
+
+    #[test]
+    fn gate_recovery_is_reported_only_when_it_had_failed_or_opened() {
+        let mut g = PathGate::default();
+        assert!(!g.ok());
+        let t = Instant::now();
+        g.fail(t); // fails=1，未断开但失败过
+        assert!(g.ok());
+        assert_eq!(g.fails, 0);
     }
 
     #[test]

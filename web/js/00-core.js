@@ -169,6 +169,12 @@ function toast(text) {
   el._t = setTimeout(() => el.classList.remove('on'), 4000);
 }
 
+/* 界面决策留痕。"屏幕上最后显示的是什么"过去只能靠截图倒推；覆盖层文字不更新时无法
+   区分「分支没走到」还是「走到了但没画出来」。播放失败、覆盖层切换、中继自愈这些分支
+   各写一行，日后只看 tick.log 就能还原界面路径。走 ktLog（→ bus.log → jslog），
+   不直接碰原生桥，避免 00-core ↔ 03-bridge 成环。 */
+function uilog(msg) { ktLog('[ui] ' + msg); }
+
 /* ---------- 快捷键：单一数据源（2026-12-15） ----------
  * 影院模式四个方案（底栏 ? 浮层 / 控件 tooltip / 首启提示 / 空状态说明书）
  * 和 handleShortcut() 的键位必须一致，否则「说明写 R、实际按 R 没反应」。

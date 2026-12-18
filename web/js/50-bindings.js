@@ -221,6 +221,7 @@ function bindAll() {
   $('retry').addEventListener('click', () => {
     if (!state.current) return;
     setOverlay('正在重试…', state.current.url, false);
+    if (typeof stopConnectOverlay === 'function') stopConnectOverlay();   // 终局覆盖层：作废切台的 350ms 定时器
     resetPlayer();
     enablePause(true);
     stateW.yspRetried(null);   // 手动重试也给中继线路一次自动重连额度（与 playChannel 对齐）
