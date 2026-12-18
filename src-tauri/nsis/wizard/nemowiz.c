@@ -11,6 +11,12 @@
  * uninstaller).  This plugin only draws and reports the user's choices back
  * to the script (`wizard.nsh`).
  *
+ * Language: Simplified Chinese is the default (wizard.nsh forces
+ * $LANGUAGE 2052 before calling Page1).  Only an explicit English id (1033)
+ * starts in English.  Every page carries a [中文][English] switch in the
+ * top-left corner that flips W.isZh live; `GetLang` reports the final value
+ * so wizard.nsh can sync $LANGUAGE before the (hidden) stock pages run.
+ *
  * Build the committed DLL from src-tauri/nsis/wizard (Zig 0.17.1 as a
  * 32-bit cross compiler; no MSVC x86 toolchain needed):
  *
@@ -92,7 +98,8 @@ enum {
     IT_NONE = 0,
     IT_CANCEL, IT_NEXT, IT_BACK, IT_INSTALL, IT_CHANGE,
     IT_PILL_DESK, IT_PILL_START, IT_PILL_RUN,
-    IT_CANCEL_INSTALL, IT_CLOSE_ERR, IT_DONE, IT_LAUNCH
+    IT_CANCEL_INSTALL, IT_CLOSE_ERR, IT_DONE, IT_LAUNCH,
+    IT_LANG_ZH, IT_LANG_EN
 };
 
 typedef struct { int id; float x, y, w, h; int disabled; } Item;
@@ -376,6 +383,8 @@ static void focus_list(int *ids, int *n)
         if (W.optRun) { ids[(*n)++] = IT_DONE; ids[(*n)++] = IT_LAUNCH; } else { ids[(*n)++] = IT_DONE; }
     } else if (W.state == ST_ERROR) { ids[(*n)++] = IT_CLOSE_ERR; }
     else if (W.state == ST_INSTALL) { ids[(*n)++] = IT_CANCEL_INSTALL; }
+    /* the language switch is reachable with Tab on every page */
+    ids[(*n)++] = IT_LANG_ZH; ids[(*n)++] = IT_LANG_EN;
 }
 
 static void enter_state(int st)
@@ -531,6 +540,41 @@ static void draw_dots(int active)
     }
 }
 
+/* Language switch: [中文][English] segments, top-left corner on every page */
+static float lang_seg_width(const wchar_t *label)
+{
+    float tw = 0, th = 0;
+    wmeasure(label, 11.5f, 1, 0, &tw, &th);
+    return tw + 11.5f * 0.08f + 22.0f;
+}
+
+static void draw_lang_seg(const wchar_t *label, float x, float y, int on, int hot, int pressed, int focused)
+{
+    float w = lang_seg_width(label), h = 26.0f;
+    float off = pressed ? 0.5f : 0.0f;
+    if (on) {
+        fill_round(x, y + off, w, h, 13.0f, ARGB_A(ARGB_RGB(255, 122, 84), 0x24));
+        stroke_round(x + 0.5f, y + off + 0.5f, w - 1.0f, h - 1.0f, 12.5f, ARGB_A(ARGB_RGB(255, 122, 84), hot ? 0xB4 : 0x80), 1.0f);
+    } else {
+        fill_round(x, y + off, w, h, 13.0f, ARGB_RGB(0x1C, 0x15, 0x12));
+        stroke_round(x + 0.5f, y + off + 0.5f, w - 1.0f, h - 1.0f, 12.5f, hot ? ARGB_RGB(0x5E, 0x47, 0x3A) : ARGB_RGB(0x3A, 0x2B, 0x23), 1.0f);
+    }
+    wtext(label, x + 11.0f, y + off + h / 2.0f, 11.5f, 1, 0, on ? ARGB_RGB(0xFF, 0xD9, 0xC4) : ARGB_RGB(0x9C, 0x86, 0x76), 0);
+    if (focused) draw_focus_ring(x, y, w, h, 13.0f);
+}
+
+static void draw_lang_switch(void)
+{
+    const wchar_t *lblZh = L"中文";
+    const wchar_t *lblEn = L"English";
+    float x = 24.0f, y = 14.0f;
+    float w1 = lang_seg_width(lblZh), w2 = lang_seg_width(lblEn);
+    draw_lang_seg(lblZh, x, y, W.isZh, W.hot == IT_LANG_ZH, W.pressed == IT_LANG_ZH, W.kbd && W.focus == IT_LANG_ZH);
+    add_item(IT_LANG_ZH, x, y, w1, 26.0f, 0);
+    draw_lang_seg(lblEn, x + w1 + 4.0f, y, !W.isZh, W.hot == IT_LANG_EN, W.pressed == IT_LANG_EN, W.kbd && W.focus == IT_LANG_EN);
+    add_item(IT_LANG_EN, x + w1 + 4.0f, y, w2, 26.0f, 0);
+}
+
 /* Gradient-filled text (decorative percentage / brand numbers) */
 static void draw_grad_text(const wchar_t *s, float x, float cy, float px, ARGB top, ARGB bot)
 {
@@ -652,7 +696,7 @@ static void render_welcome(void)
 static void render_options(void)
 {
     const float x0 = 26.0f, x1 = 534.0f, cw = x1 - x0;
-    float y = 22.0f;
+    float y = 48.0f;   /* below the language switch (y 14..40) */
 
     /* title */
     float titleTop = y + 10.0f, hTitle = 20.0f * 1.3f;
@@ -662,7 +706,7 @@ static void render_options(void)
     /* sub */
     float subTop = y + 3.0f, hSub = 12.5f * 1.55f;
     wtext(zh(L"只装给当前用户，不需要管理员权限；升级时会沿用这个位置。",
-             L"Installed for the current user only \u2014 no admin rights needed. Upgrades keep this location."),
+             L"For the current user only \u2014 no admin rights needed. Upgrades keep this folder."),
           x0, subTop + hSub / 2.0f, 12.5f, 0, 0, ARGB_RGB(0xA8, 0x91, 0x7F), 0);
     y = subTop + hSub;
 
@@ -749,7 +793,7 @@ static void render_options(void)
 static void render_installing(void)
 {
     const float x0 = 26.0f, x1 = 534.0f, cw = x1 - x0;
-    float y = 22.0f;
+    float y = 48.0f;   /* below the language switch (y 14..40) */
     double pct = clampf((float)W.shownPct, 0.0f, 100.0f);
     int ipct = (int)(pct + 0.5);
 
@@ -980,6 +1024,7 @@ static void render_all(void)
     else dotsActive = 3;
     g_lastDotsActive = dotsActive;
     draw_dots(dotsActive);
+    draw_lang_switch();
 
     switch (W.state) {
     case ST_WELCOME: render_welcome(); break;
@@ -1146,6 +1191,15 @@ static void apply_new_dir(const wchar_t *dir)
 
 static void activate(int id)
 {
+    /* language switch works on every page and never touches the flow */
+    if (id == IT_LANG_ZH || id == IT_LANG_EN) {
+        int wantZh = (id == IT_LANG_ZH) ? 1 : 0;
+        if (W.isZh != wantZh) {
+            W.isZh = wantZh;
+            if (W.hwnd) { render_all(); render_and_update(); }
+        }
+        return;
+    }
     if (W.state == ST_WELCOME) {
         if (id == IT_NEXT) { enter_state(ST_OPTIONS); render_all(); render_and_update(); }
         else if (id == IT_CANCEL) { wcopy(W.action, 32, L"cancel"); W.modal_done = 1; }
@@ -1487,7 +1541,10 @@ __declspec(dllexport) void Page1(HWND parent, int sz, wchar_t *vars, void *top, 
     wcopy(W.verKind, 16, sKind);
     wcopy(W.appVer, 40, sVer);
     wcopy(W.instDir, 600, sDir);
-    W.isZh = (sLang[0] == L'2' && sLang[1] == L'0' && sLang[2] == L'5' && sLang[3] == L'2');
+    /* Simplified Chinese by default; only an explicit English language id
+       starts in English.  The [中文][English] switch flips it at runtime. */
+    W.isZh = 1;
+    if (lstrcmpW(sLang, L"1033") == 0 || lstrcmpW(sLang, L"en") == 0) W.isZh = 0;
     {
         unsigned long long kb = 0;
         int i;
@@ -1633,6 +1690,13 @@ __declspec(dllexport) void Failed(HWND parent, int sz, wchar_t *vars, void *top,
     hide_siblings_and_raise();
     render_all();
     render_and_update();
+}
+
+/* NemoWiz::GetLang -> "2052" (Simplified Chinese) or "1033" (English) */
+__declspec(dllexport) void GetLang(HWND parent, int sz, wchar_t *vars, void *top, void *extra)
+{
+    (void)parent; (void)sz; (void)vars; (void)extra;
+    push_str(top, W.isZh ? L"2052" : L"1033");
 }
 
 /* NemoWiz::Done - finish page; pushes "launch" or "done" */

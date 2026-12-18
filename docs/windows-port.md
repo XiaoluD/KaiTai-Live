@@ -365,7 +365,7 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 
 ### 安装向导原型 C（品牌沉浸，C 语言 NSIS 插件，2026-12-19 凌晨，`feat/windows`）
 
-用户选定原型 C（「安装向导，用C做吧」）：把 `docs/proto/installer-wizard.html` 组 C（深色影院风 + 品牌橙光，4 页 C1 欢迎 / C2 选项 / C3 安装进度 / C4 完成）做成真的安装器界面，界面插件用 **C** 写（单文件 `nemowiz.c` + 纯 GDI+ 绘制助手 `wiz_gfx.h`，Zig 交叉编译成 32 位 x86-unicode NSIS 插件 `NemoWiz.dll`，380,928 B，8 个无修饰导出 `Done/EnterInstall/Failed/GetDir/GetOption/Page1/Pump/Stage`）。
+用户选定原型 C（「安装向导，用C做吧」）：把 `docs/proto/installer-wizard.html` 组 C（深色影院风 + 品牌橙光，4 页 C1 欢迎 / C2 选项 / C3 安装进度 / C4 完成）做成真的安装器界面，界面插件用 **C** 写（单文件 `nemowiz.c` + 纯 GDI+ 绘制助手 `wiz_gfx.h`，Zig 交叉编译成 32 位 x86-unicode NSIS 插件 `NemoWiz.dll`，382,464 B，9 个无修饰导出 `Done/EnterInstall/Failed/GetDir/GetLang/GetOption/Page1/Pump/Stage`）。界面默认简体中文，每页左上角带 `[中文][English]` 开关。
 
 **文件（均新增，未跟踪 → 本次提交）**
 
@@ -373,8 +373,8 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 |---|---|
 | `src-tauri/tauri.windows.conf.json` | `bundle.windows.nsis.template = "nsis/installer.nsi"`（相对 `src-tauri` 解析） |
 | `src-tauri/nsis/installer.nsi` | 自定义模板（708 行，UTF-8 无 BOM、LF；由 `_tools/nsis_ref/installer.lf.txt` 改 12 处）：`!addplugindir "${TAURIDIR}\nsis\plugins\x86-unicode"`、`!include "{{tauri_dir}}\nsis\wizard.nsh"`、安装页 `Page custom NemoWizardPage / Page instfiles / Page custom NemoFinishPage` + `Function RunMainBinary`；Section 里 `SetAutoClose true`、`NemoWiz::Stage "0"`、每次 `File` 后 `NemoWiz::Pump "<相对名>"`、`Stage "1"`（写卸载器前）/ `"2"`（快捷方式前）/ `"3"`（`NSIS_HOOK_POSTINSTALL` 后）；快捷方式按 `$WizStartMenu` / `$WizDesktop` 决定；卸载段去掉 MUI 开始菜单页后的快捷方式清理改为按 `$SMPROGRAMS\${PRODUCTNAME}.lnk` 根路径检查（`IsShortcutTarget/UnpinShortcut/Delete`）；`.onInit` 默认 `$WizDesktop=1 $WizStartMenu=1` |
-| `src-tauri/nsis/wizard.nsh` | 91 行 NSIS 胶水：`NemoWizardPage`（`$PassiveMode`/`${Silent}` 直接 `Abort`；用 `nsis_tauri_utils::SemverCompare "${VERSION}" $WizPrevVersion` 得 `new/same/upgrade/downgrade`；调 `NemoWiz::Page1 prev ver instdir estkb lang kind` → 非 `install` 则 `Quit`；`GetDir`/`GetOption desktop|startmenu` → `EnterInstall`）；`NemoFinishPage`（`NemoWiz::Done` → `launch` 则 `Call RunMainBinary`） |
-| `src-tauri/nsis/wizard/nemowiz.c` | 插件全部逻辑（~1650 行）：窗口/绘制/命中测试/4 页渲染/进度模型/定时器/消息泵 |
+| `src-tauri/nsis/wizard.nsh` | 106 行 NSIS 胶水：`NemoWizardPage`（`$PassiveMode`/`${Silent}` 直接 `Abort`；`StrCpy $LANGUAGE 2052` 默认中文；用 `nsis_tauri_utils::SemverCompare "${VERSION}" $WizPrevVersion` 得 `new/same/upgrade/downgrade`；调 `NemoWiz::Page1 prev ver instdir estkb lang kind` → 非 `install` 则 `Quit`；`NemoWiz::GetLang` → `StrCpy $LANGUAGE $WizLang` 同步隐藏页；`GetDir`/`GetOption desktop|startmenu` → `EnterInstall`）；`NemoFinishPage`（`NemoWiz::Done` → `launch` 则 `Call RunMainBinary`） |
+| `src-tauri/nsis/wizard/nemowiz.c` | 插件全部逻辑（1722 行）：窗口/绘制/命中测试/4 页渲染/进度模型/定时器/消息泵/语言开关 |
 | `src-tauri/nsis/wizard/wiz_gfx.h` | 370 行纯 C GDI+ 助手（渐变圆角 `grad_round` 走 `GdipSetLinePresetBlend`、文字、卡片、声波等） |
 | `src-tauri/nsis/plugins/x86-unicode/NemoWiz.dll` | 编译产物（**入仓**，构建命令写在 `nemowiz.c` 文件头注释） |
 
@@ -386,18 +386,19 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
   -lgdiplus -luser32 -lgdi32 -lole32 -luuid -lshell32
 ```
 
-**Tauri 出包**（仓库 `Nemo/` 下；`VCTOOLS_REDIST_DIR` 指 `_tools/vcredist-root/VC/Redist/MSVC`，见 §9.2）：`tauri build --bundles nsis`，增量约 1 分钟；生成的 `target/release/nsis/x64/installer.nsi` 里可见 `!addplugindir "${TAURIDIR}\nsis\plugins\x86-unicode"`、`!include "{{tauri_dir}}\nsis\wizard.nsh"`、`Page custom NemoWizardPage`、`NemoWiz::Stage/Pump` 行。
+**Tauri 出包**（仓库 `Nemo/` 下；`export NSIS_PATH="C:/…/_tools/nsis/nsis-3.13/Bin"` **必须是 Windows 风格盘符路径**，`VCTOOLS_REDIST_DIR` 指 `C:/…/_tools/vcredist-root/VC/Redist/MSVC`，见 §9.2/§5 坑 45）：`tauri build --bundles nsis`，增量约 1 分钟；生成的 `target/release/nsis/x64/installer.nsi` 里可见 `!addplugindir "${TAURIDIR}\nsis\plugins\x86-unicode"`、`!include "{{tauri_dir}}\nsis\wizard.nsh"`、`Page custom NemoWizardPage`、`NemoWiz::Stage/Pump` 行。
 
 **界面与进度模型**
 
 - 4 页全自绘：C1 欢迎（品牌字标 + 版本 `2.1.1 · Windows x64 · installer 47.6 MB` + 按 `verKind` 切换的一句话：新装「频道、节目单、回看，一次装好。」/ 同版重装「已安装 2.1.1，继续将覆盖重装；频道与设置都会保留。」/ 升级「从 X 更新到 Y；…」/ 降级「将从 X 降级到 Y（覆盖安装）；…」）；C2 选项（安装位置卡 + `更改…` 文件夹选择 + 空间够/不够提示 + `桌面快捷方式` / `开始菜单` / `完成时启动` 三颗开关药丸 + `← 返回` / `开始安装`）；C3 进度（`%d%%` 大号渐变数字 + 阶段状态词 + 声波 12 柱 + `已写入 N 个文件 [· 播放内核已就位]` + `取消安装` 链，点了先 `MessageBox` 确认再 `click_nsis_button(2)`）；C4 完成（`完成` 大按钮 + `立即启动` 开关，`Done` 弹回 `launch/done`）。
 - NSIS 原窗口是隐藏创建的（`ShowWindow` 在 `run_modal` 里做：`ShowWindow(SW_SHOWNORMAL)` + `SetForegroundWindow` + 深色标题栏属性 + 藏掉原版控件）；`Pump`/`Stage` 每轮重藏原版控件，`ensure_caption()` 维持标题「小丑鱼 <ver> 安装」/「Nemo <ver> Setup」。
 - 进度数字：`stage==0`（解压拷贝期）时 NSIS instfiles 进度条按脚本指令计数（整段几乎为 0，段末直接跳到 ~99），**不可用** → 用时间斜坡 `ramp = 88 * (1 - exp(-t/5.0))`（`t` 自 `animStart`，单调、封顶 88，置 `pctEstimated=1`），原进度条读数更高时取读数；`stage>=1` 起以原进度条为准并叠地板 `floorPct = {0, 92, 96, 98.5}`（只在 `st>=1` 设，`Stage "0"` 不碰）；`Done` 直接钉 100。显示值 `shownPct` 向 `targetPct` 缓动（每帧 `+= diff*0.34`，<0.6 直接吸附）。估值为估算或 `stage>=1` 时副行只显示「正在安装…」，不显示假 ETA。
+- 语言选择（2026-12-19 00:59 追加，「加个语言选择开关，默认优先中文」）：默认简体中文、不受系统 UI 语言影响（`wizard.nsh` 调 `Page1` 前 `StrCpy $LANGUAGE 2052`；插件 `W.isZh` 默认 1，仅当入参为 `1033`/`en` 时从英文开始）。四页左上角（设计坐标 24,14，26px 高）都有分段开关 `[中文][English]`（`draw_lang_switch`，`IT_LANG_ZH`/`IT_LANG_EN`，任意页含 C3 安装中、C4 完成页都可点；`activate()` 翻 `W.isZh` 后 `render_all()` 整页重绘，标题、按钮、错误框、文件选择框标题都跟着换）。为给开关让位，`render_options`/`render_installing` 内容起始 `y` 由 22 下移到 48（C2 底部留白充足，C3 与进度细线间距仍够）。`GetLang` 回报最终语言（`2052`/`1033`），`wizard.nsh` 在进入隐藏 instfiles 前 `StrCpy $LANGUAGE $WizLang`，NSIS 自带报错文案与界面一致。英文 C2 副标题缩短为 `For the current user only — no admin rights needed. Upgrades keep this folder.`（原句约 531px 超出 534 右界，在窗口右缘被硬裁）。
 - 交互命中：`WM_MOUSEMOVE/LBUTTONDOWN/LBUTTONUP` 的 `lParam` 是**客户区坐标** → `hit_item_client(cx,cy)` 只除 `W.scale`；仅 `WM_SETCURSOR` 保留 `hit_item_screen`（`GetMessagePos()` + `ScreenToClient`）。
 
 **已知取舍 / 未做**
 
-- 界面语言跟随系统 UI 语言（本机 `PreferredUILanguages=en-US` → 安装器显示英文；中文文案路径由早期 `wt1` 测试 exe 传 `"2052"` 验证过，真机中文 Windows 会走 2052）。`/LANG=2052` 经 `Start-Process` 传递未切换界面语言，未深究（Tauri 模板生成的语言表/`$LANGUAGE` 时序）；未开 `displayLanguageSelector`。
+- 默认中文、可随时切英文；**不记忆**上次选择（每次运行安装器都从中文开始），未开 MUI 的 `displayLanguageSelector`，命令行 `/LANG=` 不参与。
 - 未点过 `立即启动`（会真拉起安装目录的 `nemo.exe`，验证时避免扰动用户会话）与 `更改…` 的文件夹选择对话框交互；深色标题栏属性依赖 Win11，Win10 上标题栏仍是系统色。
 - 界面自绘、原版控件仅作幕后驱动（`instfiles` 页仍在，`SetAutoClose true` + `Done` 弹回控制流转）。
 
@@ -450,6 +451,8 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 42 | 自绘进度页直接读 NSIS instfiles 的进度条 → 长时间停在 0% 然后一下跳到 99% | `stage 0`（拷 `mpv-2.dll` 124 MB 等大文件）期间 instfiles 进度条按「已执行指令数」推进，`File` 是大指令，全程读数 0~9%；只能当上界参考。做法：时间斜坡 `88*(1-exp(-t/5))` 驱动 + `Stage 1/2/3` 地板 92/96/98.5 + `Done` 钉 100；副行在估算期不显示 ETA。别在 `Stage "0"` 里设地板（曾把 `targetPct` 直接钉到 100 → 一进进度页就「即将完成」） |
 | 43 | 自绘页鼠标点击全落空 / 命中偏移 | `WM_MOUSEMOVE`/`WM_LBUTTONDOWN`/`WM_LBUTTONUP` 的 `lParam` 是**客户区坐标**；`WM_SETCURSOR` 时才用 `GetMessagePos()`（屏幕坐标，要 `ScreenToClient`）。同一个 `hit_item` 函数别混用两套坐标系，本 fork 拆成 `hit_item_xy(x/scale)` ← `hit_item_client`（消息处理 + 抬起复核）与 `hit_item_screen`（仅光标形状）。窗口在 (0,0) 时 bug 不显现，换位置测才暴露 |
 | 44 | 沙箱内做安装器真机测试：`reg.exe`、`New-Object -ComObject WScript.Shell` 被拦；`/D=` 传参踩坑；动到用户已装版本 | `reg.exe` 与 COM 实例化在工具沙箱里被拒 → 用 PowerShell 注册表提供程序（`Get-Item`/`Set-ItemProperty -Type DWord\|String`，默认值名 `'(default)'`；`RegistryKey.SetValue()` 会 `UnauthorizedAccessException`）；`.lnk` 用文件拷贝备份/还原。测试一律 `%LOCALAPPDATA%\NemoWizE2E` 隔离目录 + `/D=<路径>`（`/D=` 必须放命令行最后且不带引号；经 PowerShell `Start-Process -ArgumentList` 传时整个参数字符串要原样带上 `/D=…`），测前备份 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\小丑鱼` + `HKCU\Software\wusi321\小丑鱼` + 桌面/开始菜单 `小丑鱼.lnk`，测后逐值还原。`tools/smoke` 的 PowerShell 脚本必须 UTF-8 BOM，且用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File x.ps1` 起（工具 shell 直接点源 `.ps1` 会被 ExecutionPolicy 拒） |
+| 45 | 工具 shell 里 `export NSIS_PATH="$PWD/../_tools/nsis/nsis-3.13/Bin"` 打包时 Tauri 仍去 GitHub 下载 `nsis-3.13.zip`（`failed to bundle project: io: peer closed connection…`） | Tauri 2.13 的 Windows 分支按 `NSIS_PATH` 或 `PATH` 找已有 NSIS 安装，找不到才下载。Git Bash 的 `$PWD/...`（`/c/...`）赋给环境变量不会被转成 Windows 路径 → Rust 侧判定不存在。改成 `export NSIS_PATH="C:/Users/seanw/.../_tools/nsis/nsis-3.13/Bin"`（`VCTOOLS_REDIST_DIR` 同理用盘符路径）即走 `Running makensis to produce …`。插件 DLL 改了必须重跑 `tauri build --bundles nsis` 再 `package-windows.ps1 -SkipBuild -SkipMpvSetup`，`dist` 才会更新（每次 Tauri 重链出的 `nemo.exe` 哈希会变，属正常） |
+| 46 | 安装器界面语言：想默认中文又想让用户能切英文 | 不要依赖 MUI 的 `displayLanguageSelector` / `/LANG=`；本 fork 在 `wizard.nsh` 调 `Page1` 前直接 `StrCpy $LANGUAGE 2052`（`$LANGUAGE` 可写，instdlg 页在其后才创建），同步给隐藏页用 `NemoWiz::GetLang` 返回值再 `StrCpy $LANGUAGE $WizLang`。插件里 `W.isZh` 默认 1，仅 `1033`/`en` 才英文；开关做成两个自定义 item（`IT_LANG_ZH`/`IT_LANG_EN`）放 `activate()` 最前面，任何状态都能切、且不影响 `modal_done` 流程；`focus_list` 的 `ids[8]` 容量要能装下「页面自身按钮 + 2 个语言项」（C2 是 8 个，正好）。加开关后给 C2/C3 起始 `y` 留出 26px 顶部空间，并复查英文文案是否超宽被窗边硬裁（GDI+ `DrawString` 不按 534 右界裁，只会溢出到 560 窗口边） |
 
 ## 6. 待决 / 待办（滚动更新）
 
@@ -460,7 +463,8 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 **已完成 · 安装向导重设计（用户选定原型 C，见 §4「安装向导原型 C」/ §9.13）**
 
 - 选定：原型 C「品牌沉浸（深色）」→ `tauri.windows.conf.json` 挂自定义 `nsis/installer.nsi` + C 语言 NSIS 插件 `NemoWiz.dll`，真实安装包已验（2026-12-19 凌晨）。
-- 遗留小事：本机安装器显示英文（跟随系统 UI 语言）；`立即启动` / `更改…` 文件夹对话框未做脚本化实测；是否加语言选择器待用户决定。
+- 语言（2026-12-19 01:00 追加）：默认简体中文、每页左上角 `[中文][English]` 开关可随时切换（已真机验证，见 §9.13-D）；不记忆上次选择。
+- 遗留小事：`立即启动` / `更改…` 文件夹对话框未做脚本化实测。
 
 **历史记录 · 选型前的实测与原型（2026-12-18）**
 
@@ -816,14 +820,16 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 
 ### 9.13 安装向导原型 C 真机验证（2026-12-19 凌晨，`feat/windows`）
 
-构建：`NemoWiz.dll` 380,928 B（Zig 0.17.1，`x86-windows-gnu`，8 个无修饰导出）；`tauri build --bundles nsis` 退出 0（增量约 1 分钟，日志 `_tools/tmp/wiz-build4.log`）；`scripts/package-windows.ps1 -SkipBuild -SkipMpvSetup` 退出 0。产物：
+构建：`NemoWiz.dll` 382,464 B（Zig 0.17.1，`x86-windows-gnu`，9 个无修饰导出）；`tauri build --bundles nsis` 退出 0（增量约 1 分钟，日志 `_tools/tmp/wiz-build4.log`、加语言开关后 `wiz-build6.log`）；`scripts/package-windows.ps1 -SkipBuild -SkipMpvSetup` 退出 0。最终产物（含语言开关）：
 
 | 项 | 数值 |
 |---|---|
-| 发布版 `nemo.exe` | 12,408,320 字节（SHA256 `3882b62419d6f42832c1b382409ecd6e6f3418dc099c42253e4a5c984980af07`） |
-| Tauri NSIS 包 `小丑鱼_2.1.1_x64-setup.exe` | 47,580,372 字节 |
-| `dist/nemo-full-x64-setup.exe` | 47,580,372 字节，SHA256 `46095b3bdf73cf9a8ceb1aa83ac5ea0339a0434c53509ba1ede2fd87117398ec`（`.sha256` 同步；取代 §9.2 表里的旧包） |
+| 发布版 `nemo.exe` | 12,408,320 字节（SHA256 `aa051d2ff9b7626d8d6174cbd542f378ca11f8ff06d4bb7aae8d118e67cc34e4`；Rust 源码未变，仅 Tauri 重链） |
+| Tauri NSIS 包 `小丑鱼_2.1.1_x64-setup.exe` | 47,589,220 字节 |
+| `dist/nemo-full-x64-setup.exe` | 47,589,220 字节，SHA256 `2d220bbdf894b540403bb195173354d2718bec72576a61e831cd20433e6c4730`（`.sha256` 同步；取代 §9.2 表里的旧包） |
 | 包内 mpv | `mpv-2.dll` 123,267,584 字节（`package-windows.ps1` 内容断言 ok） |
+
+（A–C 是加语言开关**之前**那版 `46095b3b…`（47,580,372 B）的验证记录；D 是最终版的验证。加开关后的最终包另跑过一遍完整安装→卸载，见 D。）
 
 **A. 真实安装器交互全流程**（把 `dist` 包拷成临时 `real4.exe`，`/D=C:/Users/seanw/AppData/Local/NemoWizE2E` 隔离目录；脚本 `_tools/cw_exp/wiztest/probe.ps1` 只做窗口枚举 / 鼠标消息点击 / OCR / 像素采样，已清理）：
 
@@ -840,3 +846,23 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 **B. 静默安装 / 静默卸载**：`real5.exe /S /D=…\NemoWizE2E` 退出 0，13 个条目齐全，`HKCU\…\Uninstall\小丑鱼` 的 `InstallLocation` 指向测试目录、`EstimatedSize 139612`，桌面与开始菜单 `小丑鱼.lnk`（1213 / 1215 B）按默认开关创建；`NemoWizE2E\uninstall.exe /S` 退出 0，目录、卸载键、两份 `小丑鱼.lnk` 全部清除（新卸载段的根路径快捷方式清理不依赖 MUI 开始菜单页变量）；`HKCU\Software\wusi321\小丑鱼` 保留（与模板一致：仅 `/DELETEAPPDATA` 时删）。静默模式走 `$PassiveMode/${Silent} → Abort`，不弹自绘界面。
 
 **C. 用户机上原有安装未受影响**：测试前备份 `HKCU\…\Uninstall\小丑鱼`、`HKCU\Software\wusi321\小丑鱼` 与两份 `.lnk`，测后逐值还原并核对一致（`InstallLocation "C:/Users/seanw/AppData/Local/小丑鱼"`、`EstimatedSize 139603`、`.lnk` 1165 / 1167 B 原时间戳），用户目录 13 个文件完好；测试目录与临时 exe、截图、日志已清。
+
+**D. 语言开关（2026-12-19 01:00–01:10，「加个语言选择开关，默认优先中文」）**：本机系统 UI 语言是 en-US（原先安装器显示英文），改后默认为简体中文。新包（`wz.exe`，即最终 `dist` 包，`/D=…\NemoWizE2E` 隔离目录；探针 `_tools/cw_exp/wizlang/{probe,probe_en,regtool}.ps1`，已清理；DPI 144 → 设计坐标 × 1.5 后 `PostMessage` 到 `NemoWizardOverlay`）：
+
+| 步骤（纯鼠标消息点击，设计坐标） | OCR 读数（846×595 截图） |
+|---|---|
+| 启动（无点击） | 窗口标题 `小丑鱼 2.1.1 安装`；左上 `中文English`（y=68）；`小丑鱼` / `2.1.1 · Windows x64 · 安装包 47.6 MB` / `已安装 2.1.1，继续将覆盖重装；频道与设置都会保留。` / `取消` / `继续安装 →` |
+| 点 `English`（104,27） | 标题变 `Nemo 2.1.1 Setup`；`Nemo` / `2.1.1 · Windows x64 · installer 47.6 MB` / `2.1.1 is already installed; continuing reinstalls over it. Channels and settings are kept.` / `Cancel` |
+| 点 `中文`（47,27） | 与第一帧逐字节相同（截图同尺寸 56,967 B，`c1_zh` == `c1_zh2`） |
+| C1→C2（306,276） | `安装到哪个文件夹？` / `只装给当前用户，不需要管理员权限；升级时会沿用这个位置。` / `更改…` / `空间充足 需要 1363 MB 可用 199 GB` / `桌面快捷方式`、`开始菜单`、`完成后启动` / `← 返回`、`开始安装`（标题仍在，内容整体下移 26px 不与开关重叠） |
+| C2 点 `English`（104,27） | `Where should Nemo be installed?` / `For the current user only — no admin rights needed. Upgrades keep this folder.`（x 46..780 在内容右界内）/ `Change…` / `Enough space Requires 1363 MB 199.4 GB free` / `Desktop shortcut`、`Start menu`、`Launch when done` / `← Back`、`Install` |
+| C2 点 `中文`（47,27） | 与 C2 中文帧逐字节相同（`c2_zh` == `c2_zh2`） |
+| 点 `桌面快捷方式`（75,221）两次、再点 `开始菜单`（185,221）一次 | 每击后截图像素变化（62,354 / 62,558 B 对比 63,083 B）；下移后的点击命中正确；最终桌面开、开始菜单关 |
+| 点 `开始安装`（488,331），~0.9 s 后 | `正在安装…` / `14%` / `许可文件` / `已写入 2 个文件` / `LICENSE-GPL-2.0.txt` / `取消安装` |
+| 安装中再点 `English`（104,27） | `Installing…` / `22%` / `License` / `2 files written` / `LICENSE-GPL-2.0.txt` / `Cancel install`；标题 `Nemo 2.1.1 Setup`（安装流程不受影响） |
+| 点 `中文`（47,27）后等完成 | C4 `一切就绪` / `小丑鱼 2.1.1 已安装到 C:\Users\seanw\AppData\Local\NemoWizE2E` / `完成` / `立即启动` |
+| 点 `完成`（227,265） | 进程退出码 0；安装目录 13 个条目齐全（`nemo.exe` 12,408,320 B、`mpv-2.dll` 123,267,584 B、`uninstall.exe`、`web\`、VC143 8 DLL） |
+
+- 快捷方式开关实测：桌面开 → 桌面 `小丑鱼.lnk` 被改写为 1213 B（指向测试目录）；开始菜单关 → 其 `.lnk` 与备份逐字节相同（1167 B 未被触碰）。注册表 `InstallLocation "C:\Users\seanw\AppData\Local\NemoWizE2E"`、`EstimatedSize 139612`。
+- 清理：`NemoWizE2E\uninstall.exe /S` 退出 0 → 目录消失、卸载键消失、桌面 `.lnk` 被卸载段删除（指向测试目录）、开始菜单 `.lnk` 保留（指向旧安装）；随后用备份还原卸载键（10 个值逐值比对 0 处不一致）、`wusi321\小丑鱼` 默认值、桌面 `.lnk`（`cp -p` 还原、`cmp` 一致，mtime 对齐回 12-18 23:02），最终 `InstallLocation "…\小丑鱼"`、`EstimatedSize 139603`、两份 lnk 1165/1167 B、旧版目录 13 个文件完好。
+- 文案修正：改语言开关时发现英文 C2 副标题原句在 150% DPI 下宽约 531px、超出 534 右界被窗口边裁掉，已缩为 `For the current user only — no admin rights needed. Upgrades keep this folder.`（约 485px，OCR 完整读到句号）；另用轻量探针（启动→English→C2→`WM_CLOSE`，未安装）复验新包英文副标题与默认路径 `…\AppData\Local\小丑鱼` 正常。注：C1/C2 里对主窗发 `WM_CLOSE` 时进程未在 10 s 内退出（脚本随后 `Kill`），推测是 NSIS 自带的退出确认框在等答复，未核实；`Cancel` / ESC / 窗口 × 之外的正常路径不受影响。

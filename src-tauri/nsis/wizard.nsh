@@ -9,8 +9,10 @@
 ;   Page instfiles                  ; stock page, hidden, runs Section Install
 ;   Page custom NemoFinishPage      ; C4
 ;
-; Keep this file ASCII-only: the plugin picks its language from $LANGUAGE
-; (2052 = SimpChinese) and renders all localised text itself.
+; Keep this file ASCII-only: the plugin renders all localised text itself.
+; Language: the wizard defaults to Simplified Chinese (forced below, whatever
+; the system UI language is); every page carries a [Chinese][English] switch
+; and GetLang reports the final choice so $LANGUAGE can be synced with it.
 
 ; Choices reported by the wizard. .onInit presets them for silent / passive
 ; installs where the wizard pages are skipped.
@@ -20,6 +22,7 @@ Var WizDesktop
 Var WizStartMenu
 Var WizPrevVersion
 Var WizVersionKind
+Var WizLang
 
 ; C1 welcome -> C2 location / options. Blocks inside the plugin until the user
 ; clicks "Install", "Cancel" or closes the window.
@@ -46,12 +49,24 @@ Function NemoWizardPage
     ${EndIf}
   ${EndIf}
 
+  ; Prefer Simplified Chinese by default, regardless of the system UI language.
+  ; The plugin shows a [Chinese][English] switch on every page to flip it.
+  StrCpy $LANGUAGE 2052
+
   ; existingVersion appVersion installDir estimatedKB language versionKind
   NemoWiz::Page1 "$WizPrevVersion" "${VERSION}" "$INSTDIR" "${ESTIMATEDSIZE}" "$LANGUAGE" "$WizVersionKind"
   Pop $WizResult
   ${If} $WizResult != "install"
     ; "Cancel" on C1 (or the window was closed): leave without installing.
     Quit
+  ${EndIf}
+
+  ; Mirror the language chosen in the wizard into NSIS's own (hidden) pages so
+  ; stock strings and error messages match the overlay.
+  NemoWiz::GetLang
+  Pop $WizLang
+  ${If} $WizLang != ""
+    StrCpy $LANGUAGE $WizLang
   ${EndIf}
 
   NemoWiz::GetDir
