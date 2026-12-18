@@ -535,6 +535,10 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 3. **清单层「假健康」→ 15 s 无首帧**。11:52:17、11:52:34、11:57:30、11:57:46 cctv3 均 `file-loaded +490~716ms`（清单 200），随后
    `loadfile 后 15 秒没有首帧`；期间清单刷新每 6 s 一次、全部 200~300 ms 成功。故障在分片层，而 `manifest()` 的 `local_trusted` 只看清单是否成功，
    分片持续 403 时不会切远程中继——表现为黑屏/超时（第 2 条的受害者）。
+   **修复**（`ysp.rs::manifest` / `segment_ok` / `note_segment_dead`）：`Slot` 增 `seg_fail_streak`、`seg_unhealthy_until`。分片两轮全灭（含换票冷却期内的直接拒绝）记一次失败，
+   连续 **2** 片（`SEG_UNHEALTHY_FAILS`）→ 判「本地分片路不通」**45 s**（`SEG_UNHEALTHY_HOLD`，期间再死只续窗不重复报/不多买票）；窗口内 `manifest()` 跳过本地刷新与取票、
+   `local_trusted` 强制为假、缓存捷径失效，直接走远程中继（日志 `[ysp] {id} 分片连续 2 片不可用（清单却正常）→ 判定本地分片路不通，45 秒内清单优先走远程中继`）；
+   任一片取到 → `segment_ok` 清计数/清窗口/清换票退避。不计入熔断 403 计数。单测 `segment_outage_marks_slot_unhealthy_until_a_segment_succeeds`。
 4. **此刻的 403 与新签票绑定，不是 Windows 代码路径差异**（同一时刻实测）：
    - 12:17:54 让运行中的 app 返回 cctv3 清单：`本地刷新成功 · 341ms · 票#1`（该槽票为 11:43 签）200；随后经中继取 `seg/cctv3/1787123582.ts` → **200 / 456 ms / 1,825,480 B**。
    - 12:18:20 让同一个 app 打开从未开过的 hnws：`hnws 买票后清单仍 403，疑似上游风控 → 冷却 5 分钟`（335 ms，票#1 新签）→ 走远程中继。

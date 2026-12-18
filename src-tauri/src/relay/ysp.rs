@@ -101,6 +101,16 @@ fn reticket_gap(streak: u32) -> Duration {
     (RETICKET_GAP * (1u32 << shift)).min(RETICKET_MAX_GAP)
 }
 
+/// 「清单 200、分片却连续全灭」的判定门槛与窗口（2026-12-18 12 时补，见 §9.7 第 3 条）。
+///
+/// `manifest()` 原来只看清单刷没刷成功：11:52 cctv3 清单每 6 秒 200~300 ms 全部成功，
+/// mpv 也 `file-loaded`，但分片层每片都 502 → 清单层 `local_trusted` 一直为真，永远不问
+/// 远程中继，表现是 15 秒无首帧 / 黑屏。现在把分片层的死活反馈回清单层：
+/// 连续 `SEG_UNHEALTHY_FAILS` 片彻底取不到（含换票后仍失败 / 换票冷却中）就判定
+/// 「本地分片路不通」，在 `SEG_UNHEALTHY_HOLD` 内清单优先走远程中继；任一分片成功即提前解除。
+const SEG_UNHEALTHY_FAILS: u32 = 2;
+const SEG_UNHEALTHY_HOLD: Duration = Duration::from_secs(45);
+
 #[derive(Default)]
 struct LocalPathBreaker {
     fails: u32,
@@ -178,6 +188,16 @@ struct Slot {
     last_reticket_at: Option<Instant>,
     /// 连续换票次数（分片成功一次即清零），决定下一次换票要等多久，见 `reticket_gap`。
     reticket_streak: u32,
+    /// 连续「一片都取不到」的次数（分片成功一次即清零），到 `SEG_UNHEALTHY_FAILS` 判定分片路不通。
+    seg_fail_streak: u32,
+    /// 「本地清单健康但分片路不通」的判定窗口；期内清单层改走远程中继，见 `SEG_UNHEALTHY_HOLD`。
+    seg_unhealthy_until: Option<Instant>,
+}
+
+impl Slot {
+    fn seg_unhealthy(&self, now: Instant) -> bool {
+        matches!(self.seg_unhealthy_until, Some(t) if now < t)
+    }
 }
 
 impl Default for Slot {
@@ -208,6 +228,8 @@ impl Default for Slot {
             reticket: 0,
             last_reticket_at: None,
             reticket_streak: 0,
+            seg_fail_streak: 0,
+            seg_unhealthy_until: None,
         }
     }
 }
@@ -242,8 +264,12 @@ pub fn manifest(id: &str) -> Response {
     let t0 = Instant::now();
     let mut st = arc.lock().unwrap_or_else(|e| e.into_inner());
 
-    // 播放器常在一秒内连打两三次清单，缓存期内直接给（熔断期间本地清单不可信，不给）
-    if !st.manifest.is_empty() && age(st.manifest_at) < st.next_refresh_gap && !breaker_is_open() {
+    // 播放器常在一秒内连打两三次清单，缓存期内直接给（熔断期间 / 分片路不通期间本地清单不可信，不给）
+    if !st.manifest.is_empty()
+        && age(st.manifest_at) < st.next_refresh_gap
+        && !breaker_is_open()
+        && !st.seg_unhealthy(Instant::now())
+    {
         return Response::m3u8(&st.manifest);
     }
 
@@ -262,9 +288,10 @@ pub fn manifest(id: &str) -> Response {
     let cooling = st.waf_cooldown_until.map(|t| now < t).unwrap_or(false);
     let throttled = age(st.last_attempt_at) < st.next_refresh_gap;
     let breaker_open = breaker_is_open();
+    let seg_unhealthy = st.seg_unhealthy(now);
 
     let mut local_failed = false;
-    if !cooling && !throttled && !breaker_open {
+    if !cooling && !throttled && !breaker_open && !seg_unhealthy {
         st.last_attempt_at = Some(Instant::now());
         let ok = refresh(&mut st, ch);
         let local_ms = t0.elapsed().as_millis();
@@ -301,15 +328,16 @@ pub fn manifest(id: &str) -> Response {
 
     // ---- 2. 本地清单可信（且不是刚失败/熔断）才直接用 ----
     let fresh = !st.manifest.is_empty() && age(st.manifest_at) < STALE_LIMIT;
-    let local_trusted = fresh && !local_failed && !breaker_open;
+    let local_trusted = fresh && !local_failed && !breaker_open && !seg_unhealthy;
     if local_trusted {
         return Response::m3u8(&st.manifest);
     }
 
-    // ---- 3. 问远程中继（本地刚失败 / 熔断中 / 本地没有 30 秒内的清单）----
+    // ---- 3. 问远程中继（本地刚失败 / 熔断中 / 分片路不通 / 本地没有 30 秒内的清单）----
     if let Some(remote) = fetch_remote(id, &mut st) {
         super::note(&format!(
-            "[ysp] 清单 {id} 本地无可用清单 → 走远程中继（总 {}ms）",
+            "[ysp] 清单 {id} {} → 走远程中继（总 {}ms）",
+            if seg_unhealthy { "分片路不通（本地清单本身健康）" } else { "本地无可用清单" },
             t0.elapsed().as_millis()
         ));
         return Response::m3u8(&remote);
@@ -443,7 +471,7 @@ pub fn segment(id: &str, sid: &str) -> Response {
     let mut st = arc.lock().unwrap_or_else(|e| e.into_inner());
 
     if let Some(data) = fetch_segment(&mut st, sid, 2) {
-        st.reticket_streak = 0;
+        segment_ok(&mut st);
         return Response::ts(data);
     }
 
@@ -460,6 +488,7 @@ pub fn segment(id: &str, sid: &str) -> Response {
             gap.as_secs(),
             st.reticket_streak
         );
+        note_segment_dead(&mut st, id);
         return Response::text(502, "segment unavailable");
     }
     st.last_reticket_at = Some(Instant::now());
@@ -471,11 +500,41 @@ pub fn segment(id: &str, sid: &str) -> Response {
     refresh(&mut st, ch);
 
     if let Some(data) = fetch_segment(&mut st, sid, 2) {
-        st.reticket_streak = 0;
+        segment_ok(&mut st);
         return Response::ts(data);
     }
     eprintln!("[ysp] 分片 {id}/{sid} 在换票后仍不可用");
+    note_segment_dead(&mut st, id);
     Response::text(502, "segment unavailable")
+}
+
+/// 分片真取到了：清掉连续失败 / 换票计数与「分片路不通」标记。
+fn segment_ok(st: &mut Slot) {
+    st.reticket_streak = 0;
+    st.seg_fail_streak = 0;
+    st.seg_unhealthy_until = None;
+}
+
+/// 一片彻底取不到（两轮全灭 + 换票也救不回 / 在换票冷却里）：累计连续失败，够
+/// `SEG_UNHEALTHY_FAILS` 片就把「分片路不通」窗口续到 `now + SEG_UNHEALTHY_HOLD`。
+/// 返回 true 表示这次刚好跨过门槛（只在跨门槛那一下打一条判定日志，避免刷屏）。
+fn note_segment_dead(st: &mut Slot, id: &str) -> bool {
+    let now = Instant::now();
+    st.seg_fail_streak = st.seg_fail_streak.saturating_add(1);
+    if st.seg_fail_streak < SEG_UNHEALTHY_FAILS {
+        return false;
+    }
+    let already = st.seg_unhealthy(now);
+    st.seg_unhealthy_until = Some(now + SEG_UNHEALTHY_HOLD);
+    if already {
+        return false;
+    }
+    super::note(&format!(
+        "[ysp] {id} 分片连续 {} 片不可用（清单却正常）→ 判定本地分片路不通，{} 秒内清单优先走远程中继",
+        st.seg_fail_streak,
+        SEG_UNHEALTHY_HOLD.as_secs()
+    ));
+    true
 }
 
 // MARK: - 刷新
@@ -1760,5 +1819,27 @@ mod tests {
         let t = Instant::now();
         assert!(!reticket_allowed(Some(t), t + Duration::from_secs(5), reticket_gap(1)));
         assert!(reticket_allowed(Some(t), t + Duration::from_secs(8), reticket_gap(1)));
+    }
+
+    #[test]
+    fn segment_outage_marks_slot_unhealthy_until_a_segment_succeeds() {
+        // 一片失败不算：单片的偶发缺失（旧 sid 被轮转）很常见
+        let mut st = Slot::default();
+        let t = Instant::now();
+        assert!(!note_segment_dead(&mut st, "cctv3"));
+        assert!(!st.seg_unhealthy(t));
+        // 连续第 2 片仍全灭 → 判定分片路不通，窗口覆盖接下来 SEG_UNHEALTHY_HOLD
+        assert!(note_segment_dead(&mut st, "cctv3"));
+        // 窗口起点取自函数内部 Instant::now()，所以判界用调用之后重新取的时刻
+        let t = Instant::now();
+        assert!(st.seg_unhealthy(t));
+        assert!(st.seg_unhealthy(t + SEG_UNHEALTHY_HOLD - Duration::from_millis(1)));
+        assert!(!st.seg_unhealthy(t + SEG_UNHEALTHY_HOLD));
+        // 窗口期内再失败只续窗，不再重复报「刚跨门槛」
+        assert!(!note_segment_dead(&mut st, "cctv3"));
+        // 分片真取到一片 → 计数与判定全部清零，清单层回到本地优先
+        segment_ok(&mut st);
+        assert_eq!(st.seg_fail_streak, 0);
+        assert!(!st.seg_unhealthy(t));
     }
 }
