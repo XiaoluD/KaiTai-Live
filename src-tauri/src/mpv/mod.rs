@@ -139,6 +139,13 @@ struct Shared {
     /// 首帧那一格可能在主线程接手之前就被更新的帧覆盖掉，标记丢了就等于
     /// 画面永远不揭盖（视图停在 hidden）。
     pending_first: AtomicBool,
+    /// 【上屏诊断，仅 /tmp/kt-render-stats.flag】主线程真正把 IOSurface 塞进
+    /// layer.contents 的次数 / 最近一次时刻 / 最大间隔 / 渲染→上屏延迟。
+    delivered: AtomicU64,
+    last_deliver_ms: AtomicU64,
+    max_deliver_gap_ms: AtomicU64,
+    sum_latency_ms: AtomicU64,
+    max_latency_ms: AtomicU64,
 }
 
 /// 一次「要上屏」的帧：GPU 显存里的 IOSurface 句柄（零拷贝，主线程只管塞给
@@ -147,6 +154,8 @@ struct FrameJob {
     ios: *mut c_void,
     w: usize,
     h: usize,
+    /// 渲染线程放进来那一刻（epoch ms），只给上屏诊断算「渲染→上屏」延迟用。
+    staged_ms: f64,
 }
 
 // IOSurface 指针只在「渲染线程写 → 主线程读」之间移交给 CA，CA 持有的是那块显存
@@ -181,7 +190,7 @@ impl FrameSlot {
         let mut slot = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         let was_empty = slot.is_none();
         // 已有一帧没被取走：它是过期的，直接覆盖
-        *slot = Some(FrameJob { ios, w, h });
+        *slot = Some(FrameJob { ios, w, h, staged_ms: crate::bridge::now_ms() });
         was_empty
     }
 
@@ -348,6 +357,11 @@ impl Player {
             applied_options: Mutex::new(std::collections::HashMap::new()),
             frames: FrameSlot::new(),
             pending_first: AtomicBool::new(false),
+            delivered: AtomicU64::new(0),
+            last_deliver_ms: AtomicU64::new(0),
+            max_deliver_gap_ms: AtomicU64::new(0),
+            sum_latency_ms: AtomicU64::new(0),
+            max_latency_ms: AtomicU64::new(0),
         });
 
         let player = Player { handle: h as usize, shared: Arc::clone(&shared) };
@@ -1132,6 +1146,8 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
     let mut stat_n = 0u32;
     let mut stat_render = Duration::ZERO;
     let mut stat_read = Duration::ZERO;
+    let mut stat_over = 0u32; // 这一窗口里「槽里已有待画帧 → 被新帧覆盖」的丢帧数
+    let mut stat_deliv = 0u64; // 上一窗口结束时的已上屏计数
     let mut stat_at = crate::bridge::now_ms();
 
     loop {
@@ -1290,13 +1306,24 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
             crate::bridge::append_line(
                 &shared.app,
                 &format!(
-                    "[mpv] 渲染耗时 {:.1} 帧/秒 · render {:.1}ms · readback {:.1}ms（{}x{}，共 {} 帧）",
+                    "[mpv] 渲染耗时 {:.1} 帧/秒 · render {:.1}ms · readback {:.1}ms（{}x{}，共 {} 帧）· 上屏 {:.1}/s · 槽覆盖 {} · 上屏间隔max {}ms · 延迟avg {:.1}/max {}ms",
                     stat_n as f64 / el.max(0.1),
                     stat_render.as_secs_f64() * 1000.0 / n,
                     stat_read.as_secs_f64() * 1000.0 / n,
                     w,
                     hh,
-                    stat_n
+                    stat_n,
+                    {
+                        let d = shared.delivered.load(Ordering::Relaxed);
+                        (d - stat_deliv) as f64 / el.max(0.1)
+                    },
+                    stat_over,
+                    shared.max_deliver_gap_ms.swap(0, Ordering::Relaxed),
+                    {
+                        let d = shared.delivered.load(Ordering::Relaxed) - stat_deliv;
+                        shared.sum_latency_ms.swap(0, Ordering::Relaxed) as f64 / d.max(1) as f64
+                    },
+                    shared.max_latency_ms.swap(0, Ordering::Relaxed),
                 ),
             );
             // 循环累加器的清零：下一次读之前还会再写，编译器据此报 unused_assignments
@@ -1305,6 +1332,8 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
                 stat_n = 0;
                 stat_render = Duration::ZERO;
                 stat_read = Duration::ZERO;
+                stat_over = 0;
+                stat_deliv = shared.delivered.load(Ordering::Relaxed);
                 stat_at = crate::bridge::now_ms();
             }
         }
@@ -1356,6 +1385,9 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
         // 槽位里已经有帧就直接覆盖：那是还没被主线程取走的过期帧，画出来也没有意义，
         // 留着只会把换台命令继续往后顶。交的是 IOSurface 句柄（零拷贝）。
         let need_dispatch = shared.frames.stage_surface(surface, w, hh);
+        if !need_dispatch {
+            stat_over += 1;
+        }
         drop(px_buf);
         last_frame_at = crate::bridge::now_ms();
         if stall_reported {
@@ -1397,6 +1429,19 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
                 loop {
                     let job = sh.frames.take();
                     let Some(job) = job else { break };
+                    // 上屏诊断计数（仅统计，读原子量）：次数 / 相邻上屏间隔 / 渲染→上屏延迟
+                    {
+                        let now_ms = crate::bridge::now_ms();
+                        let prev = sh.last_deliver_ms.swap(now_ms.max(1.0) as u64, Ordering::Relaxed);
+                        if prev > 0 {
+                            let gap = (now_ms - prev as f64).max(0.0) as u64;
+                            sh.max_deliver_gap_ms.fetch_max(gap, Ordering::Relaxed);
+                        }
+                        sh.delivered.fetch_add(1, Ordering::Relaxed);
+                        let lat = (now_ms - job.staged_ms).max(0.0) as u64;
+                        sh.sum_latency_ms.fetch_add(lat, Ordering::Relaxed);
+                        sh.max_latency_ms.fetch_max(lat, Ordering::Relaxed);
+                    }
                     // 上屏：IOSurface 零拷贝塞进 layer.contents（唯一的出图出口）。
                     view.set_surface(job.ios, job.w, job.h);
                     let first = sh.pending_first.swap(false, Ordering::SeqCst);
