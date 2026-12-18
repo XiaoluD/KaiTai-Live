@@ -111,6 +111,26 @@ fn reticket_gap(streak: u32) -> Duration {
 const SEG_UNHEALTHY_FAILS: u32 = 2;
 const SEG_UNHEALTHY_HOLD: Duration = Duration::from_secs(45);
 
+/// 一次分片请求最多试几个候选地址（`segment_candidates` 的上限）。
+const SEG_CAND_LIMIT: usize = 4;
+/// 清单入库时「预取最新一片」的候选上限（只给 1 轮）。预取只是锦上添花，
+/// 失败时按主路径的 2 轮 × 4 候选扇出纯属白打上游。
+const PREFETCH_CAND: usize = 2;
+/// 分片级负缓存：一片彻底取不到后，这段时间内同一 sid 再来要直接 502（零上游请求）。
+///
+/// 2026-12-18 下午：mpv 对同一个失败 sid 会连要 2~3 次（hls 内部重试 + 重载清单），
+/// 每次都是「2 轮 × ≤4 候选」的扇出；分片路已经不通时这就是纯白打上游，把一次
+/// 「上游拒绝」续成持续几十秒的密集请求 —— 越打越拒，越拒越打。
+const SID_DEAD_HOLD: Duration = Duration::from_secs(20);
+/// 清单层 502 后的短退避：期内同一个台再来要清单，直接复述同一个 502（零上游请求）。
+///
+/// 换台失败后用户连点同一个台、或前端 `yspRelayHeal` 来探，都只允许每
+/// `MANIFEST_FAIL_BACKOFF` 秒真打一次上游。取 12 秒是留给 `yspRelayHeal` 的：
+/// 它在失败后 20 秒还会补探一次（20 > 12），那一次仍能真正探到上游。
+const MANIFEST_FAIL_BACKOFF: Duration = Duration::from_secs(12);
+/// 死片负缓存表的上限（超了按最旧的丢）。
+const SID_DEAD_LIMIT: usize = 32;
+
 #[derive(Default)]
 struct LocalPathBreaker {
     fails: u32,
@@ -192,11 +212,40 @@ struct Slot {
     seg_fail_streak: u32,
     /// 「本地清单健康但分片路不通」的判定窗口；期内清单层改走远程中继，见 `SEG_UNHEALTHY_HOLD`。
     seg_unhealthy_until: Option<Instant>,
+    /// 最近彻底取不到的分片：sid → 判定时刻。窗口内同片直接 502，不再扇出（见 `SID_DEAD_HOLD`）。
+    sid_dead: HashMap<String, Instant>,
+    /// 清单层 502 短退避的截止时刻与当时写好的 502 原文（期内原样复述，见 `MANIFEST_FAIL_BACKOFF`）。
+    manifest_fail_until: Option<Instant>,
+    fail_reason: String,
+    /// 最近一次远程中继失败的原因（只用于拼 502 文案 / 日志）。
+    remote_error: String,
 }
 
 impl Slot {
     fn seg_unhealthy(&self, now: Instant) -> bool {
         matches!(self.seg_unhealthy_until, Some(t) if now < t)
+    }
+
+    fn sid_is_dead(&self, sid: &str, now: Instant) -> bool {
+        matches!(self.sid_dead.get(sid), Some(t) if now.duration_since(*t) < SID_DEAD_HOLD)
+    }
+
+    /// 记一片「彻底取不到」：清过期 → 记入 → 超上限丢最旧的。
+    fn mark_sid_dead(&mut self, sid: &str) {
+        let now = Instant::now();
+        self.sid_dead.retain(|_, t| now.duration_since(*t) < SID_DEAD_HOLD);
+        self.sid_dead.insert(sid.to_string(), now);
+        while self.sid_dead.len() > SID_DEAD_LIMIT {
+            let Some(oldest) = self.sid_dead.iter().min_by_key(|(_, t)| **t).map(|(k, _)| k.clone()) else {
+                break;
+            };
+            self.sid_dead.remove(&oldest);
+        }
+    }
+
+    /// 清单层 502 退避期内？期内直接复述 `fail_reason`，一个上游请求都不发。
+    fn manifest_backoff(&self, now: Instant) -> bool {
+        matches!(self.manifest_fail_until, Some(t) if now < t)
     }
 }
 
@@ -230,6 +279,10 @@ impl Default for Slot {
             reticket_streak: 0,
             seg_fail_streak: 0,
             seg_unhealthy_until: None,
+            sid_dead: HashMap::new(),
+            manifest_fail_until: None,
+            fail_reason: String::new(),
+            remote_error: String::new(),
         }
     }
 }
@@ -263,6 +316,12 @@ pub fn manifest(id: &str) -> Response {
     };
     let t0 = Instant::now();
     let mut st = arc.lock().unwrap_or_else(|e| e.into_inner());
+
+    // 刚判过 502 的短退避期：同台再来要清单直接复述原文，零上游请求（见 MANIFEST_FAIL_BACKOFF）。
+    // 必须放在最前面 —— 连缓存命中判断都不进，因为此刻手里那份清单正是被判定「不可信」的那份。
+    if st.manifest_backoff(Instant::now()) {
+        return Response::text(502, &st.fail_reason);
+    }
 
     // 播放器常在一秒内连打两三次清单，缓存期内直接给（熔断期间 / 分片路不通期间本地清单不可信，不给）
     if !st.manifest.is_empty()
@@ -330,11 +389,16 @@ pub fn manifest(id: &str) -> Response {
     let fresh = !st.manifest.is_empty() && age(st.manifest_at) < STALE_LIMIT;
     let local_trusted = fresh && !local_failed && !breaker_open && !seg_unhealthy;
     if local_trusted {
+        st.manifest_fail_until = None;
+        st.fail_reason.clear();
+        st.remote_error.clear();
         return Response::m3u8(&st.manifest);
     }
 
     // ---- 3. 问远程中继（本地刚失败 / 熔断中 / 分片路不通 / 本地没有 30 秒内的清单）----
     if let Some(remote) = fetch_remote(id, &mut st) {
+        st.manifest_fail_until = None;
+        st.fail_reason.clear();
         super::note(&format!(
             "[ysp] 清单 {id} {} → 走远程中继（总 {}ms）",
             if seg_unhealthy { "分片路不通（本地清单本身健康）" } else { "本地无可用清单" },
@@ -343,22 +407,39 @@ pub fn manifest(id: &str) -> Response {
         return Response::m3u8(&remote);
     }
 
-    // 远程也拿不到：旧清单还在 30 秒保鲜期内就顶上（好过黑屏）
-    if fresh {
-        return Response::m3u8(&st.manifest);
-    }
-
-    Response::text(
-        502,
-        &format!(
-            "央视频中继暂不可用：{}（播放端会自动重试）",
-            if st.last_error.is_empty() {
-                "上游无响应"
-            } else {
-                &st.last_error
-            }
-        ),
-    )
+    // ---- 4. 远程也拿不到 → 明确 502，**不再拿过期清单回 200** ----
+    //
+    // 2026-12-18 下午改（真机日志定位「越切越被风控」的主放大器）。原来这里是
+    // `if fresh { return m3u8(stale) }`，理由是「好过黑屏」。但走到这一步时本地路径刚失败 /
+    // 熔断 / 分片路不通，旧清单里的 sid 在上游已经取不到：mpv 拿到 200 会真的去要分片 →
+    // 每片一轮「2 轮 × ≤4 候选」的扇出全灭 → 触发换票重刷（又一轮）→ 15 秒看门狗判无首帧 →
+    // 前端 yspRelayHeal 来探清单又拿到 200 → 再 loadfile 重来一遍。一次坏台切换就这样被放大成
+    // 几十次上游请求，把「上游一时拒绝」撞成「持续拒绝」。
+    // 现在 200 只代表「清单可信」：本地健康清单，或远程中继回的真媒体清单。其余一律 502，
+    // 并把本地 / 远程两边原因写清楚；yspRelayHeal 拿到 502 会把原因直接亮在画面上，不再重播。
+    let local_why = if !st.last_error.is_empty() {
+        st.last_error.clone()
+    } else if seg_unhealthy {
+        // 清单本身刷成功了（所以 last_error 是空的），但分片层已判定不通
+        "分片连续不可用（清单正常）".to_string()
+    } else if breaker_open {
+        "熔断中".to_string()
+    } else {
+        "上游无响应".to_string()
+    };
+    let remote_why = if st.remote_error.is_empty() {
+        "未返回可用清单".to_string()
+    } else {
+        st.remote_error.clone()
+    };
+    let reason = format!("央视频中继暂不可用：本地路径 {local_why}；远程中继 {remote_why}");
+    st.fail_reason = reason.clone();
+    st.manifest_fail_until = Some(Instant::now() + MANIFEST_FAIL_BACKOFF);
+    super::note(&format!(
+        "[ysp] {id} 回 502（{reason}）→ {} 秒内同台不再打上游",
+        MANIFEST_FAIL_BACKOFF.as_secs()
+    ));
+    Response::text(502, &reason)
 }
 
 /// 启动时预热远程中继的连接（DNS + TCP + TLS 握手）。
@@ -397,17 +478,20 @@ fn fetch_remote(id: &str, st: &mut Slot) -> Option<String> {
     // 超时给 6 秒：它是救急链路，卡住的时间要从「用户等黑屏」里扣，不能太长
     let Some(r) = http_get(&url, 6) else {
         st.remote_fail_at = Some(Instant::now());
+        st.remote_error = "连接失败".into();
         super::note(&format!("[ysp] {id} 远程中继连接失败"));
         return None;
     };
     if r.status != 200 {
         st.remote_fail_at = Some(Instant::now());
+        st.remote_error = format!("HTTP {}", r.status);
         super::note(&format!("[ysp] {id} 远程中继 HTTP {}", r.status));
         return None;
     }
     let text = String::from_utf8_lossy(&r.body).into_owned();
     if !is_media_playlist(&text) {
         st.remote_fail_at = Some(Instant::now());
+        st.remote_error = format!("回的不是媒体清单（{}）", describe_playlist(&text));
         super::note(&format!(
             "[ysp] {id} 远程中继回的不是媒体清单（{}）→ 已拒绝透传",
             describe_playlist(&text)
@@ -416,6 +500,7 @@ fn fetch_remote(id: &str, st: &mut Slot) -> Option<String> {
     }
     st.remote_manifest = text.clone();
     st.remote_at = Some(Instant::now());
+    st.remote_error.clear();
     Some(text)
 }
 
@@ -469,11 +554,25 @@ pub fn segment(id: &str, sid: &str) -> Response {
         return Response::text(404, "unknown channel");
     };
     let mut st = arc.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
 
-    if let Some(data) = fetch_segment(&mut st, sid, 2) {
+    // 0) 已知死片（负缓存窗口内）或分片路不通窗口内：零上游请求直接 502。
+    //    mpv 对同一片会连要 2~3 次；分片路不通时更不该再为每一片扇出探测。
+    if st.sid_is_dead(sid, now) || st.seg_unhealthy(now) {
+        return Response::text(502, "segment unavailable");
+    }
+
+    // 降级预算：这一场播放里只要已经有一片全灭（seg_fail_streak > 0），后续每片只给
+    // 「1 轮 × 1 个候选」，直到真取到一片（segment_ok 清零）为止。正常的通道仍是 2 轮 × ≤4。
+    let degraded = st.seg_fail_streak > 0;
+    let (rounds, cand) = if degraded { (1, 1) } else { (2, SEG_CAND_LIMIT) };
+
+    if let Some(data) = fetch_segment(&mut st, sid, rounds, cand) {
         segment_ok(&mut st);
+        st.sid_dead.remove(sid);
         return Response::ts(data);
     }
+    st.mark_sid_dead(sid);
 
     // 两轮全灭：这张票所在的 CDN 家族这一侧都不给这片。换一张票会落到另一家 CDN，
     // 目录 hash 也跟着变 —— 这是唯一能拿到「另一家那份拷贝」的办法。
@@ -481,12 +580,17 @@ pub fn segment(id: &str, sid: &str) -> Response {
     //
     // 但换票要限频：间隔随连续换票次数翻倍（4 → 8 → 16 → … 封顶 60 秒），冷却期内
     // 直接 502，不再烧一张。分片成功一次就清零重新起步。
+    // 降级态下不再换票：这一场里已经换过一次且仍全灭，继续换只是烧票，交给清单层
+    // 判「分片路不通 → 走远程中继」。
     let gap = reticket_gap(st.reticket_streak);
-    if !reticket_allowed(st.last_reticket_at, Instant::now(), gap) {
+    if degraded || !reticket_allowed(st.last_reticket_at, Instant::now(), gap) {
         eprintln!(
-            "[ysp] 分片 {id}/{sid} 仍不可用（换票冷却中 {}s，连续第 {} 次，不重复烧票）",
-            gap.as_secs(),
-            st.reticket_streak
+            "[ysp] 分片 {id}/{sid} 仍不可用（{}，不重复烧票）",
+            if degraded {
+                format!("分片路已判定不通，连续第 {} 片", st.seg_fail_streak + 1)
+            } else {
+                format!("换票冷却中 {}s，连续第 {} 次", gap.as_secs(), st.reticket_streak)
+            }
         );
         note_segment_dead(&mut st, id);
         return Response::text(502, "segment unavailable");
@@ -499,8 +603,10 @@ pub fn segment(id: &str, sid: &str) -> Response {
     st.reticket += 1;
     refresh(&mut st, ch);
 
-    if let Some(data) = fetch_segment(&mut st, sid, 2) {
+    // 换票后的第二次尝试也只给「1 轮 × 1 个候选」：刚刚才全灭过，不再扇出
+    if let Some(data) = fetch_segment(&mut st, sid, 1, 1) {
         segment_ok(&mut st);
+        st.sid_dead.remove(sid);
         return Response::ts(data);
     }
     eprintln!("[ysp] 分片 {id}/{sid} 在换票后仍不可用");
@@ -626,13 +732,26 @@ fn ingest_manifest(st: &mut Slot, id: &str, urls: &[String]) -> bool {
 
         // 替播放器先试一次「最新一片」：官方清单最后一片常是预公告，地址有了内容还没写完，
         // 播放器不会等，只会拿个 403 卡一下。取不到就直接从清单里删掉。
-        if let Some(last) = last_sid_in(&manifest, id) {
-            if let Some(buf) = fetch_segment(st, &last, 2) {
-                st.prefetched_sid = last;
-                st.prefetched = Some(buf);
-            } else {
-                manifest = trim_last_segment(&manifest);
-                eprintln!("[ysp] {id} 最新片 {last} 未就绪 → 已从清单剔除");
+        //
+        // 2026-12-18 下午挤水分：
+        //   · 预取只给「1 轮 × ≤2 候选」（PREFETCH_CAND），失败即记死片、剔尾；
+        //   · 分片层已经失败过（seg_fail_streak > 0）/ 分片路不通窗口内 / 正在换票重刷
+        //     （reticket_streak > 0）→ **整个跳过预取**，清单原样交付。预取只是锦上添花，
+        //     坏台上它只是每轮多打 2~8 发上游分片请求。
+        let now = Instant::now();
+        let outage = st.seg_fail_streak > 0 || st.seg_unhealthy(now) || st.reticket_streak > 0;
+        if !outage {
+            if let Some(last) = last_sid_in(&manifest, id) {
+                if st.sid_is_dead(&last, now) {
+                    manifest = trim_last_segment(&manifest);
+                } else if let Some(buf) = fetch_segment(st, &last, 1, PREFETCH_CAND) {
+                    st.prefetched_sid = last;
+                    st.prefetched = Some(buf);
+                } else {
+                    st.mark_sid_dead(&last);
+                    manifest = trim_last_segment(&manifest);
+                    eprintln!("[ysp] {id} 最新片 {last} 未就绪 → 已从清单剔除");
+                }
             }
         }
 
@@ -724,14 +843,18 @@ fn last_sid_in(manifest: &str, id: &str) -> Option<String> {
 // MARK: - 分片
 
 /// 取一片分片。轮次间隔递增：第 1 轮靠换 CDN 边解决节点抖动，第 2 轮靠等时间解决「还没写完」。
-fn fetch_segment(st: &mut Slot, sid: &str, rounds: u32) -> Option<Vec<u8>> {
+///
+/// 请求预算（2026-12-18 下午起）：第 1 轮最多打 `max_cand` 个候选；第 2 轮起**只重试排最前
+/// 的那个候选**（等一等再试一次），不再整组候选重打一遍。正常片 1 发就中；坏片 1 次调用
+/// 最多 4+1 发，降级态（rounds=1, max_cand=1）只 1 发。以前是 2 轮 × 4 候选 = 8 发/次。
+fn fetch_segment(st: &mut Slot, sid: &str, rounds: u32, max_cand: usize) -> Option<Vec<u8>> {
     if st.prefetched_sid == sid {
         if let Some(buf) = &st.prefetched {
             return Some(buf.clone());
         }
     }
 
-    let urls = segment_candidates(st, sid);
+    let urls = segment_candidates(st, sid, max_cand);
     if urls.is_empty() {
         return None;
     }
@@ -740,7 +863,8 @@ fn fetch_segment(st: &mut Slot, sid: &str, rounds: u32) -> Option<Vec<u8>> {
         if round > 0 {
             std::thread::sleep(Duration::from_millis(700 * round as u64));
         }
-        for url in &urls {
+        let take = if round == 0 { urls.len() } else { 1 };
+        for url in urls.iter().take(take) {
             let Some(r) = http_get(url, 12) else { continue };
             if r.status == 200 {
                 // 上游偶尔给「200 + 半截 body」，比 content-length 短就换下一个候选，
@@ -770,7 +894,7 @@ fn reticket_allowed(last: Option<Instant>, now: Instant, gap: Duration) -> bool 
 }
 
 /// 候选分片地址：已知绝对地址 → 用当前目录拼 → 各自换 CDN 边；上一片成功过的主机排前面。
-fn segment_candidates(st: &Slot, sid: &str) -> Vec<String> {
+fn segment_candidates(st: &Slot, sid: &str, limit: usize) -> Vec<String> {
     let mut list: Vec<String> = Vec::new();
     if let Some((url, _)) = st.sid_map.get(sid) {
         list.push(url.clone());
@@ -792,7 +916,7 @@ fn segment_candidates(st: &Slot, sid: &str) -> Vec<String> {
             unique.push(url);
         }
     }
-    unique.truncate(4);
+    unique.truncate(limit.min(SEG_CAND_LIMIT));
 
     if !st.prefer.is_empty() {
         unique.sort_by_key(|u| i32::from(host_of(u) != st.prefer));
@@ -1841,5 +1965,57 @@ mod tests {
         segment_ok(&mut st);
         assert_eq!(st.seg_fail_streak, 0);
         assert!(!st.seg_unhealthy(t));
+    }
+
+    #[test]
+    fn sid_dead_cache_blocks_same_segment_and_expires() {
+        // 一片彻底取不到 → 窗口内同一片直接判死（segment() 据此零上游请求回 502）
+        let mut st = Slot::default();
+        let t = Instant::now();
+        assert!(!st.sid_is_dead("1786870356", t));
+        st.mark_sid_dead("1786870356");
+        assert!(st.sid_is_dead("1786870356", Instant::now()));
+        assert!(!st.sid_is_dead("1786870357", Instant::now())); // 别的片不受牵连
+        // 过窗口即放行（下一轮新片/重试还能真去取）
+        assert!(!st.sid_is_dead("1786870356", Instant::now() + SID_DEAD_HOLD + Duration::from_millis(1)));
+    }
+
+    #[test]
+    fn sid_dead_cache_is_bounded() {
+        // 坏台一集能死几十片：负缓存表必须有上限，旧条目按时间淘汰
+        let mut st = Slot::default();
+        for i in 0..(SID_DEAD_LIMIT + 10) {
+            st.mark_sid_dead(&format!("sid{i}"));
+        }
+        assert!(st.sid_dead.len() <= SID_DEAD_LIMIT);
+        assert!(st.sid_is_dead(&format!("sid{}", SID_DEAD_LIMIT + 9), Instant::now()));
+    }
+
+    #[test]
+    fn manifest_backoff_window_is_short_but_covers_auto_heal_gap() {
+        // 502 短退避 12 s：期内同台再要直接复述 502；前端 yspRelayHeal 20 s 的补探要能过
+        let mut st = Slot::default();
+        let t = Instant::now();
+        assert!(!st.manifest_backoff(t));
+        st.manifest_fail_until = Some(t + MANIFEST_FAIL_BACKOFF);
+        assert!(st.manifest_backoff(t));
+        assert!(st.manifest_backoff(t + MANIFEST_FAIL_BACKOFF - Duration::from_millis(1)));
+        assert!(!st.manifest_backoff(t + MANIFEST_FAIL_BACKOFF));
+        assert!(MANIFEST_FAIL_BACKOFF < Duration::from_secs(20), "退避必须短于 yspRelayHeal 的 20 秒补探");
+    }
+
+    #[test]
+    fn segment_candidates_respects_request_budget() {
+        // 正常片：≤4 候选；预取：≤2；降级态：1 —— fetch_segment 的扇出上限就是这条
+        let mut st = Slot::default();
+        st.dir = "https://live-dtocnc-cdn.ysp.cctv.cn/aa/bb".into();
+        st.stream_id = "2024078203".into();
+        st.sid_map.insert(
+            "100".into(),
+            ("https://hls-dtocnc-cdn.ysp.cctv.cn/cc/dd/2024078203-100.ts".into(), Instant::now()),
+        );
+        assert_eq!(segment_candidates(&st, "100", SEG_CAND_LIMIT).len(), 4);
+        assert_eq!(segment_candidates(&st, "100", PREFETCH_CAND).len(), 2);
+        assert_eq!(segment_candidates(&st, "100", 1).len(), 1);
     }
 }

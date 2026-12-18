@@ -277,7 +277,7 @@ const HQ_OFF = {
 };
 const HQ_STD = {
   scale: 'ewa_lanczossharp',
-  cscale: 'ewa_lanczossoft',
+  cscale: 'ewa_lanczos',
   dscale: 'mitchell',
   'sigmoid-upscaling': 'yes',
   'correct-downscaling': 'yes',
