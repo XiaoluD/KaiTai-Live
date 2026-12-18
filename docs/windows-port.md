@@ -365,16 +365,16 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 
 ### 安装向导原型 C（品牌沉浸，C 语言 NSIS 插件，2026-12-19 凌晨，`feat/windows`）
 
-用户选定原型 C（「安装向导，用C做吧」）：把 `docs/proto/installer-wizard.html` 组 C（深色影院风 + 品牌橙光，4 页 C1 欢迎 / C2 选项 / C3 安装进度 / C4 完成）做成真的安装器界面，界面插件用 **C** 写（单文件 `nemowiz.c` + 纯 GDI+ 绘制助手 `wiz_gfx.h`，Zig 交叉编译成 32 位 x86-unicode NSIS 插件 `NemoWiz.dll`，383,488 B，9 个无修饰导出 `Done/EnterInstall/Failed/GetDir/GetLang/GetOption/Page1/Pump/Stage`）。界面默认简体中文，每页左上角带 `[中文][English]` 开关；标题栏左侧不显示图标，只留标题文字。
+用户选定原型 C（「安装向导，用C做吧」）：把 `docs/proto/installer-wizard.html` 组 C（深色影院风 + 品牌橙光，4 页 C1 欢迎 / C2 选项 / C3 安装进度 / C4 完成）做成真的安装器界面，界面插件用 **C** 写（单文件 `nemowiz.c` + 纯 GDI+ 绘制助手 `wiz_gfx.h`，Zig 交叉编译成 32 位 x86-unicode NSIS 插件 `NemoWiz.dll`，382,464 B，9 个无修饰导出 `Done/EnterInstall/Failed/GetDir/GetLang/GetOption/Page1/Pump/Stage`）。界面默认简体中文，每页左上角带 `[中文][English]` 开关；窗口标题栏左侧图标槽位显示小丑鱼图标（`nsis.installerIcon` → `icons/win/icon.ico`，安装包 exe 自身图标同为小丑鱼）。
 
 **文件（均新增，未跟踪 → 本次提交）**
 
 | 文件 | 作用 |
 |---|---|
-| `src-tauri/tauri.windows.conf.json` | `bundle.windows.nsis.template = "nsis/installer.nsi"`（相对 `src-tauri` 解析） |
+| `src-tauri/tauri.windows.conf.json` | `bundle.windows.nsis.template = "nsis/installer.nsi"`（相对 `src-tauri` 解析）、`bundle.windows.nsis.installerIcon = "icons/win/icon.ico"`（不设时 Tauri 渲染出的 `{{installer_icon}}` 是空串 → 安装包与标题栏都退回 NSIS 默认灰色图标） |
 | `src-tauri/nsis/installer.nsi` | 自定义模板（708 行，UTF-8 无 BOM、LF；由 `_tools/nsis_ref/installer.lf.txt` 改 12 处）：`!addplugindir "${TAURIDIR}\nsis\plugins\x86-unicode"`、`!include "{{tauri_dir}}\nsis\wizard.nsh"`、安装页 `Page custom NemoWizardPage / Page instfiles / Page custom NemoFinishPage` + `Function RunMainBinary`；Section 里 `SetAutoClose true`、`NemoWiz::Stage "0"`、每次 `File` 后 `NemoWiz::Pump "<相对名>"`、`Stage "1"`（写卸载器前）/ `"2"`（快捷方式前）/ `"3"`（`NSIS_HOOK_POSTINSTALL` 后）；快捷方式按 `$WizStartMenu` / `$WizDesktop` 决定；卸载段去掉 MUI 开始菜单页后的快捷方式清理改为按 `$SMPROGRAMS\${PRODUCTNAME}.lnk` 根路径检查（`IsShortcutTarget/UnpinShortcut/Delete`）；`.onInit` 默认 `$WizDesktop=1 $WizStartMenu=1` |
 | `src-tauri/nsis/wizard.nsh` | 106 行 NSIS 胶水：`NemoWizardPage`（`$PassiveMode`/`${Silent}` 直接 `Abort`；`StrCpy $LANGUAGE 2052` 默认中文；用 `nsis_tauri_utils::SemverCompare "${VERSION}" $WizPrevVersion` 得 `new/same/upgrade/downgrade`；调 `NemoWiz::Page1 prev ver instdir estkb lang kind` → 非 `install` 则 `Quit`；`NemoWiz::GetLang` → `StrCpy $LANGUAGE $WizLang` 同步隐藏页；`GetDir`/`GetOption desktop|startmenu` → `EnterInstall`）；`NemoFinishPage`（`NemoWiz::Done` → `launch` 则 `Call RunMainBinary`） |
-| `src-tauri/nsis/wizard/nemowiz.c` | 插件全部逻辑（1778 行）：窗口/绘制/命中测试/4 页渲染/进度模型/定时器/消息泵/语言开关/标题栏图标清空 |
+| `src-tauri/nsis/wizard/nemowiz.c` | 插件全部逻辑（1722 行）：窗口/绘制/命中测试/4 页渲染/进度模型/定时器/消息泵/语言开关 |
 | `src-tauri/nsis/wizard/wiz_gfx.h` | 370 行纯 C GDI+ 助手（渐变圆角 `grad_round` 走 `GdipSetLinePresetBlend`、文字、卡片、声波等） |
 | `src-tauri/nsis/plugins/x86-unicode/NemoWiz.dll` | 编译产物（**入仓**，构建命令写在 `nemowiz.c` 文件头注释） |
 
@@ -391,10 +391,10 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 **界面与进度模型**
 
 - 4 页全自绘：C1 欢迎（品牌字标 + 版本 `2.1.1 · Windows x64 · installer 47.6 MB` + 按 `verKind` 切换的一句话：新装「频道、节目单、回看，一次装好。」/ 同版重装「已安装 2.1.1，继续将覆盖重装；频道与设置都会保留。」/ 升级「从 X 更新到 Y；…」/ 降级「将从 X 降级到 Y（覆盖安装）；…」）；C2 选项（安装位置卡 + `更改…` 文件夹选择 + 空间够/不够提示 + `桌面快捷方式` / `开始菜单` / `完成时启动` 三颗开关药丸 + `← 返回` / `开始安装`）；C3 进度（`%d%%` 大号渐变数字 + 阶段状态词 + 声波 12 柱 + `已写入 N 个文件 [· 播放内核已就位]` + `取消安装` 链，点了先 `MessageBox` 确认再 `click_nsis_button(2)`）；C4 完成（`完成` 大按钮 + `立即启动` 开关，`Done` 弹回 `launch/done`）。
-- NSIS 原窗口是隐藏创建的（`ShowWindow` 在 `run_modal` 里做：`ShowWindow(SW_SHOWNORMAL)` + `SetForegroundWindow` + 深色标题栏属性 + 藏掉原版控件）；`Pump`/`Stage` 每轮重藏原版控件，`ensure_caption()` 维持标题「小丑鱼 <ver> 安装」/「Nemo <ver> Setup」，并把标题栏左侧图标换成透明图标（见下条「标题栏图标」）。
+- NSIS 原窗口是隐藏创建的（`ShowWindow` 在 `run_modal` 里做：`ShowWindow(SW_SHOWNORMAL)` + `SetForegroundWindow` + 深色标题栏属性 + 藏掉原版控件）；`Pump`/`Stage` 每轮重藏原版控件，`ensure_caption()` 维持标题「小丑鱼 <ver> 安装」/「Nemo <ver> Setup」；标题栏图标由 NSIS `MUI_ICON`（= `nsis.installerIcon`）自然给出，插件不介入（见下条「标题栏图标」）。
 - 进度数字：`stage==0`（解压拷贝期）时 NSIS instfiles 进度条按脚本指令计数（整段几乎为 0，段末直接跳到 ~99），**不可用** → 用时间斜坡 `ramp = 88 * (1 - exp(-t/5.0))`（`t` 自 `animStart`，单调、封顶 88，置 `pctEstimated=1`），原进度条读数更高时取读数；`stage>=1` 起以原进度条为准并叠地板 `floorPct = {0, 92, 96, 98.5}`（只在 `st>=1` 设，`Stage "0"` 不碰）；`Done` 直接钉 100。显示值 `shownPct` 向 `targetPct` 缓动（每帧 `+= diff*0.34`，<0.6 直接吸附）。估值为估算或 `stage>=1` 时副行只显示「正在安装…」，不显示假 ETA。
 - 语言选择（2026-12-19 00:59 追加，「加个语言选择开关，默认优先中文」）：默认简体中文、不受系统 UI 语言影响（`wizard.nsh` 调 `Page1` 前 `StrCpy $LANGUAGE 2052`；插件 `W.isZh` 默认 1，仅当入参为 `1033`/`en` 时从英文开始）。四页左上角（设计坐标 24,14，26px 高）都有分段开关 `[中文][English]`（`draw_lang_switch`，`IT_LANG_ZH`/`IT_LANG_EN`，任意页含 C3 安装中、C4 完成页都可点；`activate()` 翻 `W.isZh` 后 `render_all()` 整页重绘，标题、按钮、错误框、文件选择框标题都跟着换）。为给开关让位，`render_options`/`render_installing` 内容起始 `y` 由 22 下移到 48（C2 底部留白充足，C3 与进度细线间距仍够）。`GetLang` 回报最终语言（`2052`/`1033`），`wizard.nsh` 在进入隐藏 instfiles 前 `StrCpy $LANGUAGE $WizLang`，NSIS 自带报错文案与界面一致。英文 C2 副标题缩短为 `For the current user only — no admin rights needed. Upgrades keep this folder.`（原句约 531px 超出 534 右界，在窗口右缘被硬裁）。
-- 标题栏图标（2026-12-19 01:15 追加，「安装界面左上角图标也删掉啊」）：深色标题栏最左端原来画着 NSIS 给窗口设的安装器图标（150% DPI 下 24×24 物理像素、位于 y 6..29），与设计稿不符，现改为**不显示**。`clear_title_icon()` 在 `ensure_window`、`run_modal` 显示后以及 `ensure_caption()`（每次 `render_and_update`）里调用：首次用 `CreateDIBSection`（32bpp、alpha 全 0）+ `CreateBitmap` 蒙版 + `CreateIconIndirect` 造一个 `SM_CXSMICON × SM_CYSMICON` 的全透明图标 `W.blankIcon`，再 `SendMessageW(W.parent, WM_SETICON, ICON_SMALL, W.blankIcon)`；先用 `WM_GETICON(ICON_SMALL)` 比对，已是透明图标就不重设。**只动 `ICON_SMALL`**（标题栏），`ICON_BIG`（任务栏/Alt+Tab，本机实测 NSIS 未单独设置，为 0）保持原样，exe 资源里的应用图标（资源管理器看到的文件图标）也不动。效果：图标位变成空白（约 24px），标题文字仍从 x≈38 物理像素起排、不左移——Windows 对带 `WS_SYSMENU` 的标准标题栏固定保留图标槽位，纯 API 无法把槽位也收掉。英文/中文、C1→C2、切英文后 C2 三帧验证图标均不再出现（见 §9.13 E）。
+- 标题栏图标（2026-12-19 01:15 起，两轮）：①「安装界面左上角图标也删掉啊」→ 先在插件里把 NSIS 设的 `ICON_SMALL` 换成全透明图标（commit `203a608`，`clear_title_icon`，383,488 B DLL）；②「要不你把小丑鱼图标放到图标槽位去」→ **最终方案**：撤掉插件的透明图标代码（`nemowiz.c`/DLL 回到 `f1c452a` 原样，382,464 B），改为在 `tauri.windows.conf.json` 的 `nsis` 里加 `"installerIcon": "icons/win/icon.ico"`。原因：Tauri 渲染模板时 `{{installer_icon}}` 只取 `nsis.installerIcon`（不取 `bundle.icon`），不设时 `!define INSTALLERICON ""` → 模板里的 `!if "${INSTALLERICON}" != ""` 不成立 → `MUI_ICON` 未定义，MUI2 用默认 `modern-install.ico`（NSIS 那个灰色圆球），所以之前标题栏和安装包 exe 一直是 NSIS 默认图标、不是小丑鱼。设了之后渲染出 `!define INSTALLERICON "C:\…\src-tauri\icons\win\icon.ico"` → `MUI_ICON` = 小丑鱼（奶白圆角底 + 橙色条纹，多尺寸 PNG 帧 16/20/24/32/40/48/64/256，NSIS 3.13 正常编译）→ 安装包 exe 的图标资源变成小丑鱼，NSIS 建窗时按 DPI 从 exe 图标组取 24px 帧显示在标题栏左端（150% 下 24×24 物理像素，x 7..30 / y 7..28），标题文字仍从 x≈38 起。卸载器未设 `uninstallerIcon`（`UNINSTALLERICON ""`），`uninstall.exe` 仍是 MUI2 默认图标，需要的话再加一行配置。
 - 交互命中：`WM_MOUSEMOVE/LBUTTONDOWN/LBUTTONUP` 的 `lParam` 是**客户区坐标** → `hit_item_client(cx,cy)` 只除 `W.scale`；仅 `WM_SETCURSOR` 保留 `hit_item_screen`（`GetMessagePos()` + `ScreenToClient`）。
 
 **已知取舍 / 未做**
@@ -454,7 +454,7 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 44 | 沙箱内做安装器真机测试：`reg.exe`、`New-Object -ComObject WScript.Shell` 被拦；`/D=` 传参踩坑；动到用户已装版本 | `reg.exe` 与 COM 实例化在工具沙箱里被拒 → 用 PowerShell 注册表提供程序（`Get-Item`/`Set-ItemProperty -Type DWord\|String`，默认值名 `'(default)'`；`RegistryKey.SetValue()` 会 `UnauthorizedAccessException`）；`.lnk` 用文件拷贝备份/还原。测试一律 `%LOCALAPPDATA%\NemoWizE2E` 隔离目录 + `/D=<路径>`（`/D=` 必须放命令行最后且不带引号；经 PowerShell `Start-Process -ArgumentList` 传时整个参数字符串要原样带上 `/D=…`），测前备份 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\小丑鱼` + `HKCU\Software\wusi321\小丑鱼` + 桌面/开始菜单 `小丑鱼.lnk`，测后逐值还原。`tools/smoke` 的 PowerShell 脚本必须 UTF-8 BOM，且用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File x.ps1` 起（工具 shell 直接点源 `.ps1` 会被 ExecutionPolicy 拒） |
 | 45 | 工具 shell 里 `export NSIS_PATH="$PWD/../_tools/nsis/nsis-3.13/Bin"` 打包时 Tauri 仍去 GitHub 下载 `nsis-3.13.zip`（`failed to bundle project: io: peer closed connection…`） | Tauri 2.13 的 Windows 分支按 `NSIS_PATH` 或 `PATH` 找已有 NSIS 安装，找不到才下载。Git Bash 的 `$PWD/...`（`/c/...`）赋给环境变量不会被转成 Windows 路径 → Rust 侧判定不存在。改成 `export NSIS_PATH="C:/Users/seanw/.../_tools/nsis/nsis-3.13/Bin"`（`VCTOOLS_REDIST_DIR` 同理用盘符路径）即走 `Running makensis to produce …`。插件 DLL 改了必须重跑 `tauri build --bundles nsis` 再 `package-windows.ps1 -SkipBuild -SkipMpvSetup`，`dist` 才会更新（每次 Tauri 重链出的 `nemo.exe` 哈希会变，属正常） |
 | 46 | 安装器界面语言：想默认中文又想让用户能切英文 | 不要依赖 MUI 的 `displayLanguageSelector` / `/LANG=`；本 fork 在 `wizard.nsh` 调 `Page1` 前直接 `StrCpy $LANGUAGE 2052`（`$LANGUAGE` 可写，instdlg 页在其后才创建），同步给隐藏页用 `NemoWiz::GetLang` 返回值再 `StrCpy $LANGUAGE $WizLang`。插件里 `W.isZh` 默认 1，仅 `1033`/`en` 才英文；开关做成两个自定义 item（`IT_LANG_ZH`/`IT_LANG_EN`）放 `activate()` 最前面，任何状态都能切、且不影响 `modal_done` 流程；`focus_list` 的 `ids[8]` 容量要能装下「页面自身按钮 + 2 个语言项」（C2 是 8 个，正好）。加开关后给 C2/C3 起始 `y` 留出 26px 顶部空间，并复查英文文案是否超宽被窗边硬裁（GDI+ `DrawString` 不按 534 右界裁，只会溢出到 560 窗口边） |
-| 47 | 安装器窗口的深色标题栏左上角带着小丑鱼图标，想去掉 | 标题栏图标是 NSIS 启动时 `WM_SETICON(ICON_SMALL)` 设进去的。别去动 exe 图标资源（那会连资源管理器文件图标一起没），也不要清 `ICON_BIG`（那会让任务栏/Alt+Tab 按钮变空白图标）；在插件里造一个 alpha 全 0 的 `SM_CXSMICON` 透明图标，`WM_SETICON(ICON_SMALL, 透明图标)` 替换即可，`WM_GETICON(ICON_SMALL)` 比对后幂等重设。标准标题栏（带 `WS_SYSMENU`）的图标槽位宽度由系统固定，图标透明后那里留一小段空白、标题文字不左移，这是正常现象。验证时注意：`CopyFromScreen` 截的是屏幕实际像素，若宿主进程非 DPI 感知，`GetWindowRect` 返回的是虚拟化坐标（564×397）而截图按物理像素取（实际窗口 846×595 @150%），会截到被别的窗口遮住的区域——用 `SetProcessDPIAware` + `PrintWindow(hwnd, hdc, 2)`（PW_RENDERFULLCONTENT）才拿到完整窗口（含深色 caption，即 `DwmSetWindowAttribute` 设的 `#191310`）；窗口被 WorkBuddy 盖住时也能截到。`WM_GETICON(ICON_SMALL)` 在替换前返回的是 NSIS 的图标句柄（非 0），可用来确认替换确实生效 |
+| 47 | 安装器标题栏左上角的图标不是小丑鱼（是 NSIS 默认的灰色圆球）；想在插件里清掉/换掉图标 | **根因在配置不在插件**：Tauri 模板里 `!define INSTALLERICON "{{installer_icon}}"`、`{{installer_icon}}` 只来自 `bundle.windows.nsis.installerIcon`（`bundle.icon` 不参与），不设就是空串 → `!if "${INSTALLERICON}" != ""` 不成立 → `MUI_ICON` 未定义 → MUI2 默认 `modern-install.ico`。所以之前在窗口上看到的和安装包 exe 文件图标都是那个灰色圆球。正解：`tauri.windows.conf.json` 的 `nsis` 加 `"installerIcon": "icons/win/icon.ico"`（相对 `src-tauri`），重打包后渲染出的 `target/release/nsis/x64/installer.nsi` 第 53 行变成 `!define INSTALLERICON "C:\…\icons\win\icon.ico"`，一个配置同时修好标题栏图标和 exe 文件图标；`win/icon.ico` 是 8 帧 PNG 压缩 ico（16…256），NSIS 3.13 的 `Icon` 正常吃，包体增大约 46 KB。插件侧不要兜底：`nemowiz.c` 曾用透明图标替换 `ICON_SMALL`（`203a608`）把图标位变空白，已被本方案取代并回退；注意实测 NSIS 的窗口图标既不在 `WM_GETICON` 也不在 `GetClassLong`（换图标前后 `WM_GETICON big/small` 都是 0），别用它们判断成败，直接截标题栏像素看。验证工具坑：`CopyFromScreen` 截的是屏幕物理像素，宿主 PowerShell 非 DPI 感知时 `GetWindowRect` 返回虚拟化坐标（564×397 @ 571,311）而实际窗口 846×595 @ (857,466)，会截到盖在它上面的 WorkBuddy 窗口（OCR 甚至把聊天里的「小丑鱼 2.1.1 安装」读出来）——用 `SetProcessDPIAware` + `PrintWindow(hwnd, hdc, 2)`（PW_RENDERFULLCONTENT）才拿到完整窗口 846×595（含深色 caption `#191310`，高 37 物理像素），被遮挡也能截；再用像素网格 dump 看 x 7..30 / y 7..28 是否出现奶白（`#`）+ 橙色（`O`）图标 |
 
 ## 6. 待决 / 待办（滚动更新）
 
@@ -466,7 +466,7 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 
 - 选定：原型 C「品牌沉浸（深色）」→ `tauri.windows.conf.json` 挂自定义 `nsis/installer.nsi` + C 语言 NSIS 插件 `NemoWiz.dll`，真实安装包已验（2026-12-19 凌晨）。
 - 语言（2026-12-19 01:00 追加）：默认简体中文、每页左上角 `[中文][English]` 开关可随时切换（已真机验证，见 §9.13-D）；不记忆上次选择。
-- 标题栏图标（2026-12-19 01:15 追加）：「安装界面左上角图标也删掉啊」→ 插件把 NSIS 设的 `ICON_SMALL` 换成全透明图标，深色标题栏只留标题文字（已真机验证，见 §9.13-E）；exe 文件图标与任务栏图标不受影响。
+- 标题栏图标（2026-12-19 01:15 追加、01:29 改终稿）：先按「安装界面左上角图标也删掉啊」把标题栏图标透明化（`203a608`），随后按「要不你把小丑鱼图标放到图标槽位去」改为 `nsis.installerIcon: "icons/win/icon.ico"`——标题栏图标槽位与安装包 exe 文件图标都变成小丑鱼，插件代码回退不动图标（已真机验证，见 §9.13 E）；`uninstall.exe` 图标未设，仍为 NSIS 默认。
 - 遗留小事：`立即启动` / `更改…` 文件夹对话框未做脚本化实测。
 
 **历史记录 · 选型前的实测与原型（2026-12-18）**
@@ -823,16 +823,16 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 
 ### 9.13 安装向导原型 C 真机验证（2026-12-19 凌晨，`feat/windows`）
 
-构建：`NemoWiz.dll` 383,488 B（Zig 0.17.1，`x86-windows-gnu`，9 个无修饰导出）；`tauri build --bundles nsis` 退出 0（增量约 1 分钟，日志 `_tools/tmp/wiz-build4.log`、加语言开关后 `wiz-build6.log`、清标题栏图标后 `wiz-build7.log`）；`scripts/package-windows.ps1 -SkipBuild -SkipMpvSetup` 退出 0。最终产物（含语言开关 + 清标题栏图标）：
+构建：`NemoWiz.dll` 382,464 B（Zig 0.17.1，`x86-windows-gnu`，9 个无修饰导出；与 `f1c452a` 时同一份，`beebe40d…`）；`tauri build --bundles nsis` 退出 0（增量约 1 分钟，日志 `_tools/tmp/wiz-build4.log`、加语言开关后 `wiz-build6.log`、透明图标试验 `wiz-build7.log`、设 `installerIcon` 后 `wiz-build8.log`）；`scripts/package-windows.ps1 -SkipBuild -SkipMpvSetup` 退出 0。最终产物（语言开关 + `installerIcon` 小丑鱼图标）：
 
 | 项 | 数值 |
 |---|---|
-| 发布版 `nemo.exe` | 12,408,320 字节（SHA256 `aa051d2ff9b7626d8d6174cbd542f378ca11f8ff06d4bb7aae8d118e67cc34e4`；Rust 源码未变，仅 Tauri 重链，哈希与前两版相同） |
-| Tauri NSIS 包 `小丑鱼_2.1.1_x64-setup.exe` | 47,586,303 字节 |
-| `dist/nemo-full-x64-setup.exe` | 47,586,303 字节，SHA256 `3bc27e5fc15fd95025cfec85797334d882eacb07b2bf5f60ded7f58908bd6dc7`（`.sha256` 同步；取代 §9.2 表里的旧包） |
+| 发布版 `nemo.exe` | 12,408,320 字节（SHA256 `e72610c799fd61325fff475754e337accf60a2f85204a555c42a7359be6b0aad`；Rust 源码未变，Tauri 每次重链哈希会变） |
+| Tauri NSIS 包 `小丑鱼_2.1.1_x64-setup.exe` | 47,632,668 字节 |
+| `dist/nemo-full-x64-setup.exe` | 47,632,668 字节，SHA256 `48e75e68618e583e29fbfeafc8181e90c4078c6b0e10150c4b5fa259a1682e50`（`.sha256` 同步；取代 §9.2 表里的旧包） |
 | 包内 mpv | `mpv-2.dll` 123,267,584 字节（`package-windows.ps1` 内容断言 ok） |
 
-（A–C 是加语言开关**之前**那版 `46095b3b…`（47,580,372 B）的验证记录；D 是只加语言开关那版 `2d220bbd…`（47,589,220 B）的记录；E 是最终版（再清标题栏图标，`3bc27e5f…`）的验证。加开关后的版本另跑过一遍完整安装→卸载，见 D。）
+（A–C 是加语言开关**之前**那版 `46095b3b…`（47,580,372 B）的验证记录；D 是只加语言开关那版 `2d220bbd…`（47,589,220 B）的记录；E 是标题栏图标的两次改动：透明图标版 `3bc27e5f…`（已废弃，commit `203a608`）与最终的小丑鱼图标版 `48e75e68…`。加开关后的版本另跑过一遍完整安装→卸载，见 D。）
 
 **A. 真实安装器交互全流程**（把 `dist` 包拷成临时 `real4.exe`，`/D=C:/Users/seanw/AppData/Local/NemoWizE2E` 隔离目录；脚本 `_tools/cw_exp/wiztest/probe.ps1` 只做窗口枚举 / 鼠标消息点击 / OCR / 像素采样，已清理）：
 
@@ -870,14 +870,16 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 - 清理：`NemoWizE2E\uninstall.exe /S` 退出 0 → 目录消失、卸载键消失、桌面 `.lnk` 被卸载段删除（指向测试目录）、开始菜单 `.lnk` 保留（指向旧安装）；随后用备份还原卸载键（10 个值逐值比对 0 处不一致）、`wusi321\小丑鱼` 默认值、桌面 `.lnk`（`cp -p` 还原、`cmp` 一致，mtime 对齐回 12-18 23:02），最终 `InstallLocation "…\小丑鱼"`、`EstimatedSize 139603`、两份 lnk 1165/1167 B、旧版目录 13 个文件完好。
 - 文案修正：改语言开关时发现英文 C2 副标题原句在 150% DPI 下宽约 531px、超出 534 右界被窗口边裁掉，已缩为 `For the current user only — no admin rights needed. Upgrades keep this folder.`（约 485px，OCR 完整读到句号）；另用轻量探针（启动→English→C2→`WM_CLOSE`，未安装）复验新包英文副标题与默认路径 `…\AppData\Local\小丑鱼` 正常。注：C1/C2 里对主窗发 `WM_CLOSE` 时进程未在 10 s 内退出（脚本随后 `Kill`），推测是 NSIS 自带的退出确认框在等答复，未核实；`Cancel` / ESC / 窗口 × 之外的正常路径不受影响。
 
-**E. 标题栏图标清空（2026-12-19 01:13–01:20，「安装界面左上角图标也删掉啊」）**：本机 DPI 144 / 150%，窗口外框 846×595 @ (857,466)。探针 `_tools/cw_exp/wizicon/{shot,probe2,rows,grid}.ps1`（`SetProcessDPIAware` + `PrintWindow(hwnd, hdc, 2)` 截整窗 846×595，含深色 caption `#191310`，高 37 物理像素；已清理）：
+**E. 标题栏图标：先透明化、最终放小丑鱼（2026-12-19 01:13–01:45）**：本机 DPI 144 / 150%，窗口外框 846×595 @ (857,466)。探针（`SetProcessDPIAware` + `PrintWindow(hwnd, hdc, 2)` 截整窗 846×595，含深色 caption `#191310`，高 37 物理像素；`_tools/cw_exp/wizicon/`、`_tools/cw_exp/wizico2/` 均已清理）：
 
 | 版本 | 标题栏左侧（物理像素 x 0..46，y 0..41）网格 | 结论 |
 |---|---|---|
-| 改动前（`wz3.exe` = `dist` `2d220bbd…`） | y 6..29、x 6..30 处一枚 24×24 圆形亮色图标（`#`/`+` 密集），标题文字从 x≈38 起 | 标题栏左上角确实有图标 |
-| 改动后（`wz4.exe` = 新包 `3bc27e5f…`）C1 | y 0..41、x 0..37 全空，仅 x≈38..45 起是标题首字「小」 | 图标消失，标题文字位置不变 |
-| 同上 C2（点 `继续安装` 306,276 后） | 与 C1 网格相同：图标位全空，C2 标题在；OCR `安装到哪个文件夹？` 等全套中文 | 翻页后没有被 NSIS 重新设回去 |
-| 同上 English C2（点 `English` 104,27 后） | 图标位全空，标题首字变 `N`；OCR `Nemo 2.1.1 Setup` / `Where should Nemo be installed?` / 副标题 x 46..780 | 切英文后仍无图标，语言开关/页面文案未受影响 |
+| 原包 `2d220bbd…`（未设 `installerIcon`） | y 6..29、x 6..30 处一枚 24×24 灰白圆球（只有 `#`/`+`/`-`，橙色计数 0），标题文字从 x≈38 起 | 那是 MUI2 默认 `modern-install.ico`，不是小丑鱼 |
+| 试作透明图标版 `3bc27e5f…`（`203a608`，已废弃） | y 0..41、x 0..37 全空，仅 x≈38..45 起是标题首字；C1 / C2 / English C2 三帧一致 | 图标没了但槽位空着，用户改要小丑鱼 |
+| **最终 `48e75e68…`（`installerIcon: "icons/win/icon.ico"`）** C1 | y 7..28、x 7..30 一枚 24×24 **彩色**图标：奶白圆角底（`#`）+ 橙色鱼形条纹（`O` 每行 4~20 个像素）；标题文字仍从 x≈38 起 | 图标槽位显示小丑鱼 |
+| 同上 C2（点 `继续安装` 306,276 后） | 图标像素与 C1 逐像素一致；OCR `安装到哪个文件夹？` 等全套中文 | 翻页不变 |
+| 同上 English C2（点 `English` 104,27 后） | 图标像素与 C1 逐像素一致，标题首字变 `N`；OCR `Nemo 2.1.1 Setup` / `Where should Nemo be installed?` / 副标题 x 46..780 | 切英文不变，语言开关/页面文案未受影响 |
 
-- 运行期读数：`WM_GETICON big=0x0 small=0x5EC08EF`（big 未设、保持 0；small 已被替换为透明图标句柄）；`overlay dpi=144 scale=1.5`。
-- 本轮只做到 C1→C2→英文 C2（不点「开始安装」，不改动用户机上旧版安装、不碰注册表/快捷方式）；C3/C4 沿用同一 `ensure_caption → clear_title_icon` 路径，每次状态切换（`enter_state` 后的 `render_and_update`）都会比对 `WM_GETICON` 并在被改回时重设。exe 文件图标、任务栏/Alt+Tab 图标未动。测试副本、截图与进程已清。
+- exe 图标核对：`PrivateExtractIconsW(wz5.exe, 0, 24, 24)` 得 1 枚 24px 图标，网格 = 奶白圆角方块 + 橙色条纹，与 `src-tauri/icons/win/icon.ico`（`source.svg` 生成：`#FFF8EC` 底 + `#8E2E05/#B8400A/#C94E14` 三竖条）一致；16/32px 帧同样为小丑鱼。改前该 exe 的图标即 NSIS 默认灰球（配置文件里没有 `installerIcon`，渲染出的模板 `!define INSTALLERICON ""`）。
+- 窗口读数：`WM_GETICON big=0x0 small=0x0`（换前换后都是 0——NSIS 的窗口图标不在这两个地方，不能拿它当判据）；OCR 把图标区读成一个 `0` 字形（`0小丑鱼2.1.1安装`），说明位置正确；`overlay dpi=144 scale=1.5`。
+- 本轮只做到 C1→C2→英文 C2（不点「开始安装」，不改动用户机上旧版安装、不碰注册表/快捷方式）；图标来自 exe 资源，C3/C4 同一窗口同一图标，无插件干预路径。`NemoWiz.dll` 回到 `382,464 B`（`beebe40d…`），`nemowiz.c` 回到 `f1c452a` 状态（`61a59a83…`）。测试副本、截图与进程已清。

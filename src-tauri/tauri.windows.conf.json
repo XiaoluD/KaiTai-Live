@@ -13,6 +13,7 @@
       "bundleVCRuntime": true,
       "nsis": {
         "template": "nsis/installer.nsi",
+        "installerIcon": "icons/win/icon.ico",
         "installMode": "currentUser",
         "languages": ["SimpChinese", "English"]
       }

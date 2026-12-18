@@ -17,9 +17,6 @@
  * top-left corner that flips W.isZh live; `GetLang` reports the final value
  * so wizard.nsh can sync $LANGUAGE before the (hidden) stock pages run.
  *
- * The NSIS caption icon is blanked with a transparent small icon so the title
- * bar holds only the title text (the exe resource keeps the real app icon).
- *
  * Build the committed DLL from src-tauri/nsis/wizard (Zig 0.17.1 as a
  * 32-bit cross compiler; no MSVC x86 toolchain needed):
  *
@@ -109,7 +106,6 @@ typedef struct { int id; float x, y, w, h; int disabled; } Item;
 
 typedef struct {
     HWND parent, hwnd;
-    HICON blankIcon;            /* transparent caption icon (title bar shows no icon) */
     int dpi;
     float scale;
     int pw, ph;                 /* physical back buffer size */
@@ -313,8 +309,6 @@ static void present(void)
     InvalidateRect(W.hwnd, NULL, FALSE);
 }
 
-static void clear_title_icon(void);
-
 static void ensure_caption(void)
 {
     wchar_t want[96], cur[128];
@@ -324,7 +318,6 @@ static void ensure_caption(void)
     cur[0] = 0;
     GetWindowTextW(W.parent, cur, 128);
     if (lstrcmpW(cur, want) != 0) SetWindowTextW(W.parent, want);
-    clear_title_icon();
 }
 
 static void render_and_update(void)
@@ -1407,53 +1400,6 @@ static void dark_titlebar(void)
     }
 }
 
-/* The title bar must show no icon (design: only the title text sits on the
- * dark caption).  NSIS puts the installer icon into WM_SETICON(ICON_SMALL) at
- * startup, so replace it with an all-transparent icon of the caption size.
- * Only ICON_SMALL is touched: taskbar / Alt+Tab keep using the real ICON_BIG.
- * Called from ensure_caption (every render_and_update) so a page change that
- * re-applies the stock icon is silently undone. */
-static void clear_title_icon(void)
-{
-    if (!W.parent) return;
-    if (!W.blankIcon) {
-        int cx = GetSystemMetrics(SM_CXSMICON), cy = GetSystemMetrics(SM_CYSMICON);
-        if (cx < 8 || cx > 64) cx = 16;
-        if (cy < 8 || cy > 64) cy = 16;
-        void *bits = NULL;
-        BITMAPV5HEADER bi;
-        ZeroMemory(&bi, sizeof(bi));
-        bi.bV5Size = sizeof(BITMAPV5HEADER);
-        bi.bV5Width = cx;
-        bi.bV5Height = -cy;             /* top-down */
-        bi.bV5Planes = 1;
-        bi.bV5BitCount = 32;
-        bi.bV5Compression = BI_BITFIELDS;
-        bi.bV5RedMask = 0x00FF0000;
-        bi.bV5GreenMask = 0x0000FF00;
-        bi.bV5BlueMask = 0x000000FF;
-        bi.bV5AlphaMask = 0xFF000000;
-        HDC dc = GetDC(NULL);
-        HBITMAP hbmColor = dc ? CreateDIBSection(dc, (BITMAPINFO *)&bi, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
-        if (dc) ReleaseDC(NULL, dc);
-        if (hbmColor && bits) {
-            HBITMAP hbmMask = CreateBitmap(cx, cy, 1, 1, NULL);
-            ICONINFO ii;
-            memset(bits, 0, (size_t)cx * (size_t)cy * 4);   /* alpha 0 everywhere */
-            ii.fIcon = TRUE;
-            ii.xHotspot = 0; ii.yHotspot = 0;
-            ii.hbmMask = hbmMask;
-            ii.hbmColor = hbmColor;
-            W.blankIcon = CreateIconIndirect(&ii);
-            if (hbmMask) DeleteObject(hbmMask);
-            DeleteObject(hbmColor);
-        }
-    }
-    if (!W.blankIcon) return;
-    if ((HICON)SendMessageW(W.parent, WM_GETICON, ICON_SMALL, 0) != W.blankIcon)
-        SendMessageW(W.parent, WM_SETICON, ICON_SMALL, (LPARAM)W.blankIcon);
-}
-
 static int ensure_window(HWND parent)
 {
     if (W.hwnd && IsWindow(W.hwnd)) return 1;
@@ -1523,7 +1469,6 @@ static int ensure_window(HWND parent)
         if (!W.hwnd) return 0;
     }
     dark_titlebar();
-    clear_title_icon();
     /* stock NSIS captions are "<Name> Setup"; show the designed title instead */
     {
         wchar_t cap[96];
@@ -1554,7 +1499,6 @@ static const wchar_t *run_modal(int entering_state)
         ShowWindow(W.parent, SW_SHOWNORMAL);
         SetForegroundWindow(W.parent);
         dark_titlebar();
-        clear_title_icon();
         hide_siblings_and_raise();
     }
     SetFocus(W.hwnd);
