@@ -1114,6 +1114,11 @@ fn event_loop(handle: usize, shared: Arc<Shared>) {
                 // 于是每次换台都会给新台盖一层「播放已结束」，并把刚亮起来的
                 // 画面重新隐藏（播放视图 hidden=true，一帧都不上新台）。
                 if action != EndAction::Silent {
+                    // 这一场加载已经结束（失败或播完）：把 play() 里挂的那颗 15 秒首帧定时器作废。
+                    // 2026-12-18 真机：14:52:59 东方卫视 6.7 秒就 loading failed（中继 502），
+                    // 网页已切到「中继还在恢复中…」；15 秒定时器到点又盲发一条 fail
+                    // 「15 秒内没有出画面…」，把准确原因覆盖成假的「解码失败」。
+                    shared.load_seq.fetch_add(1, Ordering::SeqCst);
                     shared.playing.store(false, Ordering::SeqCst);
                     let view = Arc::clone(&shared.view);
                     let app = shared.app.clone();

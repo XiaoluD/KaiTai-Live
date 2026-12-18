@@ -211,8 +211,16 @@ window.__mpv = function (kind, text) {
     // 2026-12-08 合并 v1.9.0：自愈在本层（握有 mpvPlay/state），兜底仍走事件交给播放层，
     // 保持「10 只报事实、40 负责换线/给提示」的解耦方向。
     const relayUrl = state.current ? resolvePlayUrl(state.current.url) : '';
-    if (isYspRelayUrl(relayUrl) && state.yspRetried !== relayUrl) {
-      yspRelayHeal(relayUrl, '内嵌播放器解码失败：' + (text || '未知原因'));
+    if (isYspRelayUrl(relayUrl)) {
+      if (state.yspRetried !== relayUrl) {
+        // 2026-12-18：原来传的是「内嵌播放器解码失败：loading failed」——中继 502 根本没到解码，
+        // 这句假诊断会被 20 秒兜底再拼到中继真原因前面弹给用户。这里只说事实：线路暂时打不开。
+        yspRelayHeal(relayUrl, '央视频线路暂时打不开');
+        return;
+      }
+      bus.emit(EV.playbackFailed, {
+        detail: '央视频线路暂时打不开：' + (text || '未知原因') + '。',
+      });
       return;
     }
     /* https 线路握手失败时换 http 再试一次（2026-12-13）。
