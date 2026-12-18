@@ -5,6 +5,10 @@
   产物：
     dist\nemo-full-x64-setup.exe          安装包（当前用户安装，无需管理员）
     dist\nemo-full-x64-setup.exe.sha256   校验值（一行：<sha256>  <文件名>）
+    dist\nemo-full-x64.zip                应用内更新用的绿包（根目录：nemo.exe / mpv-2.dll /
+                                          LICENSE-GPL-2.0.txt / web\），updater.rs install_windows
+                                          下载它 → tar.exe 解包 → 等进程退出后 robocopy 覆盖安装目录
+    dist\nemo-full-x64.zip.sha256         绿包校验值（上传阿里云 OSS 用，upload-oss-win.py 读它）
 
   前置：
     * scripts\setup-mpv-win.ps1 已把 mpv-2.dll 放到 third_party\mpv-win64\（本脚本默认会先跑它）
@@ -116,4 +120,61 @@ $shaFile = "$outExe.sha256"
 Set-Content -Path $shaFile -Value "$hash  nemo-full-x64-setup.exe" -Encoding ASCII
 Write-Host "[pkg] dist: $outExe ($((Get-Item $outExe).Length) bytes)"
 Write-Host "[pkg] sha256: $hash"
+
+# ---- 6. 应用内更新用的 zip 绿包（dist\nemo-full-x64.zip + .sha256）----
+# 为什么还要 zip：应用内更新（updater.rs install_windows）下载的是 zip → tar.exe 解包 →
+# 等本进程退出后 robocopy 覆盖安装目录再重启；NSIS 安装包只给新装/手动重装用。
+# 内容取 tauri build 落在 target\release 下的那套（已在步骤 4 断言过与安装包同源）。
+$rel = Join-Path $Root 'src-tauri\target\release'
+$needFiles = @('nemo.exe', 'mpv-2.dll', 'LICENSE-GPL-2.0.txt')
+foreach ($f in $needFiles) {
+  if (-not (Test-Path (Join-Path $rel $f))) { Write-Error "zip source missing: $rel\$f" }
+}
+if (-not (Test-Path (Join-Path $rel 'web\index.html'))) { Write-Error "zip source missing: $rel\web\index.html" }
+
+$outZip = Join-Path $dist 'nemo-full-x64.zip'
+if (Test-Path $outZip) { Remove-Item -Force $outZip }
+$zipItems = @('nemo.exe', 'mpv-2.dll', 'LICENSE-GPL-2.0.txt', 'web')
+# 运行期可能还有别的 DLL（如 WebView2Loader.dll），有就一并打进去
+Get-ChildItem -Path $rel -Filter '*.dll' -File | ForEach-Object {
+  if ($zipItems -notcontains $_.Name) { $zipItems += $_.Name }
+}
+if ($sevenZip) {
+  Push-Location $rel
+  try {
+    & $sevenZip a -tzip $outZip @zipItems | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Error "7z zip failed ($LASTEXITCODE)" }
+  } finally { Pop-Location }
+} else {
+  # 没有 7z：用系统自带 Compress-Archive（经暂存目录保证 zip 根目录就是 nemo.exe / web\）
+  $stage = Join-Path $dist '_stage-zip'
+  if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+  New-Item -ItemType Directory -Force -Path $stage | Out-Null
+  foreach ($it in $zipItems) {
+    Copy-Item -Recurse -Force (Join-Path $rel $it) (Join-Path $stage $it)
+  }
+  Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $outZip -CompressionLevel Optimal
+  Remove-Item -Recurse -Force $stage
+}
+if (-not (Test-Path $outZip)) { Write-Error 'zip not produced' }
+if ((Get-Item $outZip).Length -lt 10MB) { Write-Error "zip suspiciously small: $((Get-Item $outZip).Length) bytes" }
+
+# zip 内容断言（有 7z 时）：根目录必须同时有 exe / 播放内核 / 许可证 / 网页入口
+if ($sevenZip) {
+  $zlist = ((& $sevenZip l $outZip 2>$null | Out-String) -replace "`r", '')
+  $zneed = @(
+    @{ name = 'nemo.exe'; pat = 'nemo\.exe' },
+    @{ name = 'mpv-2.dll'; pat = 'mpv-2\.dll' },
+    @{ name = 'LICENSE-GPL-2.0.txt'; pat = 'LICENSE-GPL-2\.0\.txt' },
+    @{ name = 'web/index.html'; pat = 'web[\\/]index\.html' }
+  )
+  foreach ($n in $zneed) {
+    if ($zlist -notmatch $n.pat) { Write-Error "zip content check failed, missing: $($n.name)" }
+  }
+  Write-Host "[pkg] zip content ok: nemo.exe, mpv-2.dll, LICENSE-GPL-2.0.txt, web/index.html"
+}
+$zhash = (Get-FileHash -Path $outZip -Algorithm SHA256).Hash.ToLowerInvariant()
+Set-Content -Path "$outZip.sha256" -Value "$zhash  nemo-full-x64.zip" -Encoding ASCII
+Write-Host "[pkg] update zip: $outZip ($((Get-Item $outZip).Length) bytes)"
+Write-Host "[pkg] update zip sha256: $zhash"
 Write-Host "[pkg] done."

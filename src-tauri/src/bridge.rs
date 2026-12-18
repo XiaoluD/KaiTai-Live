@@ -439,6 +439,23 @@ pub fn bridge(
                 // 载荷归一：网页发的是扁平 { tag, url }（Swift 栈时代契约），
                 // 这里也兼容嵌套 { info: { tag, zipURL } }。见 normalize_update_info。
                 let info = normalize_update_info(&msg)?;
+                // 单飞：重复的安装请求直接忽略，并记一行日志（不然下次只能靠猜）。
+                if UPDATE_INSTALLING
+                    .compare_exchange(
+                        false,
+                        true,
+                        std::sync::atomic::Ordering::SeqCst,
+                        std::sync::atomic::Ordering::SeqCst,
+                    )
+                    .is_err()
+                {
+                    append_line(&app, "[upd] 忽略重复的安装请求（已有安装在进行中）");
+                    return Ok(json!({ "ok": true, "alreadyRunning": true }));
+                }
+                let tag = info.get("tag").and_then(|v| v.as_str()).unwrap_or("?").to_string();
+                let src = info.get("zipURL").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                append_line(&app, &format!("[upd] 开始安装 tag={tag} 源={src}"));
+                let app_log = app.clone();
                 let win = window.clone();
                 std::thread::spawn(move || {
                     let r = updater::install(&info, |stage, done, total| {
@@ -451,6 +468,9 @@ pub fn bridge(
                             std::process::exit(0);
                         }
                         Err(e) => {
+                            // 先放锁再通知网页：网页收到 updErr 后立刻重试时不能再撞上「已有安装」
+                            UPDATE_INSTALLING.store(false, std::sync::atomic::Ordering::SeqCst);
+                            append_line(&app_log, &format!("[upd] 安装失败 {e}"));
                             let _ = win.emit("updErr", json!({ "msg": e }));
                         }
                     }
@@ -462,8 +482,8 @@ pub fn bridge(
             // 静默返回一个前端读不懂的结构。
             //
             // 两条理由都是实测出来的：
-            //   ① 这里是同步命令 → 在主线程跑 → 里面要做两次 GitHub 往返
-            //      （先 HEAD releases/latest 跟随重定向，失败再打 api.github.com）。
+            //   ① 这里是同步命令 → 在主线程跑 → 里面要做网络往返（2.1.4 起改为 GET
+            //      阿里云 OSS 上的 manifest，不再 HEAD GitHub / 打 api.github.com）。
             //      网络一慢整窗冻结，`hotkeys.rs` 的自检因此不得不把 ⌘U 单独垫到
             //      最后一条才敢投 —— 那是对症，不是治本。
             //   ② 原返回是 `{update:...}`，而网页 `18-app-update.js:254` 读的是
@@ -575,6 +595,18 @@ fn handle_mpv(app: &AppHandle, state: &State<'_, AppState>, msg: &Value) -> Resu
         other => Err(format!("unknown mpv op: {other}")),
     }
 }
+
+// ---------------- 应用自更新单飞 ----------------
+
+/// 安装单飞（2.1.4）：同一时刻只允许一个安装线程。
+///
+/// 起因（2026-12-19 实测）：启动静默检查与手动检查各自命中新版本、各发一次
+/// `appupdate install`，两个安装线程共用同一个临时目录/包文件，互相删半包，双双校验
+/// 失败；即便不失败，交错写同一文件也注定校验不过。前端也挡了一层（`updState.installing`），
+/// 这里是原生的最后一道闸：拿到锁的线程干完（成功即 `process::exit(0)`）或失败时在
+/// emit `updErr` 之前释放，网页 `__updErr` 才能重试。
+static UPDATE_INSTALLING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 // ---------------- 画中画 ----------------
 
@@ -1428,11 +1460,11 @@ fn open_external(url: &str) -> Result<String, String> {
 /// 为什么不能留在 `bridge` 里（两条都是实测出来的缺陷，不是理论洁癖）：
 ///
 /// ① **不阻塞主线程**。`bridge` 是同步命令，Tauri 在主线程执行它；而 `updater::check`
-///    要做两次 GitHub 往返（先 HEAD `releases/latest` 跟随重定向，失败再打
-///    `api.github.com`）。网络一慢整窗冻结 —— `hotkeys.rs` 的自检因此不得不把
-///    ⌘U 单独垫到最后一条才投，注释里写的就是「它会把主线程占住」。治本的写法是
-///    挪出主线程：`#[tauri::command(async)]` 让它落在线程池，主线程立刻回来，
-///    网页拿到的仍然是同一个 Promise。
+///    要发网络请求（2.1.4 起只 GET 阿里云 OSS 的 manifest，8 秒超时；此前是 HEAD
+///    `releases/latest` + `api.github.com` 两次 GitHub 往返）。网络一慢整窗冻结 ——
+///    `hotkeys.rs` 的自检因此不得不把 ⌘U 单独垫到最后一条才投，注释里写的就是
+///    「它会把主线程占住」。治本的写法是挪出主线程：`#[tauri::command(async)]`
+///    让它落在线程池，主线程立刻回来，网页拿到的仍然是同一个 Promise。
 ///
 /// ② **返回结构要对齐 Swift 版**。原版回 `{hasUpdate,tag,zipURL,current}`，
 ///    迁移到 Tauri 时写成了 `{update:...}`，而网页 `18-app-update.js:254` 读的是
@@ -1501,8 +1533,9 @@ pub fn app_update_check(app: AppHandle) -> Result<Value, String> {
             "unsupported": "当前平台暂不支持应用内更新，请手动下载新版安装包",
         }));
     }
-    // macOS 与 Windows 共用同一套检查：mac 资产是 nemo-{full}-arm64.zip，
-    // Windows 资产是 nemo-{full}-x64.zip（updater::check 内按平台拼）。
+    // macOS 与 Windows 共用同一套检查，但读的 manifest 与资产不同（updater 内按平台拼）：
+    // mac 读 latest.json / 资产 nemo-{full}-arm64.zip（发版脚本 upload-oss.py）；
+    // Windows 读 latest-win.json / 资产 nemo-{full}-x64.zip（发版脚本 upload-oss-win.py）。
     #[cfg(any(target_os = "macos", windows))]
     {
         let r = updater::check(&current);

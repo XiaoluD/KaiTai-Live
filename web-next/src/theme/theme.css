@@ -6188,13 +6188,18 @@ details.adv .settings-section { border: 0; border-top: 1px solid var(--color-lin
   /* ---------- 影院：标签不显示（影院轨纯图标） ---------- */
   html[data-layout=cinema] .rb-railbar .rb-lb { display: none; }
 
-  /* ---------- 全屏（fs-mode）：最左 64px 图标轨一并隐藏 ----------
-     2026-12-19 用户反馈「全屏的话，最左侧边栏不隐藏」。上面 3732 的 fs-mode 规则只写了
-     aside，`.rb-railbar` 是 .layout 的兄弟节点没被匹配到；双轨/影院各自 display:flex 的
-     规则特异性又更高。这里用 body.fs-mode 再加一级（0,3,1）并排在两者之后压住；
-     影院播放条同时把 64px 让位撤回（轨没了，再让就留一条空带）。 */
-  html[data-layout=cinema] body.fs-mode .rb-railbar,
-  html:is([data-layout=classic],[data-layout=focus]) body.fs-mode .rb-railbar { display: none; }
+  /* ---------- 全屏（fs-mode）：左侧家具一并隐藏，画面铺满窗口 ----------
+     2026-12-18 mac 用户反馈「全屏的话，左边栏不消失」；2026-12-19 Windows 端同步补齐。
+     根因：3732 的 fs-mode 规则只写了 aside，左侧两件家具漏网 ——
+       ① .rb-railbar 是 .layout 的兄弟节点没被匹配到；双轨/影院各自 display:flex 的
+          规则特异性又更高（.rail 同理）；
+       ② 内容区/遮罩依赖的 --vrail-w 没归零，全屏后仍留 64px 空档。
+     这里用 `html body.fs-mode …` 再加一级并排在布局规则之后压住；影院播放条同时
+     把 64px 让位撤回（轨没了，再让就留一条空带）。退出全屏移除 fs-mode 后自然恢复。 */
+  html body.fs-mode { --vrail-w: 0px; }
+  html body.fs-mode .topbar,
+  html body.fs-mode .rb-railbar,
+  html body.fs-mode .rail { display: none; }
   html[data-layout=cinema] body.fs-mode .playbar { left: 0; }
 
   /* ---------- 双轨下精简库列里与图标轨重复的入口 ----------

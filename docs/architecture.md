@@ -169,7 +169,7 @@ domain 分片之间因此**零引用**——`32`/`33`/`34` 谁都不认识谁，
 | `14-shell-mobile.js` | 78 | 侧栏抽屉 `openRail`/`closeRail`、`setupMobileUI`、锁屏信息 `updateNowPlaying`、切台收抽屉订阅 |
 | `16-auth.js` | 57 | 访问密码门（网页/PWA）。**放行后做什么由调用方传入**（`showAuthGate(onPass)`） |
 | `17-settings-ui.js` | 212 | 设置面板绑定/应用、主题监听、画质回推、菜单设置项、`openSourcePanel` |
-| `18-app-update.js` | 67 | 检查 GitHub Releases + 升级按钮 |
+| `18-app-update.js` | 67 | 检查阿里云 OSS 版本清单 + 升级按钮 |
 | `20-pwa-boot.js` | 91 | `boot` / `initApp` / `renderView`——把上面四件串起来的编排者 |
 
 两处值得记的搬迁：
