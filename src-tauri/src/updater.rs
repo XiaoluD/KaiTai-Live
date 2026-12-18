@@ -380,16 +380,20 @@ fn sha256_of(path: &Path) -> Result<String, String> {
         .arg(path)
         .output()
         .map_err(|e| e.to_string())?;
-
-    let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
-    let hex: String = text
-        .chars()
-        .filter(|c| c.is_ascii_hexdigit())
-        .collect();
-    if hex.len() < 64 {
-        return Err("无法计算校验值（找不到 shasum）".into());
+    if !out.status.success() {
+        return Err("无法计算校验值（shasum 执行失败）".into());
     }
-    Ok(hex[hex.len() - 64..].to_string())
+
+    // **只取第一列**（64 位哈希）。绝不能对整个输出过滤 hex 字符再取末 64 位：
+    // `shasum -a 256 <path>` 的第二列是文件路径，路径里的 a-f / 0-9 也会被算进去，
+    // 结果就会错位（v2.1.4 实测：包本身完全正确，却因 TMPDIR 的 /var/folders/... 路径里
+    // 恰好夹着若干 hex 字符而算出另一个值，每次安装都报「校验值不一致」）。
+    let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
+    let first = text.split_whitespace().next().unwrap_or("");
+    if first.len() != 64 || !first.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("无法计算校验值（shasum 输出异常）".into());
+    }
+    Ok(first.to_string())
 }
 
 /// 下载/续传用的 agent：**不设总超时**，只有连接 10s + 空闲读 30s（ureq 的 `timeout_read`
@@ -893,6 +897,24 @@ mod tests {
         };
         let got = expected_sha256(&m.url, Some(&m), "v2.2.0").unwrap();
         assert_eq!(got, sha);
+    }
+
+    /// 哈希计算的路径污染回归：路径里带一堆 hex 字符（abcdef0123456789）不能影响结果。
+    /// 旧实现把 `shasum -a 256 <path>` 整行过滤 hex 后取末 64 位，路径里的 hex 字符
+    /// 会把哈希“挤”错位（v2.1.4 本机实测即是如此）。
+    #[test]
+    fn sha256_ignores_hex_chars_in_path() {
+        let dir = std::env::temp_dir().join("nemo-sha-path-abcdef0123456789");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("app.zip");
+        std::fs::write(&p, b"abc").unwrap();
+        let got = sha256_of(&p).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            got,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "路径里的 hex 字符混进了哈希结果"
+        );
     }
 
     /// Range 续传的总长解析：正常的取得到，通配 / 垃圾返回 None。
