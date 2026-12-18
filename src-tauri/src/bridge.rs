@@ -419,7 +419,25 @@ pub fn bridge(
                 // 载荷归一：网页发的是扁平 { tag, url }（Swift 栈时代契约），
                 // 这里也兼容嵌套 { info: { tag, zipURL } }。见 normalize_update_info。
                 let info = normalize_update_info(&msg)?;
+                // 单飞：重复的安装请求（自动更新 + 手动点击 / 双击 / 失败重试连点）
+                // 直接忽略，绝不再起第二个线程去踩同一个临时目录。
+                if UPDATE_INSTALLING
+                    .compare_exchange(
+                        false,
+                        true,
+                        std::sync::atomic::Ordering::SeqCst,
+                        std::sync::atomic::Ordering::SeqCst,
+                    )
+                    .is_err()
+                {
+                    append_line(&app, "[upd] 忽略重复的安装请求（已有安装在进行中）");
+                    return Ok(json!({ "ok": true, "alreadyRunning": true }));
+                }
+                let tag = info.get("tag").and_then(|v| v.as_str()).unwrap_or("?").to_string();
+                let src = info.get("zipURL").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                append_line(&app, &format!("[upd] 开始安装 tag={tag} 源={src}"));
                 let win = window.clone();
+                let app_log = app.clone();
                 std::thread::spawn(move || {
                     let r = updater::install(&info, |stage, done, total| {
                         let _ = win.emit("upd", json!({ "stage": stage, "done": done, "total": total }));
@@ -431,6 +449,8 @@ pub fn bridge(
                             std::process::exit(0);
                         }
                         Err(e) => {
+                            UPDATE_INSTALLING.store(false, std::sync::atomic::Ordering::SeqCst);
+                            append_line(&app_log, &format!("[upd] 安装失败 {e}"));
                             let _ = win.emit("updErr", json!({ "msg": e }));
                         }
                     }
@@ -590,6 +610,14 @@ pub fn mpv_call(app: AppHandle, msg: Value) -> Result<Value, String> {
 /// 那条分支是为「⌘W / 系统回收」准备的。不区分的话，每次正常退出都会多搬
 /// 一次视图，日志里还会写一行「窗口被外部关闭」—— 一条误导排查方向的假记录。
 static PIP_EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 自更新安装单飞锁：一次进程只允许一个安装线程。
+///
+/// 为什么必须有：2026-12-19 实测「启动 8 秒自动检查 + 手动检查」各自命中新版本后
+/// 触发两次 `install`，两个线程共用同一个 `nemo-update-{tag}/app.zip`、还互相删目录，
+/// 各自校验失败后双双退到 GitHub 慢速源，最后交错写同一文件也注定校验不过。
+/// 第二次及以后的安装请求在这里直接忽略（返回 ok，不弹错误）。
+static UPDATE_INSTALLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn pip_take_exiting() -> bool {
     PIP_EXITING.swap(false, std::sync::atomic::Ordering::SeqCst)

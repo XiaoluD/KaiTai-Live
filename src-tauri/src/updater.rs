@@ -1,37 +1,36 @@
 //! 应用自更新：查版本 → 下载 → 校验 → 解包 → 换包重启。
 //!
-//! 三个「踩过的坑」原样继承，不要照直觉改：
+//! 三条底线原样继承，不要照直觉改：
 //!
-//! 1. **不用 api.github.com 查版本**。匿名 60 次/小时/IP，代理出口极易被打爆
-//!    （2026-11-21 实测）。主路径改成 HEAD `releases/latest` 跟随重定向，从最终 URL
-//!    里抠 `/tag/vX.Y.Z`——github.com 的页面重定向没有这个限流。
-//! 2. **只在远端版本更高时才更新**，用数值比较而不是字符串不等。字符串比法会把
+//! 1. **只在远端版本更高时才更新**，用数值比较而不是字符串不等。字符串比法会把
 //!    「本地自建版本」判成需要更新，本地版本更高时还会**降级覆盖**。
-//! 3. **校验值缺失即拒绝（fail-closed）**。否则「删掉 .sha256 资产」就成了绕过校验的开关。
+//! 2. **校验值缺失即拒绝（fail-closed）**。否则「删掉 .sha256 资产」就成了绕过校验的开关。
+//! 3. **不自动降级、不换非 OSS 源**（2.1.4 起）：任何候选地址必须是阿里云 OSS 域名，
+//!    否则丢弃。
 //!
 //! 与 Swift 版的差异：Swift 用 URLSession.downloadTask + delegate 拿进度；
 //! 这里用 ureq 的 `into_reader` 自己数字节，进度语义一致（total < 0 表示服务端没给
 //! Content-Length）。
 //!
-//! **2026-12-17 起双源（国内主源 = 阿里云 OSS，GitHub 永远兜底）**：
-//!   - 查版本：先 GET `{OSS_BASE}/latest.json`（几百字节，国内毫秒级）；拿不到 / 解析
-//!     不了才落回上面第 1 条那两个 GitHub 链路（原逻辑一行未动）。manifest 一旦能解析
-//!     **就信它**——包括「它说已是最新」→ 直接返回，不再去问慢吞吞的 GitHub。
+//! **2026-12-19（v2.1.4）起更新链路只走阿里云 OSS，不再访问 GitHub**：
+//!   - 历史：2.1.2 曾把 OSS 当国内主源、GitHub 当兜底（查版本 HEAD `releases/latest`
+//!     → `api.github.com`，下载 OSS → GitHub）。国内直连 GitHub 常年 20–40 KB/s，
+//!     一旦因为任何原因落到兜底，40 MB 的包要下半小时；2026-12-19 还实际撞上「启动自动
+//!     检查 + 手动检查各自触发一次安装」的双线程竞态，两个安装线程互相删半包，各自校验
+//!     失败后双双落到 GitHub 慢速下载，最后还会因交错写同一文件校验失败。
+//!   - 现在：查版本只 GET `{OSS_BASE}/latest.json`（几百字节，国内毫秒级），拿不到 /
+//!     解析不了就报「检查失败」，**不再回退 GitHub**；下载候选只保留 OSS 域名下的地址
+//!     （manifest 的 `url` / `mirrors` 与前端传来的 `primary` 里非 OSS 地址一律丢弃）。
 //!     代价：发版必须把 `latest.json` 一起更新（`tools/release/upload-oss.py`，CI 里
-//!     缺密钥/失败会直接标红，不允许「Release 发了但 manifest 没动」）。
-//!   - 下载：按 `[OSS, 其它, GitHub]` 候选顺序重试，单源内失败从断点续传（Range）；
-//!     校验失败也换下一个源重下。sha256 优先取 manifest 里的，取不到才按老规矩拉
-//!     `{zip}.sha256`；**校验值缺失或格式非法一律拒绝（fail-closed 不变）**。
-//!   - 下载不再用 300s 总超时：40.9 MB 平均 <136 KB/s 就在 300 秒整包作废，国内直连
-//!     GitHub 常年摸不到这条线。改成「连接 10s + 空闲读 30s」——只杀卡死的连接，慢但
-//!     在动的可以一直下完（见 `download_agent`）。
+//!     缺密钥/失败会直接标红，不允许「Release 发了但 manifest 没动」）。GitHub Release
+//!     仍照常发布，供人手动下载 / 留档，只是客户端不再主动访问。
+//!   - 下载不设总超时：连接 10s + 空闲读 30s，只杀卡死的连接，慢但在动的可以一直下完
+//!     （见 `download_agent`）；同一源内断线用 `Range` 断点续传（最多 3 次）。
 
 use serde_json::json;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-pub const REPO: &str = "XiaoluD/Nemo";
 
 /// 国内更新主源（阿里云 OSS · 华东2 上海，公共读，默认域名免备案）。
 /// 发版时 `release.yml` 调 `tools/release/upload-oss.py` 写入：
@@ -224,32 +223,6 @@ pub fn is_newer(remote: &str, local: &str) -> bool {
     false
 }
 
-/// HEAD `releases/latest` 跟随重定向，从最终 URL 抠 tag。
-fn latest_tag_via_redirect() -> Result<String, String> {
-    let url = format!("https://github.com/{REPO}/releases/latest");
-    let resp = ureq::head(&url)
-        .timeout(Duration::from_secs(15))
-        .set("User-Agent", &user_agent())
-        .call()
-        .map_err(|e| e.to_string())?;
-    // ureq 会把重定向跟到底，get_url() 就是落地地址
-    let final_url = resp.get_url().to_string();
-    final_url
-        .find("/tag/")
-        .map(|i| final_url[i + 5..].trim_end_matches('/').to_string())
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| "没有匹配本机的安装包".to_string())
-}
-
-fn latest_tag_via_api() -> Result<String, String> {
-    let text = download_text(&format!("https://api.github.com/repos/{REPO}/releases/latest"), 1 << 20)?;
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    v.get("tag_name")
-        .and_then(|t| t.as_str())
-        .map(str::to_string)
-        .ok_or_else(|| "响应异常".to_string())
-}
-
 /// OSS 上 `latest.json` 的解析结果（只留真被用到的字段；`size`、`version`、`pub_date`
 /// 是给人和别的客户端看的，这里不读）。
 #[derive(Debug, Clone, PartialEq)]
@@ -258,7 +231,7 @@ pub struct Manifest {
     pub tag: String,
     pub sha256: String,
     pub url: String,
-    /// 备用下载源（只收 https，发版脚本目前填空数组——GitHub 地址是写死在客户端的）
+    /// 备用下载源（**只收阿里云 OSS 域名**；发版脚本现在写空数组，GitHub 等第三方地址一律丢弃）
     pub mirrors: Vec<String>,
 }
 
@@ -272,8 +245,16 @@ fn normalize_tag(t: &str) -> String {
     }
 }
 
-/// 解析 `latest.json`，**宁缺毋滥**：缺 tag / sha 不是 64 位 hex / url 不是 https，
-/// 一律返回 None —— 调用方据此当「manifest 不存在」落回 GitHub。半个 manifest
+/// 地址是不是阿里云 OSS 桶下的资源：必须严格以 `OSS_BASE + "/"` 开头
+/// （`...aliyuncs.com.evil.example/` 这种前缀伪装不算）。
+fn is_oss_asset_url(url: &str) -> bool {
+    url.strip_prefix(OSS_BASE)
+        .map(|rest| rest.starts_with('/'))
+        .unwrap_or(false)
+}
+
+/// 解析 `latest.json`，**宁缺毋滥**：缺 tag / sha 不是 64 位 hex / url 不是阿里云 OSS 地址，
+/// 一律返回 None —— 调用方据此判定「检查失败」，不再回退任何非 OSS 源。半个 manifest
 /// 比没有更糟：sha 是空串时若继续用，就会变成「校验值缺失仍安装」，把 fail-closed 拆了。
 pub fn parse_manifest(text: &str) -> Option<Manifest> {
     let v: serde_json::Value = serde_json::from_str(text).ok()?;
@@ -291,7 +272,7 @@ pub fn parse_manifest(text: &str) -> Option<Manifest> {
         return None;
     }
     let url = v.get("url").and_then(|s| s.as_str()).unwrap_or("").trim().to_string();
-    if !url.starts_with("https://") {
+    if !is_oss_asset_url(&url) {
         return None;
     }
     let mirrors = v
@@ -301,15 +282,15 @@ pub fn parse_manifest(text: &str) -> Option<Manifest> {
             a.iter()
                 .filter_map(|x| x.as_str())
                 .map(|s| s.trim().to_string())
-                .filter(|s| s.starts_with("https://"))
+                .filter(|s| is_oss_asset_url(s))
                 .collect()
         })
         .unwrap_or_default();
     Some(Manifest { tag: normalize_tag(tag_raw), sha256, url, mirrors })
 }
 
-/// 拉 OSS 上的 `latest.json`。**8 秒总超时**：主源挂了不能把「检查更新」拖成 30 秒，
-/// 超时立刻落回 GitHub。
+/// 拉 OSS 上的 `latest.json`。**8 秒总超时**：挂了不能把「检查更新」拖成 30 秒，
+/// 超时直接报检查失败（不再回退 GitHub）。
 fn fetch_manifest() -> Result<Manifest, String> {
     let resp = ureq::get(&manifest_url())
         .timeout(Duration::from_secs(8))
@@ -320,21 +301,17 @@ fn fetch_manifest() -> Result<Manifest, String> {
     parse_manifest(&text).ok_or_else(|| "latest.json 内容不完整".to_string())
 }
 
-fn github_zip_url(variant: &str, tag: &str) -> String {
-    format!("https://github.com/{REPO}/releases/download/{tag}/nemo-{variant}-arm64.zip")
-}
-
 fn oss_zip_url(variant: &str, tag: &str) -> String {
     format!("{OSS_BASE}/releases/{tag}/nemo-{variant}-arm64.zip")
 }
 
-/// 安装包候选源（去重）：**OSS 永远排第一**（快），传进来的 `primary` 其次，再 manifest
-/// 的 mirrors，最后 GitHub 兜底。即使 check 是走 GitHub 兜底查出来的（manifest 不可用），
-/// 下载仍先试 OSS —— 那个 tag 在 OSS 上存在就直接高速下完；404 也就浪费不到 1 秒。
+/// 安装包候选源（去重，**仅阿里云 OSS**）：第一个永远是按本机变体拼出的 OSS 地址，
+/// 其余来自 manifest 的 `url`/`mirrors` 或前端缓存的 `primary` —— 但只有 OSS 域名下的
+/// 地址才收，GitHub 等第三方地址一律丢弃，防止「OSS 一出问题就悄悄退回慢速源」。
 fn update_candidates(variant: &str, tag: &str, primary: &str, mirrors: &[String]) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     let mut push = |u: String| {
-        if !u.is_empty() && !v.contains(&u) {
+        if is_oss_asset_url(&u) && !v.contains(&u) {
             v.push(u);
         }
     };
@@ -343,37 +320,24 @@ fn update_candidates(variant: &str, tag: &str, primary: &str, mirrors: &[String]
     for m in mirrors {
         push(m.clone());
     }
-    push(github_zip_url(variant, tag));
     v
 }
 
 /// 查最新版本；没有更新返回 Ok(None)。
 ///
-/// 顺序：OSS `latest.json` → GitHub HEAD 302 → api.github.com。
-/// manifest 能解析就以它为准（说没更新就直接 None，不再多问 GitHub）。
+/// **只读阿里云 OSS 的 `latest.json`**：读不到 / 解析不了就返回 Err（界面显示「检查失败」），
+/// 不再回退 GitHub HEAD / api.github.com。manifest 能解析就以它为准（说没更新就是 None）。
 pub fn check(local_version: &str) -> Result<Option<serde_json::Value>, String> {
-    if let Ok(m) = fetch_manifest() {
-        if !is_newer(&m.tag, local_version) {
-            return Ok(None);
-        }
-        return Ok(Some(json!({
-            "tag": m.tag,
-            "zipURL": m.url,
-            "version": m.tag.trim_start_matches('v'),
-            "sha256": m.sha256,
-        })));
-    }
-    let tag = match latest_tag_via_redirect() {
-        Ok(t) => t,
-        Err(_) => latest_tag_via_api()?,
-    };
-    if !is_newer(&tag, local_version) {
+    let m = fetch_manifest().map_err(|e| format!("更新源（阿里云 OSS）不可用：{e}"))?;
+    if !is_newer(&m.tag, local_version) {
         return Ok(None);
     }
-    // 资产名固定 ASCII：GitHub 上传中文资产名会丢前缀（v1.0.2 实测）
-    // 改名「小丑鱼 / Nemo」后主资产叫 nemo-full-arm64.zip；旧名兼容副本 v2.1.3 起已停发。
-    let zip_url = github_zip_url(variant(), &tag);
-    Ok(Some(json!({ "tag": tag, "zipURL": zip_url, "version": tag.trim_start_matches('v') })))
+    Ok(Some(json!({
+        "tag": m.tag,
+        "zipURL": m.url,
+        "version": m.tag.trim_start_matches('v'),
+        "sha256": m.sha256,
+    })))
 }
 
 /// `codesign --verify --deep --strict <app>`（与 Swift 版 `Updater.swift::verifySignature` 同参）。
@@ -587,8 +551,8 @@ fn expected_sha256(zip_url: &str, manifest: Option<&Manifest>, tag: &str) -> Res
 /// 换包必须离开本进程做：正在运行的 .app 不能自己替换自己。
 /// 脚本逻辑与 Swift 版 `swapScript` 同构：等父进程退出 → 备份旧包 → 换入 → 重启 → 失败回滚。
 ///
-/// 下载按 `[OSS, manifest.url, mirrors…, GitHub]` 顺序逐个试：一个源下不下来（或下完校验
-/// 不过）就换下一个，全部失败才报错——错误信息里带最后那个源的失败原因。
+/// 下载只走阿里云 OSS 候选（去重后可能不止一个地址，但都必须是 OSS 域名）：一个候选下不下来
+/// （或下完校验不过）就换下一个，全部失败才报错——错误信息里带最后那个候选的失败原因。
 pub fn install(
     info: &serde_json::Value,
     on_progress: impl FnMut(&'static str, i64, i64),
@@ -645,7 +609,7 @@ pub fn install(
         break;
     }
     if !verified {
-        return Err(format!("安装包下载失败，所有源都试过：{last_err}"));
+        return Err(format!("安装包下载失败（仅阿里云 OSS 源）：{last_err}"));
     }
 
     on_progress("unzip", 0, -1);
@@ -847,54 +811,73 @@ mod tests {
     #[test]
     fn manifest_parse_is_strict() {
         let sha = "a".repeat(64);
+        let oss_base = "https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com";
         let good = format!(
             r#"{{
               "tag": "v2.2.0", "version": "2.2.0", "sha256": "{sha}", "size": 123,
-              "url": "https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com/releases/v2.2.0/nemo-full-arm64.zip",
-              "mirrors": ["https://github.com/XiaoluD/Nemo/releases/download/v2.2.0/nemo-full-arm64.zip", "http://insecure.example/x.zip"]
+              "url": "{oss_base}/releases/v2.2.0/nemo-full-arm64.zip",
+              "mirrors": ["https://github.com/XiaoluD/Nemo/releases/download/v2.2.0/nemo-full-arm64.zip", "{oss_base}/releases/v2.2.0/nemo-full-arm64.zip", "http://insecure.example/x.zip"]
             }}"#
         );
         let m = parse_manifest(&good).expect("合法 manifest 必须能解析");
         assert_eq!(m.tag, "v2.2.0");
         assert_eq!(m.sha256, sha);
         assert!(m.url.contains("/releases/v2.2.0/nemo-full-arm64.zip"));
-        // mirrors 只留 https
-        assert_eq!(m.mirrors.len(), 1, "非 https 的 mirror 必须被丢掉：{:?}", m.mirrors);
+        // mirrors 只留阿里云 OSS 域名下的 https（GitHub / http 一律丢掉）
+        assert_eq!(
+            m.mirrors,
+            vec![format!("{oss_base}/releases/v2.2.0/nemo-full-arm64.zip")],
+            "非 OSS 的 mirror 必须被丢掉：{:?}",
+            m.mirrors
+        );
 
         // tag 没写 v 前缀 → 统一补上
         let no_v = good.replace("\"tag\": \"v2.2.0\"", "\"tag\": \"2.2.0\"");
         assert_eq!(parse_manifest(&no_v).unwrap().tag, "v2.2.0");
 
-        // 以下全都不合格 → None（调用方落回 GitHub）
+        // 以下全都不合格 → None（调用方判定「检查失败」，不回退任何非 OSS 源）
         for (why, bad) in [
             ("不是 JSON", "not json".to_string()),
             ("缺 tag", good.replace("\"tag\": \"v2.2.0\",", "")),
             ("sha 截短", good.replace(&sha, &sha[..32])),
             ("sha 非 hex", good.replace(&sha, &"g".repeat(64))),
             ("url 非 https", good.replace("https://xiaochouyu", "http://xiaochouyu")),
-            ("缺 url", good.replace("\"url\": \"https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com/releases/v2.2.0/nemo-full-arm64.zip\",", "")),
+            ("url 是 GitHub", good.replace(&format!("{oss_base}/releases/v2.2.0/nemo-full-arm64.zip\",\n              \"mirrors"), "https://github.com/XiaoluD/Nemo/releases/download/v2.2.0/nemo-full-arm64.zip\",\n              \"mirrors")),
+            ("url 是 OSS 前缀伪装域", good.replace(&format!("{oss_base}/releases/v2.2.0/nemo-full-arm64.zip\",\n              \"mirrors"), "https://xiaochouyu-nemo.oss-cn-shanghai.aliyuncs.com.evil.example/releases/v2.2.0/nemo-full-arm64.zip\",\n              \"mirrors")),
+            ("缺 url", good.replace(&format!("\"url\": \"{oss_base}/releases/v2.2.0/nemo-full-arm64.zip\","), "")),
         ] {
             assert!(parse_manifest(&bad).is_none(), "{why} 的 manifest 不该被接受");
         }
     }
 
-    /// 候选源：OSS 永远第一、GitHub 永远最后、重复地址只留一个。
+    /// 候选源只保留阿里云 OSS：前端缓存的 GitHub 地址、manifest 里的第三方 mirror 全部丢弃，
+    /// 重复地址只留一个。
     #[test]
-    fn update_candidates_put_oss_first_and_dedupe() {
+    fn update_candidates_only_keep_oss_sources() {
         let oss = oss_zip_url("full", "v2.2.0");
-        let gh = github_zip_url("full", "v2.2.0");
-        assert!(oss.starts_with(OSS_BASE), "{oss}");
+        let oss_lite = oss_zip_url("lite", "v2.2.0");
+        let gh = "https://github.com/XiaoluD/Nemo/releases/download/v2.2.0/nemo-full-arm64.zip".to_string();
+        assert!(is_oss_asset_url(&oss), "{oss}");
 
-        // check 走 manifest 给的是 OSS 地址：候选 = [OSS, GitHub]
-        assert_eq!(update_candidates("full", "v2.2.0", &oss, &[]), vec![oss.clone(), gh.clone()]);
-        // check 走了 GitHub 兜底：下载仍先试 OSS，再 GitHub
-        assert_eq!(update_candidates("full", "v2.2.0", &gh, &[]), vec![oss.clone(), gh.clone()]);
-        // mirrors 插在 primary 与 GitHub 兜底之间，且不重复
-        let mirrors = vec!["https://m.example/x.zip".to_string(), gh.clone()];
+        // 正常情况：候选就是 OSS 自身，不重复
+        assert_eq!(update_candidates("full", "v2.2.0", &oss, &[]), vec![oss.clone()]);
+        // 前端还传着旧 GitHub 地址：不收，只剩 OSS
+        assert_eq!(update_candidates("full", "v2.2.0", &gh, &[gh.clone()]), vec![oss.clone()]);
+        // OSS 域名下的其它路径（比如另一变体）收，但去重；GH / 伪装的 GitHub mirror 不收
+        let mirrors = vec![
+            "https://m.example/x.zip".to_string(),
+            gh.clone(),
+            oss_lite.clone(),
+            format!("{OSS_BASE}.evil.example/x.zip"),
+        ];
         assert_eq!(
             update_candidates("full", "v2.2.0", &oss, &mirrors),
-            vec![oss.clone(), "https://m.example/x.zip".to_string(), gh.clone()]
+            vec![oss.clone(), oss_lite.clone()]
         );
+        // 无论传什么进去，候选里都不许出现非 OSS 地址
+        for u in update_candidates("full", "v2.2.0", &gh, &mirrors) {
+            assert!(is_oss_asset_url(&u), "混进了非 OSS 源：{u}");
+        }
     }
 
     /// manifest 的 tag 对得上就直接用它的 sha256（不再多打一次 `.sha256` 请求）；
@@ -905,10 +888,10 @@ mod tests {
         let m = Manifest {
             tag: "v2.2.0".into(),
             sha256: sha.clone(),
-            url: "https://x/y.zip".into(),
+            url: format!("{OSS_BASE}/releases/v2.2.0/nemo-full-arm64.zip"),
             mirrors: vec![],
         };
-        let got = expected_sha256("https://x/y.zip", Some(&m), "v2.2.0").unwrap();
+        let got = expected_sha256(&m.url, Some(&m), "v2.2.0").unwrap();
         assert_eq!(got, sha);
     }
 

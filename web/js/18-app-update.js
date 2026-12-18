@@ -43,6 +43,11 @@ const updState = {
   /* 二十改新增：pct 留最后已知比例（收起后顶栏条要靠它继续走）；
      collapsed = 用户点了「在后台继续」，此后只更新顶栏条，不再打扰。 */
   pct: null, collapsed: false,
+  /* 重入保护：一次只允许一个检查 / 一个安装请求在途。
+     2026-12-19 事故：启动 8 秒自动检查 + 手动检查各自命中新版本、各发一次 install，
+     两个原生安装线程互删半包，双双退到 GitHub 慢速源，最后校验必然失败。
+     原生侧也有单飞锁（bridge.rs UPDATE_INSTALLING），这里先挡一层，连请求都不发。 */
+  checking: false, installing: false,
 };
 
 const updMB = (n) => (n / 1048576).toFixed(1) + ' MB';
@@ -147,6 +152,8 @@ function updDlgHide() {
 /* 原生 → 网页：阶段 + 已下字节 + 总字节（total<0 = 服务端没给长度） */
 window.__upd = function (stage, done, total) {
   try {
+    updState.installing = true;
+    updState.checking = false;
     const detail = $('aboutVersionDetail');
     if (!updState.on) {
       updState.on = true;
@@ -220,6 +227,9 @@ window.__updErr = function (msg) {
     updState.on = false;
     updState.collapsed = false;
     updState.pct = null;
+    // 安装线程已退出（原生在 emit updErr 之前已释放单飞锁），允许重试
+    updState.installing = false;
+    updState.checking = false;
     updDlgShow();
     updDlgPaint('error', '—', String(msg || '未知原因'));
     if (typeof toast === 'function') toast('更新失败：' + (msg || '未知原因'));
@@ -244,12 +254,42 @@ function setupAppUpdate() {
       }, 2500);
     };
 
+    /** 安装请求：单飞（updState.installing），重复调用直接忽略。 */
+    const startInstall = async (info) => {
+      if (!info || !info.zipURL || updState.installing) return;
+      updState.installing = true;
+      updState.checking = false;
+      setUpdateText('准备下载…', true);
+      try {
+        await nativeBridge.postMessage({
+          action: 'appupdate', op: 'install', tag: info.tag, url: info.zipURL,
+        });
+      } catch (e) {
+        // 装包失败原先会让按钮永久钉在「更新中，即将重启…」——用户只能重启 App。
+        // 这里复位并说明原因（契约 §7：失败提示必须带原因）。
+        updState.installing = false;
+        setUpdateText('升级到 ' + info.tag, false);
+        bus.emit(EV.uiToast, { text: '更新失败：' + ((e && e.message) || e) });
+        try {
+          nativeBridge.postMessage({ action: 'jslog', msg: 'appupdate install: ' + ((e && e.message) || e) });
+        } catch (_) {}
+      }
+    };
+
     /** silent=true：启动静默检查，命中后按设置自动安装或只标亮按钮 */
     btn._check = async function ({ silent } = {}) {
+      // 正在安装 / 已有待装版本（静默定时器晚到）→ 不再重复查、更不重复装
+      if (updState.installing) return null;
+      if (updState.checking) return pending;
+      if (pending) {
+        if (!silent) setUpdateText('升级到 ' + pending.tag, false);
+        return pending;
+      }
+      updState.checking = true;
       try {
         const r = await nativeBridge.postMessage({ action: 'appupdate', op: 'check' });
         if (r && r.current && $('aboutVersionDetail').textContent === '—') {
-          $('aboutVersionDetail').textContent = 'v' + r.current + ' · 与 GitHub Releases 同步';
+          $('aboutVersionDetail').textContent = 'v' + r.current + ' · 更新源：阿里云 OSS';
         }
         if (!r || !r.hasUpdate || !r.zipURL) {
           if (!silent) reset('已是最新');
@@ -260,55 +300,35 @@ function setupAppUpdate() {
         btn.classList.add('ok');
         if (settings.autoInstall) {
           setUpdateText('自动更新中…', true);
-          await nativeBridge.postMessage({
-            action: 'appupdate', op: 'install', tag: r.tag, url: r.zipURL,
-          });
+          await startInstall(r);
         }
         return r;
       } catch (e) {
         if (!silent) reset('检查失败');
         return null;
+      } finally {
+        updState.checking = false;
       }
     };
 
     btn.addEventListener('click', async () => {
       if (pending) {
-        setUpdateText('准备下载…', true);
-        try {
-          await nativeBridge.postMessage({
-            action: 'appupdate', op: 'install', tag: pending.tag, url: pending.zipURL,
-          });
-        } catch (e) {
-          // 装包失败原先会让按钮永久钉在「更新中，即将重启…」——用户只能重启 App。
-          // 这里复位并说明原因（契约 §7：失败提示必须带原因）。
-          setUpdateText('升级到 ' + pending.tag, false);
-          bus.emit(EV.uiToast, { text: '更新失败：' + ((e && e.message) || e) });
-          try {
-            nativeBridge.postMessage({ action: 'jslog', msg: 'appupdate install: ' + ((e && e.message) || e) });
-          } catch (_) {}
-        }
+        await startInstall(pending);
         return; // App 会自行退出并换包重启
       }
+      if (updState.checking || updState.installing) return;
       setUpdateText('检查中…', true);
       btn._check();
     });
 
-    /* 失败态的「重试」：再走一次 install。原生没有断点续传（Updater.swift 每次 install
-       都先删掉半包重下），所以说明文字写的是「重试会重新下载」，不能写成「接着下」——
+    /* 失败态的「重试」：再走一次 install。原生没有断点续传（每次 install 都先删掉半包
+       重下），所以说明文字写的是「重试会重新下载」，不能写成「接着下」——
        这类文案一旦说了假话，用户下次就不信那个百分比了。 */
     const retryBtn = $('updDlgRetry');
     if (retryBtn) {
       retryBtn.addEventListener('click', async () => {
-        if (!pending) return;
-        setUpdateText('准备下载…', true);
-        try {
-          await nativeBridge.postMessage({
-            action: 'appupdate', op: 'install', tag: pending.tag, url: pending.zipURL,
-          });
-        } catch (e) {
-          setUpdateText('升级到 ' + pending.tag, false);
-          bus.emit(EV.uiToast, { text: '更新失败：' + ((e && e.message) || e) });
-        }
+        if (!pending || updState.installing) return;
+        await startInstall(pending);
       });
     }
   } catch (e) {

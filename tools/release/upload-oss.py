@@ -39,7 +39,6 @@ from pathlib import Path
 
 DEFAULT_BUCKET = "xiaochouyu-nemo"
 DEFAULT_ENDPOINT = "https://oss-cn-shanghai.aliyuncs.com"
-REPO = "XiaoluD/Nemo"
 ASSET = "nemo-full-arm64.zip"
 
 # 一年：releases/{tag}/ 下的对象内容永不改变（tag 不可变），让浏览器 / 代理放心缓存
@@ -92,9 +91,9 @@ def plan(tag: str, dist: Path, bucket: str, endpoint: str, base_url: str):
         "sha256": have,
         "size": size,
         "url": f"{base}/{prefix}/{ASSET}",
-        # 兜底源写全：客户端自己也知道 GitHub 地址（updater.rs 里写死），这里写出来是给
-        # 别的读取方（curl / 脚本 / 以后换端）一个完整视角
-        "mirrors": [f"https://github.com/{REPO}/releases/download/{tag}/{ASSET}"],
+        # 2.1.4 起应用内更新只认阿里云 OSS 源，客户端会丢弃非 OSS 域名的候选；
+        # 这里留空数组（GitHub Release 仍照常发布，供手动下载 / 留档，不做自动兜底）
+        "mirrors": [],
     }
     return {
         "version": version,

@@ -958,7 +958,7 @@ function bindSettingsUI() {
 
   // 当前版本详情（原生桥启动时注入 window.__appVersion）
   if (window.__appVersion) {
-    $('aboutVersionDetail').textContent = 'v' + window.__appVersion + ' · 与 GitHub Releases 同步';
+    $('aboutVersionDetail').textContent = 'v' + window.__appVersion + ' · 更新源：阿里云 OSS';
   }
 
   // 无内嵌内核时隐藏播放设置与控制条上的画质开关（网页版不涉及 mpv）
