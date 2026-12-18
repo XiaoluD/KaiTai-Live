@@ -327,9 +327,12 @@
       }, true);
     })();
 
-    // ---- Windows 专属：无边框窗口的自绘标题栏按钮 + 菜单入口（2026-12-17 Windows 移植）----
+    // ---- Windows 专属：无边框窗口的自绘标题栏按钮（2026-12-17 Windows 移植；菜单入口 2026-12-18 删）----
     // 为什么需要：Windows 用 decorations(false) 的无边框窗口（画面由 mpv 子窗口直出，网页层
-    // 必须透明），系统标题栏、最小化/最大化/关闭与菜单栏全都没有了，这几件事必须由网页补回。
+    // 必须透明），系统标题栏、最小化/最大化/关闭全都没有了，这几件事必须由网页补回。
+    // 2026-12-18 晚用户「你把上边栏的菜单栏去掉吧」：顶栏右上那颗 ≡「菜单」键（#winMenu）已删。
+    //   完整应用菜单只留托盘右键一处（之前已从 mac 菜单栏整体迁过去，入口与功能一致）；
+    //   `menu_popup` 命令仍在 Rust 侧注册，只是网页不再有按钮调它。
     // 红线：只在 Windows 生效 —— 判据写 navigator.platform 前缀 Win；macOS / 浏览器里整段
     // 不执行，DOM、样式、事件与原来一字不差。样式用注入的 <style> 且每条都挂 html.native-win，
     // 不改 theme.css（vendor 产物，改动会触发 b-vendor-fresh 基线）。
@@ -399,7 +402,6 @@
         'html.native-win #winCtl button{appearance:none;-webkit-appearance:none;border:0;outline:0;margin:0;padding:0;background:transparent;color:inherit;opacity:.82;width:46px;height:44px;display:grid;place-items:center;cursor:default;border-radius:0;box-shadow:none;transition:background .12s ease,opacity .12s ease}',
         'html.native-win #winCtl button:hover{background:rgba(128,128,128,.18);opacity:1}',
         'html.native-win #winCtl button:active{background:rgba(128,128,128,.28)}',
-        'html.native-win #winCtl #winMenu{width:40px;height:32px;margin-right:4px;border-radius:8px;cursor:pointer}',
         'html.native-win #winCtl #winClose:hover{background:#e81123;color:#fff;opacity:1}',
         'html.native-win #winCtl #winClose:active{background:#bf0f1d;color:#fff}',
         'html.native-win #winCtl svg{display:block;pointer-events:none}',
@@ -407,14 +409,10 @@
         'html.native-win #winCtl #winMax.is-max .wm-max{display:none}',
         'html.native-win #winCtl #winMax.is-max .wm-rest{display:block}',
         'html.native-win body.fs-mode #winCtl,html.native-win[data-layout=tv] #winCtl{display:none}',
-        'html.native-win:is([data-layout=cinema],[data-layout=focus]) #winCtl button:not(#winMenu){display:none}',
-        'html.native-win:is([data-layout=cinema],[data-layout=focus]) #winCtl{top:8px;right:8px;height:36px}',
-        'html.native-win:is([data-layout=cinema],[data-layout=focus]) #winCtl #winMenu{margin-right:0;background:rgba(16,16,18,.55);color:#fff;opacity:1}',
-        'html.native-win:is([data-layout=cinema],[data-layout=focus]) #winCtl #winMenu:hover{background:rgba(16,16,18,.82)}',
+        'html.native-win:is([data-layout=cinema],[data-layout=focus]) #winCtl{display:none}',
       ].join('\n');
 
       var ICON = {
-        menu: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>',
         min: '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" stroke-width="1" fill="none"/></svg>',
         max: '<svg class="wm-max" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" rx="1.2" fill="none" stroke="currentColor" stroke-width="1"/></svg>'
           + '<svg class="wm-rest" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1"><path d="M2.5 0.5h7v7"/><rect x="0.5" y="2.5" width="7" height="7" rx="1"/></svg>',
@@ -444,15 +442,11 @@
             box.appendChild(b);
             return b;
           }
-          var bMenu = mk('winMenu', '菜单', ICON.menu);
           var bMin = mk('winMin', '最小化', ICON.min);
           var bMax = mk('winMax', '最大化', ICON.max);
           var bClose = mk('winClose', '关闭', ICON.close);
           document.body.appendChild(box);
 
-          bMenu.addEventListener('click', function () {
-            invoke('menu_popup').catch(function (e) { wlog('弹出菜单失败: ' + e); });
-          });
           bMin.addEventListener('click', function () {
             winCmd('minimize').catch(function (e) { wlog('最小化失败: ' + e); });
           });

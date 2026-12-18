@@ -103,8 +103,8 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
   菜单树与 `handle_native` 四项写法未动（`menu-wiring`/`menu-native` 保持绿）。
 - `src-tauri/permissions/app.toml`：`allow-menu-popup`；`capabilities/default.json`：新增 `core:window:allow-minimize|maximize|unmaximize|toggle-maximize|close|is-maximized`。
 - `web/js/00-tauri-bridge.js`（**唯一改的网页文件**，新块整体以 `navigator.platform` 前缀 `Win` 为闸门）：
-  `<html>` 加 `native-win`；注入 `#winCtl`（`#winMenu/#winMin/#winMax/#winClose`，动作走 Tauri window API）；
-  显隐随 `body.fs-mode` / `data-layout=tv` / `cinema` / `focus`；捕获阶段 `contextmenu → preventDefault()` 关 WebView2 默认右键菜单。
+  `<html>` 加 `native-win`；注入 `#winCtl`（`#winMin/#winMax/#winClose`，动作走 Tauri window API；原 `#winMenu`「菜单」键 2026-12-18 晚按用户要求删除，见本节「顶栏菜单键删除」）；
+  显隐：`body.fs-mode` / `data-layout=tv` 整组隐藏；`cinema` / `focus` 原先只留 `#winMenu`，键删后整组隐藏；捕获阶段 `contextmenu → preventDefault()` 关 WebView2 默认右键菜单。
 
 ### P2 第一批（`a15c547`）
 - `src-tauri/Cargo.toml`：`[target.'cfg(windows)'.dependencies] windows-sys 0.61`，features 终态：
@@ -257,7 +257,7 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 - `src-tauri/src/appicon.rs`（新）：8 张图稿表（4 组 × 浅/深）+ `DEFAULT_PICK` / `PICK_NAMES` / `pick_bytes`（越界兜默认组 + 按明暗选图）
   从 mac 专属的 `dock.rs` 提出来，`dock.rs`（仍 `#![cfg(target_os = "macos")]`）与 `win_icon.rs` 共用同一批字节和同一条取值逻辑。
 - `src-tauri/src/menu.rs`：`rebuild` 抽成 `build_menu(app, flags, with_tray_show)`，Windows 建**两棵同源的树**——
-  弹窗树（6 组，存 `POPUP_MENU`，网页顶栏「菜单」按钮 `menu_popup` 弹）与托盘树（最前多一项 `tray-show`「显示主窗口」+ 分隔线，再是同样 6 组），
+  弹窗树（6 组，存 `POPUP_MENU`，原由网页顶栏「菜单」按钮 `menu_popup` 弹；按钮 2026-12-18 晚已删，命令与树保留）与托盘树（最前多一项 `tray-show`「显示主窗口」+ 分隔线，再是同样 6 组），
   交给 `win_shell::set_tray_menu` → `TrayIcon::set_menu`；mac 仍是 `app.set_menu` 单棵。Windows 分支把 muda 预定义项换成自有 id：
   `win-hide`「隐藏小丑鱼」、`win-quit`「退出小丑鱼」、`win-about`「关于小丑鱼」（原因见 §5 坑 26）；`handle_native` 增这 4 个 id 的处理，
   `current_menu()` 在 Windows 返回 `POPUP_MENU`（`log_top_titles` / `describe_menu` 照常出日志）。菜单动作仍 64 个，`menu-wiring` / `menu-native` 闸门全绿。
@@ -355,6 +355,14 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
   3. 脚本化两个做不到的，如实留白：① `keybd_event(VK_MENU)+VK_TAB` 在本机**没有拉起切换器**（Alt+Tab 期间 `tick.log` 无任何 `[poster] 盖上（…按键…）`，采样帧只有播放画面区在变），所以「切换器开着 → 盖海报」这条只有 25 ms `GetAsyncKeyState` 逻辑 + 上面第 1 条的缩略图探针间接佐证，**真实 Alt+Tab 磁贴请用户肉眼过一眼**；② `SetCursorPos` 悬停任务栏按钮没拉起 Win11 的缩略图浮窗（截图与移开后的差分为零像素级），任务栏悬浮预览同样以第 1 条为准。
   4. 排除一个误判：Alt+Tab 截图里 x≈988–1572、y≈432–744 的纯色 `(12,12,12)` 磁贴曾被当成小丑鱼；OCR 出其说明文字是 `C://Users//seanw//WorkBuddy//...`，是另一个 WorkBuddy 窗口——脚本注入的切换从没把选中框落到小丑鱼身上。
 
+### 顶栏菜单键删除（2026-12-18 晚）
+
+用户要求「你把上边栏的菜单栏去掉吧」：Windows 顶栏右上 `#winCtl` 里的 ≡「菜单」键（`#winMenu`，点它 `invoke('menu_popup')` 弹应用菜单）删除，最小化 / 最大化 / 关闭三颗保留。
+
+- 改动只在 `web/js/00-tauri-bridge.js`（`html.native-win` 闸门内，mac / 浏览器不受影响）：删 `mk('winMenu', '菜单', ICON.menu)` 与它的 `click → menu_popup` 绑定、`ICON.menu`、`#winMenu` 两条样式；`cinema` / `focus` 原先「其余按钮隐藏、只留 ≡」的三条规则合并为 `#winCtl{display:none}`（这两个布局顶栏本来就整条隐藏，菜单改走托盘右键 / 快捷键）。
+- 后端不动：`menu_popup` 命令、`POPUP_MENU` 与 `app.toml` 的 `allow-menu-popup` 原样保留（命令还在、只是网页没有按钮调它）；托盘右键树不变（与 mac 菜单栏同源 6 组 + 底部退出）。
+- 验证（2026-12-18 23:26，纯网页改动所以没重编 exe，只把改后的 `00-tauri-bridge.js` 同步进 `src-tauri/target/release/web/js/`）：`node --check web/js/00-tauri-bridge.js` 通过；`tools/test/{menu-wiring,menu-native,tauri-bridge.test,bridge-contract.test}.js` 全绿（无测试引用 `#winMenu`）；从用户会话拉起 release exe（独立 WebView2 配置目录，见 §5 坑 37/38），日志 `[win] 标题栏按钮已安装` 后截屏 2560×1600，右上 `#winCtl` 区只有三个字形：`─` x≈2382–2394（y34–36）、`□` x≈2450–2464（y28–42 方框）、`×` x≈2526–2538（y28–42），原 ≡ 所在位置（x≈2340 一带）无任何字形；同次启动日志 `[tray] 托盘右键菜单已挂载（完整应用菜单）`、`[menu] 顶层=小丑鱼/播放/任务/外观/高级/关于` 照旧（托盘右键条目未变）。
+
 ## 5. 已知坑（Windows）
 
 | # | 坑 | 现状 / 对策 |
@@ -396,6 +404,8 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 34 | 真机冒烟脚本与关闭确认/单实例的三处互相干扰（2026-12-18 补） | ① 已有小丑鱼在跑时，explorer 拉起的第二个进程做完单实例转发就 `process::exit(0)`，而脚本 `Get-Process \| Where Path -eq $Exe \| Select -First 1` 抓到的可能是**旧进程**、tick.log 增量只有新进程的半截启动（`[mpv] 已加载` + `[tick] rules=0`，无 `[boot]/[icon]`）→ 启动前先挡「已有 nemo/小丑鱼 进程」；`-Exe` 要传绝对路径（`$_.Path -eq $Exe` 是字符串全等，相对路径必报 `process did not start`）；② 收尾 `WM_CLOSE` 后要等 `#32770` 出现并 `TDM_CLICK_BUTTON(101)` 点「退出小丑鱼」，日志才有 `[close] 关闭按钮 → 退出应用`，否则弹框滞留被 `Stop-Process -Force` 强杀；③ `smoke.env` 不删会留在 `%APPDATA%\top.wusi321.nemo\`，下次正常启动被 `spawn_smoke_win` 读走拉去播 lavfi 测试源 → 脚本收尾（含 `trap`）必须删。PS 5.1 带中文的 `.ps1` 必须 UTF-8 BOM，工具编辑后要复查首 3 字节 |
 | 35 | 鼠标点行 + 键盘换台后「看起来选中了另一行」 | 焦点在旧行、`:focus-visible` 2px 实心品牌环 vs `.chan.on` 淡底，两者都在卡片内侧且焦点环更醒目 → 视觉上像选错行。改选中态样式时别只调颜色：先把焦点随播放行搬走（`Sidebar.vue` 的 `onUpdated`），再保证 `.chan.on` 有「实底 + 加粗台名 + 左侧 3px 竖条 + Live 角标」四件套；`chan-select-sync.js` 用计算样式守（底色 ΔRGB、font-weight、`::before` 尺寸、`activeElement` 下标 = `.on` 下标）。注意 Chromium 在 `outline-style:none` 时 `outlineWidth` 仍报 `3px`，判「无环」要读 `outlineStyle` |
 | 36 | Alt+Tab 缩略图空白 / 最小化还原漏出桌面 | 别往 DWM iconic bitmap 上使劲（真机实测磁贴不画我们回的位图）；也别指望网页层画海报（后台时 WebView2 把网页执行压后，而最小化快照要求最小化之前表面里已经有内容）。用主窗口自己的 GDI 子窗口做「不透明海报」（`win_poster.rs`）：`WS_CHILD` 非分层、`WM_ERASEBKGND` 返回 1、`WM_PAINT` 里 `StretchDIBits` 铺缓存帧；显示用 `SetWindowPos(poster, HWND_TOP, …)`（每次刷新都提一次，防 WebView2 新建子窗后压到海报上面）+ `RedrawWindow(RDW_INVALIDATE\|RDW_UPDATENOW\|RDW_ALLCHILDREN)` 同步重绘。Alt+Tab 必须独立判按键（`GetAsyncKeyState`，25ms）：切换器窗口可能被 `WS_EX_LAYERED/TOOLWINDOW` 过滤掉，只靠遮挡枚举会漏。`BOOL` 用 `windows_sys::core::BOOL`；`ClientToScreen`/`RedrawWindow`/`RDW_*` 在 `Win32::Graphics::Gdi`（不在 `WindowsAndMessaging`）；`DWMWA_CLOAKED` 常量是 `i32`，传给 `DwmGetWindowAttribute` 要 `as u32`；`SetWindowPos`/`RedrawWindow` 后想确保已进合成表面用 `DwmFlush()` |
+| 37 | 从工具 shell（IDE 沙箱里的终端）直接拉起 `nemo.exe`：进程活着、`小丑鱼` 窗口也在，但一片白、日志停在 `[http] 静态服务 …` 再无下文 | 不是代码回退：同 exe 换 explorer 拉起 0.03 s 就出 `[pip] 画中画窗口已预建`。沙箱里起的 WebView2 只有 browser/gpu/utility 进程，没有 renderer、CDP target `url=""` 且 `Runtime.evaluate` 超时；`wb.build()` / 预建画中画之后的所有启动日志（`[pip]`/`[win] 已恢复窗口几何`/`[tray]`/`[web]`）都出不来。真机验证请从用户会话拉起（`explorer.exe <xx.cmd>`，cmd 里 `start "" nemo.exe`），别在当前工具进程里直拉 |
+| 38 | 真机验证时一启动就自动播了 `/ysp` 台（还顺着列表换台连打好几个） | WebView2 profile 里 localStorage 的 `_nemo-last` 优先于 `user-prefs.json` 的 `last`（`syncPrefsFromDisk`：两边都有以本地为准），启动即续播；该台失败时还会自动换下一台。临时办法：`WEBVIEW2_USER_DATA_FOLDER` 指到临时目录（全新 localStorage）并把 `user-prefs.json` 的 `last` 临时改成安全台（如浙江卫视 4K），测完把 `user-prefs.json` 还原、删临时目录 |
 
 ## 6. 待决 / 待办（滚动更新）
 
@@ -443,7 +453,7 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 窗口位置/最大化记忆 | ✅ | ✅ | `win_rect.rs` + 单测；真机 `[win] 已恢复窗口几何 rect=(114,114,2160,1350)` |
 | 快捷键（单键/方向键/⌘ 19 条） | ✅ `hotkeys.rs` + 网页 | ✅ | Windows 走网页 `keydown`（`90cbea9`）；媒体键走 `win_shell.rs` 的 `WM_APPCOMMAND` 子类：暂停/继续原生调 `Player::toggle_paused()` 再 `mpv ["paused",…]` 同步网页，上/下台走 `menu` 事件（真机 `[media] 媒体键已挂钩…`、`[mpv] pause=true（媒体键原生直切…）`） |
 | 托盘图标 / 托盘右键菜单 | —（mac 菜单栏） | ✅（菜单内容与 mac 菜单栏一致，底部另加「退出小丑鱼」） | `win_shell.rs` + `menu.rs` 同源托盘树：左键显示主窗口，右键 = 显示主窗口 + 完整应用菜单（小丑鱼 / 播放 / 任务 / 外观 / 高级 / 关于）+ 分隔线 + `tray-quit`「退出小丑鱼」；图标按 Windows 栅格现渲染、随「应用图标」设置切换。真机 `[tray] 托盘图标已创建` → `[tray] 托盘右键菜单已挂载（完整应用菜单）`，`[menu] 顶层=小丑鱼/播放/任务/外观/高级/关于`；托盘菜单点击属人工走查（底部退出与子菜单 `win-quit` 同走 `quit_app`） |
-| 菜单 / 关于 | ✅ 系统菜单栏 + About 面板 | ✅ | 弹窗菜单仍走 `menu_popup` + `#winMenu`（`menu-wiring`/`menu-native` 绿）；「关于小丑鱼」Windows 改 `TaskDialogIndirect` 中文 + 当前图标；`win-hide`/`win-quit`/`tray-quit` 走 `win_shell::{hide_main,quit_app}`；主窗关闭（关闭按钮 / Alt+F4 / 任务栏）走 `win_close.rs` 的「隐藏到托盘 / 退出小丑鱼」确认（可记住选择），见 §4 |
+| 菜单 / 关于 | ✅ 系统菜单栏 + About 面板 | ✅ | 应用菜单走托盘右键（顶栏 `#winMenu` 按钮 2026-12-18 晚按用户要求删除；`menu_popup` 命令保留、网页已无入口；`menu-wiring`/`menu-native` 绿）；「关于小丑鱼」Windows 改 `TaskDialogIndirect` 中文 + 当前图标；`win-hide`/`win-quit`/`tray-quit` 走 `win_shell::{hide_main,quit_app}`；主窗关闭（关闭按钮 / Alt+F4 / 任务栏）走 `win_close.rs` 的「隐藏到托盘 / 退出小丑鱼」确认（可记住选择），见 §4 |
 | 侧栏（中间频道库） | ✅ | ✅（图钉 / 全屏隐藏 / 滚动） | 图钉：`useTouchDrawer()` 区分手机抽屉与触摸屏桌面，桌面 `#railToggle` 始终绑 `onRailPinClick`（无头 Chrome `body.touch` 下 `rail-manage` 图钉 3 条绿）；全屏 `body.fs-mode` 隐藏 `.rb-railbar`（classic/focus/cinema 实测 `display:none`）且影院播放条 `left:0`；滚动：`.rail-scrolling` 期间暂停装饰动画 / 关行 hover 过渡，顶沿扫光改 `transform` |
 | 应用图标切换（设置 › 外观 › 应用图标，4 组 × 浅/深） | ✅ `dock.rs` → Dock | ✅ | `win_icon.rs`：任务栏/Alt-Tab（ICON_BIG 48px@150%）、标题栏与类图标（24px）、托盘（24px）、关于框（72px）同步更新；真机 `[icon] … 来源=主题下发 … 窗口=已设置 · 托盘已更新` + 图标句柄回读 `ICON_BIG=48x48 ICON_SMALL=24x24`（§9.6） |
 | 频道/源/收藏/EPG/预约/录制/AI 管家/一起看 | ✅ | ⚠️ | 复用 `web/` + `bridge.rs`；`run.sh`/`verify-nemo`/`cargo test` 绿；IPTV 源可播性依赖上游。央视频（ysp）中继本地路径加 403 熔断 / 换票限频 / 远程预热（`40c8db6`，见 §4）；风控窗口内换台耗时仍受上游放行情况影响 |
