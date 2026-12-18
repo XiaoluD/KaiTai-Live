@@ -87,6 +87,19 @@ const BREAKER_OPEN: Duration = Duration::from_secs(90);
 /// 额度一超就是整条本地路径成片 403（连正常的台也一起被拒）。冷却期间直接回 502，
 /// 让播放器下一轮清单/分片请求再来，票留给真正能救回来的那一次。
 const RETICKET_GAP: Duration = Duration::from_secs(4);
+/// 换票退避上限：连续换票（票刚换过、分片仍全灭）时间隔按 4 → 8 → 16 → …翻倍，封顶 60 秒。
+///
+/// 2026-12-18 12 时真机补的闸（原实现只有 4 秒固定闸）：cctv2 11:48 一次换台里分片连续
+/// 全灭，mpv 每要一片就来戳一次 → 每 8~10 秒换一张票，票#1 一路烧到 #16，72.5 秒才出首帧。
+/// 固定 4 秒闸挡不住「持续一分钟的 403 窗口」，额度被自己烧穿。换票后分片真能取到
+/// （`reticket_streak` 清零）说明票是活的，才允许重新按 4 秒起步。
+const RETICKET_MAX_GAP: Duration = Duration::from_secs(60);
+
+/// 第 `streak` 次连续换票（0 = 本轮还没换过）之前至少要等多久。
+fn reticket_gap(streak: u32) -> Duration {
+    let shift = streak.min(4); // 4 秒 << 4 = 64 秒，已被上限盖住
+    (RETICKET_GAP * (1u32 << shift)).min(RETICKET_MAX_GAP)
+}
 
 #[derive(Default)]
 struct LocalPathBreaker {
@@ -163,6 +176,8 @@ struct Slot {
     reticket: u32,
     /// 上一次「分片全灭后换票」的时刻（换票限频用）。
     last_reticket_at: Option<Instant>,
+    /// 连续换票次数（分片成功一次即清零），决定下一次换票要等多久，见 `reticket_gap`。
+    reticket_streak: u32,
 }
 
 impl Default for Slot {
@@ -192,6 +207,7 @@ impl Default for Slot {
             fail: 0,
             reticket: 0,
             last_reticket_at: None,
+            reticket_streak: 0,
         }
     }
 }
@@ -427,6 +443,7 @@ pub fn segment(id: &str, sid: &str) -> Response {
     let mut st = arc.lock().unwrap_or_else(|e| e.into_inner());
 
     if let Some(data) = fetch_segment(&mut st, sid, 2) {
+        st.reticket_streak = 0;
         return Response::ts(data);
     }
 
@@ -434,12 +451,19 @@ pub fn segment(id: &str, sid: &str) -> Response {
     // 目录 hash 也跟着变 —— 这是唯一能拿到「另一家那份拷贝」的办法。
     // 票据复用下 refresh 默认复用旧票，所以必须先显式弃票。
     //
-    // 但换票要限频（见 RETICKET_GAP）：刚换过票还在冷却里就直接 502，不再烧一张。
-    if !reticket_allowed(st.last_reticket_at, Instant::now()) {
-        eprintln!("[ysp] 分片 {id}/{sid} 仍不可用（换票冷却中，不重复烧票）");
+    // 但换票要限频：间隔随连续换票次数翻倍（4 → 8 → 16 → … 封顶 60 秒），冷却期内
+    // 直接 502，不再烧一张。分片成功一次就清零重新起步。
+    let gap = reticket_gap(st.reticket_streak);
+    if !reticket_allowed(st.last_reticket_at, Instant::now(), gap) {
+        eprintln!(
+            "[ysp] 分片 {id}/{sid} 仍不可用（换票冷却中 {}s，连续第 {} 次，不重复烧票）",
+            gap.as_secs(),
+            st.reticket_streak
+        );
         return Response::text(502, "segment unavailable");
     }
     st.last_reticket_at = Some(Instant::now());
+    st.reticket_streak = st.reticket_streak.saturating_add(1);
     st.urls.clear();
     st.first_sid.clear();
     st.same_window = 0;
@@ -447,6 +471,7 @@ pub fn segment(id: &str, sid: &str) -> Response {
     refresh(&mut st, ch);
 
     if let Some(data) = fetch_segment(&mut st, sid, 2) {
+        st.reticket_streak = 0;
         return Response::ts(data);
     }
     eprintln!("[ysp] 分片 {id}/{sid} 在换票后仍不可用");
@@ -677,10 +702,10 @@ fn fetch_segment(st: &mut Slot, sid: &str, rounds: u32) -> Option<Vec<u8>> {
     None
 }
 
-/// 分片全灭后能不能立刻换票：距上次换票不足 RETICKET_GAP 就不换。
-fn reticket_allowed(last: Option<Instant>, now: Instant) -> bool {
+/// 分片全灭后能不能立刻换票：距上次换票不足 `gap` 就不换（`gap` 由 `reticket_gap` 给出）。
+fn reticket_allowed(last: Option<Instant>, now: Instant, gap: Duration) -> bool {
     match last {
-        Some(t) => now.duration_since(t) >= RETICKET_GAP,
+        Some(t) => now.duration_since(t) >= gap,
         None => true,
     }
 }
@@ -949,7 +974,41 @@ fn agent() -> &'static ureq::Agent {
 }
 
 fn http_get_with(url: &str, timeout_secs: u64, headers: &[(&str, &str)]) -> Option<HttpResp> {
-    let mut req = agent().get(url).timeout(Duration::from_secs(timeout_secs));
+    match http_try(agent(), url, timeout_secs, headers) {
+        Ok(r) => Some(r),
+        Err(err) => {
+            // 传输层错误（不是 HTTP 状态码）：多半是连接池里那条 keep-alive 已被对端悄悄关掉，
+            // 复用时发送/读响应当场失败。2026-12-18 真机两例：cctv1 11:48:04、cctv6 12:03:18
+            // 「本地路径 0ms · 接口无响应或超时」→ 整个台直接 502 黑屏。
+            // ureq 只在「复用连接 + 错误是 ConnectionReset/Aborted」时自动重试；rustls/Windows
+            // 上对端静默关闭常落成别的错误，于是不重试直接失败。官方 URLSession 客户端遇到
+            // 这种会自动换新连接重发一次 —— 这里照做：只重试一次、换一个不吃连接池的新 Agent，
+            // 同一张票同一个 URL，不重签票、不多花票数。
+            let fresh = ureq::AgentBuilder::new()
+                .timeout(Duration::from_secs(timeout_secs.max(1)))
+                .build();
+            match http_try(&fresh, url, timeout_secs, headers) {
+                Ok(r) => {
+                    super::note(&format!("[ysp] HTTP 传输错误（{err}）→ 换新连接重试成功"));
+                    Some(r)
+                }
+                Err(err2) => {
+                    super::note(&format!("[ysp] HTTP 传输错误（{err}）→ 换新连接重试仍失败（{err2}）"));
+                    None
+                }
+            }
+        }
+    }
+}
+
+/// 发一次 GET 并读完响应体。只把「传输层/读体失败」放进 `Err`；4xx/5xx 是 `Ok`（状态码有意义，403 要换边）。
+fn http_try(
+    ag: &ureq::Agent,
+    url: &str,
+    timeout_secs: u64,
+    headers: &[(&str, &str)],
+) -> Result<HttpResp, String> {
+    let mut req = ag.get(url).timeout(Duration::from_secs(timeout_secs));
     for (k, v) in headers {
         req = req.set(k, v);
     }
@@ -958,7 +1017,7 @@ fn http_get_with(url: &str, timeout_secs: u64, headers: &[(&str, &str)]) -> Opti
         Ok(r) => r,
         // 4xx/5xx 在 ureq 里是 Err(Status)：状态码对我们是有意义的（403 要换边），不能当失败丢掉
         Err(ureq::Error::Status(_, r)) => r,
-        Err(_) => return None,
+        Err(e) => return Err(e.to_string()),
     };
 
     let status = resp.status();
@@ -970,9 +1029,9 @@ fn http_get_with(url: &str, timeout_secs: u64, headers: &[(&str, &str)]) -> Opti
     use std::io::Read;
     // 分片 2 MB 上下，给 8 MB 上限足够，也拦住「无限大响应」这种坑
     if resp.into_reader().take(8 * 1024 * 1024).read_to_end(&mut body).is_err() {
-        return None;
+        return Err("读取响应体失败".into());
     }
-    Some(HttpResp { status, body, final_url, content_length })
+    Ok(HttpResp { status, body, final_url, content_length })
 }
 
 // MARK: - 预算（票池 / 限频）
@@ -1682,9 +1741,24 @@ mod tests {
     #[test]
     fn reticket_is_rate_limited_per_channel() {
         let t = Instant::now();
-        assert!(reticket_allowed(None, t)); // 第一次换票不拦
-        assert!(!reticket_allowed(Some(t), t));
-        assert!(!reticket_allowed(Some(t), t + RETICKET_GAP - Duration::from_millis(1)));
-        assert!(reticket_allowed(Some(t), t + RETICKET_GAP));
+        assert!(reticket_allowed(None, t, RETICKET_GAP)); // 第一次换票不拦
+        assert!(!reticket_allowed(Some(t), t, RETICKET_GAP));
+        assert!(!reticket_allowed(Some(t), t + RETICKET_GAP - Duration::from_millis(1), RETICKET_GAP));
+        assert!(reticket_allowed(Some(t), t + RETICKET_GAP, RETICKET_GAP));
+    }
+
+    #[test]
+    fn reticket_backs_off_exponentially_and_caps() {
+        // 4 → 8 → 16 → 32 → 60 → 60…：cctv2 那种一分钟 403 窗口里 70 秒最多换 3~4 张票
+        assert_eq!(reticket_gap(0), Duration::from_secs(4));
+        assert_eq!(reticket_gap(1), Duration::from_secs(8));
+        assert_eq!(reticket_gap(2), Duration::from_secs(16));
+        assert_eq!(reticket_gap(3), Duration::from_secs(32));
+        assert_eq!(reticket_gap(4), RETICKET_MAX_GAP);
+        assert_eq!(reticket_gap(9), RETICKET_MAX_GAP);
+        // 同一时刻：连烧 1 次后要等 8 秒，而不是固定 4 秒
+        let t = Instant::now();
+        assert!(!reticket_allowed(Some(t), t + Duration::from_secs(5), reticket_gap(1)));
+        assert!(reticket_allowed(Some(t), t + Duration::from_secs(8), reticket_gap(1)));
     }
 }
