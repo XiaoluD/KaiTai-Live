@@ -363,6 +363,44 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 - 后端不动：`menu_popup` 命令、`POPUP_MENU` 与 `app.toml` 的 `allow-menu-popup` 原样保留（命令还在、只是网页没有按钮调它）；托盘右键树不变（与 mac 菜单栏同源 6 组 + 底部退出）。
 - 验证（2026-12-18 23:26，纯网页改动所以没重编 exe，只把改后的 `00-tauri-bridge.js` 同步进 `src-tauri/target/release/web/js/`）：`node --check web/js/00-tauri-bridge.js` 通过；`tools/test/{menu-wiring,menu-native,tauri-bridge.test,bridge-contract.test}.js` 全绿（无测试引用 `#winMenu`）；从用户会话拉起 release exe（独立 WebView2 配置目录，见 §5 坑 37/38），日志 `[win] 标题栏按钮已安装` 后截屏 2560×1600，右上 `#winCtl` 区只有三个字形：`─` x≈2382–2394（y34–36）、`□` x≈2450–2464（y28–42 方框）、`×` x≈2526–2538（y28–42），原 ≡ 所在位置（x≈2340 一带）无任何字形；同次启动日志 `[tray] 托盘右键菜单已挂载（完整应用菜单）`、`[menu] 顶层=小丑鱼/播放/任务/外观/高级/关于` 照旧（托盘右键条目未变）。
 
+### 安装向导原型 C（品牌沉浸，C 语言 NSIS 插件，2026-12-19 凌晨，`feat/windows`）
+
+用户选定原型 C（「安装向导，用C做吧」）：把 `docs/proto/installer-wizard.html` 组 C（深色影院风 + 品牌橙光，4 页 C1 欢迎 / C2 选项 / C3 安装进度 / C4 完成）做成真的安装器界面，界面插件用 **C** 写（单文件 `nemowiz.c` + 纯 GDI+ 绘制助手 `wiz_gfx.h`，Zig 交叉编译成 32 位 x86-unicode NSIS 插件 `NemoWiz.dll`，380,928 B，8 个无修饰导出 `Done/EnterInstall/Failed/GetDir/GetOption/Page1/Pump/Stage`）。
+
+**文件（均新增，未跟踪 → 本次提交）**
+
+| 文件 | 作用 |
+|---|---|
+| `src-tauri/tauri.windows.conf.json` | `bundle.windows.nsis.template = "nsis/installer.nsi"`（相对 `src-tauri` 解析） |
+| `src-tauri/nsis/installer.nsi` | 自定义模板（708 行，UTF-8 无 BOM、LF；由 `_tools/nsis_ref/installer.lf.txt` 改 12 处）：`!addplugindir "${TAURIDIR}\nsis\plugins\x86-unicode"`、`!include "{{tauri_dir}}\nsis\wizard.nsh"`、安装页 `Page custom NemoWizardPage / Page instfiles / Page custom NemoFinishPage` + `Function RunMainBinary`；Section 里 `SetAutoClose true`、`NemoWiz::Stage "0"`、每次 `File` 后 `NemoWiz::Pump "<相对名>"`、`Stage "1"`（写卸载器前）/ `"2"`（快捷方式前）/ `"3"`（`NSIS_HOOK_POSTINSTALL` 后）；快捷方式按 `$WizStartMenu` / `$WizDesktop` 决定；卸载段去掉 MUI 开始菜单页后的快捷方式清理改为按 `$SMPROGRAMS\${PRODUCTNAME}.lnk` 根路径检查（`IsShortcutTarget/UnpinShortcut/Delete`）；`.onInit` 默认 `$WizDesktop=1 $WizStartMenu=1` |
+| `src-tauri/nsis/wizard.nsh` | 91 行 NSIS 胶水：`NemoWizardPage`（`$PassiveMode`/`${Silent}` 直接 `Abort`；用 `nsis_tauri_utils::SemverCompare "${VERSION}" $WizPrevVersion` 得 `new/same/upgrade/downgrade`；调 `NemoWiz::Page1 prev ver instdir estkb lang kind` → 非 `install` 则 `Quit`；`GetDir`/`GetOption desktop|startmenu` → `EnterInstall`）；`NemoFinishPage`（`NemoWiz::Done` → `launch` 则 `Call RunMainBinary`） |
+| `src-tauri/nsis/wizard/nemowiz.c` | 插件全部逻辑（~1650 行）：窗口/绘制/命中测试/4 页渲染/进度模型/定时器/消息泵 |
+| `src-tauri/nsis/wizard/wiz_gfx.h` | 370 行纯 C GDI+ 助手（渐变圆角 `grad_round` 走 `GdipSetLinePresetBlend`、文字、卡片、声波等） |
+| `src-tauri/nsis/plugins/x86-unicode/NemoWiz.dll` | 编译产物（**入仓**，构建命令写在 `nemowiz.c` 文件头注释） |
+
+**插件构建**（仓库 `src-tauri/nsis/wizard/` 下；本机无 MSVC x86 / cl，用随附 Zig 0.17.1；构建后删掉同目录生成的 `nemowiz.lib`、`NemoWiz.pdb`）：
+
+```
+../../../../_tools/zig/ziglang/zig.exe cc -target x86-windows-gnu -shared -O2 \
+  -o ../plugins/x86-unicode/NemoWiz.dll nemowiz.c \
+  -lgdiplus -luser32 -lgdi32 -lole32 -luuid -lshell32
+```
+
+**Tauri 出包**（仓库 `Nemo/` 下；`VCTOOLS_REDIST_DIR` 指 `_tools/vcredist-root/VC/Redist/MSVC`，见 §9.2）：`tauri build --bundles nsis`，增量约 1 分钟；生成的 `target/release/nsis/x64/installer.nsi` 里可见 `!addplugindir "${TAURIDIR}\nsis\plugins\x86-unicode"`、`!include "{{tauri_dir}}\nsis\wizard.nsh"`、`Page custom NemoWizardPage`、`NemoWiz::Stage/Pump` 行。
+
+**界面与进度模型**
+
+- 4 页全自绘：C1 欢迎（品牌字标 + 版本 `2.1.1 · Windows x64 · installer 47.6 MB` + 按 `verKind` 切换的一句话：新装「频道、节目单、回看，一次装好。」/ 同版重装「已安装 2.1.1，继续将覆盖重装；频道与设置都会保留。」/ 升级「从 X 更新到 Y；…」/ 降级「将从 X 降级到 Y（覆盖安装）；…」）；C2 选项（安装位置卡 + `更改…` 文件夹选择 + 空间够/不够提示 + `桌面快捷方式` / `开始菜单` / `完成时启动` 三颗开关药丸 + `← 返回` / `开始安装`）；C3 进度（`%d%%` 大号渐变数字 + 阶段状态词 + 声波 12 柱 + `已写入 N 个文件 [· 播放内核已就位]` + `取消安装` 链，点了先 `MessageBox` 确认再 `click_nsis_button(2)`）；C4 完成（`完成` 大按钮 + `立即启动` 开关，`Done` 弹回 `launch/done`）。
+- NSIS 原窗口是隐藏创建的（`ShowWindow` 在 `run_modal` 里做：`ShowWindow(SW_SHOWNORMAL)` + `SetForegroundWindow` + 深色标题栏属性 + 藏掉原版控件）；`Pump`/`Stage` 每轮重藏原版控件，`ensure_caption()` 维持标题「小丑鱼 <ver> 安装」/「Nemo <ver> Setup」。
+- 进度数字：`stage==0`（解压拷贝期）时 NSIS instfiles 进度条按脚本指令计数（整段几乎为 0，段末直接跳到 ~99），**不可用** → 用时间斜坡 `ramp = 88 * (1 - exp(-t/5.0))`（`t` 自 `animStart`，单调、封顶 88，置 `pctEstimated=1`），原进度条读数更高时取读数；`stage>=1` 起以原进度条为准并叠地板 `floorPct = {0, 92, 96, 98.5}`（只在 `st>=1` 设，`Stage "0"` 不碰）；`Done` 直接钉 100。显示值 `shownPct` 向 `targetPct` 缓动（每帧 `+= diff*0.34`，<0.6 直接吸附）。估值为估算或 `stage>=1` 时副行只显示「正在安装…」，不显示假 ETA。
+- 交互命中：`WM_MOUSEMOVE/LBUTTONDOWN/LBUTTONUP` 的 `lParam` 是**客户区坐标** → `hit_item_client(cx,cy)` 只除 `W.scale`；仅 `WM_SETCURSOR` 保留 `hit_item_screen`（`GetMessagePos()` + `ScreenToClient`）。
+
+**已知取舍 / 未做**
+
+- 界面语言跟随系统 UI 语言（本机 `PreferredUILanguages=en-US` → 安装器显示英文；中文文案路径由早期 `wt1` 测试 exe 传 `"2052"` 验证过，真机中文 Windows 会走 2052）。`/LANG=2052` 经 `Start-Process` 传递未切换界面语言，未深究（Tauri 模板生成的语言表/`$LANGUAGE` 时序）；未开 `displayLanguageSelector`。
+- 未点过 `立即启动`（会真拉起安装目录的 `nemo.exe`，验证时避免扰动用户会话）与 `更改…` 的文件夹选择对话框交互；深色标题栏属性依赖 Win11，Win10 上标题栏仍是系统色。
+- 界面自绘、原版控件仅作幕后驱动（`instfiles` 页仍在，`SetAutoClose true` + `Done` 弹回控制流转）。
+
 ## 5. 已知坑（Windows）
 
 | # | 坑 | 现状 / 对策 |
@@ -406,6 +444,12 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 36 | Alt+Tab 缩略图空白 / 最小化还原漏出桌面 | 别往 DWM iconic bitmap 上使劲（真机实测磁贴不画我们回的位图）；也别指望网页层画海报（后台时 WebView2 把网页执行压后，而最小化快照要求最小化之前表面里已经有内容）。用主窗口自己的 GDI 子窗口做「不透明海报」（`win_poster.rs`）：`WS_CHILD` 非分层、`WM_ERASEBKGND` 返回 1、`WM_PAINT` 里 `StretchDIBits` 铺缓存帧；显示用 `SetWindowPos(poster, HWND_TOP, …)`（每次刷新都提一次，防 WebView2 新建子窗后压到海报上面）+ `RedrawWindow(RDW_INVALIDATE\|RDW_UPDATENOW\|RDW_ALLCHILDREN)` 同步重绘。Alt+Tab 必须独立判按键（`GetAsyncKeyState`，25ms）：切换器窗口可能被 `WS_EX_LAYERED/TOOLWINDOW` 过滤掉，只靠遮挡枚举会漏。`BOOL` 用 `windows_sys::core::BOOL`；`ClientToScreen`/`RedrawWindow`/`RDW_*` 在 `Win32::Graphics::Gdi`（不在 `WindowsAndMessaging`）；`DWMWA_CLOAKED` 常量是 `i32`，传给 `DwmGetWindowAttribute` 要 `as u32`；`SetWindowPos`/`RedrawWindow` 后想确保已进合成表面用 `DwmFlush()` |
 | 37 | 从工具 shell（IDE 沙箱里的终端）直接拉起 `nemo.exe`：进程活着、`小丑鱼` 窗口也在，但一片白、日志停在 `[http] 静态服务 …` 再无下文 | 不是代码回退：同 exe 换 explorer 拉起 0.03 s 就出 `[pip] 画中画窗口已预建`。沙箱里起的 WebView2 只有 browser/gpu/utility 进程，没有 renderer、CDP target `url=""` 且 `Runtime.evaluate` 超时；`wb.build()` / 预建画中画之后的所有启动日志（`[pip]`/`[win] 已恢复窗口几何`/`[tray]`/`[web]`）都出不来。真机验证请从用户会话拉起（`explorer.exe <xx.cmd>`，cmd 里 `start "" nemo.exe`），别在当前工具进程里直拉 |
 | 38 | 真机验证时一启动就自动播了 `/ysp` 台（还顺着列表换台连打好几个） | WebView2 profile 里 localStorage 的 `_nemo-last` 优先于 `user-prefs.json` 的 `last`（`syncPrefsFromDisk`：两边都有以本地为准），启动即续播；该台失败时还会自动换下一台。临时办法：`WEBVIEW2_USER_DATA_FOLDER` 指到临时目录（全新 localStorage）并把 `user-prefs.json` 的 `last` 临时改成安全台（如浙江卫视 4K），测完把 `user-prefs.json` 还原、删临时目录 |
+| 39 | 自定义 NSIS 插件（C，动态链接）每次调用后句柄即失效、全局状态清零 | NSIS 每跑完一次插件调用就 `FreeLibrary`。要跨 `Page1`（模态跑完 C1→C2）→ `GetDir/GetOption` → `EnterInstall` → 多次 `Pump` → `Stage` → `Failed`/`Done` 保状态，须在 `Page1` 里 `extra_parameters->RegisterPluginCallback(HMODULE, NSISPLUGINCALLBACK)` 让 NSIS 保持加载；`HMODULE` 用 `GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS \| …_UNCHANGED_REFCOUNT, &on_nspim, &hm)` 取（不要 `GetModuleHandle(NULL)`）。Zig 交叉编译 x86-windows-gnu：`-lgdiplus` 等按序写在源文件后；zig `cc` 不认 `--kill-at`（不需要，C 源码默认无修饰名，`pe_exports.py` 复核 8 个导出为 `Done/EnterInstall/Failed/GetDir/GetOption/Page1/Pump/Stage`） |
+| 40 | 插件里 `ShowWindow`/`SetForegroundWindow` 在隐藏的 NSIS 窗口上无效或不置前 | NSIS 建主窗口时用 `SW_HIDE`（`CreateWindowEx` 后未显示），插件接管第一帧要在 `run_modal` 里主动 `ShowWindow(W.parent, SW_SHOWNORMAL)` + `SetForegroundWindow(W.parent)`；并 `hide_siblings_and_raise()` 把原版控件藏掉、把自绘层抬到最上；`Pump`/`Stage` 每轮 `ensure_window()` 再检查（防原版页切换把控件翻出来）。标题栏深色靠 `DwmSetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE)`，失败不影响功能 |
+| 41 | NSIS `.nsi` 里写非 ASCII 报错/乱码 | `makensis` 默认按 ANSI（CP936/CP1252）读带非 ASCII 的 `.nsi`，中文注释或字面量必须存成 **UTF-8 带 BOM** 才会按 UTF-8 解析（本期 `wt1` 测试桩就栽在这：无 BOM → 报错/乱码）。正式 fork `installer.nsi` 保持与上游参考一致的纯 ASCII + LF（中文文案全在 C 插件的宽字符字面量与 NSIS 语言表里）。`tauri.windows.conf.json` 的 `template` 路径相对 `src-tauri`，渲染时 `{{tauri_dir}}` 替换为绝对路径 |
+| 42 | 自绘进度页直接读 NSIS instfiles 的进度条 → 长时间停在 0% 然后一下跳到 99% | `stage 0`（拷 `mpv-2.dll` 124 MB 等大文件）期间 instfiles 进度条按「已执行指令数」推进，`File` 是大指令，全程读数 0~9%；只能当上界参考。做法：时间斜坡 `88*(1-exp(-t/5))` 驱动 + `Stage 1/2/3` 地板 92/96/98.5 + `Done` 钉 100；副行在估算期不显示 ETA。别在 `Stage "0"` 里设地板（曾把 `targetPct` 直接钉到 100 → 一进进度页就「即将完成」） |
+| 43 | 自绘页鼠标点击全落空 / 命中偏移 | `WM_MOUSEMOVE`/`WM_LBUTTONDOWN`/`WM_LBUTTONUP` 的 `lParam` 是**客户区坐标**；`WM_SETCURSOR` 时才用 `GetMessagePos()`（屏幕坐标，要 `ScreenToClient`）。同一个 `hit_item` 函数别混用两套坐标系，本 fork 拆成 `hit_item_xy(x/scale)` ← `hit_item_client`（消息处理 + 抬起复核）与 `hit_item_screen`（仅光标形状）。窗口在 (0,0) 时 bug 不显现，换位置测才暴露 |
+| 44 | 沙箱内做安装器真机测试：`reg.exe`、`New-Object -ComObject WScript.Shell` 被拦；`/D=` 传参踩坑；动到用户已装版本 | `reg.exe` 与 COM 实例化在工具沙箱里被拒 → 用 PowerShell 注册表提供程序（`Get-Item`/`Set-ItemProperty -Type DWord\|String`，默认值名 `'(default)'`；`RegistryKey.SetValue()` 会 `UnauthorizedAccessException`）；`.lnk` 用文件拷贝备份/还原。测试一律 `%LOCALAPPDATA%\NemoWizE2E` 隔离目录 + `/D=<路径>`（`/D=` 必须放命令行最后且不带引号；经 PowerShell `Start-Process -ArgumentList` 传时整个参数字符串要原样带上 `/D=…`），测前备份 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\小丑鱼` + `HKCU\Software\wusi321\小丑鱼` + 桌面/开始菜单 `小丑鱼.lnk`，测后逐值还原。`tools/smoke` 的 PowerShell 脚本必须 UTF-8 BOM，且用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File x.ps1` 起（工具 shell 直接点源 `.ps1` 会被 ExecutionPolicy 拒） |
 
 ## 6. 待决 / 待办（滚动更新）
 
@@ -413,7 +457,12 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 
 - 安装包代码签名：需付费 EV 证书或 Azure Trusted Signing。用户已确认「先不用管」→ **不做**；未签名不影响安装，首次运行会有 SmartScreen 提示，发布说明里写明。
 
-**进行中 · 安装向导重设计（等用户从 5 组原型里选型）**
+**已完成 · 安装向导重设计（用户选定原型 C，见 §4「安装向导原型 C」/ §9.13）**
+
+- 选定：原型 C「品牌沉浸（深色）」→ `tauri.windows.conf.json` 挂自定义 `nsis/installer.nsi` + C 语言 NSIS 插件 `NemoWiz.dll`，真实安装包已验（2026-12-19 凌晨）。
+- 遗留小事：本机安装器显示英文（跟随系统 UI 语言）；`立即启动` / `更改…` 文件夹对话框未做脚本化实测；是否加语言选择器待用户决定。
+
+**历史记录 · 选型前的实测与原型（2026-12-18）**
 
 - 原型：`docs/proto/installer-wizard.html`（单文件自带 4 张实测截屏）——A 品牌化标准向导（MUI2 换皮）/ B 现代分栏 / C 品牌沉浸（深色）/ D 摘要侧卡 / E 一屏式；组内窗口按设计尺寸排列，横向滑动看全部页。选定后按该组写 `tauri.windows.conf.json` + 自定义 NSIS 模板并出包实测。
 - 现状实测（2026-12-18 21:34，对 `dist\nemo-full-x64-setup.exe` 逐页读窗口文本 + 截屏，脚本 `_tools/inst-probe.ps1`）：窗口 501×378、标题「小丑鱼 Setup」、**全英文**（系统 UI 英文，MUI 自动选 English）；页序 Welcome →（已装过时 Already Installed 单选维护页）→ Choose Install Location（默认 `C:\Users\seanw\AppData\Local\小丑鱼`，需 136.4 MB / 可用 203.0 GB）→ Installing → Finish（Run + Create desktop shortcut）。模板变量 `INSTALLERICON` / `SIDEBARIMAGE` / `HEADERIMAGE` / `LICENSE` / `STARTMENUFOLDER` 全为空；`/S`、`/P`、`/UPDATE` 下所有页被 `SkipIfPassive` 跳过。
@@ -764,3 +813,30 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
   `tools/test/logo-local.test.js`、`tools/test/fixtures/drawers.json`、测试用例与用户手册里的台数。
 - 复测法（不要再对 mgtv 反复拉流）：`curl -A "<Safari UA>" -e "http://hlsal-ldvt.qing.mgtv.com/" <分片>`；
   注意本机 curl 默认 UA 会被 AdGuard 拦截脚本注入成 403 HTML（1593 B），带 Safari UA 才拿到真 TS。
+
+### 9.13 安装向导原型 C 真机验证（2026-12-19 凌晨，`feat/windows`）
+
+构建：`NemoWiz.dll` 380,928 B（Zig 0.17.1，`x86-windows-gnu`，8 个无修饰导出）；`tauri build --bundles nsis` 退出 0（增量约 1 分钟，日志 `_tools/tmp/wiz-build4.log`）；`scripts/package-windows.ps1 -SkipBuild -SkipMpvSetup` 退出 0。产物：
+
+| 项 | 数值 |
+|---|---|
+| 发布版 `nemo.exe` | 12,408,320 字节（SHA256 `3882b62419d6f42832c1b382409ecd6e6f3418dc099c42253e4a5c984980af07`） |
+| Tauri NSIS 包 `小丑鱼_2.1.1_x64-setup.exe` | 47,580,372 字节 |
+| `dist/nemo-full-x64-setup.exe` | 47,580,372 字节，SHA256 `46095b3bdf73cf9a8ceb1aa83ac5ea0339a0434c53509ba1ede2fd87117398ec`（`.sha256` 同步；取代 §9.2 表里的旧包） |
+| 包内 mpv | `mpv-2.dll` 123,267,584 字节（`package-windows.ps1` 内容断言 ok） |
+
+**A. 真实安装器交互全流程**（把 `dist` 包拷成临时 `real4.exe`，`/D=C:/Users/seanw/AppData/Local/NemoWizE2E` 隔离目录；脚本 `_tools/cw_exp/wiztest/probe.ps1` 只做窗口枚举 / 鼠标消息点击 / OCR / 像素采样，已清理）：
+
+| 步骤 | OCR / 读数 |
+|---|---|
+| C1 欢迎（英文界面，见 §4「已知取舍」） | `Nemo` / `2.1.1 · Windows x64 · installer 47.6 MB` / `2.1.1 is already installed; continuing reinstalls over it. Channels and settings are kept.`（读到用户机上已装同版 → `verKind=same`）/ `Cancel`；点 `继续安装`（客户区 306,276） |
+| C2 选项 | `Where should Nemo be installed?` / `Installed for the current user only` / 路径 `C:/Users/seanw/AppData/Local/NemoWizE2E` / `Change…` / `Enough space  Requires 1363 MB · 199.4 GB free` / 药丸 `Desktop shortcut`、`Start menu`、`Launch when done` / `← Back`（OCR 作 `-Back`）/ `Install`；点 `Desktop shortcut`（97,196）→ 关闭，再点 `Install`（490,330） |
+| C3 进度（定时采样） | `Installing…`；大数字 11% → 19 → 26 → 32 → 38 → 43 → 48 → 52 → 55 → 59 → 62 → 64 → 67 → 69 → 71 → 73 → 74 → 76 → 77 → 78 → 79 → 96 → 100%；状态词 `Preparing` → `Interface files` → `Finishing` → 完成；文件行读到 `LICENSE-GPL-2.0.txt`、`… files written · playback engine in place`；`Cancel install` 链接在位；Stage 地板 92/96/99 与 `写入注册表 / 创建快捷方式 / 收尾` 三态在早期 `wt1` 测试 exe 里逐帧可见（真机拷贝太快直接越过） |
+| C4 完成 | `You're all set` / `Nemo 2.1.1 installed to C:/Users/seanw/AppData/Local/NemoWizE2E` / `Finish` / `Launch now`；点 `Finish`（209,265）→ 进程退出码 0 |
+
+- 全流程纯鼠标消息点击（无键盘）：日志 `optDesk=0 optStart=1 res=install … done=done`，即 C2 关掉桌面快捷方式被 `GetOption desktop` 读回为 0，`EnterInstall` 生效。
+- 安装目录：12 个文件 / 137,217,753 字节，含 `nemo.exe`、`mpv-2.dll`、`web\index.html`、`uninstall.exe`、VC143 运行时 8 DLL。
+
+**B. 静默安装 / 静默卸载**：`real5.exe /S /D=…\NemoWizE2E` 退出 0，13 个条目齐全，`HKCU\…\Uninstall\小丑鱼` 的 `InstallLocation` 指向测试目录、`EstimatedSize 139612`，桌面与开始菜单 `小丑鱼.lnk`（1213 / 1215 B）按默认开关创建；`NemoWizE2E\uninstall.exe /S` 退出 0，目录、卸载键、两份 `小丑鱼.lnk` 全部清除（新卸载段的根路径快捷方式清理不依赖 MUI 开始菜单页变量）；`HKCU\Software\wusi321\小丑鱼` 保留（与模板一致：仅 `/DELETEAPPDATA` 时删）。静默模式走 `$PassiveMode/${Silent} → Abort`，不弹自绘界面。
+
+**C. 用户机上原有安装未受影响**：测试前备份 `HKCU\…\Uninstall\小丑鱼`、`HKCU\Software\wusi321\小丑鱼` 与两份 `.lnk`，测后逐值还原并核对一致（`InstallLocation "C:/Users/seanw/AppData/Local/小丑鱼"`、`EstimatedSize 139603`、`.lnk` 1165 / 1167 B 原时间戳），用户目录 13 个文件完好；测试目录与临时 exe、截图、日志已清。

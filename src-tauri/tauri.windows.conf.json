@@ -12,6 +12,7 @@
       "webviewInstallMode": { "type": "downloadBootstrapper" },
       "bundleVCRuntime": true,
       "nsis": {
+        "template": "nsis/installer.nsi",
         "installMode": "currentUser",
         "languages": ["SimpChinese", "English"]
       }
