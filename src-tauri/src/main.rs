@@ -33,6 +33,9 @@ mod win_zoom;
 // Windows：主窗口几何记忆（prefs 的 winRect 键；替代 macOS 的 setFrameAutosaveName）
 #[cfg(windows)]
 mod win_close;
+// Windows：缩略图/最小化还原用的「不透明海报」子窗口（见其头注释）
+#[cfg(windows)]
+mod win_poster;
 #[cfg(windows)]
 mod win_rect;
 #[cfg(windows)]

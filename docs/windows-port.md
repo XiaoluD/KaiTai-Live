@@ -338,6 +338,23 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 - 回归：新 `tools/smoke/chan-select-sync.js`（已加进 `tools/smoke/run-web.sh` 的 `SCRIPTS`）。步骤：点第 2 行 → 断言 on=焦点=第 2 行 → 按 ↓×3 → 断言 on=第 5 行、`focus===on`、Live 角标、置顶卡台名一致、底色 ΔRGB≥10、台名加粗 ≥600、`::before` 3px 竖条、普通行无竖条无环 → 再点第 3 行断言两者同步。
   修前实测 `FAIL 焦点跟着播放行走 — focus=1 on=4` + `FAIL 播放行左侧有品牌竖条 — auto×auto`，修后 13 条全 `OK`。
 
+### 缩略图空白 + 还原瞬间漏桌面（2026-12-18 夜，`feat/windows`；DWM 缩略图探针 + 最小化/还原采样已验）
+
+用户反馈（截图 1920×899）：Alt+Tab 缩略图里小丑鱼只有左侧一条 UI 有颜色、其余是切换器底板 `#f9f9f9`；点缩略图还原的一瞬间漏出窗口后面的画面。
+
+- 根因（同一根因两个症状）：主窗口靠 `DwmEnableBlurBehindWindow(空区域)` 逐像素透明，画面区在网页层是透明洞，视频由另一个顶层弹窗 `NemoMpvHost` 垫在主窗口正下方。DWM 给 Alt+Tab / 任务栏缩略图 / 最小化还原动画供图的来源是**主窗口自己的合成表面**，只含主窗口里的东西 → 洞里 alpha=0：缩略图里一片空、还原动画透出后面的窗口。
+- 试过并放弃：DWM iconic representation（`DWMWA_FORCE_ICONIC_REPRESENTATION(6)` + 回 `WM_DWMSENDICONICTHUMBNAIL` 给 `DwmSetIconicThumbnail`）。探针实测属性 6 返回 S_OK、缩略图请求在 Alt+Tab 期间确实到达（`max=300×179` @150%，`lParam` 高 16 位 maxX / 低 16 位 maxY）、`DwmSetIconicThumbnail` 返回 S_OK，但切换器磁贴没有画我们给的位图；属性 9（`HAS_ICONIC_BITMAP`）报 `0x8007007A`。不可靠，弃。
+- 修法：「不透明海报」子窗口（新 `src-tauri/src/win_poster.rs`，整体 `#![cfg(windows)]`）。主窗口里放一块 `WS_CHILD` 非分层 GDI 子窗口（类 `NemoPosterWin`），盖在 WebView2 子窗口之上、铺满客户区，画「最近一次缓存的客户区快照」（32bpp 自上而下 DIB、alpha 强制 255、`StretchDIBits` HALFTONE，无帧时填 `#141414`）。它是主窗口自己的 GDI 子窗口 → 进的是主窗口合成表面 → 缩略图 / 还原动画 / Peek 拿到「页面 UI + 画面」的完整不透明快照。
+- 何时盖（`concealed`）：① 最小化（`IsIconic`）或隐藏到托盘（`IsWindowVisible==0`）；② 任务切换器 / 任务视图开着 —— 后台线程每 25ms `GetAsyncKeyState`：Alt(`VK_LMENU/RMENU`) 或 Win(`VK_LWIN/RWIN`) 按住且期间按过 Tab，修饰键一松即结束（**不赌**切换器窗口「算不算遮挡」：它可能带分层/工具窗样式被过滤，而 DWM 在切换器打开那一刻就抓图）；③ 主窗口被别的顶层窗口**完全盖住**：枚举顶层窗，24×16 网格判覆盖并集，跳过自家进程（宿主/画中画）、不可见 / 最小化、`DWMWA_CLOAKED` 隐身、`WS_EX_LAYERED|TRANSPARENT|TOOLWINDOW`、类名 `Progman/WorkerW/Shell_TrayWnd/Shell_SecondaryTrayWnd/Button`；④ `WM_SYSCOMMAND/SC_MINIMIZE` 到达时（旧过程之前）先盖海报并现抓一帧、`DwmFlush()` 等一次合成 → 最小化快照/动画带画面；⑤ 从最小化 / 隐藏回来后再撑 320ms（`HOLD`）盖完还原动画，撤之前 `sync_mpv_host()` 已把宿主贴回主窗口正下方。可见且未全遮时不盖（视频实时播）；画中画期间（`view_target_hwnd() != 主窗口 HWND`）不参与。
+- 抓帧：窗口可见且完全没被盖住时用屏幕 DC `BitBlt` 客户区（`GRAB_EVERY = 700ms`）。`refresh` 里对前台窗口同步重算一次覆盖（前台必在 z 序最上、不可能被全遮），不用 poller 最多 110ms 的滞后结果，免得点回窗口后海报多挂一帧。
+- 挂钩：`win_shell.rs::wnd_proc`（`WM_POSTER_TICK = WM_APP+0x51` → `on_tick()`；`SC_MINIMIZE` → `before_minimize()`；`sync_mpv_host()` 之后 → `on_window_msg()`，**顺序不能反**：先宿主贴回、再撤海报）；`setup()` 末尾 `win_poster::install`；`mpv/{mod,view,view_win}.rs` 暴露 `Player::view_target_hwnd()`；`Cargo.toml` 的 `windows-sys` 加 `Win32_Graphics_Dwm`（`DwmFlush`/`DwmGetWindowAttribute`）与 `Win32_UI_Input_KeyboardAndMouse`（`GetAsyncKeyState`）。
+- 日志：`tick.log` 里 `[poster] 海报子窗口已创建`，以及 `[poster] 盖上（…）WxH 新帧=… poster_ok=…` / `[poster] 撤下（…）` 只在状态切换时各打一条。
+- 真机验证（2026-12-18 22:2x–22:5x，`cargo build --release` 产物 `src-tauri/target/release/nemo.exe` 12.4 MB；脚本在仓库外 `_tools/`，截屏/日志在 `_tools/shots/`）：
+  1. **DWM 缩略图探针**（`_tools/pm-thumb3.ps1`：外部进程对主窗口 `DwmRegisterThumbnail` 再把探针窗读回，取图路径与 Alt+Tab / 任务栏缩略图相同）：主窗口正常显示时缩略图 = 页面 UI + 透明洞（洞处露出切换器底色）；用置顶黑窗把主窗口完全盖住 → `tick.log` 记 `[poster] 盖上（轮询 被完全遮挡）2560x1528 新帧=false 帧序号=20 poster_ok=true`，同一张缩略图变成不透明海报（页面 + 画面都在，洞没了）；撤掉黑窗后 `[poster] 撤下（轮询）`，缩略图回到页面 + 洞。对照窗（Chrome）缩略图全程不变，变的是我们这一侧。
+  2. **最小化 → 还原逐帧**（`_tools/pm-accept4/5/6.ps1`：`SC_MINIMIZE` 后 0.9 s 截最小化态；`ShowWindow(SW_SHOWNORMAL)+SetForegroundWindow` 后连拍 7 张 BMP，每张约 100 ms；另存还原 1 s 后的稳态）：最小化前 `[poster] 盖上（最小化前）2560x1528 新帧=true 帧序号=25 poster_ok=true`，`SC_MINIMIZE` 返回时已 `iconic=True`（+107 ms）；还原动画 7 帧的画面洞区域与「最小化态」逐块比对（容差 2），洞区域是页面 / 海报内容而不是身后的桌面（桌面地标区不匹配、洞区域高白占比）；稳态帧与正常显示一致（`HOLD=320ms` 到点撤海报，视频继续在宿主窗实时播）。第 4 / 5 / 6 三轮（第 6 轮删掉 Alt+Tab 单独测最小化/还原）结论一致。
+  3. 脚本化两个做不到的，如实留白：① `keybd_event(VK_MENU)+VK_TAB` 在本机**没有拉起切换器**（Alt+Tab 期间 `tick.log` 无任何 `[poster] 盖上（…按键…）`，采样帧只有播放画面区在变），所以「切换器开着 → 盖海报」这条只有 25 ms `GetAsyncKeyState` 逻辑 + 上面第 1 条的缩略图探针间接佐证，**真实 Alt+Tab 磁贴请用户肉眼过一眼**；② `SetCursorPos` 悬停任务栏按钮没拉起 Win11 的缩略图浮窗（截图与移开后的差分为零像素级），任务栏悬浮预览同样以第 1 条为准。
+  4. 排除一个误判：Alt+Tab 截图里 x≈988–1572、y≈432–744 的纯色 `(12,12,12)` 磁贴曾被当成小丑鱼；OCR 出其说明文字是 `C://Users//seanw//WorkBuddy//...`，是另一个 WorkBuddy 窗口——脚本注入的切换从没把选中框落到小丑鱼身上。
+
 ## 5. 已知坑（Windows）
 
 | # | 坑 | 现状 / 对策 |
@@ -378,12 +395,19 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 33 | 自动化脚本「按控件 id 点不到 TaskDialog 按钮、勾不上『记住』」 | `TaskDialogIndirect` 把按钮画在 `DirectUIHWND` 里：`EnumChildWindows(dlg)` 拿到的 `Button` 句柄 `GetDlgCtrlID` 恒为 0（文案仍是「隐藏到托盘」「退出小丑鱼」），「记住」勾选框不是独立 HWND、枚举不到。修法：按钮用 `TDM_CLICK_BUTTON = WM_USER + 102`（`SendMessage(dlg, 0x0400+102, id, 0)`，`wParam` = `TASKDIALOG_BUTTON.nButtonID` 100/101）；勾选框用 UI Automation `TogglePattern`（`AutomationElement.FromHandle(dlg)` → `ControlType.CheckBox` → `Toggle()`）。另：`[close] 关闭确认框` 日志在 `TaskDialogIndirect` 返回后才打，弹框期间 tick.log 只有 `[win] 窗口几何已保存` |
 | 34 | 真机冒烟脚本与关闭确认/单实例的三处互相干扰（2026-12-18 补） | ① 已有小丑鱼在跑时，explorer 拉起的第二个进程做完单实例转发就 `process::exit(0)`，而脚本 `Get-Process \| Where Path -eq $Exe \| Select -First 1` 抓到的可能是**旧进程**、tick.log 增量只有新进程的半截启动（`[mpv] 已加载` + `[tick] rules=0`，无 `[boot]/[icon]`）→ 启动前先挡「已有 nemo/小丑鱼 进程」；`-Exe` 要传绝对路径（`$_.Path -eq $Exe` 是字符串全等，相对路径必报 `process did not start`）；② 收尾 `WM_CLOSE` 后要等 `#32770` 出现并 `TDM_CLICK_BUTTON(101)` 点「退出小丑鱼」，日志才有 `[close] 关闭按钮 → 退出应用`，否则弹框滞留被 `Stop-Process -Force` 强杀；③ `smoke.env` 不删会留在 `%APPDATA%\top.wusi321.nemo\`，下次正常启动被 `spawn_smoke_win` 读走拉去播 lavfi 测试源 → 脚本收尾（含 `trap`）必须删。PS 5.1 带中文的 `.ps1` 必须 UTF-8 BOM，工具编辑后要复查首 3 字节 |
 | 35 | 鼠标点行 + 键盘换台后「看起来选中了另一行」 | 焦点在旧行、`:focus-visible` 2px 实心品牌环 vs `.chan.on` 淡底，两者都在卡片内侧且焦点环更醒目 → 视觉上像选错行。改选中态样式时别只调颜色：先把焦点随播放行搬走（`Sidebar.vue` 的 `onUpdated`），再保证 `.chan.on` 有「实底 + 加粗台名 + 左侧 3px 竖条 + Live 角标」四件套；`chan-select-sync.js` 用计算样式守（底色 ΔRGB、font-weight、`::before` 尺寸、`activeElement` 下标 = `.on` 下标）。注意 Chromium 在 `outline-style:none` 时 `outlineWidth` 仍报 `3px`，判「无环」要读 `outlineStyle` |
+| 36 | Alt+Tab 缩略图空白 / 最小化还原漏出桌面 | 别往 DWM iconic bitmap 上使劲（真机实测磁贴不画我们回的位图）；也别指望网页层画海报（后台时 WebView2 把网页执行压后，而最小化快照要求最小化之前表面里已经有内容）。用主窗口自己的 GDI 子窗口做「不透明海报」（`win_poster.rs`）：`WS_CHILD` 非分层、`WM_ERASEBKGND` 返回 1、`WM_PAINT` 里 `StretchDIBits` 铺缓存帧；显示用 `SetWindowPos(poster, HWND_TOP, …)`（每次刷新都提一次，防 WebView2 新建子窗后压到海报上面）+ `RedrawWindow(RDW_INVALIDATE\|RDW_UPDATENOW\|RDW_ALLCHILDREN)` 同步重绘。Alt+Tab 必须独立判按键（`GetAsyncKeyState`，25ms）：切换器窗口可能被 `WS_EX_LAYERED/TOOLWINDOW` 过滤掉，只靠遮挡枚举会漏。`BOOL` 用 `windows_sys::core::BOOL`；`ClientToScreen`/`RedrawWindow`/`RDW_*` 在 `Win32::Graphics::Gdi`（不在 `WindowsAndMessaging`）；`DWMWA_CLOAKED` 常量是 `i32`，传给 `DwmGetWindowAttribute` 要 `as u32`；`SetWindowPos`/`RedrawWindow` 后想确保已进合成表面用 `DwmFlush()` |
 
 ## 6. 待决 / 待办（滚动更新）
 
 **待决清单（需付费证书 / 外部资源，已确认不做）**
 
 - 安装包代码签名：需付费 EV 证书或 Azure Trusted Signing。用户已确认「先不用管」→ **不做**；未签名不影响安装，首次运行会有 SmartScreen 提示，发布说明里写明。
+
+**进行中 · 安装向导重设计（等用户从 5 组原型里选型）**
+
+- 原型：`docs/proto/installer-wizard.html`（单文件自带 4 张实测截屏）——A 品牌化标准向导（MUI2 换皮）/ B 现代分栏 / C 品牌沉浸（深色）/ D 摘要侧卡 / E 一屏式；组内窗口按设计尺寸排列，横向滑动看全部页。选定后按该组写 `tauri.windows.conf.json` + 自定义 NSIS 模板并出包实测。
+- 现状实测（2026-12-18 21:34，对 `dist\nemo-full-x64-setup.exe` 逐页读窗口文本 + 截屏，脚本 `_tools/inst-probe.ps1`）：窗口 501×378、标题「小丑鱼 Setup」、**全英文**（系统 UI 英文，MUI 自动选 English）；页序 Welcome →（已装过时 Already Installed 单选维护页）→ Choose Install Location（默认 `C:\Users\seanw\AppData\Local\小丑鱼`，需 136.4 MB / 可用 203.0 GB）→ Installing → Finish（Run + Create desktop shortcut）。模板变量 `INSTALLERICON` / `SIDEBARIMAGE` / `HEADERIMAGE` / `LICENSE` / `STARTMENUFOLDER` 全为空；`/S`、`/P`、`/UPDATE` 下所有页被 `SkipIfPassive` 跳过。
+- 结论：页序本身符合 NSIS 标准（位置页确实存在，静默安装与「已装过先遇维护页」是没看到它的两个主要原因），缺的是品牌（图标 / 页眉 / 侧栏图 / 版权）、中文界面与中文标题、安装范围选择、附加任务页、安装前摘要、默认目录惯例（应为 `%LOCALAPPDATA%\Programs\小丑鱼`）；签名按既定决策不做。
 
 **未做 / 已知差异（不影响本次交付）**
 

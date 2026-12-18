@@ -999,6 +999,20 @@ impl MpvView {
         self.inner.set_target(target as isize, pip)
     }
 
+    /// Windows：宿主当前跟随哪个顶层窗口（HWND 数值）。`win_poster.rs` 用它判断
+    /// 画面是不是在主窗口里（进画中画后宿主跟随 pip 窗口，主窗口没有画面洞）。
+    #[cfg(windows)]
+    pub fn target_hwnd(&self) -> usize {
+        self.inner.target_hwnd()
+    }
+
+    /// Windows：画面宿主此刻是否已经回到屏上（`win_poster.rs` 据此决定还原过渡期
+    /// 何时撤下海报）。
+    #[cfg(windows)]
+    pub fn host_live(&self) -> bool {
+        self.inner.host_live()
+    }
+
     #[cfg(all(not(target_os = "macos"), not(windows)))]
     pub fn set_hidden(&self, _hidden: bool) {}
 

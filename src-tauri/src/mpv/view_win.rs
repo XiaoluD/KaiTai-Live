@@ -190,6 +190,30 @@ impl WinView {
         self.host.load(Ordering::SeqCst)
     }
 
+    /// 宿主当前跟随的顶层窗口 HWND（主窗口或画中画窗口）。
+    /// `win_poster.rs` 用来判断画面此刻是否挂在主窗口上（画中画期间不是）。
+    pub fn target_hwnd(&self) -> usize {
+        self.target.load(Ordering::SeqCst) as usize
+    }
+
+    /// 画面宿主此刻是否已经回到屏上（逻辑可见 + 窗口真实可见）。
+    ///
+    /// `win_poster.rs` 在「最小化/隐藏 → 还原」的过渡期继续盖着海报：宿主被 `sync`
+    /// 用 `SW_HIDE` 藏起来后要等窗口重新显示、mpv 重新出帧，画面洞才不再是洞；在那之前
+    /// 撤海报 = 透出后面的窗口。`visible == false`（网页主动收起画面 / 还没起播）视为
+    /// 「没有画面要等」。
+    pub fn host_live(&self) -> bool {
+        if !self.visible.load(Ordering::SeqCst) {
+            return true;
+        }
+        let host = self.host.load(Ordering::SeqCst);
+        if host == 0 {
+            return true;
+        }
+        let hh = hwnd_of(host);
+        unsafe { IsWindow(hh) != 0 && IsWindowVisible(hh) != 0 }
+    }
+
     fn scale(&self) -> f64 {
         let t = self.target.load(Ordering::SeqCst);
         if t == 0 {

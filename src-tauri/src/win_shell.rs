@@ -44,8 +44,8 @@ use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, SetWindowLongPtrW, GWLP_WNDPROC, WM_ACTIVATE, WM_APPCOMMAND,
-    WM_MOVE, WM_SHOWWINDOW, WM_SIZE, WM_WINDOWPOSCHANGED,
+    CallWindowProcW, DefWindowProcW, SetWindowLongPtrW, GWLP_WNDPROC, SC_MINIMIZE, WM_ACTIVATE,
+    WM_APPCOMMAND, WM_MOVE, WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND, WM_WINDOWPOSCHANGED,
 };
 
 /// 主窗口的 Tauri 句柄（媒体键子类过程要用它给网页发 `menu` 事件）。
@@ -66,6 +66,8 @@ pub fn setup(app: &AppHandle, main_hwnd: isize) {
     crate::win_icon::init(app, main_hwnd);
     setup_tray(app);
     install_media_keys(app, main_hwnd);
+    // 缩略图/还原动画的「不透明海报」子窗口：要赶在第一次最小化之前就位
+    crate::win_poster::install(app, main_hwnd);
 }
 
 /// 菜单重建（`menu::rebuild`）时把最新的完整应用菜单挂到托盘右键菜单上。
@@ -218,6 +220,17 @@ fn install_media_keys(app: &AppHandle, hwnd: isize) {
 ///     （它现在压在那个应用下面）—— 只看 Moved/Resized 永远发现不了，必须看
 ///     `WM_ACTIVATE` / `WM_WINDOWPOSCHANGED` 才能把它重新插回主窗口正下方。
 extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // ---- 缩略图海报（win_poster.rs）----
+    // ① 轮询线程投递的刷新节拍：在主线程里重新判定「要不要盖海报」。
+    if msg == crate::win_poster::WM_POSTER_TICK {
+        crate::win_poster::on_tick();
+        return 0;
+    }
+    // ② 最小化命令：**先**把海报盖上并现抓一帧（此刻窗口还在屏上），再放行给旧过程。
+    //    这样最小化快照 / 还原动画拿到的就是「页面 UI + 画面」的不透明海报，而不是透明洞。
+    if msg == WM_SYSCOMMAND && (wp as u32 & 0xFFF0) == SC_MINIMIZE {
+        crate::win_poster::before_minimize();
+    }
     if msg == WM_APPCOMMAND {
         // GET_APPCOMMAND_LPARAM(lp) = HIWORD(lp) & 0x0FFF
         let cmd = ((lp as u32) >> 16) & 0x0FFF;
@@ -251,6 +264,8 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_WINDOWPOSCHANGED | WM_MOVE | WM_SIZE | WM_SHOWWINDOW | WM_ACTIVATE
     ) {
         sync_mpv_host();
+        // 宿主贴回去之后再刷海报（撤海报 = 露出宿主画面，顺序不能反）
+        crate::win_poster::on_window_msg(msg);
     }
     ret
 }

@@ -783,6 +783,19 @@ impl Player {
         self.shared.view.retarget(target, pip)
     }
 
+    /// Windows：宿主当前跟随的顶层窗口 HWND（主窗口 / 画中画窗口）。
+    /// `win_poster.rs` 的缩略图海报据此判断画面此刻在不在主窗口里。
+    #[cfg(windows)]
+    pub fn view_target_hwnd(&self) -> usize {
+        self.shared.view.target_hwnd()
+    }
+
+    /// Windows：画面宿主此刻是否已回到屏上（主窗口还原过渡期，海报据此决定何时撤下）。
+    #[cfg(windows)]
+    pub fn view_host_live(&self) -> bool {
+        self.shared.view.host_live()
+    }
+
     /// 【契约入口 · 网页唯一能调的几何接口】发布一份新几何。
     ///
     /// 网页只在**布局形状变化**时调（#screen 尺寸变：影院/侧栏/全屏/画中画归位）。

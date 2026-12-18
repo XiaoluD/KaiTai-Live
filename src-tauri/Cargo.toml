@@ -60,6 +60,12 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Registry",
   # win_icon.rs: 关于对话框 TaskDialogIndirect（带当前应用图标的 HICON，中文文案）
   "Win32_UI_Controls",
+  # win_poster.rs: DwmGetWindowAttribute(DWMWA_CLOAKED) 过滤被 DWM 隐身的 UWP 幽灵窗，
+  # 免得遮挡判定把它们当成盖住主窗口的窗口
+  "Win32_Graphics_Dwm",
+  # win_poster.rs: GetAsyncKeyState 轮询 Alt / Win + Tab（任务切换器/任务视图一开就盖海报，
+  # 不依赖「切换器窗口是否算遮挡」——那扇窗按类名/扩展样式过滤可能被跳过）
+  "Win32_UI_Input_KeyboardAndMouse",
 ] }
 # win_icon.rs：运行期把 8 张 1024 图稿缩成 Windows 图标栅格的各档尺寸（任务栏/托盘/关于）。
 # 只开 png 解码 + resize；版本与 Cargo.lock 里 tauri 的 image-png 已在用的 0.25 对齐，不新增下载。
