@@ -13,38 +13,18 @@
 //!   * 并发模型用「每频道一把 Mutex」替代 NSCondition + 并发队列：静态服务本来就是
 //!     一个连接一个线程，同频道的清单/分片串行化在此场景下足够，且少一类死锁。
 //!
-//! 2026-12-13 补两处（用户报「切台比 Swift 版慢太多」）：
-//!   ① **连接复用**：原来每个请求都 `AgentBuilder::new()` 建一个新 agent，等于每次
-//!      都新开 TCP + TLS。HLS 换一个台至少两次请求（清单 + 首片），光握手就白扔
-//!      100~300ms。Swift 版用一条 URLSession（keep-alive，每主机 4 连接）。
-//!   ② **远程中继回退**：Swift 版有、移植时丢了的那条 `iptv.wusi321.top` 回退。
+//! 2026-12-13 补一处：
+//!   **连接复用**：原来每个请求都 `AgentBuilder::new()` 建一个新 agent，等于每次
+//!   都新开 TCP + TLS。HLS 换一个台至少两次请求（清单 + 首片），光握手就白扔
+//!   100~300ms。Swift 版用一条 URLSession（keep-alive，每主机 4 连接）。
 //!
-//! ## 2026-12-14：选路顺序改回 Swift 版（本地在前、远程兜底）
+//! ## 2026-12-18：只用本地路径，**不再访问远程中继**（用户裁定）
 //!
-//! 2026-12-13 曾把顺序反过来（远程在前），理由写的是「本地路径当前恒 403」。**那个前提
-//! 当天晚上就翻转了**，而顺序被写死了，于是每次冷清单都先白付一趟远程 —— 用户报的
-//! 「比原版慢」就是它。真机 tick.log（604 次本地刷新 + 346 次远程尝试）按小时摊开：
-//!
-//! | 时段 | 远程成功 | 远程拒绝 | 本地成功 |
-//! |---|---|---|---|
-//! | 12-13 21 时 | 70 | 22 | 0 |
-//! | 12-13 22 时 | 0 | 19 | 24 |
-//! | 12-13 23 时 | 0 | 56 | 75 |
-//! | 12-14 01 时 | 14 | 65 | 176 |
-//! | 12-14 02 时 | 0 | **97** | **286** |
-//!
-//! 21 点之前确实是「本地 403 / 远程活」；22 点之后一路反转成「远程死 / 本地活」，到 02 点
-//! 远程一次都没成功过。而远程这一趟是**同步阻塞**的：02 点那 97 次拒绝，每次都要等远程
-//! 把「200 + 一句中文错误」写完（实测 cctv1 3.86s，日志里还出现过 4817ms / 5368ms），
-//! 等完才轮到本地那 387ms（p50）。两者相加才是用户按下换台后真正等的时长。
-//!
-//! 修法就是回到 Swift 的顺序：**本地先试，本地拿不出 30 秒内的清单才问远程**。原版这套
-//! 顺序里还有个容易忽略的细节 —— 本地刷新失败但旧清单还在 30 秒保鲜期内时，**连远程都
-//! 不问**，直接拿旧清单顶着。这条也一并恢复。
-//!
-//! 同时退役了「全局 60 秒本地抑制窗口」（`LOCAL_PROBE`）：它是给「远程在前」配的脚手架，
-//! 在本地优先的顺序下反而有害 —— 一个频道 403 会让**所有频道**在 60 秒内不许走本地。
-//! 现在按频道各记各的 300 秒风控冷却（与 Swift 版一致）。
+//! 本进程不再向 `iptv.wusi321.top` 发任何请求：启动预热（`warm_remote`）、清单回退
+//! （`fetch_remote`）、熔断期改走远程 —— 全部删除，代码里也不再有那个地址。
+//! 本地路径拿不到可信清单就如实回 502，原因只写本地这一条。
+//! 票池 / 票据复用 / 单频道 403 冷却 / 进程级闸门 / 分片预算这些「别把上游打疼」的
+//! 约束保留，它们本来就和远程无关。
 
 use crate::relay::{channels, ticket, Response};
 use std::collections::{HashMap, VecDeque};
@@ -59,13 +39,6 @@ const SID_MAP_LIMIT: usize = 200;
 const TICKET_BUDGET: usize = 18;
 /// 两次买票的最小间隔。
 const TICKET_GAP: Duration = Duration::from_millis(1500);
-/// 远程中继清单的本地缓存时长。与 Swift `minTicketGap` 同值：播放器轮询周期本来就短，
-/// 缓存太短等于把远程中继当放大器打。
-const REMOTE_GAP: Duration = Duration::from_millis(4500);
-/// 远程中继失败后的退避时长（Swift 同值 20 秒）。
-const REMOTE_BACKOFF: Duration = Duration::from_secs(20);
-/// 远程中继地址前缀（用户自建 ECS 中继，频道 id 与本机一致）。
-const REMOTE_BASE: &str = "https://iptv.wusi321.top/akira/relay/ysp-";
 
 /// 进程级「本地路径」闸门（2026-12-18 二次重做：从"403 熔断器"升级为三态状态机）。
 ///
@@ -88,7 +61,7 @@ const REMOTE_BASE: &str = "https://iptv.wusi321.top/akira/relay/ysp-";
 /// | 状态 | 进入条件 | 期间的请求 |
 /// |---|---|---|
 /// | `Closed` 闭合 | 初始 / 探测通过 | 正常本地优先（缓存、刷新、取票照旧） |
-/// | `Open` 断开 | 连续 2 次失败（403 或 分片连灭判定），或半开探测失败 | **零取票、零本地刷新、零本地清单**：直接走远程中继；远程也没有 → 502 + 「熔断冷却中（还剩 N 秒）」 |
+/// | `Open` 断开 | 连续 2 次失败（403 或 分片连灭判定），或半开探测失败 | **零取票、零本地刷新、零本地清单**：一律回 502 + 「熔断冷却中（还剩 N 秒）」 |
 /// | `HalfOpen` 半开 | `Open` 到期后的**第一个**请求（单张入场券） | 只允许它做一次探测：本地刷新 **且必须真取到一片分片（HTTP 200）**；成功 → `Closed`；失败 → 回 `Open` 并**续期更久**。其他并发请求在探测期间一律视为冷却中 |
 ///
 /// 关键点：**探针的判据是分片，不是清单**。原来的 `record(ok)` 是拿"清单刷新成功"
@@ -253,10 +226,11 @@ fn reticket_gap(streak: u32) -> Duration {
 /// 「清单 200、分片却连续全灭」的判定门槛与窗口（2026-12-18 12 时补，见 §9.7 第 3 条）。
 ///
 /// `manifest()` 原来只看清单刷没刷成功：11:52 cctv3 清单每 6 秒 200~300 ms 全部成功，
-/// mpv 也 `file-loaded`，但分片层每片都 502 → 清单层 `local_trusted` 一直为真，永远不问
-/// 远程中继，表现是 15 秒无首帧 / 黑屏。现在把分片层的死活反馈回清单层：
-/// 连续 `SEG_UNHEALTHY_FAILS` 片彻底取不到（含换票后仍失败 / 换票冷却中）就判定
-/// 「本地分片路不通」，在 `SEG_UNHEALTHY_HOLD` 内清单优先走远程中继；任一分片成功即提前解除。
+/// mpv 也 `file-loaded`，但分片层每片都 502 → 清单层 `local_trusted` 一直为真，永远把
+/// 一份「分片已死」的清单交给播放器，表现是 15 秒无首帧 / 黑屏。现在把分片层的死活
+/// 反馈回清单层：连续 `SEG_UNHEALTHY_FAILS` 片彻底取不到（含换票后仍失败 / 换票冷却中）
+/// 就判定「本地分片路不通」，在 `SEG_UNHEALTHY_HOLD` 内清单层不再刷新/取票、直接回 502
+/// （零取票）；任一分片成功即提前解除。
 const SEG_UNHEALTHY_FAILS: u32 = 2;
 const SEG_UNHEALTHY_HOLD: Duration = Duration::from_secs(45);
 
@@ -311,11 +285,6 @@ struct Slot {
     same_window: u32,
     next_refresh_gap: Duration,
     waf_cooldown_until: Option<Instant>,
-    /// 远程中继来的清单（已校验 `#EXTM3U`）与取到的时刻。
-    remote_manifest: String,
-    remote_at: Option<Instant>,
-    /// 远程中继最近一次失败的时刻，用于 20 秒退避。
-    remote_fail_at: Option<Instant>,
     // 只用于日志
     tickets: u32,
     ok: u32,
@@ -327,15 +296,13 @@ struct Slot {
     reticket_streak: u32,
     /// 连续「一片都取不到」的次数（分片成功一次即清零），到 `SEG_UNHEALTHY_FAILS` 判定分片路不通。
     seg_fail_streak: u32,
-    /// 「本地清单健康但分片路不通」的判定窗口；期内清单层改走远程中继，见 `SEG_UNHEALTHY_HOLD`。
+    /// 「本地清单健康但分片路不通」的判定窗口；期内清单层直接 502（零取票），见 `SEG_UNHEALTHY_HOLD`。
     seg_unhealthy_until: Option<Instant>,
     /// 最近彻底取不到的分片：sid → 判定时刻。窗口内同片直接 502，不再扇出（见 `SID_DEAD_HOLD`）。
     sid_dead: HashMap<String, Instant>,
     /// 清单层 502 短退避的截止时刻与当时写好的 502 原文（期内原样复述，见 `MANIFEST_FAIL_BACKOFF`）。
     manifest_fail_until: Option<Instant>,
     fail_reason: String,
-    /// 最近一次远程中继失败的原因（只用于拼 502 文案 / 日志）。
-    remote_error: String,
 }
 
 impl Slot {
@@ -385,9 +352,6 @@ impl Default for Slot {
             same_window: 0,
             next_refresh_gap: Duration::from_millis(4500),
             waf_cooldown_until: None,
-            remote_manifest: String::new(),
-            remote_at: None,
-            remote_fail_at: None,
             tickets: 0,
             ok: 0,
             fail: 0,
@@ -399,7 +363,6 @@ impl Default for Slot {
             sid_dead: HashMap::new(),
             manifest_fail_until: None,
             fail_reason: String::new(),
-            remote_error: String::new(),
         }
     }
 }
@@ -454,11 +417,12 @@ pub fn manifest(id: &str) -> Response {
         return Response::m3u8(&st.manifest);
     }
 
-    // ---- 0.6) 闸门不放行本地：零取票、零本地刷新、不交本地清单，只问远程中继 ----
+    // ---- 0.6) 闸门不放行本地：零取票、零本地刷新、不交本地清单，如实回 502 ----
     //
     // 这是对「45 秒循环」的根治：旧实现里冷却到期就无条件放行本地刷新 + 交本地清单，
     // 于是每个台每 45 秒烧一张票、让 mpv 再撞一次死分片。现在到期也只放一个探针，
     // 探针通过之前所有请求都停在这一支，票一张不花、错误文案如实写「还剩多少秒」。
+    // 2026-12-18 起不再改走远程中继（用户裁定只用本地）：这里只回 502。
     if let GateAdmit::Blocked { wait, probing } = admit {
         let secs = (wait.as_secs() + u64::from(wait.subsec_millis() > 0)).max(1);
         let local_why = if probing {
@@ -466,16 +430,7 @@ pub fn manifest(id: &str) -> Response {
         } else {
             format!("熔断冷却中（还剩 {secs} 秒）")
         };
-        if let Some(remote) = fetch_remote(id, &mut st) {
-            st.manifest_fail_until = None;
-            st.fail_reason.clear();
-            super::note(&format!(
-                "[ysp] 清单 {id} 本地路径{local_why} → 走远程中继（总 {}ms，零取票）",
-                t0.elapsed().as_millis()
-            ));
-            return Response::m3u8(&remote);
-        }
-        let reason = format!("央视频中继暂不可用：本地路径 {local_why}；远程中继 {}", remote_why(&st));
+        let reason = format!("央视频中继暂不可用：本地路径 {local_why}");
         st.fail_reason = reason.clone();
         st.manifest_fail_until = Some(Instant::now() + MANIFEST_FAIL_BACKOFF);
         super::note(&format!(
@@ -485,17 +440,7 @@ pub fn manifest(id: &str) -> Response {
         return Response::text(502, &reason);
     }
 
-    // ---- 1) 本地路径在前（顺序与 Swift 版一致）----
-    //
-    // 2026-12-13 曾把远程放到前面，理由是「本地恒 403」。那个前提当晚就过期了
-    // （见文件头的表：02 点远程 0 成功 / 本地 286 成功），而顺序写死之后，每次冷清单
-    // 都要先等一趟远程的「200 + 一句中文错误」（实测最长 5.4 秒）才有机会走本地。
-    //
-    // 原版还有个细节：本地刷新失败、但手里还有 30 秒内的旧清单时，**连远程都不问**，
-    // 直接拿旧清单顶着。在上游健康时这是对的（远程可能只是回一句中文错误）；但在
-    // 2026-12-18 这种「本地成片 403」的时段它恰恰是慢的根源 —— 旧清单里的 sid 已被
-    // CDN 撤掉，播放器拿它要分片只会 502 → 换票 → 再 502，直到 30 秒保鲜期过了才轮到
-    // 远程。所以现在：本地**刚刷新失败**就先问远程，远程也不行才退回旧清单顶着。
+    // ---- 1) 本地路径（唯一路径，顺序与 Swift 版一致）----
     //
     // Normal = 常规刷新；Probe = 半开探测（闸门 Open 到期后的唯一探针，判据是分片）。
     let probing = matches!(admit, GateAdmit::Probe);
@@ -534,7 +479,7 @@ pub fn manifest(id: &str) -> Response {
             let gf = gate_record_fail(Instant::now());
             if gf.opened {
                 super::note(&format!(
-                    "[ysp] 本地路径连续被 403 拒绝（连续第 {} 次）→ 闸门断开 {} 秒：期间所有频道清单走远程中继（零取票），到点只放一个探针",
+                    "[ysp] 本地路径连续被 403 拒绝（连续第 {} 次）→ 闸门断开 {} 秒：期间所有频道清单回 502（零取票、零刷新），到点只放一个探针",
                     gf.fails,
                     gf.open_for.as_secs()
                 ));
@@ -563,7 +508,7 @@ pub fn manifest(id: &str) -> Response {
                     if st.prefetched_sid == sid && st.prefetched.is_some() {
                         st.prefetched.clone()
                     } else {
-                        fetch_segment(&mut st, sid, 1, 1)
+                        fetch_segment(&mut st, id, sid, 1, 1)
                     }
                 });
                 match validated {
@@ -605,29 +550,10 @@ pub fn manifest(id: &str) -> Response {
     if local_trusted {
         st.manifest_fail_until = None;
         st.fail_reason.clear();
-        st.remote_error.clear();
         return Response::m3u8(&st.manifest);
     }
 
-    // ---- 3) 问远程中继（本地刚失败 / 探测失败 / 分片路不通 / 本地没有 30 秒内的清单）----
-    if let Some(remote) = fetch_remote(id, &mut st) {
-        st.manifest_fail_until = None;
-        st.fail_reason.clear();
-        super::note(&format!(
-            "[ysp] 清单 {id} {} → 走远程中继（总 {}ms）",
-            if probe_failed {
-                "半开探测失败（清单能刷、分片取不到）"
-            } else if seg_unhealthy {
-                "分片路不通（本地清单本身健康）"
-            } else {
-                "本地无可用清单"
-            },
-            t0.elapsed().as_millis()
-        ));
-        return Response::m3u8(&remote);
-    }
-
-    // ---- 4) 远程也拿不到 → 明确 502，**不再拿过期清单回 200** ----
+    // ---- 3) 本地拿不到可信清单 → 明确 502，**不再拿过期清单回 200** ----
     //
     // 2026-12-18 下午改（真机日志定位「越切越被风控」的主放大器）。原来这里是
     // `if fresh { return m3u8(stale) }`，理由是「好过黑屏」。但走到这一步时本地路径刚失败 /
@@ -635,8 +561,8 @@ pub fn manifest(id: &str) -> Response {
     // 每片扇出全灭 → 触发换票重刷（又一轮）→ 15 秒看门狗判无首帧 →
     // 前端 yspRelayHeal 来探清单又拿到 200 → 再 loadfile 重来一遍。一次坏台切换就这样被放大成
     // 几十次上游请求，把「上游一时拒绝」撞成「持续拒绝」。
-    // 现在 200 只代表「清单可信」：本地健康清单，或远程中继回的真媒体清单。其余一律 502，
-    // 并把本地 / 远程两边原因写清楚；yspRelayHeal 拿到 502 会把原因直接亮在画面上，不再重播。
+    // 现在 200 只代表「清单可信」（本地健康清单）；其余一律 502 并把本地原因写清楚，
+    // yspRelayHeal 拿到 502 会把原因直接亮在画面上，不再重播。
     let local_why = if probe_failed {
         "半开探测失败（清单能刷出，但分片取不到）".to_string()
     } else if !st.last_error.is_empty() {
@@ -647,7 +573,7 @@ pub fn manifest(id: &str) -> Response {
     } else {
         "上游无响应".to_string()
     };
-    let reason = format!("央视频中继暂不可用：本地路径 {local_why}；远程中继 {}", remote_why(&st));
+    let reason = format!("央视频中继暂不可用：本地路径 {local_why}");
     st.fail_reason = reason.clone();
     st.manifest_fail_until = Some(Instant::now() + MANIFEST_FAIL_BACKOFF);
     super::note(&format!(
@@ -657,80 +583,9 @@ pub fn manifest(id: &str) -> Response {
     Response::text(502, &reason)
 }
 
-/// 拼 502 文案用的「远程中继为什么没成」。
-fn remote_why(st: &Slot) -> String {
-    if st.remote_error.is_empty() {
-        "未返回可用清单".to_string()
-    } else {
-        st.remote_error.clone()
-    }
-}
-
-/// 启动时预热远程中继的连接（DNS + TCP + TLS 握手）。
-///
-/// 真机日志：进程启动后**第一次**走远程中继的清单请求要 2042ms，之后都是 38~45ms ——
-/// 差的就是握手。本地路径健康时它白花 ~40ms；一旦上游 403 成片（熔断），它能把第一个台
-/// 的换台时间从 ~2.6s 压到 ~0.7s。
-pub fn warm_remote() {
-    let t0 = Instant::now();
-    let status = http_get(&format!("{REMOTE_BASE}cctv1.m3u8"), 4).map(|r| r.status).unwrap_or(0);
-    super::note(&format!(
-        "[ysp] 远程中继预热完成 · HTTP {status} · {}ms",
-        t0.elapsed().as_millis()
-    ));
-}
-
-/// 经远程中继（用户自建 ECS，`iptv.wusi321.top`）取一份清单。
-///
-/// 三条约束，都是从 Swift 版搬过来的实测结论：
-///   1. **必须验成一份「媒体清单」**：远程中继在被上游风控时回 `200 + 一句中文错误`，
-///      原样透传就是一颗毒丸（见调用点的注释）。
-///   2. **短缓存 4.5 秒**：播放器换台/重连时会在几百毫秒内连打几次清单，
-///      不缓存等于每次换台都往远程中继多打几发。
-///   3. **失败退避 20 秒**：远程中继不可用时不能每来一个请求就重试一遍。
-fn fetch_remote(id: &str, st: &mut Slot) -> Option<String> {
-    if channels::by_id(id).is_none() {
-        return None;
-    }
-    if !st.remote_manifest.is_empty() && age(st.remote_at) < REMOTE_GAP {
-        return Some(st.remote_manifest.clone());
-    }
-    if age(st.remote_fail_at) < REMOTE_BACKOFF {
-        return None;
-    }
-    let url = format!("{REMOTE_BASE}{id}.m3u8");
-    // 超时给 6 秒：它是救急链路，卡住的时间要从「用户等黑屏」里扣，不能太长
-    let Some(r) = http_get(&url, 6) else {
-        st.remote_fail_at = Some(Instant::now());
-        st.remote_error = "连接失败".into();
-        super::note(&format!("[ysp] {id} 远程中继连接失败"));
-        return None;
-    };
-    if r.status != 200 {
-        st.remote_fail_at = Some(Instant::now());
-        st.remote_error = format!("HTTP {}", r.status);
-        super::note(&format!("[ysp] {id} 远程中继 HTTP {}", r.status));
-        return None;
-    }
-    let text = String::from_utf8_lossy(&r.body).into_owned();
-    if !is_media_playlist(&text) {
-        st.remote_fail_at = Some(Instant::now());
-        st.remote_error = format!("回的不是媒体清单（{}）", describe_playlist(&text));
-        super::note(&format!(
-            "[ysp] {id} 远程中继回的不是媒体清单（{}）→ 已拒绝透传",
-            describe_playlist(&text)
-        ));
-        return None;
-    }
-    st.remote_manifest = text.clone();
-    st.remote_at = Some(Instant::now());
-    st.remote_error.clear();
-    Some(text)
-}
-
 /// 能不能直接交给播放器？**只验 `#EXTM3U` 头是不够的**（2026-12-14 实测）。
 ///
-/// 远程中继在「半个上游还活着」时会回一份看似正常的清单，但里面只有一条嵌套地址：
+/// 「半个上游还活着」时会拿到一份看似正常的清单，但里面只有一条嵌套地址（master playlist）：
 ///
 /// ```text
 /// #EXTM3U
@@ -738,13 +593,14 @@ fn fetch_remote(id: &str, st: &mut Slot) -> Option<String> {
 /// /@WSX3edc4rfv/ysp-cast/cast/ysp-cctv8k.m3u8
 /// ```
 ///
-/// 那个绝对路径**不带主机**，播放器会按清单地址补出 `https://iptv.wusi321.top/@WSX3edc4rfv/…`
-/// —— 那是需要鉴权的内部路径，拿到就是 `HTTP error 401` + `Failed to open …` +
-/// `hls: parse_playlist error`，界面上表现为「开了又停 / 播放已结束」。日志里 80 次 401
-/// 全是这么来的。
+/// 那个绝对路径**不带主机**，播放器会按清单地址补出站内鉴权路径 —— 拿到就是
+/// `HTTP error 401` + `Failed to open …` + `hls: parse_playlist error`，界面上表现为
+/// 「开了又停 / 播放已结束」。日志里 80 次 401 全是这么来的。
 ///
 /// 判据落到「有没有分片行」：我们要的是**媒体清单**，不是 master playlist。
-/// 一条 `.ts` 分片都没有，就不是我们能用它播的东西，宁可当作失败去退避。
+/// 一条 `.ts` 分片都没有，就不是我们能用它播的东西，宁可当作失败。
+/// 目前只在单测里用（运行时校验在 `ingest_manifest` 里直接看 `#EXTM3U` 头）。
+#[cfg(test)]
 fn is_media_playlist(text: &str) -> bool {
     if !text.trim_start().starts_with("#EXTM3U") {
         return false;
@@ -786,12 +642,11 @@ pub fn segment(id: &str, sid: &str) -> Response {
         return Response::text(502, "segment unavailable");
     }
 
-    // 降级预算：这一场播放里只要已经有一片全灭（seg_fail_streak > 0），后续每片只给
-    // 「1 轮 × 1 个候选」，直到真取到一片（segment_ok 清零）为止。正常的通道是 1 轮 × ≤2。
-    let degraded = st.seg_fail_streak > 0;
-    let (rounds, cand) = if degraded { (1, 1) } else { (SEG_ROUNDS, SEG_CAND_LIMIT) };
-
-    if let Some(data) = fetch_segment(&mut st, sid, rounds, cand) {
+    // 分片预算：每片固定「1 轮 × ≤2 候选」（主 / 备 CDN 各一，见 segment_candidates）。
+    // 2026-12-18 晚移除「降级态降成 1 候选」：那会让一片失败后的每片只打上一个候选主机，
+    // 备用 CDN 再也轮不到 —— 真机 cctv4 两候选落在同一主机、备边一次没试，就是这条 +
+    // 候选截断顺序叠加出来的。
+    if let Some(data) = fetch_segment(&mut st, id, sid, SEG_ROUNDS, SEG_CAND_LIMIT) {
         segment_ok(&mut st);
         gate_record_ok();
         st.sid_dead.remove(sid);
@@ -799,23 +654,18 @@ pub fn segment(id: &str, sid: &str) -> Response {
     }
     st.mark_sid_dead(sid);
 
-    // 两轮全灭：这张票所在的 CDN 家族这一侧都不给这片。换一张票会落到另一家 CDN，
+    // 全灭：这张票所在的 CDN 家族这一侧都不给这片。换一张票会落到另一家 CDN，
     // 目录 hash 也跟着变 —— 这是唯一能拿到「另一家那份拷贝」的办法。
     // 票据复用下 refresh 默认复用旧票，所以必须先显式弃票。
     //
     // 但换票要限频：间隔随连续换票次数翻倍（4 → 8 → 16 → … 封顶 60 秒），冷却期内
     // 直接 502，不再烧一张。分片成功一次就清零重新起步。
-    // 降级态下不再换票：这一场里已经换过一次且仍全灭，继续换只是烧票，交给清单层
-    // 判「分片路不通 → 走远程中继」。
     let gap = reticket_gap(st.reticket_streak);
-    if degraded || !reticket_allowed(st.last_reticket_at, Instant::now(), gap) {
+    if !reticket_allowed(st.last_reticket_at, Instant::now(), gap) {
         eprintln!(
-            "[ysp] 分片 {id}/{sid} 仍不可用（{}，不重复烧票）",
-            if degraded {
-                format!("分片路已判定不通，连续第 {} 片", st.seg_fail_streak + 1)
-            } else {
-                format!("换票冷却中 {}s，连续第 {} 次", gap.as_secs(), st.reticket_streak)
-            }
+            "[ysp] 分片 {id}/{sid} 仍不可用（换票冷却中 {}s，连续第 {} 次）",
+            gap.as_secs(),
+            st.reticket_streak
         );
         segment_dead(&mut st, id);
         return Response::text(502, "segment unavailable");
@@ -828,8 +678,9 @@ pub fn segment(id: &str, sid: &str) -> Response {
     st.reticket += 1;
     refresh(&mut st, ch);
 
-    // 换票后的第二次尝试也只给「1 轮 × 1 个候选」：刚刚才全灭过，不再扇出
-    if let Some(data) = fetch_segment(&mut st, sid, 1, 1) {
+    // 换票后的第二次尝试同样给「1 轮 × ≤2 候选」：新票对应新的 CDN 家族与目录，
+    // 主 / 备两条边都要试（同样只给 1 轮）。
+    if let Some(data) = fetch_segment(&mut st, id, sid, SEG_ROUNDS, SEG_CAND_LIMIT) {
         segment_ok(&mut st);
         gate_record_ok();
         st.sid_dead.remove(sid);
@@ -862,7 +713,7 @@ fn note_segment_dead(st: &mut Slot, id: &str) -> bool {
         return false;
     }
     super::note(&format!(
-        "[ysp] {id} 分片连续 {} 片不可用（清单却正常）→ 判定本地分片路不通，{} 秒内清单优先走远程中继",
+        "[ysp] {id} 分片连续 {} 片不可用（清单却正常）→ 判定本地分片路不通，{} 秒内清单回 502（零取票），到点由闸门放一个探针",
         st.seg_fail_streak,
         SEG_UNHEALTHY_HOLD.as_secs()
     ));
@@ -879,7 +730,7 @@ fn segment_dead(st: &mut Slot, id: &str) {
     let gf = gate_record_fail(Instant::now());
     if gf.opened {
         super::note(&format!(
-            "[ysp] 闸门断开 {} 秒（连续第 {} 次失败）：期间所有频道清单走远程中继、零取票；到点只放一个探针，探针必须验到真分片才恢复本地优先",
+            "[ysp] 闸门断开 {} 秒（连续第 {} 次失败）：期间所有频道清单回 502（零取票、零刷新）；到点只放一个探针，探针必须验到真分片才恢复本地优先",
             gf.open_for.as_secs(),
             gf.fails
         ));
@@ -941,16 +792,37 @@ fn refresh(st: &mut Slot, ch: &channels::YspChannel) -> bool {
 fn ingest_manifest(st: &mut Slot, id: &str, urls: &[String]) -> bool {
     let mut last_error = String::new();
     for url in urls {
+        let t0 = Instant::now();
         let Some(r) = http_get(url, 6) else {
+            super::note(&format!(
+                "[ysp] 清单 {id} 本地传输失败（{}ms · host={}）",
+                t0.elapsed().as_millis(),
+                host_of(url)
+            ));
             last_error = "连接失败".into();
             continue;
         };
+        let ms = t0.elapsed().as_millis();
+        let ct = if r.content_type.is_empty() { "-" } else { r.content_type.as_str() };
         if r.status != 200 {
+            super::note(&format!(
+                "[ysp] 清单 {id} 本地 HTTP {}（{ms}ms · {}B · ct={ct} · host={} · body=\"{}\"）",
+                r.status,
+                r.body.len(),
+                host_of(url),
+                body_preview(&r.body, 160)
+            ));
             last_error = format!("清单 HTTP {}", r.status);
             continue;
         }
         let text = String::from_utf8_lossy(&r.body).into_owned();
         if !text.trim_start().starts_with("#EXTM3U") {
+            super::note(&format!(
+                "[ysp] 清单 {id} 本地回的不是 HLS（{ms}ms · {}B · ct={ct} · host={} · body=\"{}\"）",
+                r.body.len(),
+                host_of(url),
+                body_preview(&r.body, 160)
+            ));
             last_error = "响应不是 HLS 清单".into();
             continue;
         }
@@ -987,7 +859,7 @@ fn ingest_manifest(st: &mut Slot, id: &str, urls: &[String]) -> bool {
             if let Some(last) = last_sid_in(&manifest, id) {
                 if st.sid_is_dead(&last, now) {
                     manifest = trim_last_segment(&manifest);
-                } else if let Some(buf) = fetch_segment(st, &last, 1, PREFETCH_CAND) {
+                } else if let Some(buf) = fetch_segment(st, id, &last, 1, PREFETCH_CAND) {
                     st.prefetched_sid = last;
                     st.prefetched = Some(buf);
                 } else {
@@ -1092,7 +964,7 @@ fn last_sid_in(manifest: &str, id: &str) -> Option<String> {
 /// 请求预算（2026-12-18 下午二次收紧）：第 1 轮最多打 `max_cand` 个候选。正常片 1 发就中；
 /// 坏片单次调用上限 **2 发**（原 4+1，再早是 2 轮 × 4 = 8 发）；降级态（1 轮 × 1 候选）1 发。
 /// 之后换票重刷 + 再试 1 发（`segment()` 里的 `(1, 1)`）才是换 CDN 家族的那条路。
-fn fetch_segment(st: &mut Slot, sid: &str, rounds: u32, max_cand: usize) -> Option<Vec<u8>> {
+fn fetch_segment(st: &mut Slot, id: &str, sid: &str, rounds: u32, max_cand: usize) -> Option<Vec<u8>> {
     if st.prefetched_sid == sid {
         if let Some(buf) = &st.prefetched {
             return Some(buf.clone());
@@ -1101,6 +973,10 @@ fn fetch_segment(st: &mut Slot, sid: &str, rounds: u32, max_cand: usize) -> Opti
 
     let urls = segment_candidates(st, sid, max_cand);
     if urls.is_empty() {
+        super::note(&format!(
+            "[ysp] 分片 {id}/{sid} 无候选地址（dir={} stream={} max={max_cand}）",
+            st.dir, st.stream_id
+        ));
         return None;
     }
 
@@ -1109,19 +985,54 @@ fn fetch_segment(st: &mut Slot, sid: &str, rounds: u32, max_cand: usize) -> Opti
             std::thread::sleep(Duration::from_millis(700 * round as u64));
         }
         let take = if round == 0 { urls.len() } else { 1 };
-        for url in urls.iter().take(take) {
-            let Some(r) = http_get(url, 12) else { continue };
+        for (idx, url) in urls.iter().take(take).enumerate() {
+            let host = host_of(url);
+            let t0 = Instant::now();
+            let Some(r) = http_get(url, 12) else {
+                super::note(&format!(
+                    "[ysp] 分片 {id}/{sid} 轮{} 候选{}/{} host={host} → 传输失败（{}ms）",
+                    round + 1,
+                    idx + 1,
+                    take,
+                    t0.elapsed().as_millis()
+                ));
+                continue;
+            };
+            let ms = t0.elapsed().as_millis();
             if r.status == 200 {
                 // 上游偶尔给「200 + 半截 body」，比 content-length 短就换下一个候选，
                 // 否则播放器拿到截断 TS（表现为 Packet corrupt）
                 if let Some(len) = r.content_length {
                     if len != r.body.len() {
+                        super::note(&format!(
+                            "[ysp] 分片 {id}/{sid} 轮{} 候选{}/{} host={host} → HTTP 200 但长度不符（头 {len}B / 实收 {}B · {ms}ms）→ 换下一个候选",
+                            round + 1,
+                            idx + 1,
+                            take,
+                            r.body.len()
+                        ));
                         continue;
                     }
                 }
+                super::note(&format!(
+                    "[ysp] 分片 {id}/{sid} 轮{} 候选{}/{} host={host} → HTTP 200 · {}B · {ms}ms",
+                    round + 1,
+                    idx + 1,
+                    take,
+                    r.body.len()
+                ));
                 st.prefer = host_of(url);
                 return Some(r.body);
             }
+            super::note(&format!(
+                "[ysp] 分片 {id}/{sid} 轮{} 候选{}/{} host={host} → HTTP {} · {}B · {ms}ms{}",
+                round + 1,
+                idx + 1,
+                take,
+                r.status,
+                r.body.len(),
+                if r.status != 403 && r.status != 404 { " · 非 403/404，本轮直接放弃" } else { "" }
+            ));
             if r.status != 403 && r.status != 404 {
                 return None;
             }
@@ -1138,34 +1049,52 @@ fn reticket_allowed(last: Option<Instant>, now: Instant, gap: Duration) -> bool 
     }
 }
 
-/// 候选分片地址：已知绝对地址 → 用当前目录拼 → 各自换 CDN 边；上一片成功过的主机排前面。
+/// 候选分片地址：已知绝对地址 / 当前目录拼接各配一条「换 CDN 边」（主机名加/去 `bk`），
+/// 成对交错；上一片成功过的主机排前；**排完序再截断**。
+///
+/// 2026-12-18 晚修：原来是「先截断到 limit、后按 prefer 排序」，而 list 里 flip 出来的备边
+/// 排在最后 —— 限 2 时两个候选落在同一主机，备用 CDN 一次没试过（真机 cctv4 分片连续 403）。
 fn segment_candidates(st: &Slot, sid: &str, limit: usize) -> Vec<String> {
-    let mut list: Vec<String> = Vec::new();
+    // 先按来源凑出主边地址：sid_map 里的真实绝对地址 → 用当前目录拼
+    let mut base: Vec<String> = Vec::new();
     if let Some((url, _)) = st.sid_map.get(sid) {
-        list.push(url.clone());
+        base.push(url.clone());
     }
     if !st.dir.is_empty() && !st.stream_id.is_empty() {
-        list.push(format!("{}/{}-{}.ts", st.dir, st.stream_id, sid));
+        let built = format!("{}/{}-{}.ts", st.dir, st.stream_id, sid);
+        if !base.contains(&built) {
+            base.push(built);
+        }
     }
-    for url in list.clone() {
+
+    // 每个主边地址配成一对 [主边, 备边]，优先主机排每对第一位
+    let mut pairs: Vec<Vec<String>> = Vec::new();
+    for url in base {
+        let mut pair = vec![url.clone()];
         if let Some(flipped) = flip_host(&url) {
-            if !list.contains(&flipped) {
-                list.push(flipped);
+            if !pair.contains(&flipped) {
+                pair.push(flipped);
+            }
+        }
+        if !st.prefer.is_empty() && pair.len() > 1 && host_of(&pair[0]) != st.prefer && host_of(&pair[1]) == st.prefer {
+            pair.swap(0, 1);
+        }
+        pairs.push(pair);
+    }
+    if !st.prefer.is_empty() {
+        pairs.sort_by_key(|pair| i32::from(host_of(&pair[0]) != st.prefer));
+    }
+
+    // 交错展开：一对的主边、备边相邻 —— 截 2 个时正好是「优先主机 + 另一家 CDN」
+    let mut unique: Vec<String> = Vec::new();
+    for pair in pairs {
+        for url in pair {
+            if !unique.contains(&url) {
+                unique.push(url);
             }
         }
     }
-
-    let mut unique: Vec<String> = Vec::new();
-    for url in list {
-        if !unique.contains(&url) {
-            unique.push(url);
-        }
-    }
     unique.truncate(limit.min(SEG_CAND_LIMIT));
-
-    if !st.prefer.is_empty() {
-        unique.sort_by_key(|u| i32::from(host_of(u) != st.prefer));
-    }
     unique
 }
 
@@ -1358,6 +1287,27 @@ struct HttpResp {
     body: Vec<u8>,
     final_url: String,
     content_length: Option<usize>,
+    /// 仅用于日志：响应头 Content-Type（空串 = 对端没给）。
+    content_type: String,
+}
+
+/// 仅用于日志：把响应正文压成一行并截到 `limit` 个字符。
+///
+/// 目的只有一个 —— 让 tick.log 能看出「对端到底回了什么」（例如上游的 200 + 一句中文
+/// 错误、本地 CDN 的 403 拒绝页、或空响应）。因此只读、不改任何请求行为。
+fn body_preview(bytes: &[u8], limit: usize) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = String::new();
+    let mut taken = 0usize;
+    for ch in text.chars() {
+        if taken >= limit {
+            out.push('…');
+            break;
+        }
+        out.push(if ch.is_control() { ' ' } else { ch });
+        taken += 1;
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn http_get(url: &str, timeout_secs: u64) -> Option<HttpResp> {
@@ -1397,7 +1347,7 @@ fn agent() -> &'static ureq::Agent {
         //   · 决定性对照：同一分钟、同一台机器，Swift 版 URLSession 探针走本地路径
         //     **同样 403**。所以这不是「我们的 HTTP 客户端不被接受」，而是上游此刻
         //     就在拒这条路径 —— 与票据字节、URL 编码、请求头、HTTP 版本、TLS 指纹都无关。
-        // 结论：本地路径能不能用由上游说了算，代码只负责「撞一次就退回远程中继」。
+        // 结论：本地路径能不能用由上游说了算，代码只负责「撞一次就退避，别把上游打疼」。
     })
 }
 
@@ -1453,20 +1403,21 @@ fn http_try(
     let content_length = resp
         .header("Content-Length")
         .and_then(|v| v.parse::<usize>().ok());
+    let content_type = resp.header("Content-Type").unwrap_or("").to_string();
     let mut body = Vec::new();
     use std::io::Read;
     // 分片 2 MB 上下，给 8 MB 上限足够，也拦住「无限大响应」这种坑
     if resp.into_reader().take(8 * 1024 * 1024).read_to_end(&mut body).is_err() {
         return Err("读取响应体失败".into());
     }
-    Ok(HttpResp { status, body, final_url, content_length })
+    Ok(HttpResp { status, body, final_url, content_length, content_type })
 }
 
 // MARK: - 预算（票池 / 限频）
 
 fn acquire_ticket() -> bool {
     // 等位上限 1.8 秒（原 6 秒）：只够等过 TICKET_GAP。等票池「整分钟」腾位是亏的 ——
-    // 真机日志 cctv6 首开 9.7 秒里 6 秒耗在这；宁可这一次算失败，交给熔断/远程中继（40ms）。
+    // 真机日志 cctv6 首开 9.7 秒里 6 秒耗在这；宁可这一次算失败，让清单层按退避重试。
     let deadline = Instant::now() + Duration::from_millis(1800);
     loop {
         {
@@ -1678,14 +1629,14 @@ mod tests {
 
     #[test]
     fn media_playlist_gate_rejects_all_three_poisons() {
-        // ① 上游风控时远程中继回的「200 + 一句中文错误」（2026-12-14 实测原文）
+        // ① 上游风控/出错时回的「200 + 一句中文错误」（2026-12-14 实测原文形状）
         let err = "CCTV1综合链接请求失败：主、备用 CDN 均不可用（hlsliveali-cdn.ysp.cctv.cn: \
                    清单 HTTP 403；bkhlsliveali-cdn.ysp.cctv.cn: 清单 HTTP 403），30 秒内暂停向官方请求";
         assert!(!is_media_playlist(err), "错误文本必须挡掉");
 
         // ② master playlist：头是 #EXTM3U，但只指向另一个清单。
         //    这条是「经常性失效」的真凶 —— 过了 #EXTM3U 校验，播放器按清单地址补出
-        //    https://iptv.wusi321.top/@WSX3edc4rfv/…（需鉴权）→ HTTP 401。
+        //    站内鉴权路径 → HTTP 401。
         let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\n\
                       /@WSX3edc4rfv/ysp-cast/cast/ysp-cctv8k.m3u8\n";
         assert!(!is_media_playlist(master), "master playlist 必须挡掉");
@@ -1693,9 +1644,9 @@ mod tests {
         // ③ 合法头 + 只有标签，没有任何分片行
         assert!(!is_media_playlist("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:5\n"));
 
-        // ④ 真正的媒体清单（远程中继正常时就是这个样子）
+        // ④ 真正的媒体清单
         let real = "#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5.000,\n\
-                    /akira/relay/seg/cctv1/1786870356.ts\n";
+                    /seg/cctv1/1786870356.ts\n";
         assert!(is_media_playlist(real), "媒体清单必须放行");
 
         // ⑤ .m4s 也要认（fMP4 源的清单不该被误杀）
@@ -2305,7 +2256,7 @@ mod tests {
 
     #[test]
     fn segment_candidates_respects_request_budget() {
-        // 正常片：1 轮 × ≤2 候选；预取：1 轮 × ≤2；降级态：1 轮 × 1 —— 钉死 12-18 下午的裁定
+        // 正常片：1 轮 × ≤2 候选；预取：1 轮 × ≤2 —— 钉死 12-18 下午的裁定
         assert_eq!(SEG_ROUNDS, 1);
         assert_eq!(SEG_CAND_LIMIT, 2);
         let mut st = Slot::default();
@@ -2318,5 +2269,42 @@ mod tests {
         assert_eq!(segment_candidates(&st, "100", SEG_CAND_LIMIT).len(), 2);
         assert_eq!(segment_candidates(&st, "100", PREFETCH_CAND).len(), 2);
         assert_eq!(segment_candidates(&st, "100", 1).len(), 1);
+    }
+
+    #[test]
+    fn segment_candidates_always_include_backup_cdn_edge() {
+        // 2026-12-18 晚真机：cctv4 两个候选都落在 live 主机（先截断后排序 + 备边排最后），
+        // 备边一次没试。钉死：截 2 个时必须是一家主边 + 另一家备边（主机名一个带 bk 前缀）。
+        let mut st = Slot::default();
+        st.dir = "https://live-dtocnc-cdn.ysp.cctv.cn/aa/bb".into();
+        st.stream_id = "2024078203".into();
+        st.sid_map.insert(
+            "100".into(),
+            ("https://live-dtocnc-cdn.ysp.cctv.cn/aa/bb/2024078203-100.ts".into(), Instant::now()),
+        );
+        let hosts = |st: &Slot, sid: &str| -> Vec<String> {
+            segment_candidates(st, sid, SEG_CAND_LIMIT)
+                .iter()
+                .map(|u| host_of(u).to_string())
+                .collect()
+        };
+        // 无 prefer：主边 + 备边
+        let h = hosts(&st, "100");
+        assert_eq!(h.len(), 2);
+        assert_ne!(h[0], h[1]);
+        assert!(h.iter().any(|x| x.starts_with("bk")));
+        // prefer 指向备边：备边排第一，第二个仍是另一家（主边）
+        st.prefer = "bklive-dtocnc-cdn.ysp.cctv.cn".into();
+        let h = hosts(&st, "100");
+        assert_eq!(h[0], "bklive-dtocnc-cdn.ysp.cctv.cn");
+        assert_eq!(h[1], "live-dtocnc-cdn.ysp.cctv.cn");
+        // 只有一份地址（无目录可拼）时也要能翻出备边
+        let mut st2 = Slot::default();
+        st2.sid_map.insert(
+            "7".into(),
+            ("https://hlsliveali-cdn.ysp.cctv.cn/x/2024078203-7.ts".into(), Instant::now()),
+        );
+        let h2 = hosts(&st2, "7");
+        assert_eq!(h2, vec!["hlsliveali-cdn.ysp.cctv.cn".to_string(), "bkhlsliveali-cdn.ysp.cctv.cn".to_string()]);
     }
 }

@@ -12,9 +12,9 @@
 //! 落位：`ticket.rs`（票据签名，移植自 YspTicket.swift）+ `ysp.rs`（票池/清单/分片，
 //! 移植自 YspRelay.swift）+ `channels.rs`（63 条频道数据，机械搬运）。
 //!
-//! 与 Swift 版的功能差异：**已补齐**远程中继回退（见 `ysp::fetch_remote`）。
-//! 移植初期刻意没带这条链路，代价是「本地 403 时没有快路径」，用户实测直接表现为
-//! 「切台比 Swift 版慢太多」—— 2026-12-13 补回。
+//! 与 Swift 版的差异（2026-12-18 用户裁定）：**不访问远程中继**
+//! （原 `iptv.wusi321.top/akira/relay/ysp-` 回退已删除）—— 只走本机取票换票这一条路，
+//! 本地拿不到可信清单就如实回 502。票据复用 / 票池 / 403 冷却 / 闸门 / 分片预算保留。
 
 use serde::Serialize;
 use std::sync::OnceLock;

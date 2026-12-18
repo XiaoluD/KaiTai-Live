@@ -537,9 +537,6 @@ fn main() {
             // 中继的日志要进同一份 tick.log：GUI 进程的 stderr 是黑洞，
             // 而「切台耗时花在中继的哪一段」只能靠真机操作时的读数（见 relay::note）。
             relay::attach_log(handle.clone());
-            // 启动即预热远程中继的连接：进程里第一次走远程的清单请求要付 DNS + TLS 握手
-            // （真机实测 2042ms vs 之后 38ms）。后台线程做，不挡窗口。
-            std::thread::spawn(relay::ysp::warm_remote);
             let server = static_server::start(root, overlay, handle.clone())?;
             let host = if server.host.contains(':') { format!("[{}]", server.host) } else { server.host.clone() };
             let url = format!("http://{host}:{}/index.html", server.port);
