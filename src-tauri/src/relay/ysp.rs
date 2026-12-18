@@ -112,9 +112,17 @@ const SEG_UNHEALTHY_FAILS: u32 = 2;
 const SEG_UNHEALTHY_HOLD: Duration = Duration::from_secs(45);
 
 /// 一次分片请求最多试几个候选地址（`segment_candidates` 的上限）。
-const SEG_CAND_LIMIT: usize = 4;
+/// 2026-12-18 下午二次收紧：4 → 2（用户裁定「砍到 1 轮 × 2 候选」）。
+/// 候选来自同一张票、同一份清单：已知地址 / 目录拼接 / 主备 CDN 换边，本质只有主、备两家；
+/// 第 3、4 个只是同一路径的别名，打出去只多不少。
+const SEG_CAND_LIMIT: usize = 2;
+/// 正常通道的分片轮数（原为 2：第 2 轮等 700 ms 重试首位候选，赌「分片还没写完」）。
+/// 2026-12-18 下午二次收紧为 1：上游拒绝是整段 403/502，等 700 ms 不会变好；
+/// 真要换 CDN 家族靠的是「换票后 1 个候选」，不是原地重试。日志不记轮次，没有证据
+/// 表明第 2 轮救回过任何一片。
+const SEG_ROUNDS: u32 = 1;
 /// 清单入库时「预取最新一片」的候选上限（只给 1 轮）。预取只是锦上添花，
-/// 失败时按主路径的 2 轮 × 4 候选扇出纯属白打上游。
+/// 失败也不该按主路径的预算扇出白打上游。
 const PREFETCH_CAND: usize = 2;
 /// 分片级负缓存：一片彻底取不到后，这段时间内同一 sid 再来要直接 502（零上游请求）。
 ///
@@ -563,9 +571,9 @@ pub fn segment(id: &str, sid: &str) -> Response {
     }
 
     // 降级预算：这一场播放里只要已经有一片全灭（seg_fail_streak > 0），后续每片只给
-    // 「1 轮 × 1 个候选」，直到真取到一片（segment_ok 清零）为止。正常的通道仍是 2 轮 × ≤4。
+    // 「1 轮 × 1 个候选」，直到真取到一片（segment_ok 清零）为止。正常的通道是 1 轮 × ≤2。
     let degraded = st.seg_fail_streak > 0;
-    let (rounds, cand) = if degraded { (1, 1) } else { (2, SEG_CAND_LIMIT) };
+    let (rounds, cand) = if degraded { (1, 1) } else { (SEG_ROUNDS, SEG_CAND_LIMIT) };
 
     if let Some(data) = fetch_segment(&mut st, sid, rounds, cand) {
         segment_ok(&mut st);
@@ -842,11 +850,13 @@ fn last_sid_in(manifest: &str, id: &str) -> Option<String> {
 
 // MARK: - 分片
 
-/// 取一片分片。轮次间隔递增：第 1 轮靠换 CDN 边解决节点抖动，第 2 轮靠等时间解决「还没写完」。
+/// 取一片分片（轮次间隔递增：第 1 轮靠换 CDN 边解决节点抖动；`rounds > 1` 时第 2 轮等
+/// 700 ms 只重试排最前那个候选 —— 2026-12-18 下午主路径已改为 `SEG_ROUNDS = 1`，保留循环
+/// 只是给调用方留参数位）。
 ///
-/// 请求预算（2026-12-18 下午起）：第 1 轮最多打 `max_cand` 个候选；第 2 轮起**只重试排最前
-/// 的那个候选**（等一等再试一次），不再整组候选重打一遍。正常片 1 发就中；坏片 1 次调用
-/// 最多 4+1 发，降级态（rounds=1, max_cand=1）只 1 发。以前是 2 轮 × 4 候选 = 8 发/次。
+/// 请求预算（2026-12-18 下午二次收紧）：第 1 轮最多打 `max_cand` 个候选。正常片 1 发就中；
+/// 坏片单次调用上限 **2 发**（原 4+1，再早是 2 轮 × 4 = 8 发）；降级态（1 轮 × 1 候选）1 发。
+/// 之后换票重刷 + 再试 1 发（`segment()` 里的 `(1, 1)`）才是换 CDN 家族的那条路。
 fn fetch_segment(st: &mut Slot, sid: &str, rounds: u32, max_cand: usize) -> Option<Vec<u8>> {
     if st.prefetched_sid == sid {
         if let Some(buf) = &st.prefetched {
@@ -2006,7 +2016,9 @@ mod tests {
 
     #[test]
     fn segment_candidates_respects_request_budget() {
-        // 正常片：≤4 候选；预取：≤2；降级态：1 —— fetch_segment 的扇出上限就是这条
+        // 正常片：1 轮 × ≤2 候选；预取：1 轮 × ≤2；降级态：1 轮 × 1 —— 钉死 12-18 下午的裁定
+        assert_eq!(SEG_ROUNDS, 1);
+        assert_eq!(SEG_CAND_LIMIT, 2);
         let mut st = Slot::default();
         st.dir = "https://live-dtocnc-cdn.ysp.cctv.cn/aa/bb".into();
         st.stream_id = "2024078203".into();
@@ -2014,7 +2026,7 @@ mod tests {
             "100".into(),
             ("https://hls-dtocnc-cdn.ysp.cctv.cn/cc/dd/2024078203-100.ts".into(), Instant::now()),
         );
-        assert_eq!(segment_candidates(&st, "100", SEG_CAND_LIMIT).len(), 4);
+        assert_eq!(segment_candidates(&st, "100", SEG_CAND_LIMIT).len(), 2);
         assert_eq!(segment_candidates(&st, "100", PREFETCH_CAND).len(), 2);
         assert_eq!(segment_candidates(&st, "100", 1).len(), 1);
     }
