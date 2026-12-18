@@ -39,14 +39,16 @@ pub fn available() -> bool {
     ffi::load().is_some()
 }
 
-/// 出图方式（2026-12-18，方案 B 落地）：
-///   · 默认 = mpv 原生 VO：`vo=gpu-next` + `gpu-context=macvk` + `wid=<我们的视频 NSView>`，
-///     mpv 自己往视图里建 CAMetalLayer 直接出图（VideoToolbox → Metal 零拷贝），
-///     网页透明层照旧叠在上面。旧的离屏 GL/FBO/读回/CGImage 那条链整段不跑。
-///   · `NEMO_RENDER=libmpv` = 旧路（render API + 离屏 GL + 读回 + set_pixels），留作一键回退。
+/// 出图方式：
+///   · **默认 = A 路（2026-12-18 拍板）**：mpv render API（`vo=libmpv`）渲进
+///     IOSurface 支撑的 FBO → `layer.contents = IOSurface` 零拷贝上屏。IINA / Jellyfin /
+///     Zoggyfin 同属「render API + 宿主自己 GL + 系统合成」这条主流路线，不引入
+///     Vulkan/MoltenVK，也没有第二扇窗。回读只留在首帧黑帧检查与诊断开关上。
+///   · `NEMO_RENDER=wid` = 方案 B（gpu-next + macvk + MoltenVK + 双窗合一），
+///     2026-12-18 存档在分支 feat/mpv-vo-wid 的 ec04764，环境变量留作对照，不再默认。
 pub fn use_mpv_vo() -> bool {
-    !std::env::var("NEMO_RENDER")
-        .map(|v| v.trim() == "libmpv")
+    std::env::var("NEMO_RENDER")
+        .map(|v| matches!(v.trim(), "wid" | "vo" | "gpu-next"))
         .unwrap_or(false)
 }
 
@@ -162,13 +164,27 @@ struct Shared {
     pending_first: AtomicBool,
 }
 
-/// 一次「要上屏」的帧。宽高都是 mpv 报的渲染尺寸，不是视频原始尺寸。
-struct FrameJob {
-    w: usize,
-    h: usize,
-    stride: usize,
-    data: Vec<u8>,
+/// 一次「要上屏」的帧。宽高都是渲染目标尺寸（A 路 GPU 下 = 视频视图的物理像素，
+/// 软件回退下 = 被钳到 1080p 的渲染尺寸），不是视频原始尺寸。
+enum FrameJob {
+    /// 软件渲染 / 诊断读回：一整块 CPU 像素（rgb0）。
+    Pixels {
+        w: usize,
+        h: usize,
+        stride: usize,
+        data: Vec<u8>,
+    },
+    /// A 路 GPU：GPU 显存里的 IOSurface 指针（零拷贝，主线程只管塞给 layer.contents）。
+    Surface {
+        ios: *mut c_void,
+        w: usize,
+        h: usize,
+    },
 }
+
+// IOSurface 指针只在「渲染线程写 → 主线程读」之间移交给 CA，CA 持有的是那块显存
+// 引用（引用计数语义），不经过 Rust 内存模型，按裸句柄跨线程传递是安全的。
+unsafe impl Send for FrameJob {}
 
 /// 渲染线程 → 主线程的交接槽：**只保留最新一帧**。
 ///
@@ -199,27 +215,54 @@ impl FrameSlot {
         }
     }
 
-    /// 放一帧进去。返回 true 表示调用方需要派发主线程回调（槽位之前是空的）。
+    /// 放一帧像素进去。返回 true 表示调用方需要派发主线程回调（槽位之前是空的）。
     fn stage(&self, w: usize, h: usize, stride: usize, src: &[u8]) -> bool {
         let mut slot = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         match slot.as_mut() {
-            Some(p) => {
+            Some(FrameJob::Pixels { w: pw, h: ph, stride: ps, data }) => {
                 // 已有一帧没被取走：它是过期的，直接覆盖
-                if p.data.len() < src.len() {
-                    p.data.resize(src.len(), 0);
+                if data.len() < src.len() {
+                    data.resize(src.len(), 0);
                 }
-                p.data.truncate(src.len());
-                p.data.copy_from_slice(src);
-                p.w = w;
-                p.h = h;
-                p.stride = stride;
+                data.truncate(src.len());
+                data.copy_from_slice(src);
+                *pw = w;
+                *ph = h;
+                *ps = stride;
+                false
+            }
+            Some(_) => {
+                // 槽里是上一轮的 Surface 帧：直接换成像素帧（缓冲从 spare 里拿）
+                let mut data = self.spare.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_default();
+                data.clear();
+                data.extend_from_slice(src);
+                *slot = Some(FrameJob::Pixels { w, h, stride, data });
                 false
             }
             None => {
                 let mut data = self.spare.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_default();
                 data.clear();
                 data.extend_from_slice(src);
-                *slot = Some(FrameJob { w, h, stride, data });
+                *slot = Some(FrameJob::Pixels { w, h, stride, data });
+                true
+            }
+        }
+    }
+
+    /// 【A 路】放一帧 IOSurface 进去（最新优先）。返回 true 表示需要派发主线程回调。
+    fn stage_surface(&self, ios: *mut c_void, w: usize, h: usize) -> bool {
+        let mut slot = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        match slot.as_mut() {
+            Some(p) => {
+                // 槽里若原本是像素帧，把它的缓冲还回池子，再覆盖成 Surface 帧
+                let old = std::mem::replace(p, FrameJob::Surface { ios, w, h });
+                if let FrameJob::Pixels { data, .. } = old {
+                    self.recycle(data);
+                }
+                false
+            }
+            None => {
+                *slot = Some(FrameJob::Surface { ios, w, h });
                 true
             }
         }
@@ -1288,7 +1331,7 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
     } else {
         crate::bridge::append_line(
             &shared.app,
-            "[mpv] 渲染器就绪（GPU / OpenGL 离屏 FBO · 画质增强为着色器，缩放与 deband 不上 CPU）",
+            "[mpv] 渲染器就绪（A 路 GPU / OpenGL render API + IOSurface 零拷贝上屏 · 画质增强为着色器，缩放与 deband 不上 CPU）",
         );
     }
     shared.gpu.store(gpu, Ordering::SeqCst);
@@ -1373,45 +1416,61 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
         // 「已提交页面尺寸 C」换算内缩量（见 apply_geometry_with / web_stretch.rs），
         // 两边从同一份 C 派生、同帧落地。
 
-        let Some(w) = reader.i64("width").filter(|v| *v > 0) else {
+        let Some(src_w) = reader.i64("width").filter(|v| *v > 0) else {
             std::thread::sleep(Duration::from_millis(4));
             continue;
         };
-        let Some(hh) = reader.i64("height").filter(|v| *v > 0) else {
+        let Some(src_h) = reader.i64("height").filter(|v| *v > 0) else {
             std::thread::sleep(Duration::from_millis(4));
             continue;
         };
-        // 上限 1080p（Swift 版 MpvPlayer.swift:774 有，移植时漏了）。
-        // 漏掉不是「多花点内存」：4K 台按 3840x2160 渲，每帧 33MB，
-        // 再在主线程上造 33MB 的 CGImage —— 主线程被压死，mpv 立刻报
-        // `Audio/Video desynchronisation … too slow hardware`，观感是「点了 4K 台没画面」。
-        // 画面要缩到窗口里，本来也不需要超过 1080p 的采样。
-        let (w, hh) = clamp_render_size(w as usize, hh as usize, MAX_RENDER_W, MAX_RENDER_H);
-        // stride 按 64 字节对齐（Swift 版同款）。不对齐时 mpv 可能回一个更大的 stride，
-        // 下面「stride_v > stride 就跳过」的判断会把每一帧都跳掉 —— 表现是纯黑但解码正常。
-        let stride = (w * 4 + 63) & !63;
-
-        let mut buf = shared.buf.lock().unwrap();
-        let need = stride * hh;
-        if buf.len() < need {
-            buf.resize(need, 0);
-        }
-
-        // ⚠️ 两个类型陷阱，都是 Swift 版踩过之后写在注释里的：
-        //   · SW_SIZE 要的是 int[2]（32 位），不是 int64[2] —— 传 64 位会被判 INVALID_PARAMETER
-        //   · SW_POINTER 要的是**画布指针本身**（void*），不是 void**。
-        //     传 &mut ptr 会让 mpv 把「指针变量的栈地址」当画布，直接往栈上写（Swift 版注释原话）
         #[cfg(target_os = "macos")]
         let gpu_path = gpu && glctx.is_some();
         #[cfg(not(target_os = "macos"))]
         let gpu_path = false;
 
+        // ---- 渲染目标尺寸 ----
+        // A 路 GPU（2026-12-18）：按**视频视图的物理像素**出图 —— mpv 在 FBO 里做缩放
+        // 与黑边填充，IOSurface 的尺寸 == 图层要显示的像素数，层上 1:1。
+        // 4K 源不再被旧的 1080p 回读硬顶压扁（那道上限是为 glReadPixels 8~33MB/帧设的）。
+        // 视图还没摆好（0）时退回视频源分辨率；上限 4K（再大没有意义）。
+        // 软件回退：照旧钳 1080p（buf 在 CPU 上，4K 会把主线程压死）。
+        let (w, hh) = if gpu_path {
+            let (vw, vh) = view::pixel_dims();
+            let (rw, rh) = if vw >= 16 && vh >= 16 {
+                (vw, vh)
+            } else {
+                (src_w as usize, src_h as usize)
+            };
+            clamp_render_size(rw, rh, MAX_RENDER_W, MAX_RENDER_H)
+        } else {
+            clamp_render_size(src_w as usize, src_h as usize, MAX_SW_W, MAX_SW_H)
+        };
+        // stride 按 64 字节对齐（Swift 版同款）。不对齐时 mpv 可能回一个更大的 stride，
+        // 下面「stride_v > stride 就跳过」的判断会把每一帧都跳掉 —— 表现是纯黑但解码正常。
+        let stride = (w * 4 + 63) & !63;
+        let need = stride * hh;
+
+        // 这一帧要不要读回像素：
+        //   · 软件渲染：buf 就是画布，每帧都在写
+        //   · A 路 GPU：只有「首帧黑帧检查」（每台一次）与诊断开关才读，其余帧零回读
+        // 换台后 1~2 帧是上一台的残留画面：等 START_FILE，或者等过 1.2 秒
+        // （万一某些源不发这条事件）—— 两种条件任一满足才算「新流的帧」。
+        let awaiting = shared.await_start.load(Ordering::SeqCst)
+            && (crate::bridge::now_ms() - shared.load_started_ms.load(Ordering::SeqCst) as f64) < 1200.0;
+        let show_first = !awaiting && !shared.got_first.load(Ordering::SeqCst);
+        let need_black_check = show_first && !first_black_checked;
+        let need_pixels = !gpu_path || need_black_check || snap_dbg;
+
         let mut rendered = false;
+        let mut surface: *mut c_void = std::ptr::null_mut();
+        let mut px_buf: Option<std::sync::MutexGuard<'_, Vec<u8>>> = None;
+
         if gpu_path {
             #[cfg(target_os = "macos")]
             if let Some(g) = glctx.as_mut() {
-                // 渲到我们自己的离屏 FBO：缩放、deband、sharpen 全在显卡上完成，
-                // 出来的就已经是 1920x1080 —— CPU 只负责最后一步 glReadPixels。
+                // A 路：渲进 IOSurface 支撑的环形 FBO（GPU 着色器完成缩放 / deband /
+                // sharpen），渲染完只 glFlush —— 画面以 IOSurface 直接交给 layer.contents。
                 g.make_current();
                 let (fbo, fw, fh) = g.fbo_for(w as i32, hh as i32);
                 let mut fbo_p = MpvOpenGlFbo { fbo, w: fw, h: fh, internal_format: 0x8058 };
@@ -1433,16 +1492,38 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
                 if rc < 0 {
                     eprintln!("[mpv] GPU render 失败: {}", err_str(lib, rc));
                 } else {
-                    g.read_pixels(w as i32, hh as i32, stride, &mut buf[..need]);
-                    if stats {
-                        stat_render += t1 - t0;
-                        stat_read += t1.elapsed();
-                        stat_n += 1;
+                    g.flush();
+                    surface = g.surface();
+                    if !surface.is_null() {
+                        if need_pixels {
+                            let mut buf = shared.buf.lock().unwrap();
+                            if buf.len() < need {
+                                buf.resize(need, 0);
+                            }
+                            g.read_pixels(w as i32, hh as i32, stride, &mut buf[..need]);
+                            px_buf = Some(buf);
+                            if stats {
+                                stat_read += t1.elapsed();
+                            }
+                        }
+                        if stats {
+                            stat_render += t1 - t0;
+                            stat_n += 1;
+                        }
+                        rendered = true;
                     }
-                    rendered = true;
                 }
             }
         } else {
+            // 软件渲染：buf 就是画布，渲染前先把锁拿到手
+            let mut buf = shared.buf.lock().unwrap();
+            if buf.len() < need {
+                buf.resize(need, 0);
+            }
+            // ⚠️ 两个类型陷阱，都是 Swift 版踩过之后写在注释里的：
+            //   · SW_SIZE 要的是 int[2]（32 位），不是 int64[2] —— 传 64 位会被判 INVALID_PARAMETER
+            //   · SW_POINTER 要的是**画布指针本身**（void*），不是 void**。
+            //     传 &mut ptr 会让 mpv 把「指针变量的栈地址」当画布，直接往栈上写（Swift 版注释原话）
             let mut size: [i32; 2] = [w as i32, hh as i32];
             let mut stride_v: usize = stride;
             let mut params = [
@@ -1466,6 +1547,7 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
             if stride_v > stride {
                 continue;
             }
+            px_buf = Some(buf);
             rendered = true;
         }
         if !rendered {
@@ -1506,11 +1588,12 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
         // 只在 /tmp/kt-snap.flag 存在时打，避免污染正常日志。
         if snap_dbg && (crate::bridge::now_ms() - last_bright_at) > 2000.0 {
             last_bright_at = crate::bridge::now_ms();
+            let b = px_buf.as_deref().map(|v| &v[..]).unwrap_or(&[]);
             let mut sum: u64 = 0;
             let mut cnt: u64 = 0;
             let mut i = 0usize;
-            while i + 2 < need {
-                sum += (buf[i] as u64 + buf[i + 1] as u64 + buf[i + 2] as u64) / 3;
+            while i + 2 < need && i + 2 < b.len() {
+                sum += (b[i] as u64 + b[i + 1] as u64 + b[i + 2] as u64) / 3;
                 cnt += 1;
                 i += 997;
             }
@@ -1527,28 +1610,31 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
             );
             frames_since = 0;
         }
-        // 换台后 1~2 帧是上一台的残留画面：等 START_FILE，或者等过 1.2 秒
-        // （万一某些源不发这条事件）—— 两种条件任一满足才算「新流的帧」。
-        let awaiting = shared.await_start.load(Ordering::SeqCst)
-            && (crate::bridge::now_ms() - shared.load_started_ms.load(Ordering::SeqCst) as f64) < 1200.0;
-        let show_first = !awaiting && !shared.got_first.load(Ordering::SeqCst);
         // 死源失败前 mpv 也会送一帧过来，不能拿纯黑帧当「出画面」，
-        // 否则网页的「正在连接…」会提前消失。
-        let skip_black = show_first && !first_black_checked && !frame_has_content(&buf[..need]);
+        // 否则网页的「正在连接…」会提前消失。（A 路 GPU 下这一帧是唯一读回像素的帧）
+        let skip_black = show_first
+            && !first_black_checked
+            && !frame_has_content(px_buf.as_deref().map(|v| &v[..]).unwrap_or(&[]));
         // ⚠️ 顺序不能颠倒：跳过的帧**不许进槽**。先进槽再跳过的话，槽位空→有的那一次
         // 已经返回了 need_dispatch=true，可这一轮直接 continue 没派发；之后的帧又都走
         // 「槽位非空 → 覆盖、不用派发」的分支 —— 结果是没有主线程回调被派出过，
         // 画面永远停在上一台（或全黑）。2026-12-14 写这一版时就踩了一次。
         if skip_black {
-            drop(buf);
+            drop(px_buf);
             std::thread::sleep(Duration::from_millis(4));
             continue;
         }
-        // ---- 交给「最新帧优先」的槽位（2026-12-14）----
+        // ---- 交给「最新帧优先」的槽位 ----
         // 槽位里已经有帧就直接覆盖：那是还没被主线程取走的过期帧，画出来也没有意义，
-        // 留着只会把换台命令继续往后顶。缓冲区从 spare 里复用，不每帧新分配 8MB。
-        let need_dispatch = shared.frames.stage(w, hh, stride, &buf[..need]);
-        drop(buf);
+        // 留着只会把换台命令继续往后顶。A 路 GPU 交的是 IOSurface 句柄（零拷贝），
+        // 软件回退交的仍是像素缓冲（从 spare 里复用，不每帧新分配 8MB）。
+        let need_dispatch = if gpu_path {
+            shared.frames.stage_surface(surface, w, hh)
+        } else {
+            let b = px_buf.as_deref().map(|v| &v[..]).unwrap_or(&[]);
+            shared.frames.stage(w, hh, stride, &b[..need])
+        };
+        drop(px_buf);
         last_frame_at = crate::bridge::now_ms();
         if stall_reported {
             stall_reported = false;
@@ -1575,7 +1661,7 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
             let hwd = reader.string("hwdec-current").unwrap_or_else(|| "?".into());
             crate::bridge::append_line(
                 &shared.app,
-                &format!("[mpv] 首帧 {w}x{hh} stride={stride}，loadfile 后 {since}ms{note} · hwdec={hwd}"),
+                &format!("[mpv] 首帧 渲染{w}x{hh}（源 {src_w}x{src_h}） stride={stride}，loadfile 后 {since}ms{note} · hwdec={hwd}"),
             );
         }
 
@@ -1589,7 +1675,18 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
                 loop {
                     let job = sh.frames.take();
                     let Some(job) = job else { break };
-                    view.set_pixels(job.w, job.h, job.stride, &job.data);
+                    // 上屏：A 路 GPU 是 IOSurface 零拷贝塞进 layer.contents；
+                    // 软件回退仍是像素 → CGImage。
+                    let recycled = match job {
+                        FrameJob::Pixels { w, h, stride, data } => {
+                            view.set_pixels(w, h, stride, &data);
+                            Some(data)
+                        }
+                        FrameJob::Surface { ios, w, h } => {
+                            view.set_surface(ios, w, h);
+                            None
+                        }
+                    };
                     let first = sh.pending_first.swap(false, Ordering::SeqCst);
                     if first {
                         view.set_hidden(false);
@@ -1647,8 +1744,10 @@ fn render_loop(handle: usize, shared: Arc<Shared>) {
                         }
                     }
                     // 缓冲还回池子：25fps 下每帧 8MB 的分配/释放是 200MB/s 的抖动，
-                    // 而这块内存的用途完全固定，复用它没有任何代价。
-                    sh.frames.recycle(job.data);
+                    // 而这块内存的用途完全固定，复用它没有任何代价。（Surface 帧没有缓冲）
+                    if let Some(data) = recycled {
+                        sh.frames.recycle(data);
+                    }
                 }
             });
         }
@@ -1677,8 +1776,11 @@ fn frame_has_content(buf: &[u8]) -> bool {
 /// 软件渲染的像素上限。Swift 版把每帧渲染尺寸钳在 1080p（`maxW = 1920, maxH = 1080`），
 /// 理由写在那边注释里：「再高的分辨率也不值得每帧多写一倍内存」。这条是**硬约束**：
 /// 4K 台不钳就会把主线程压死，看上去像「这个台播不了」。
-const MAX_RENDER_W: usize = 1920;
-const MAX_RENDER_H: usize = 1080;
+const MAX_RENDER_W: usize = 3840;
+const MAX_RENDER_H: usize = 2160;
+/// 软件回退（CPU 画布）的上限：4K 会把主线程压死，维持原 1080p 钳制。
+const MAX_SW_W: usize = 1920;
+const MAX_SW_H: usize = 1080;
 
 /// 等比缩到上限内，最小 8px（mpv 会拒绝 0）。
 fn clamp_render_size(w: usize, h: usize, max_w: usize, max_h: usize) -> (usize, usize) {
@@ -1751,16 +1853,21 @@ mod tests {
     /// 4K 必须被钳到 1080p：这是 Swift 版的 `maxW/maxH`，漏了就等于 4K 台播不动。
     #[test]
     fn render_size_is_capped_at_1080p() {
-        assert_eq!(clamp_render_size(3840, 2160, MAX_RENDER_W, MAX_RENDER_H), (1920, 1080));
+        // 软件回退（CPU 画布）仍然钳在 1080p：4K 会把主线程压死。
+        assert_eq!(clamp_render_size(3840, 2160, MAX_SW_W, MAX_SW_H), (1920, 1080));
         // 21:9 的 4K：按宽度钳，高度跟着缩
-        assert_eq!(clamp_render_size(3840, 1600, MAX_RENDER_W, MAX_RENDER_H), (1920, 800));
+        assert_eq!(clamp_render_size(3840, 1600, MAX_SW_W, MAX_SW_H), (1920, 800));
         // 已经在上限内的一律不动（1080p 以下的台不该被放大）
-        assert_eq!(clamp_render_size(1920, 1080, MAX_RENDER_W, MAX_RENDER_H), (1920, 1080));
-        assert_eq!(clamp_render_size(1280, 720, MAX_RENDER_W, MAX_RENDER_H), (1280, 720));
-        assert_eq!(clamp_render_size(720, 576, MAX_RENDER_W, MAX_RENDER_H), (720, 576));
+        assert_eq!(clamp_render_size(1920, 1080, MAX_SW_W, MAX_SW_H), (1920, 1080));
+        assert_eq!(clamp_render_size(1280, 720, MAX_SW_W, MAX_SW_H), (1280, 720));
+        assert_eq!(clamp_render_size(720, 576, MAX_SW_W, MAX_SW_H), (720, 576));
         // 竖屏 / 超窄：按更严的那条钳，且不得为 0（2160 * 1080/3840 = 607.5，向下取整）
-        assert_eq!(clamp_render_size(2160, 3840, MAX_RENDER_W, MAX_RENDER_H), (607, 1080));
-        assert_eq!(clamp_render_size(0, 0, MAX_RENDER_W, MAX_RENDER_H), (8, 8));
+        assert_eq!(clamp_render_size(2160, 3840, MAX_SW_W, MAX_SW_H), (607, 1080));
+        assert_eq!(clamp_render_size(0, 0, MAX_SW_W, MAX_SW_H), (8, 8));
+        // A 路 GPU（IOSurface 零拷贝）：上限放到 4K —— 4K 源不再被 1080p 硬顶压扁
+        assert_eq!(clamp_render_size(3840, 2160, MAX_RENDER_W, MAX_RENDER_H), (3840, 2160));
+        assert_eq!(clamp_render_size(5120, 2880, MAX_RENDER_W, MAX_RENDER_H), (3840, 2160));
+        assert_eq!(clamp_render_size(2000, 1125, MAX_RENDER_W, MAX_RENDER_H), (2000, 1125));
     }
 
     /// stride 必须 64 字节对齐：不对齐时 mpv 可能回更大的 stride，
@@ -1776,6 +1883,13 @@ mod tests {
 
     // MARK: 上屏帧交接槽（最新帧优先）
 
+    fn pixels(job: FrameJob) -> (usize, usize, usize, Vec<u8>) {
+        match job {
+            FrameJob::Pixels { w, h, stride, data } => (w, h, stride, data),
+            _ => panic!("应当是像素帧"),
+        }
+    }
+
     /// 主线程跟不上时，槽位里只能留最新那一帧。留旧帧等于让用户多等一整轮，
     /// 而画面本来就要被新的覆盖 —— 这是「连续切台」那一千多毫秒的直接来源。
     #[test]
@@ -1787,10 +1901,10 @@ mod tests {
         assert!(!slot.stage(2, 1, 8, &[2, 2, 2, 2, 0, 0, 0, 0]));
         assert!(!slot.stage(2, 1, 8, &[9, 9, 9, 9, 0, 0, 0, 0]));
 
-        let job = slot.take().expect("应当拿到一帧");
-        assert_eq!(job.data[0], 9, "应当是最新那一帧，不是最早那一帧");
-        assert_eq!(job.w, 2);
-        assert_eq!(job.stride, 8);
+        let (w, _h, stride, data) = pixels(slot.take().expect("应当拿到一帧"));
+        assert_eq!(data[0], 9, "应当是最新那一帧，不是最早那一帧");
+        assert_eq!(w, 2);
+        assert_eq!(stride, 8);
         // 取走之后槽位空了，下一帧要重新派发
         assert!(slot.take().is_none());
         assert!(slot.stage(2, 1, 8, &[3, 3, 3, 3, 0, 0, 0, 0]));
@@ -1803,10 +1917,10 @@ mod tests {
         assert!(slot.stage(2, 1, 8, &[7; 8]));
         let big = vec![5u8; 64];
         assert!(!slot.stage(4, 2, 16, &big));
-        let job = slot.take().unwrap();
-        assert_eq!(job.data.len(), 64, "长度必须跟着新帧走");
-        assert_eq!(job.stride, 16);
-        assert!(job.data.iter().all(|b| *b == 5));
+        let (_, _, stride, data) = pixels(slot.take().unwrap());
+        assert_eq!(data.len(), 64, "长度必须跟着新帧走");
+        assert_eq!(stride, 16);
+        assert!(data.iter().all(|b| *b == 5));
     }
 
     /// 归还的缓冲要真的被复用：25fps 下每帧新分配 8MB 是 200MB/s 的抖动。
@@ -1814,12 +1928,39 @@ mod tests {
     fn recycled_buffer_is_reused() {
         let slot = FrameSlot::new();
         assert!(slot.stage(2, 1, 8, &[1; 8]));
-        let job = slot.take().unwrap();
-        let cap = job.data.capacity();
-        slot.recycle(job.data);
+        let (_, _, _, data) = pixels(slot.take().unwrap());
+        let cap = data.capacity();
+        slot.recycle(data);
         assert!(slot.stage(2, 1, 8, &[2; 8]), "归还后槽位是空的，应当要派发");
-        let again = slot.take().unwrap();
-        assert_eq!(again.data.capacity(), cap, "应当复用同一块缓冲，不该重新分配");
+        let (_, _, _, again) = pixels(slot.take().unwrap());
+        assert_eq!(again.capacity(), cap, "应当复用同一块缓冲，不该重新分配");
+    }
+
+    /// 【A 路】Surface 帧：同样「最新优先」，且槽里是像素帧时覆盖它要把缓冲还回池子。
+    #[test]
+    fn surface_frames_are_latest_wins_and_recycle_pixels() {
+        let slot = FrameSlot::new();
+        let a = 0x1000 as *mut c_void;
+        let b = 0x2000 as *mut c_void;
+        assert!(slot.stage_surface(a, 2144, 1206), "空槽 → 需要派发");
+        assert!(!slot.stage_surface(b, 2144, 1206), "非空 → 覆盖，不重复派发");
+        match slot.take().unwrap() {
+            FrameJob::Surface { ios, .. } => assert_eq!(ios, b, "应当是最新那块 IOSurface"),
+            _ => panic!("应当是 Surface 帧"),
+        }
+        // 槽里已有像素帧 → Surface 覆盖它，像素缓冲应当回收（再 stage 像素帧能复用）
+        assert!(slot.stage(2, 1, 8, &[1; 8]));
+        let (_, _, _, data) = pixels(slot.take().unwrap());
+        let cap = data.capacity();
+        slot.recycle(data);
+        // 直接 stage_surface 覆盖一个待取的像素帧
+        assert!(slot.stage(2, 1, 8, &[1; 8]));
+        assert!(!slot.stage_surface(a, 2144, 1206));
+        assert!(matches!(slot.take().unwrap(), FrameJob::Surface { .. }));
+        // 池子里还留着那块缓冲 → 下一次像素帧复用它
+        assert!(slot.stage(2, 1, 8, &[4; 8]));
+        let (_, _, _, d2) = pixels(slot.take().unwrap());
+        assert_eq!(d2.capacity(), cap);
     }
 
     /// 在途回调最多一个：抢到派发权的那个负责画，其余的只是覆盖槽位。

@@ -495,6 +495,26 @@ pub struct MpvView {
     _priv: (),
 }
 
+/// 视频视图的**物理像素**尺寸（点 × 屏幕 backingScaleFactor），渲染线程据此决定
+/// 渲染目标大小（A 路：按视图像素尺寸出图，mpv 自己做缩放与黑边填充）。
+/// 只在主线程写（几何落地 / 上屏回调），渲染线程读。
+#[cfg(target_os = "macos")]
+static PIXEL_W: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(target_os = "macos")]
+static PIXEL_H: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// 读视频视图当前应该渲染的像素尺寸；未知（还没摆过 / 不在窗口里）时返回 (0, 0)。
+#[cfg(target_os = "macos")]
+pub fn pixel_dims() -> (usize, usize) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (PIXEL_W.load(Relaxed), PIXEL_H.load(Relaxed))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn pixel_dims() -> (usize, usize) {
+    (0, 0)
+}
+
 unsafe impl Send for MpvView {}
 unsafe impl Sync for MpvView {}
 
@@ -910,7 +930,30 @@ impl MpvView {
             if moved {
                 msg_rect(self.raw, "setFrame:", CGRect::new(x, fy, w, h));
             }
+            self.update_pixel_dims();
             moved
+        }
+    }
+
+    /// 重新量一遍视图的物理像素尺寸（点 × backingScaleFactor）并落进原子量。
+    /// 主线程调用（apply_geometry / set_pixel 以外任何主线程回调都可以调）。
+    #[cfg(target_os = "macos")]
+    pub fn update_pixel_dims(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        use sys::*;
+        unsafe {
+            let b = msg_rect_get(self.raw, "frame");
+            let win = msg_0(self.raw, "window");
+            let scale = if win.is_null() {
+                0.0
+            } else {
+                msg_f64_get(win, "backingScaleFactor")
+            };
+            let scale = if scale > 0.0 { scale } else { 1.0 };
+            let pw = (b.size.width * scale).round().max(0.0) as usize;
+            let ph = (b.size.height * scale).round().max(0.0) as usize;
+            PIXEL_W.store(pw, Relaxed);
+            PIXEL_H.store(ph, Relaxed);
         }
     }
 
@@ -931,7 +974,12 @@ impl MpvView {
                 self.sync_mpv_window();
                 return;
             }
-            msg_bool(self.raw, "setHidden:", hidden)
+            // A 路（render API + IOSurface → layer.contents）：视频就在本视图的图层里。
+            // 有画面 → 露视频、撤底板；停播/未首帧 → 藏视频、露底板（#12151b 而不是透出桌面）。
+            msg_bool(self.raw, "setHidden:", hidden);
+            if !self.plate.is_null() {
+                msg_bool(self.plate, "setHidden:", !hidden);
+            }
         }
     }
 
@@ -1384,6 +1432,40 @@ impl MpvView {
 
     #[cfg(not(target_os = "macos"))]
     pub fn set_pixels(&self, _w: usize, _h: usize, _stride: usize, _data: &[u8]) {}
+
+    /// 【A 路】把一帧 IOSurface 直接塞进 `layer.contents`（零拷贝上屏）。
+    ///
+    /// 和 `set_pixels` 的区别：像素帧是「CPU 内存 → CFData → CGImage → 上传」，每帧
+    /// 8~33MB 拷贝 + 一次 GPU 上传；这条是「GPU 显存里的 IOSurface → CA 合成」，
+    /// 全程没有 CPU 拷贝。CALayer.contents 原生接受 IOSurfaceRef（官方文档列明的类型）。
+    /// 同样必须关掉隐式动画（理由见 set_pixels 里的长注释）。
+    #[cfg(target_os = "macos")]
+    pub fn set_surface(&self, surface: *mut c_void, _w: usize, _h: usize) {
+        use sys::*;
+        if surface.is_null() {
+            return;
+        }
+        unsafe {
+            // 上屏回调本来就跑在主线程：顺手重量一次像素尺寸（跨屏搬窗后 scale 会变）
+            self.update_pixel_dims();
+            let layer = msg_0(self.raw, "layer");
+            if layer.is_null() {
+                return;
+            }
+            let txn = class("CATransaction");
+            if !txn.is_null() {
+                msg_void(txn, "begin");
+                msg_void_bool(txn, "setDisableActions:", true);
+            }
+            msg_obj(layer, "setContents:", surface);
+            if !txn.is_null() {
+                msg_void(txn, "commit");
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn set_surface(&self, _surface: *mut c_void, _w: usize, _h: usize) {}
 
     /// 窗口的 contentView 与其上的 webview 视图。
     ///
