@@ -58,7 +58,12 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_Shell",
   # main.rs: 启动前探测 WebView2 Runtime 是否安装（注册表 EdgeUpdate Clients 键）
   "Win32_System_Registry",
+  # win_icon.rs: 关于对话框 TaskDialogIndirect（带当前应用图标的 HICON，中文文案）
+  "Win32_UI_Controls",
 ] }
+# win_icon.rs：运行期把 8 张 1024 图稿缩成 Windows 图标栅格的各档尺寸（任务栏/托盘/关于）。
+# 只开 png 解码 + resize；版本与 Cargo.lock 里 tauri 的 image-png 已在用的 0.25 对齐，不新增下载。
+image = { version = "0.25", default-features = false, features = ["png"] }
 # 画中画窗口必须复用主窗口那份 WebView2 环境（`with_environment`）。见 main.rs 的
 # `main_webview2_env`：同一用户数据目录在进程内只允许一份环境，另建一份时
 # CreateCoreWebView2Controller 不是报 0x8007139F 就是永不回调。

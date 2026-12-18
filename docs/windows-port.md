@@ -220,6 +220,70 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
   截图找窗口从 `Process.MainWindowHandle` 改为 `EnumWindows` 取该进程**客户区最大的可见顶层窗口**
   （画中画一显示，MainWindowHandle 可能指向 480×270 的小窗，截出来验不到主窗口）。
 
+### 央视频中继换台慢收口（2026-12-18，真机定位，`40c8db6`）
+
+- 现象：Windows 上切到央视频（ysp）频道常要 2~9 秒才出首帧（用户反馈「同配置 mac 很快」）。
+- 根因：中继四个文件（`relay/{mod,channels,ticket,ysp}.rs`）没有任何平台 `cfg`，mac / Windows 是同一套代码；慢在当天央视频上游 CDN
+  按 IP 风控——本机本地签票路径成片 403（`live-dtocnc-cdn.ysp.cctv.cn` nginx 403 页 2822~2829 字节、`hlsliveali-cdn.ysp.cctv.cn`
+  Tengine 403 238 字节）；**同一条签名地址用 curl（HTTP/2、`--http1.1`、经不经 `127.0.0.1:7890`）也逐字节同样 403**，所以与
+  ureq/rustls/HTTP 版本/代理无关；同一时刻新票仍 `iretcode=0` 秒回 2 条播放地址。中继处理 403 的方式把风控放大成了换台等待：
+  - 403 冷却只按频道记 5 分钟 → 每换到一个**新**台都要重走「取票 → 403 → 冷却」（同一进程内：cctv5p 首开 2615 ms、cctv6 首开
+    9736 ms，而冷却过的台再切回只要 599~998 ms；cctv4 单次本地刷新 16105 ms、首帧 19524 ms；cctv1 首帧 23196 ms）；
+  - 本地刷新失败、30 秒内还有旧清单时直接给旧清单不问远程 → 旧 sid 已被 CDN 撤掉 → 分片 502 → 逐片换票（cctv4 两分钟
+    票#1→#15）→ 打穿官方「每 IP 20 张/分钟」额度 → 正常台也一起 403（一轮日志 18 次「换票后仍不可用」）；
+  - 票池等位最长阻塞 6 s（cctv6 首开 9.7 s 里有 6 s）；进程内第一次走远程中继要付 DNS+TCP+TLS 2042 ms（之后 38~45 ms）。
+- `src-tauri/src/relay/ysp.rs`：`LocalPathBreaker` 进程级熔断（连续 2 次「买到票、清单仍 403」→ 90 s，期间清单直接走远程中继、
+  不再取票；到点自动放行探测，成功打「熔断解除」回本地优先，仍 403 续熔断；非 403 失败不计入）；`manifest()` 本地刚失败 / 熔断中
+  先问远程，远程也拿不到才退回 30 s 内旧清单（好过黑屏）；`segment()` 同频道换票限频 `RETICKET_GAP = 4s`（冷却期回 502）；
+  `acquire_ticket()` 等票上限 6 s → 1.8 s；新增 `warm_remote()`；新增 4 个单测
+  （`breaker_opens_after_two_403_and_recovers` / `breaker_ignores_failures_that_are_not_403` /
+  `breaker_does_not_report_recovery_when_never_tripped` / `reticket_is_rate_limited_per_channel`）。
+- `src-tauri/src/main.rs`：`relay::attach_log` 之后 `std::thread::spawn(relay::ysp::warm_remote)`，启动即预热远程连接（不挡窗口）。
+- 真机日志（release 重编后冒烟，见 §9.5）：`[ysp] cctv6 买票后清单仍 403 …冷却 5 分钟` → `[ysp] 清单 cctv1 本地刷新失败 ·
+  本地路径 296ms · 票#1 错误=清单 HTTP 403` → `[ysp] 本地路径连续被 403 拒绝 → 熔断 90 秒，期间清单直接走远程中继（不再取票）`
+  → `[ysp] 远程中继预热完成 · HTTP 200 · 1650ms`。
+- 未闭环：当天 10:37~10:51 上游同时拒了远程中继（ECS 回 `200` + 中文错误句，被 `is_media_playlist` 拦下不透传），所以「风控放行后
+  自动解除熔断、回到本地优先」与恢复后的换台耗时还没有真机读数，熔断/恢复逻辑由单测覆盖；90 s 半开探测会在上游放行后自行恢复。
+
+### 托盘菜单对齐 + Windows 图标栅格 / 切换生效（2026-12-18）
+
+- 需求三条：① mac 菜单栏（整棵应用菜单）迁到 Windows 托盘图标右键菜单；② 任务栏图标过小 → 按 Windows 图标规范重定尺寸；
+  ③ 「设置 › 外观 › 应用图标」切换在 Windows 不生效 → 切后任务栏、托盘、关于对话框同步更新。
+- `src-tauri/src/appicon.rs`（新）：8 张图稿表（4 组 × 浅/深）+ `DEFAULT_PICK` / `PICK_NAMES` / `pick_bytes`（越界兜默认组 + 按明暗选图）
+  从 mac 专属的 `dock.rs` 提出来，`dock.rs`（仍 `#![cfg(target_os = "macos")]`）与 `win_icon.rs` 共用同一批字节和同一条取值逻辑。
+- `src-tauri/src/menu.rs`：`rebuild` 抽成 `build_menu(app, flags, with_tray_show)`，Windows 建**两棵同源的树**——
+  弹窗树（6 组，存 `POPUP_MENU`，网页顶栏「菜单」按钮 `menu_popup` 弹）与托盘树（最前多一项 `tray-show`「显示主窗口」+ 分隔线，再是同样 6 组），
+  交给 `win_shell::set_tray_menu` → `TrayIcon::set_menu`；mac 仍是 `app.set_menu` 单棵。Windows 分支把 muda 预定义项换成自有 id：
+  `win-hide`「隐藏小丑鱼」、`win-quit`「退出小丑鱼」、`win-about`「关于小丑鱼」（原因见 §5 坑 26）；`handle_native` 增这 4 个 id 的处理，
+  `current_menu()` 在 Windows 返回 `POPUP_MENU`（`log_top_titles` / `describe_menu` 照常出日志）。菜单动作仍 64 个，`menu-wiring` / `menu-native` 闸门全绿。
+- `src-tauri/src/win_shell.rs`：托盘右键菜单从旧的「显示主窗口 / 暂停·继续 / 退出」三件套换成上述完整应用菜单；
+  `show_main` / `hide_main` / `quit_app`（`win_rect::save` → `app.exit(0)`）供 `menu::handle_native` 调；
+  `handle_menu_event(app, id)` 只截 `pause`（与媒体键同一条原生直切 `toggle_paused_native` + `mpv ["paused", …]`，避开坑 15 的网页节流）；
+  托盘**不注册**自己的 `on_menu_event`（Tauri 把每个 `MenuEvent` 派给全部监听者，统一由 main.rs 的全局回调分发）。
+  `set_tray_menu` 成功也落一行 `[tray] 托盘右键菜单已挂载（完整应用菜单）`，托盘未建时先存 `PENDING_TRAY_MENU`。
+- `src-tauri/src/main.rs`：`on_menu_event` 顺序改为 `win_shell::handle_menu_event`（仅 Windows）→ `menu::handle_native` → `app.emit("menu", {id})`；
+  setup 里 `win_shell::setup` 提到 `menu::install` 之前（`win_shell::setup` 里 `win_icon::init` → `setup_tray`，托盘创建时才能取到
+  Windows 栅格渲染好的初始图标，随后 `menu::install → rebuild` 立刻把菜单挂上托盘）。
+- `src-tauri/src/win_icon.rs`（新，`#![cfg(windows)]`）：Windows 运行期图标管理器。
+  · 栅格：`decode_art` 把 1024 图稿裁到 alpha bbox（824×824 主体），`render(art, px)` 预乘 alpha → LANCZOS 缩放 → 还原，
+    主体按 `WIN_FILL = 0.9375` 居中放进透明画布（16→15、32→30、48→45、64→60、256→240px，24px 的 22.5 四舍五入到 23）。
+  · 尺寸：`big = GetSystemMetricsForDpi(SM_CXICON, dpi)`（150% → 48）、`small = GetSystemMetricsForDpi(SM_CXSMICON, dpi)`（→ 24）、
+    `tray = GetSystemMetrics(SM_CXSMICON)`（本机 150% → 24）、`dialog = 48 × dpi / 96`（→ 72）。
+  · 落点：主窗口 `SendMessageW(WM_SETICON, ICON_BIG/ICON_SMALL, hicon)` + `SetClassLongPtrW(GCLP_HICON/GCLP_HICONSM)`；
+    托盘 `TrayIcon::set_icon(Image::new_owned(rgba, tray_px, tray_px))`；关于对话框 `TaskDialogIndirect` + `TDF_USE_HICON_MAIN`。
+    旧 HICON 故意不 `DestroyIcon`（任务栏/托盘可能还握着旧句柄），全流程失败只落日志不 panic。
+  · 日志：`[icon] 应用图标 → 组 1（g1 满屏大鱼）· 浅色 · 来源=启动默认/主题下发 · 大48/小24/托盘24/对话72px · 窗口=已设置 · 托盘尚未创建/托盘已更新`。
+  · 单测 4 条（`alpha_bbox_is_tight_on_mac_grid_artwork` / `render_uses_windows_fill_and_centers` / `render_edges_are_antialiased_not_black_fringed` /
+    `rgba_to_hicon_builds_and_roundtrips_size`）：8 张图稿 bbox 都是 824×824、各尺寸主体与居中、透明像素 RGB=0 且半透明边缘不发黑、`CreateIcon` 成功句柄非空。
+- `src-tauri/src/bridge.rs`：`"theme"` 分支 Windows 走 `app.run_on_main_thread(move || crate::win_icon::apply(&a, dark, pick))`
+  （网页 `pushDockTheme()` 本来就在所有平台发 `{action:'theme', dark, pick}`，未改网页）；mac 分支原样走 `dock::apply`。
+- `src-tauri/icons/win/icon.ico`（新，59,320 字节）+ `tools/make-win-icons.py`（生成 + `--check`）：从 `icons/dock/g1-light.png` 裁主体按
+  `WIN_FILL` 生成 8 帧 PNG-ICO（16/20/24/32/40/48/64/256，主体 15/19/22/30/38/45/60/240px）；`src-tauri/tauri.windows.conf.json` 的
+  `bundle.icon` 改为 `["icons/win/icon.ico"]`（`json_patch` 合并时数组整体替换）→ `tauri-build` 把这份 ico 嵌成 exe 资源，
+  任务栏默认图标 / 资源管理器 / `default_window_icon()` 同源；`icons/icon.ico`、`icon.icns`、`icon.png` 未动。
+- `tools/smoke/tauri-win.ps1`：真机断言加 4 条图标/托盘日志（`[icon] … 来源=启动默认 … 托盘尚未创建`、`[tray] 托盘图标已创建（右键菜单待 menu::install 挂载）`、
+  `[tray] 托盘右键菜单已挂载（完整应用菜单）`、`[icon] … 来源=主题下发 … 窗口=已设置 · 托盘已更新`），证明「初始图标 → 菜单挂上托盘 → theme 下发后窗口+托盘同步换图」整条链路走通。
+
 ## 5. 已知坑（Windows）
 
 | # | 坑 | 现状 / 对策 |
@@ -246,6 +310,11 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 20 | `cfg` 分支把变量定义也删了（mac 交叉检查才暴露） | `recording.rs` 的 `before` 只在非 Windows 匹配臂用：定义加 `#[cfg(not(windows))]`，别整体删。mac 交叉检查是硬门禁 |
 | 21 | 网页跨脚本改 `mpvPaused` | `mpvPaused` 是 10-mpv-pip.js 顶层 `let`（全局词法环境，不在 `window` 上）；`00-tauri-bridge.js` 里直接 `mpvPaused = …` 并调全局 `setPauseUI()` 可行，但要 `try/catch` 兜住加载顺序 |
 | 22 | 运行期建第二个 WebView2 窗口挂死（画中画） | 在 tao 派发 / `run_on_main_thread` 里 `WebviewWindowBuilder::build()` 第二个窗口时，`CreateCoreWebView2ControllerWithOptions` 的完成回调永不到（消息泵照常转）；不共享主窗环境报 0x8007139F，共享后仍挂死。对策：`setup` 里预建 `pip`（`visible(false)` + `with_environment(主窗环境)`），进出只 show/hide；窗口不销毁 → 拦 `CloseRequested` 转成退出画中画 |
+| 23 | 央视频本地清单 403 成片时换台 2~9 s | 中继无平台差异，403 是上游按 IP 风控（curl 同一条签名地址也 403）。慢在「403 冷却只按频道记 + 旧清单兜底不问远程 + 逐片换票烧穿票池 + 等票 6 s + 远程冷连接 2 s」。对策（`40c8db6`）：进程级熔断（2×403→90 s 清单直走远程）、本地刚失败先问远程、换票限频 4 s、等票 1.8 s、启动预热远程；见 §4「央视频中继换台慢收口」 |
+| 24 | 无边框窗口没有「应用级图标」总开关，图标分三处各走各的句柄 | 任务栏 / Alt-Tab 读窗口的 `ICON_BIG`，而 tao 的 `set_window_icon` 在 Windows **只发 `ICON_SMALL`** → 必须 `SendMessageW(WM_SETICON, ICON_BIG/ICON_SMALL)` + `SetClassLongPtrW(GCLP_HICON/GCLP_HICONSM)`；托盘 `tray-icon` 用图片原始像素直接 `CreateIcon`、**不缩放**，喂 32px 给 16/24px 托盘槽会被压糊 → 直接给 `SM_CXSMICON` 见方的 RGBA；关于对话框要自己的图标得用 `TaskDialogIndirect` + `TDF_USE_HICON_MAIN`（`windows-sys` 开 `Win32_UI_Controls`；Common-Controls v6 由 `tauri-build` 默认清单启用） |
+| 25 | macOS 的 80.5% 图标栅格在 Windows 任务栏里小一圈 | 8 张图稿统一 824/1024（macOS 11+ 栅格），Windows 图标按近满格设计 → 运行期裁 alpha bbox 后按 `WIN_FILL = 0.9375` 重排（预乘 alpha 再 LANCZOS 防边缘发黑），打包 ico 由 `tools/make-win-icons.py` 同栅格出 8 帧，经 `tauri.windows.conf.json` 的 `bundle.icon` 覆盖；两边看起来一样大。`tools/make-win-icons.py --check` 可复核 |
+| 26 | `muda` 预定义项在 Windows 上「不服管」 | `PredefinedMenuItem::quit` → `PostQuitMessage(0)`（不发 `MenuEvent`、不走 `app.exit`、不存窗口几何）；`hide` → `ShowWindow(SW_HIDE)`（不发 `MenuEvent`）；`about` → 英文 TaskDialog（`Name:/Version:`，不吃当前图标）。Windows 分支改用自有 id `win-hide` / `win-quit` / `win-about` → `win_shell::{hide_main, quit_app}`（先 `win_rect::save` 再 `app.exit(0)`）与 `win_icon::show_about`（中文 `TaskDialogIndirect` + 当前图标 HICON） |
+| 27 | 托盘右键菜单与网页弹出菜单不能共用同一棵 `muda` 树；`on_menu_event` 会广播 | `menu::rebuild` 建两棵同源树（同一个 `build_menu`）：弹窗树存 `POPUP_MENU`，托盘树最前多 `tray-show` 后 `TrayIcon::set_menu`；`win_shell` **不注册**自己的 `on_menu_event`，全部由 main.rs 唯一的全局回调分发（`win_shell::handle_menu_event` 截 `pause` → `menu::handle_native` → `app.emit("menu")`）。另：`tools/test/menu-native.js` 的正则取源码里第一处 `Menu::with_items(app, &[...])` 数顶层组数 → 那一支必须排最前、正好 6 项，且它之前别写带 `&[...])` 的注释 |
 
 ## 6. 待决 / 待办（滚动更新）
 
@@ -286,9 +355,10 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 无边框窗口 / 自绘标题栏按钮 | —（mac 原生红绿灯） | ✅ | `00-tauri-bridge.js` 的 `native-win` 块；真机 `[win] 标题栏按钮已安装` |
 | 窗口位置/最大化记忆 | ✅ | ✅ | `win_rect.rs` + 单测；真机 `[win] 已恢复窗口几何 rect=(114,114,2160,1350)` |
 | 快捷键（单键/方向键/⌘ 19 条） | ✅ `hotkeys.rs` + 网页 | ✅ | Windows 走网页 `keydown`（`90cbea9`）；媒体键走 `win_shell.rs` 的 `WM_APPCOMMAND` 子类：暂停/继续原生调 `Player::toggle_paused()` 再 `mpv ["paused",…]` 同步网页，上/下台走 `menu` 事件（真机 `[media] 媒体键已挂钩…`、`[mpv] pause=true（媒体键原生直切…）`） |
-| 托盘图标 | —（mac 菜单栏） | ✅ | `win_shell.rs`；真机 `[tray] 托盘图标已创建`；左键显示主窗口，右键 显示/暂停继续/退出 |
-| 菜单 / 关于 | ✅ 系统菜单栏 | ✅ | `menu_popup` + `#winMenu`；菜单树未改（`menu-wiring`/`menu-native` 绿） |
-| 频道/源/收藏/EPG/预约/录制/AI 管家/一起看 | ✅ | ⚠️ | 复用 `web/` + `bridge.rs`；`run.sh`/`verify-nemo`/`cargo test` 绿；IPTV 源可播性依赖上游 |
+| 托盘图标 / 托盘右键菜单 | —（mac 菜单栏） | ✅（菜单内容与 mac 菜单栏一致） | `win_shell.rs` + `menu.rs` 同源托盘树：左键显示主窗口，右键 = 显示主窗口 + 完整应用菜单（小丑鱼 / 播放 / 任务 / 外观 / 高级 / 关于，id 与弹窗菜单同一套）；图标按 Windows 栅格现渲染、随「应用图标」设置切换。真机 `[tray] 托盘图标已创建` → `[tray] 托盘右键菜单已挂载（完整应用菜单）`，`[menu] 顶层=小丑鱼/播放/任务/外观/高级/关于`；托盘菜单点击属人工走查 |
+| 菜单 / 关于 | ✅ 系统菜单栏 + About 面板 | ✅ | 弹窗菜单仍走 `menu_popup` + `#winMenu`（`menu-wiring`/`menu-native` 绿）；「关于小丑鱼」Windows 改 `TaskDialogIndirect` 中文 + 当前图标；`win-hide`/`win-quit` 走 `win_shell::{hide_main,quit_app}` |
+| 应用图标切换（设置 › 外观 › 应用图标，4 组 × 浅/深） | ✅ `dock.rs` → Dock | ✅ | `win_icon.rs`：任务栏/Alt-Tab（ICON_BIG 48px@150%）、标题栏与类图标（24px）、托盘（24px）、关于框（72px）同步更新；真机 `[icon] … 来源=主题下发 … 窗口=已设置 · 托盘已更新` + 图标句柄回读 `ICON_BIG=48x48 ICON_SMALL=24x24`（§9.6） |
+| 频道/源/收藏/EPG/预约/录制/AI 管家/一起看 | ✅ | ⚠️ | 复用 `web/` + `bridge.rs`；`run.sh`/`verify-nemo`/`cargo test` 绿；IPTV 源可播性依赖上游。央视频（ysp）中继本地路径加 403 熔断 / 换票限频 / 远程预热（`40c8db6`，见 §4）；风控窗口内换台耗时仍受上游放行情况影响 |
 | 录制 | ✅ mp4 转封装 | ✅ | 默认 `视频\小丑鱼`；选 mp4 走 `remux_win.rs` 纯 Rust 转封装（真机 2 条成功 + libmpv 解码校验）；压缩开关降级为无损并备注 |
 | 录制通知 | ✅ 系统通知 | ⚠️ | `tauri-plugin-notification`；WinRT toast 失败落日志 + 任务 `error` 文案 |
 | 画中画 | ✅ | ✅ | Windows「启动预建 + show/hide」：`precreate_pip_window`（setup、共享主窗 WebView2 环境）+ `pip_set_main`（置顶摆右上角、宿主 `retarget_view_now`）；真机进出两次 + 关窗守护 + DOM 点击进入，见 §9.4 |
@@ -313,9 +383,10 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 |---|---|---|
 | 页面层单测 | `bash tools/test/run.sh` | 169 / 169 ok |
 | 需求核对 | `node docs/verify-nemo.mjs` | PASS 27 · FAIL 0 · SKIP 1 |
-| Rust 单测 | `cargo test` | 76 passed · 0 failed · 15 ignored |
-| 全目标编译 | `cargo check --all-targets` | EXIT=0 |
-| macOS 交叉检查 | `cargo check --target aarch64-apple-darwin --all-targets` | MAC_EXIT=0（1 warning，duplicate cfg 提示） |
+| Rust 单测 | `cargo test` | 84 passed · 0 failed · 15 ignored（含 `win_icon` 图标栅格 4 条） |
+| 全目标编译 | `cargo check --all-targets` | EXIT=0（`appicon` / `dock` / `menu` / `bridge` / `win_icon` / `win_shell` 无警告） |
+| macOS 交叉检查 | `cargo check --target aarch64-apple-darwin --all-targets` | MAC_EXIT=0（`appicon.rs` 无未用告警；仅剩既有的 `mpv` 两处 dead_code） |
+| 图标产物校验 | `python tools/make-win-icons.py --check` | 8 帧全过（16→15 / 24→22 / 32→30 / 48→45 / 256→240px，比值 0.917~0.950） |
 
 ### 9.2 出包
 
@@ -372,3 +443,22 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
    退出分支由上面 1/3 两条（同一条 `pip_set` 原生路径）验证。
 5. 单实例：运行中再 `explorer.exe <nemo.exe>` 一次，第二个进程约 1 s 内自行退出，第一个继续在跑（之后 `tasklist` 只剩一个 `nemo.exe`）；
    「置前聚焦」这一动作本身没有可断言的观测点，只能确认第一个实例仍在。
+
+### 9.6 图标尺寸 / 图标切换 / 托盘菜单真机验证（2026-12-18）
+
+环境：debug 版 `src-tauri\target\debug\nemo.exe`（10:59 重编，含全部本次改动），系统缩放 150%（主窗 rect 2160×1350）。
+
+1. 启动链路（`tick.log` 新增行原文，顺序即真实时序）：
+   - `[icon] 应用图标 → 组 1（g1 满屏大鱼）· 浅色 · 来源=启动默认 · 大48/小24/托盘24/对话72px · 窗口=已设置 · 托盘尚未创建`
+   - `[tray] 托盘图标已创建（右键菜单待 menu::install 挂载）` → `[tray] 托盘右键菜单已挂载（完整应用菜单）`
+   - `[menu] 顶层=小丑鱼/播放/任务/外观/高级/关于`、`[menu] 结构=小丑鱼{设置…,—,隐藏小丑鱼,退出小丑鱼},播放{暂停 / 继续,重试当前频道,画中画,…`（勾位行照常）
+   - 网页 `[bridge] theme` 到达后：`[icon] 应用图标 → 组 1（g1 满屏大鱼）· 浅色 · 来源=主题下发 · 大48/小24/托盘24/对话72px · 窗口=已设置 · 托盘已更新`；随后 `[bridge] uistate` 再挂一次托盘菜单（`[tray] 托盘右键菜单已挂载（完整应用菜单）` 第二次）。
+2. 图标句柄回读（`_tools/icon-probe.ps1`：对进程可见顶层窗口 `SendMessage(WM_GETICON, ICON_BIG/ICON_SMALL)` + `GetClassLongPtr(GCLP_HICON/GCLP_HICONSM)` + `GetIconInfo`/`GetObject` 读位图尺寸）：
+   - 主窗 `hwnd=0x130712 ICON_BIG=0x18099B(48x48) ICON_SMALL=0x3D80225(24x24) classBig=0x18099B(48x48) classSmall=0x3D80225(24x24)`；
+   - 其余 3 个可见顶层窗（宿主/画中画等）图标均为 `null`。
+   - 48 / 24 = 32 / 16 × 1.5（`GetSystemMetricsForDpi`），即任务栏拿到的是按 Windows 栅格渲染的 48px HICON（主体 45px = 93.75%），不再是 exe 资源里 80.5% 主体的小图标。
+3. 真机冒烟（`tools/smoke/tauri-win.ps1 -Exe src-tauri\target\debug\nemo.exe -WaitSec 20`，含新增 4 条图标/托盘日志断言）：
+   - 第 2 次 **PASS**：`play-1.png` 2160×1350 mean=110.29 std=105.16；`play-2.png` mean=138.84 std=100.37；无残留进程；`[mpv] 首帧 3840x2160 … loadfile 后 1385ms` → 116 ms 后 `[mpv] 首帧已上屏 … visible=true shown=true … scale=1.50`。
+   - 第 1 次仅 `[mpv] 首帧已上屏` 两条断言未过（图标/托盘 4 条已过）：重编后首次启动、4K 直播源 `首帧` 距 loadfile 4179 ms，该行由 `run_on_main_thread` 回调落盘，换台前没轮到；第 2 次同路径 116 ms 落盘。该回调路径本次未改，判为首次启动抖动（重跑即过）。
+4. 未自动验证（留给人工点一遍）：托盘右键菜单的真实点击项（显示主窗口 / 隐藏小丑鱼 / 退出小丑鱼 / 关于小丑鱼 / 暂停·继续 / 子菜单勾选）；托盘图标的像素观感。日志已证明 `TrayIcon::set_menu` / `set_icon` 成功、`WM_SETICON` 已生效。
+5. 静态与单测：`cargo test` 84 passed（`win_icon` 4 条：8 张图稿 bbox=824×824、各尺寸主体=尺寸×0.9375 且居中（16→15/32→30/48→45/64→60/256→240）、全透明像素 RGB=0 且半透明边缘不发黑、`CreateIcon` 句柄非空）；`make-win-icons.py --check` 8 帧全过（Rust 侧 24px 的 22.5 四舍五入到 23、ico 侧 Python `round` 得 22，差 1px 未锁死）。

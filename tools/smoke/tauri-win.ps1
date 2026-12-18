@@ -21,6 +21,10 @@
        —— 「首帧已上屏 + visible=true」是「有声音没画面」回归的唯一日志判据
     2. 截图存在、平均亮度 > 6（不是全黑）、亮度标准差 > 2（不是纯色块）
     3. 进程能正常结束，结束后无同名残留进程
+    4. 图标与托盘菜单：tick.log 新增行包含 [icon] … 来源=启动默认（窗口=已设置 · 托盘尚未创建）、
+       [tray] 托盘图标已创建（右键菜单待 menu::install 挂载）、[tray] 托盘右键菜单已挂载（完整应用菜单）、
+       [icon] … 来源=主题下发 … 窗口=已设置 · 托盘已更新
+       —— 证明「Windows 栅格初始图标 → 完整菜单挂上托盘 → 网页 theme 下发后窗口+托盘同步换图」走通
 
   说明：
     · 脚本把 NEMO_SMOKE_* 写进 %APPDATA%\top.wusi321.nemo\smoke.env（GUI 子系统进程
@@ -222,6 +226,20 @@ Write-Host "[smoke] tick.log delta -> $logOut ($($newLog.Length) chars)"
 $need = @('[mpv] 已加载', '[mpv] 首帧', '[mpv] 首帧已上屏', '[boot] 内嵌播放内核已就绪')
 foreach ($k in $need) {
   if ($newLog -notmatch [regex]::Escape($k)) { $fail += "missing log: $k" }
+}
+# Windows 图标 / 托盘菜单（win_icon.rs · win_shell.rs · menu.rs）：
+#  · 启动先按 Windows 图标栅格装默认图稿（g1 浅色，与打包 ico 同源）；
+#  · 托盘先建好图标，随后 menu::install 把「完整应用菜单」挂上右键菜单；
+#  · 网页 pushDockTheme() 冷启动必发一次 theme → 原生按用户设置重装窗口/托盘图标（托盘已更新）。
+#    （来源=主题下发 带 窗口=已设置 + 托盘已更新，说明第 3 条需求「切换后任务栏+托盘都更新」真机走通）
+$iconChecks = @(
+  @{ p = '\[icon\] 应用图标 → 组 \d（[^）]+）· (深|浅)色 · 来源=启动默认 · 大\d+/小\d+/托盘\d+/对话\d+px · 窗口=已设置 · 托盘尚未创建'; m = '[icon] 应用图标 → … 来源=启动默认（窗口=已设置 · 托盘尚未创建）' },
+  @{ p = '\[tray\] 托盘图标已创建（右键菜单待 menu::install 挂载）'; m = '[tray] 托盘图标已创建（右键菜单待 menu::install 挂载）' },
+  @{ p = '\[tray\] 托盘右键菜单已挂载（完整应用菜单）'; m = '[tray] 托盘右键菜单已挂载（完整应用菜单）' },
+  @{ p = '\[icon\] 应用图标 → 组 \d（[^）]+）· (深|浅)色 · 来源=主题下发 · 大\d+/小\d+/托盘\d+/对话\d+px · 窗口=已设置 · 托盘已更新'; m = '[icon] 应用图标 → … 来源=主题下发（窗口=已设置 · 托盘已更新）' }
+)
+foreach ($c in $iconChecks) {
+  if ($newLog -notmatch $c.p) { $fail += "missing log: $($c.m)" }
 }
 if ($newLog -notmatch [regex]::Escape('visible=true')) {
   $fail += "view not visible at first frame (look for 'visible=false' in [mpv] 首帧已上屏)"

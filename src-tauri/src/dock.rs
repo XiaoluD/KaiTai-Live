@@ -31,39 +31,16 @@
 
 use std::ffi::{c_char, c_void, CString};
 
+// 8 张图稿表挪到 appicon.rs（Windows 的 win_icon.rs 也要用同一批字节）；这里的对外名字不变。
+// `pick_bytes` 顺带收口「越界兜回 DEFAULT_PICK + 按明暗选图」，与 win_icon.rs 走同一条取值逻辑。
+use crate::appicon::{pick_bytes, PICK_NAMES};
+
 #[link(name = "objc")]
 extern "C" {
     fn objc_getClass(name: *const c_char) -> *mut c_void;
     fn sel_registerName(name: *const c_char) -> *mut c_void;
     fn objc_msgSend();
 }
-
-/// 4 组 × (浅色, 深色)。索引 = 设置里的 appIcon（g0..g3），越界兜到 DEFAULT_PICK。
-/// 组 0 的两张沿用 icons/dock-light.png（已是 g0-light「18 水波」）/ dock-dark.png（A11）；
-/// 组 1..3 是 2026-12-15 新增，放 icons/dock/gX-{light,dark}.png。
-static SETS: [(&[u8], &[u8]); 4] = [
-    (
-        include_bytes!("../icons/dock-light.png"),
-        include_bytes!("../icons/dock-dark.png"),
-    ),
-    (
-        include_bytes!("../icons/dock/g1-light.png"),
-        include_bytes!("../icons/dock/g1-dark.png"),
-    ),
-    (
-        include_bytes!("../icons/dock/g2-light.png"),
-        include_bytes!("../icons/dock/g2-dark.png"),
-    ),
-    (
-        include_bytes!("../icons/dock/g3-light.png"),
-        include_bytes!("../icons/dock/g3-dark.png"),
-    ),
-];
-/// 默认组 = g1 满屏大鱼（浅 20 浅水气泡 / 深 03 松石墨绿）——2026-12-15 用户指定。
-/// 与 web 侧 `web/js/01-settings.js` 的 `appIcon: 'g1'`、`17-settings-ui.js` 的兜底必须一致。
-pub const DEFAULT_PICK: usize = 1;
-/// 组名（只进日志；「这一版到底下发过没有」在 Dock 这种截不到图的地方只能靠日志认）
-const PICK_NAMES: [&str; 4] = ["g0 经典", "g1 满屏大鱼", "g2 像素小丑鱼", "g3 06×13 夜空"];
 
 fn sel(name: &str) -> *mut c_void {
     let c = CString::new(name).unwrap();
@@ -131,7 +108,7 @@ unsafe fn msg_bytes(cls: *mut c_void, s: &str, p: *const u8, len: usize) -> *mut
 /// 省这一步的代价只是 Dock 拿一张 1024 "点"的图缩到 ~128 的贴图格 ——
 /// 缩放是它本来就要做的，视觉上没有区别，反而是 2× 的余量。
 pub fn apply(dark: bool, pick: usize) {
-    let pick = if pick < SETS.len() { pick } else { DEFAULT_PICK };
+    let (pick, bytes) = pick_bytes(dark, pick);
     // 留一行：Dock 图标是「改了但看不见」的高危区 —— 它不在窗口里，截图截不到，
     // 出问题时既没法量像素也没有 DOM 可查。至少能证明「这一版到底下发过没有」。
     eprintln!(
@@ -140,8 +117,6 @@ pub fn apply(dark: bool, pick: usize) {
         PICK_NAMES[pick],
         if dark { "深色" } else { "浅色" }
     );
-    let (light, dark_bytes) = SETS[pick];
-    let bytes = if dark { dark_bytes } else { light };
     unsafe {
         // 手工开的对象（NSImage 的 alloc/init）必须挂在自动释放池里，
         // 否则每次切主题漏两个对象。切主题频率低，漏也不致命，

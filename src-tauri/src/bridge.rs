@@ -160,7 +160,15 @@ pub fn bridge(
                 // 闭包只捕获 dark + pick（都 Copy，天然 'static），不需要把 app 带进去。
                 let _ = app.run_on_main_thread(move || crate::dock::apply(dark, pick));
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(windows)]
+            {
+                // Windows：同一批 8 张图稿换成 Windows 图标栅格，更新任务栏大/小图标、
+                // 窗口类图标、托盘图标，并记下当前句柄供「关于」对话框用（见 win_icon.rs）。
+                // 与 mac 一样只往主线程扔闭包不等结果；在本进程里它就从主线程内联执行。
+                let a = app.clone();
+                let _ = app.run_on_main_thread(move || crate::win_icon::apply(&a, dark, pick));
+            }
+            #[cfg(all(not(target_os = "macos"), not(windows)))]
             {
                 let _ = (dark, pick);
             }

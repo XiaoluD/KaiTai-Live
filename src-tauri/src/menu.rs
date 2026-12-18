@@ -33,7 +33,9 @@
 //! `reload` / `fullscreen` / `recfolder` / `openurl`，见 `handle_native()`。
 
 use serde_json::Value;
-use tauri::menu::{AboutMetadataBuilder, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+#[cfg(not(windows))]
+use tauri::menu::AboutMetadataBuilder;
 use tauri::{AppHandle, Manager};
 
 struct Flags {
@@ -92,24 +94,35 @@ fn flags(state: &Value) -> Flags {
     }
 }
 
-pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
-    let f = flags(state);
-
+/// 建一棵完整菜单树（6 个顶层组 + 全部子项）。`with_tray_show = true` 只在 Windows 的
+/// 托盘右键菜单用：6 组之上再加「显示主窗口」+ 分隔线（隐藏到托盘后除了左键点图标，
+/// 菜单里也有显式入口）；其余条目与 macOS 菜单栏、网页顶栏「菜单」弹出的那棵逐项同源。
+fn build_menu(app: &AppHandle, f: &Flags, with_tray_show: bool) -> tauri::Result<Menu<tauri::Wry>> {
     // ---- 〔小丑鱼〕应用菜单 ----
     // 2026-12-17 菜单 V2：关于 / 检查更新 / 键盘快捷键 移到独立一级「关于」菜单，
     // 这里只留 设置… / 隐藏 / 退出。数据与更新相关（导入配置、恢复全部默认）不进菜单，
     // 恢复默认是危险项，只在设置 › 数据与更新 里出现。
-    let app_menu = Submenu::with_items(
-        app,
-        "小丑鱼",
-        true,
-        &[
-            &MenuItem::with_id(app, "settings", "设置…", true, Some("CmdOrCtrl+,"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, Some("隐藏小丑鱼"))?,
-            &PredefinedMenuItem::quit(app, Some("退出小丑鱼"))?,
-        ],
-    )?;
+    let app_menu = {
+        let settings = MenuItem::with_id(app, "settings", "设置…", true, Some("CmdOrCtrl+,"))?;
+        let sep = PredefinedMenuItem::separator(app)?;
+        // Windows 没有 macOS 那套「预定义菜单项」语义：muda 的 PredefinedMenuItem::hide
+        // 在 Windows 上只是 ShowWindow(SW_HIDE)、quit 是 PostQuitMessage(0) —— 两者都
+        // 不发 MenuEvent，也绕开 Tauri 的退出流程（不存窗口几何、不走 app.exit）。
+        // 所以 Windows 分支换成普通项 + 自有 id，由 handle_native 在原生侧处理；
+        // macOS 分支一字未动（系统菜单栏的 ⌘H / ⌘Q 语义仍由 PredefinedMenuItem 给）。
+        #[cfg(windows)]
+        {
+            let hide = MenuItem::with_id(app, "win-hide", "隐藏小丑鱼", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "win-quit", "退出小丑鱼", true, None::<&str>)?;
+            Submenu::with_items(app, "小丑鱼", true, &[&settings, &sep, &hide, &quit])?
+        }
+        #[cfg(not(windows))]
+        {
+            let hide = PredefinedMenuItem::hide(app, Some("隐藏小丑鱼"))?;
+            let quit = PredefinedMenuItem::quit(app, Some("退出小丑鱼"))?;
+            Submenu::with_items(app, "小丑鱼", true, &[&settings, &sep, &hide, &quit])?
+        }
+    };
 
     // ---- 编辑 ----
     // 用户 2026-12-13 明确要求删掉「编辑」组（原版没有）；⌘C/⌘V/⌘X/⌘A 由 hotkeys.rs
@@ -385,37 +398,63 @@ pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
     )?;
 
     // ---- 关于（2026-12-17 菜单 V2 用户指定：独立一级菜单；弹窗带小丑鱼图标） ----
-    // 显式传 AboutMetadata.icon：系统标准 About 面板默认取 .app 包里的图标，
-    // 开发包（/tmp/NemoDev.app）没有图标资源会退成系统通用图标；传进去就与包无关。
-    let about_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/256x256.png"))?;
-    let about_meta = AboutMetadataBuilder::new()
-        .name(Some("小丑鱼"))
-        .version(Some(env!("CARGO_PKG_VERSION")))
-        .copyright(Some("© 2026 小丑鱼 · Nemo"))
-        .credits(Some("内置 libmpv 的 IPTV 直播客户端 · GPL-2.0"))
-        .icon(Some(about_icon))
-        .build();
-    let about = Submenu::with_items(
-        app,
-        "关于",
-        true,
-        &[
-            &PredefinedMenuItem::about(app, Some("关于小丑鱼"), Some(about_meta))?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "checkupd", "检查更新…", true, Some("CmdOrCtrl+U"))?,
-            &MenuItem::with_id(app, "settings-keys", "键盘快捷键…", true, None::<&str>)?,
-        ],
-    )?;
+    let about = {
+        let sep = PredefinedMenuItem::separator(app)?;
+        let checkupd = MenuItem::with_id(app, "checkupd", "检查更新…", true, Some("CmdOrCtrl+U"))?;
+        let keys = MenuItem::with_id(app, "settings-keys", "键盘快捷键…", true, None::<&str>)?;
+        // Windows：muda 的 PredefinedMenuItem::about 是内置英文 TaskDialog（"Name:/Version:"），
+        // 图标也不跟运行期切换；换成自有 id，由 win_icon::show_about 弹带当前图标的中文
+        // TaskDialog（图标取当前选中的图稿，见 win_icon.rs）。
+        #[cfg(windows)]
+        {
+            let about_item = MenuItem::with_id(app, "win-about", "关于小丑鱼", true, None::<&str>)?;
+            Submenu::with_items(app, "关于", true, &[&about_item, &sep, &checkupd, &keys])?
+        }
+        // macOS：显式传 AboutMetadata.icon：系统标准 About 面板默认取 .app 包里的图标，
+        // 开发包（/tmp/NemoDev.app）没有图标资源会退成系统通用图标；传进去就与包无关。
+        #[cfg(not(windows))]
+        {
+            let about_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/256x256.png"))?;
+            let about_meta = AboutMetadataBuilder::new()
+                .name(Some("小丑鱼"))
+                .version(Some(env!("CARGO_PKG_VERSION")))
+                .copyright(Some("© 2026 小丑鱼 · Nemo"))
+                .credits(Some("内置 libmpv 的 IPTV 直播客户端 · GPL-2.0"))
+                .icon(Some(about_icon))
+                .build();
+            let about_item = PredefinedMenuItem::about(app, Some("关于小丑鱼"), Some(about_meta))?;
+            Submenu::with_items(app, "关于", true, &[&about_item, &sep, &checkupd, &keys])?
+        }
+    };
 
     // 顶层 6 个：小丑鱼 / 播放 / 任务 / 外观 / 高级 / 关于（菜单 V2，2026-12-17 用户选定；外观在高级前）。
-    let menu = Menu::with_items(app, &[&app_menu, &play, &task, &appear, &adv, &about])?;
+    // ⚠️ tools/test/menu-native.js 用正则取源码里**第一处** `Menu::with_items` 调用数顶层组数：
+    //    这一支必须排在托盘那一支前面，且正好 6 项（别在它之前写带 `&[...])` 的注释）。
+    if !with_tray_show {
+        return Menu::with_items(app, &[&app_menu, &play, &task, &appear, &adv, &about]);
+    }
+    // Windows 托盘菜单 =「显示主窗口」+ 分隔线 + 同样的 6 组。托盘与弹窗各自独立建树，
+    // 不共用子菜单句柄（同一个 HMENU 挂两个父菜单不是 Win32 支持的用法）。
+    let show = MenuItem::with_id(app, "tray-show", "显示主窗口", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    Menu::with_items(app, &[&show, &sep, &app_menu, &play, &task, &appear, &adv, &about])
+}
+
+pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
+    let f = flags(state);
     // Windows：无边框窗口没有系统菜单栏，`set_menu` 只会在窗口顶上挂一条原生菜单栏
-    // （与网页顶栏打架）。改成把建好的菜单存起来，由网页顶栏的「菜单」按钮经
-    // `menu_popup` 命令在鼠标处弹出同一棵树（window.popup_menu）。macOS 维持 set_menu。
+    // （与网页顶栏打架）。这里建两棵同源的树：一棵存 `POPUP_MENU`，由网页顶栏的
+    // 「菜单」按钮经 `menu_popup` 在鼠标处弹出（window.popup_menu）；一棵交给
+    // `win_shell::set_tray_menu` 挂到托盘图标右键菜单上（与 macOS 菜单栏功能对齐）。
+    // macOS 维持 app.set_menu 单棵。
     #[cfg(windows)]
-    remember(menu);
+    {
+        remember(build_menu(app, &f, false)?);
+        let tray = build_menu(app, &f, true)?;
+        crate::win_shell::set_tray_menu(app, tray);
+    }
     #[cfg(not(windows))]
-    app.set_menu(menu)?;
+    app.set_menu(build_menu(app, &f, false)?)?;
     // 每次重建都把「这一轮按哪套勾位建的」记一行，勾位与内核档位是否一致必须能查。
     crate::bridge::append_line(
         app,
@@ -470,6 +509,28 @@ pub fn handle_native(app: &AppHandle, id: &str) -> bool {
                      }catch(e){}})()",
                 );
             }
+            true
+        }
+        // ---- Windows 专属：托盘 / 弹窗菜单里的「显示主窗口 / 隐藏 / 退出 / 关于」 ----
+        // macOS 的隐藏 / 退出 / 关于是 PredefinedMenuItem（系统菜单栏语义），不会发来这些 id。
+        #[cfg(windows)]
+        "tray-show" => {
+            crate::win_shell::show_main(app);
+            true
+        }
+        #[cfg(windows)]
+        "win-hide" => {
+            crate::win_shell::hide_main(app);
+            true
+        }
+        #[cfg(windows)]
+        "win-quit" => {
+            crate::win_shell::quit_app(app);
+            true
+        }
+        #[cfg(windows)]
+        "win-about" => {
+            crate::win_icon::show_about(app);
             true
         }
         _ => false,
@@ -559,6 +620,20 @@ fn schedule_strip_system_items(app: AppHandle) {
     });
 }
 
+/// 当前「网页顶栏菜单按钮弹出的那棵树」：macOS 是 app.menu()；Windows 是 POPUP_MENU
+/// （app.menu() 在 Windows 上没有 install 过，返回 None，托盘/弹窗那棵树才是真的）。
+fn current_menu(app: &AppHandle) -> Option<Menu<tauri::Wry>> {
+    #[cfg(windows)]
+    {
+        let _ = app;
+        POPUP_MENU.lock().ok().and_then(|g| g.clone())
+    }
+    #[cfg(not(windows))]
+    {
+        app.menu()
+    }
+}
+
 /// 启动时把顶层菜单标题写一行进 tick.log。
 ///
 /// 为什么值得写：macOS 上 ⌘C/⌘V/⌘X/⌘A 走**菜单栏动作**，网页侧收不到任何事件、
@@ -566,7 +641,7 @@ fn schedule_strip_system_items(app: AppHandle) {
 /// 就是「菜单里到底有没有编辑」。有这一行，`grep 顶层= tick.log` 就能自证，
 /// 不必靠人把界面点一遍 —— 脚本化按键需要辅助功能授权，多数机器上给不了。
 fn log_top_titles(app: &AppHandle) {
-    let Some(menu) = app.menu() else { return };
+    let Some(menu) = current_menu(app) else { return };
     let mut titles: Vec<String> = Vec::new();
     for item in menu.items().unwrap_or_default() {
         if let tauri::menu::MenuItemKind::Submenu(s) = item {

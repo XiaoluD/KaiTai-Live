@@ -35,6 +35,10 @@ mod win_zoom;
 mod win_rect;
 #[cfg(windows)]
 mod win_shell;
+// 应用图标 8 张图稿（4 组 × 浅/深）：mac Dock（dock.rs）与 Windows 运行期图标（win_icon.rs）共用
+mod appicon;
+#[cfg(windows)]
+mod win_icon;
 #[cfg(windows)]
 mod remux_win;
 
@@ -273,13 +277,22 @@ fn main() {
         ])
         .on_menu_event(|app, ev| {
             use tauri::Emitter;
-            // 先给原生自己处理的四项（重新载入 / 全屏 / 打开录制文件夹 / 浏览器打开直链）。
-            // 它们没有对应的网页 `cmds.on`，直接转发会让网页弹出「未登记的命令」。
-            if crate::menu::handle_native(app, ev.id().0.as_str()) {
+            let id = ev.id().0.as_str();
+            // Windows：托盘右键菜单与网页顶栏「菜单」弹出的是同一棵应用菜单树（menu.rs）。
+            // 「暂停 / 继续」与媒体键同路：原生直切内核再发 `mpv ["paused", …]` 对齐网页按钮
+            // （窗口隐藏/后台时网页脚本可能被 WebView2 压后，见 docs/windows-port.md 坑 15）。
+            #[cfg(windows)]
+            if crate::win_shell::handle_menu_event(app, id) {
+                return;
+            }
+            // 再给原生自己处理的项（重新载入 / 全屏 / 打开录制文件夹 / 浏览器打开直链；
+            // Windows 另有 显示主窗口 / 隐藏 / 退出 / 关于）。它们没有对应的网页 `cmds.on`，
+            // 直接转发会让网页弹出「未登记的命令」。
+            if crate::menu::handle_native(app, id) {
                 return;
             }
             // 菜单只发 id，业务判断全在网页（与 Swift 版同一分工）
-            let _ = app.emit("menu", serde_json::json!({ "id": ev.id().0 }));
+            let _ = app.emit("menu", serde_json::json!({ "id": id }));
         })
         .on_window_event(|window, event| {
             use tauri::{Emitter, Manager};
@@ -744,12 +757,15 @@ fn main() {
             #[cfg(all(not(target_os = "macos"), not(windows)))]
             let _ = (embedded, &win);
 
-            // ---- 4. 菜单 / 录制任务 ----
-            menu::install(&handle);
-            recording::restore(&handle);
-            // Windows：系统托盘 + 媒体键（播放/暂停、上一台、下一台）。默认不改变关闭行为。
+            // ---- 4. 托盘 / 菜单 / 录制任务 ----
+            // 顺序：Windows 先装托盘（win_shell::setup 里还会把主窗口/托盘换成 Windows 栅格的
+            // 初始图标），再 menu::install → rebuild 把完整应用菜单挂到托盘与弹窗上。
+            // 反过来的话，菜单第一次建好时托盘还不存在，只能等下一次 uistate 才补上。
+            // 默认不改变关闭行为（点窗口关闭仍是退出，与 macOS 一致）。
             #[cfg(windows)]
             win_shell::setup(&handle, win.hwnd().map(|h| h.0 as isize).unwrap_or(0));
+            menu::install(&handle);
+            recording::restore(&handle);
 
             #[cfg(target_os = "macos")]
             spawn_switch_probe(handle.clone());

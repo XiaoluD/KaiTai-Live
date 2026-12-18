@@ -1,15 +1,21 @@
-//! Windows 桌面集成：系统托盘图标 + 媒体键（`WM_APPCOMMAND`）。
+//! Windows 桌面集成：系统托盘图标（含完整应用菜单）+ 媒体键（`WM_APPCOMMAND`）。
 //!
 //! 两件事都只影响 Windows，整体 `#![cfg(windows)]`；macOS 有系统菜单栏与
 //! `hotkeys.rs` 的本地监视器，不走这里。
 //!
 //! ## 托盘（默认不改变关闭行为）
 //!   · 左键单击 / 双击：显示主窗口（取消最小化 + 置前）；
-//!   · 右键菜单：显示主窗口 / 暂停·继续 / 退出；
+//!   · 右键菜单：**与 macOS 菜单栏同一棵树** —— 显示主窗口 + 小丑鱼 / 播放 / 任务 /
+//!     外观 / 高级 / 关于 六个顶层组，由 `menu::rebuild` 在每次 `uistate` 变化时重建，
+//!     经 `set_tray_menu()` 挂上来（见 menu.rs 的 `build_menu`）。菜单项 id 与网页顶栏
+//!     「菜单」弹出的那份完全一致，点击事件统一走 main.rs 的全局 `on_menu_event`
+//!     （原生项进 `menu::handle_native`，其余发 `menu` 事件给网页），这里**不再单独
+//!     挂 on_menu_event**（挂了也是同一次点击收到两遍）；
+//!   · 「暂停 / 继续」在原生侧直切内核（`handle_menu_event`，与媒体键同路，原因见下）；
 //!   · **默认不做「关闭即最小化到托盘」**——点窗口右上角关闭仍然是退出（与 macOS
-//!     一致），托盘只是多一个入口，不想用的人可以完全无视它。
-//!   · 退出前先把窗口几何落盘（与主窗口 CloseRequested 同一条 `win_rect::save`），
-//!     否则从托盘退出会丢窗口位置。
+//!     一致），托盘只是多一个入口，不想用的人可以完全无视它；
+//!   · 退出（`小丑鱼 → 退出小丑鱼`）前先把窗口几何落盘（与主窗口 CloseRequested 同一条
+//!     `win_rect::save`），否则从托盘退出会丢窗口位置。
 //!
 //! ## 媒体键
 //!   键盘上的 播放/暂停、上一曲、下一曲 在 Windows 上以 `WM_APPCOMMAND` 发给
@@ -32,7 +38,8 @@
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::OnceLock;
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::menu::Menu;
+use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -44,15 +51,38 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// 被我们换下来的原窗口过程地址。
 static OLD_PROC: AtomicIsize = AtomicIsize::new(0);
+/// 托盘还没建时先攒着的托盘菜单（正常顺序是 `win_shell::setup` 先建托盘、`menu::install`
+/// 后建菜单，走不到这里；留着是防以后有人把两行对调 —— 菜单第一次建好时托盘不存在，
+/// 下一次 `uistate` 之前右键会没有菜单）。
+static PENDING_TRAY_MENU: std::sync::Mutex<Option<Menu<Wry>>> = std::sync::Mutex::new(None);
 
-/// 启动入口：装托盘 + 挂媒体键子类。`main_hwnd` 是主窗口 HWND（`win.hwnd().0`）。
+/// 启动入口：装初始图标 + 托盘 + 挂媒体键子类。`main_hwnd` 是主窗口 HWND（`win.hwnd().0`）。
 pub fn setup(app: &AppHandle, main_hwnd: isize) {
     let _ = APP.set(app.clone());
+    // 先把主窗口 / 窗口类图标换成 Windows 图标栅格渲染的默认图稿（g1 浅色，与打包 ico
+    // 同源），托盘创建时直接取同一套渲染好的 SM_CXSMICON 小图标。随后网页冷启动必发
+    // 一次 `theme`，按用户设置覆盖。
+    crate::win_icon::init(app, main_hwnd);
     setup_tray(app);
     install_media_keys(app, main_hwnd);
 }
 
-fn show_main(app: &AppHandle) {
+/// 菜单重建（`menu::rebuild`）时把最新的完整应用菜单挂到托盘右键菜单上。
+/// 托盘还没建就先存着，`setup_tray` 创建时取走。
+pub fn set_tray_menu(app: &AppHandle, menu: Menu<Wry>) {
+    if let Some(tray) = app.tray_by_id("nemo-tray") {
+        match tray.set_menu(Some(menu)) {
+            // 留一行：托盘右键菜单是「点开才知道有没有」的地方，出问题时先看这行有没有出现。
+            Ok(()) => log(app, "[tray] 托盘右键菜单已挂载（完整应用菜单）"),
+            Err(e) => log(app, &format!("[tray] 更新托盘菜单失败：{e}")),
+        }
+        return;
+    }
+    *PENDING_TRAY_MENU.lock().unwrap() = Some(menu);
+}
+
+/// 显示主窗口：取消最小化 + 显示 + 置前（托盘左键 / 菜单「显示主窗口」）。
+pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -60,63 +90,54 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// 菜单「隐藏小丑鱼」：把主窗口藏到托盘。mpv 宿主弹窗由 `view_win` 的 `sync()`
+/// 跟着藏（它每次都看 `IsIconic / IsWindowVisible`），不会留在桌面上。
+pub fn hide_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+    log(app, "[menu] 隐藏主窗口（托盘/弹窗菜单）");
+}
+
+/// 菜单「退出小丑鱼」：先把窗口几何落盘（与主窗口 CloseRequested 同一条 `win_rect::save`），
+/// 再 `app.exit(0)`。不能用 muda 的 `PredefinedMenuItem::quit` —— 它在 Windows 上只是
+/// `PostQuitMessage(0)`：不发 MenuEvent、不存窗口几何、也不走 Tauri 的退出清理。
+pub fn quit_app(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        crate::win_rect::save(app, &w);
+    }
+    log(app, "[menu] 退出（托盘/弹窗菜单）");
+    app.exit(0);
+}
+
+/// 菜单项点击（托盘右键菜单与网页顶栏弹窗菜单同源）在 Windows 上的原生处理。
+/// 返回 `true` = 已处理，调用方（main.rs 的全局 `on_menu_event`）不要再往下发。
+///
+/// 目前只有「暂停 / 继续」（id 仍是 `pause`，与 mac 菜单栏 / 网页命令表同一项）：与媒体键
+/// 同路原生直切内核，再发 `mpv ["paused", …]` 让网页按钮随事件对齐 —— 托盘菜单常在窗口
+/// 隐藏 / 后台时被点，那时 WebView2 会把网页脚本压后几十秒（docs 坑 15），走网页链路
+/// 就会「点了没反应」。内核还没就绪（`toggle_paused_native` 返回 None）时返回 false，
+/// 退回原来的网页 `menu` 事件路径。
+pub fn handle_menu_event(app: &AppHandle, id: &str) -> bool {
+    if id == "pause" {
+        return pause_native(app, "菜单");
+    }
+    false
+}
+
 fn setup_tray(app: &AppHandle) {
-    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    let show = match MenuItem::with_id(app, "tray-show", "显示主窗口", true, None::<&str>) {
-        Ok(i) => i,
-        Err(e) => {
-            log(app, &format!("[tray] 建菜单项失败：{e}"));
-            return;
-        }
-    };
-    let pause = match MenuItem::with_id(app, "tray-pause", "暂停 / 继续", true, None::<&str>) {
-        Ok(i) => i,
-        Err(e) => {
-            log(app, &format!("[tray] 建菜单项失败：{e}"));
-            return;
-        }
-    };
-    let exit = match MenuItem::with_id(app, "tray-exit", "退出", true, None::<&str>) {
-        Ok(i) => i,
-        Err(e) => {
-            log(app, &format!("[tray] 建菜单项失败：{e}"));
-            return;
-        }
-    };
-    let sep = match PredefinedMenuItem::separator(app) {
-        Ok(i) => i,
-        Err(e) => {
-            log(app, &format!("[tray] 建分隔线失败：{e}"));
-            return;
-        }
-    };
-    let menu = match Menu::with_items(app, &[&show, &pause, &sep, &exit]) {
-        Ok(m) => m,
-        Err(e) => {
-            log(app, &format!("[tray] 建托盘菜单失败：{e}"));
-            return;
-        }
-    };
+    // 托盘菜单 = menu.rs 建的完整应用菜单（显示主窗口 + 小丑鱼/播放/任务/外观/高级/关于）。
+    // 菜单项的点击事件不在这里挂回调：Tauri 会把每个 MenuEvent 派给全局 on_menu_event
+    // （main.rs），与网页顶栏弹出的菜单走同一条路。
+    let pending = PENDING_TRAY_MENU.lock().unwrap().take();
+    let has_menu = pending.is_some();
 
     let mut b = TrayIconBuilder::with_id("nemo-tray")
         .tooltip("小丑鱼")
-        .menu(&menu)
         // 左键直接显示主窗口（不进菜单），右键才弹菜单
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, ev| match ev.id().as_ref() {
-            "tray-show" => show_main(app),
-            "tray-pause" => dispatch(app, "pause", "托盘"),
-            "tray-exit" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    crate::win_rect::save(app, &w);
-                }
-                log(app, "[tray] 退出");
-                app.exit(0);
-            }
-            other => log(app, &format!("[tray] 未处理的菜单项 {other}")),
-        })
         .on_tray_icon_event(|tray, ev| {
             let app = tray.app_handle();
             match ev {
@@ -132,12 +153,26 @@ fn setup_tray(app: &AppHandle) {
                 _ => {}
             }
         });
-    // 图标用窗口图标（由 tauri-build 从 icons/icon.ico 打进 exe 资源）—— 与任务栏/Alt-Tab 同一枚小丑鱼
-    if let Some(icon) = app.default_window_icon() {
+    if let Some(menu) = pending {
+        b = b.menu(&menu);
+    }
+    // 托盘图标：win_icon 按 SM_CXSMICON 渲染好的小丑鱼（Windows 图标栅格、近满格）。
+    // tray-icon 在 Windows 上不缩放图片（原始尺寸直接 CreateIcon），所以不能拿 32px 的
+    // default_window_icon 喂给 16px 的托盘槽 —— 那会被系统压糊、看起来更小。
+    if let Some(icon) = crate::win_icon::current_tray_image() {
+        b = b.icon(icon);
+    } else if let Some(icon) = app.default_window_icon() {
         b = b.icon(icon.clone());
     }
     match b.build(app) {
-        Ok(_) => log(app, "[tray] 托盘图标已创建"),
+        Ok(_) => log(
+            app,
+            if has_menu {
+                "[tray] 托盘图标已创建（右键菜单=完整应用菜单）"
+            } else {
+                "[tray] 托盘图标已创建（右键菜单待 menu::install 挂载）"
+            },
+        ),
         Err(e) => log(app, &format!("[tray] 创建托盘图标失败：{e}")),
     }
 }
@@ -219,21 +254,13 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     ret
 }
 
-/// 把托盘 / 媒体键的动作交给播放器或网页。
+/// 把媒体键的动作交给播放器或网页。
 ///
 /// 暂停/继续在原生侧直接翻转内核（原因见文件头注释），其余动作仍旧发 `menu` 事件
 /// 由网页的 `__nemoMenu` 执行。
 fn dispatch(app: &AppHandle, id: &str, from: &str) {
-    if id == "pause" {
-        if let Some(paused) = toggle_paused_native(app) {
-            let state = if paused { "true" } else { "false" };
-            let _ = app.emit("mpv", serde_json::json!(["paused", state]));
-            log(
-                app,
-                &format!("[mpv] pause={paused}（{from}原生直切，网页按钮随事件同步）"),
-            );
-            return;
-        }
+    if id == "pause" && pause_native(app, from) {
+        return;
     }
     let r = app.emit("menu", serde_json::json!({ "id": id }));
     log(
@@ -246,6 +273,20 @@ fn dispatch(app: &AppHandle, id: &str, from: &str) {
             }
         ),
     );
+}
+
+/// 原生直切暂停/继续：翻转内核 + 发 `mpv ["paused", …]` 对齐网页按钮。内核未就绪返回 false。
+fn pause_native(app: &AppHandle, from: &str) -> bool {
+    let Some(paused) = toggle_paused_native(app) else {
+        return false;
+    };
+    let state = if paused { "true" } else { "false" };
+    let _ = app.emit("mpv", serde_json::json!(["paused", state]));
+    log(
+        app,
+        &format!("[mpv] pause={paused}（{from}原生直切，网页按钮随事件同步）"),
+    );
+    true
 }
 
 /// 直接翻转内核暂停态；内核还没就绪时返回 `None`，由调用方退回 `menu` 事件。
