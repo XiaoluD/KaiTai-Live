@@ -12,6 +12,7 @@
 | `web/`（网页 UI/逻辑） | `docs/ui-contract.md` | 新抽屉必须 settings-scrim 同构 + 关闭走 closeDrawer + hideAllDrawers 登记；禁止第二套选中态；禁止硬编码色 |
 | `src-tauri/`（Rust / Tauri 2 外壳） | `docs/architecture.md` | 快捷键三步法缺一静默失效（`menu.rs` + `cmds.on` + `hotkeys.rs` 的 `CMD_KEYS`）；新桥 action 必登记 `docs/bridge-actions.json` + `bridge.rs`（`tools/test/run.sh` 三方比对）；动 `mpv/` / 渲染必真机看画面 |
 | 一起看 / 桥消息 | `docs/architecture.md` §二 | mpv 视图垫在网页层**下方**，抽屉/弹层天然压住画面（旧 `mpvCall('overlay')` 已整体退役，别再加回来）；`watch-win` 走 bridge 内层 op |
+| `relay/ysp.rs`（央视频中继 / 票池 / 熔断 / 换台） | `docs/ysp-upstream-policy.md` | 改任何频率常量（票池 18/分、1.5 s、3.5~7 s、300 s 冷却、90 s 熔断等）先读该页并同步更新；对上游原则是「像官方客户端，不像采集器」 |
 | 构建与发版 | `docs/validation-map.md`、`docs/architecture.md` §四 | 禁止任何构建命令 `| grep` 吞退出码；版本号三处一致（tag = `tauri.conf.json` = `Cargo.toml`），macOS 发版唯一入口 `scripts/package-macos.sh <ver>` |
 
 ## 改动后必跑
