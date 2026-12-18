@@ -388,18 +388,30 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | macOS 交叉检查 | `cargo check --target aarch64-apple-darwin --all-targets` | MAC_EXIT=0（`appicon.rs` 无未用告警；仅剩既有的 `mpv` 两处 dead_code） |
 | 图标产物校验 | `python tools/make-win-icons.py --check` | 8 帧全过（16→15 / 24→22 / 32→30 / 48→45 / 256→240px，比值 0.917~0.950） |
 
+补充（`40c8db6` 央视频中继，单独在干净检出——临时 worktree 只含该提交 + `third_party/mpv-win64/`——上复核，2026-12-18 11:03）：
+`run.sh` 169/169 EXIT=0；`verify-nemo` PASS 27 · FAIL 0 · SKIP 1；`cargo test` 80 passed · 0 failed · 15 ignored EXIT=0（含本提交 4 个新测）；
+`cargo check --all-targets -j 1` EXIT=0；mac 交叉检查 MAC_EXIT=0。注：本机 `cargo check --all-targets` 不带 `-j 1` 时偶发
+`tauri-codegen` 写 `tauri-codegen-assets\<hash>.js` 报 `Access is denied (os error 5)`——同包 bin / test 两个 target 并发编译同时写同一资产目录的
+竞争，与代码无关，`-j 1` 重跑即过（`cargo test` 不受影响）。
+
 ### 9.2 出包
+
+2026-12-18 11:19 重出（干净检出 `40c8db6`，含央视频中继修复；**不含** `9e450b2` 的图标 / 托盘菜单改动）：
 
 | 项 | 数值 |
 |---|---|
-| 发布版 `nemo.exe` | 11,088,896 字节 |
-| Tauri NSIS 包 `小丑鱼_2.1.1_x64-setup.exe` | 46,146,139 字节（44.01 MiB） |
-| `dist/nemo-full-x64-setup.exe` | 46,146,139 字节 |
-| SHA256 | `b0714f06c05f9c7906401c1c2061d70eaff3301e7a4f0cb695e87cf14c5cbb24` |
+| 发布版 `nemo.exe` | 11,095,552 字节（SHA256 `A1FEFB15D408860801F9900D6F46360270AE5B2C205EFD27258FBDACAEEEC72A`） |
+| Tauri NSIS 包 `小丑鱼_2.1.1_x64-setup.exe` | 46,156,370 字节（44.02 MiB） |
+| `dist/nemo-full-x64-setup.exe` | 46,156,370 字节（已用这版覆盖旧包） |
+| SHA256 | `683445ce43d613989e1406a948a9a8f380f61be9feee8c79813dd77a7ae03aab` |
 | 包内 mpv | `mpv-2.dll` 123,267,584 字节 |
-| 7z 内容断言 | `nemo.exe`、`mpv-2.dll`、`LICENSE-GPL-2.0.txt`、`web/index.html`、`web/js/*.js` 全在 |
+| 7z 内容断言 | `package-windows.ps1` 输出 `installer content ok: mpv-2.dll, LICENSE-GPL-2.0.txt, web\index.html` |
+
+（上一版 2026-12-18 02:05：exe 11,088,896 / 安装包 46,146,139 / SHA256 `b0714f06…5cbb24`，已被这版取代。）
 
 打包路径：本机无外网直连，NSIS 3.13、`nsis_tauri_utils` 插件与 VC143 CRT 由 `_tools/` 本地提供（`NSIS_PATH`、`%LOCALAPPDATA%\tauri\NSIS-plugins\…`、`VCTOOLS_REDIST_DIR`），`scripts/package-windows.ps1 -SkipBuild -SkipMpvSetup` 全绿。
+`VCTOOLS_REDIST_DIR` 要指向「带版本号子目录」的布局（`…\VC\Redist\MSVC\14.44.35207\x64\Microsoft.VC143.CRT`）；直接给 `_tools\vcredist\14.44.35207` 会报
+`failed to find Visual C++ runtime versions in …`，本机把 8 个 DLL 拷到 `_tools\vcredist-root\VC\Redist\MSVC\…` 再指过去即过。
 
 ### 9.3 静默安装 → 安装版冒烟 → 卸载
 
@@ -417,6 +429,11 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
    - 录制 mp4 转封装：`[rec] … 转封装完成（passthrough）… 2,107,038 字节`。
    - 应用内更新检查：`[upd] … v2.1.2 还没有发布 Windows 安装包（nemo-full-x64.zip），请到 Releases 页面查看`。
    - 媒体键/托盘暂停：`[mpv] pause=true（媒体键原生直切，网页按钮随事件同步）`（暂停态截屏 mean=97.45 std=111.12）。
+5. 重出包复核（2026-12-18 11:22，`40c8db6` 的安装包）：静默安装退出码 0，装到默认目录 `%LOCALAPPDATA%\小丑鱼`
+   （`Start-Process` 传 `/D=` 会被吞掉，未自定义路径）；13 个条目：`nemo.exe` 11,095,552（SHA256 与构建产物 `A1FEFB15…` 一致）、
+   `mpv-2.dll` 123,267,584、`LICENSE-GPL-2.0.txt` 17,984、`uninstall.exe` 84,715、`web\`（`web\js` 53 个文件）、VC143 运行时 DLL 8 个；
+   开始菜单 `小丑鱼.lnk` 与 `HKCU\…\Uninstall` 的 `InstallLocation` 均指向该目录。安装版冒烟时上游同时拒本地与远程两条路（见 §9.5 第 5 条），
+   缺 `[mpv] 首帧` 判 FAIL，但 `tick.log` 是熔断生效的现场读数。该版本此后留在机器上未卸载（方便直接点开始菜单打开）。
 
 ### 9.4 画中画 / 单实例真机验证（2026-12-17）
 
@@ -443,6 +460,31 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
    退出分支由上面 1/3 两条（同一条 `pip_set` 原生路径）验证。
 5. 单实例：运行中再 `explorer.exe <nemo.exe>` 一次，第二个进程约 1 s 内自行退出，第一个继续在跑（之后 `tasklist` 只剩一个 `nemo.exe`）；
    「置前聚焦」这一动作本身没有可断言的观测点，只能确认第一个实例仍在。
+
+### 9.5 央视频中继熔断真机验证（2026-12-18）
+
+1. 现场测量（10:21~10:37，release 版 + `tick.log`，会话 `1797560497033`）：cctv4 本地刷新 16105 ms（票#1）、首帧 19524 ms；
+   cctv1 首帧 23196 ms；cctv2 15 s 超时；cctv3 首帧 665 ms、cctv5 首帧 447 ms；一轮日志 18 次「换票后仍不可用」、cctv4 两分钟 票#1→#15。
+   用户点播会话：cctv5p 首开 2615 ms（走远程中继 总 2226 ms）、cctv6 首开 9736 ms（走远程中继 总 9064 ms），之后切回 599~998 ms。
+2. 403 定性：同一时刻本地路径清单（`live-dtocnc-cdn` / `hlsliveali-cdn`）用 `ureq` 与 curl（直连、HTTP/1.1、经 `127.0.0.1:7890`）结果一致——403，
+   响应体逐字节相同（2822~2829 B nginx 403 页 / 238 B Tengine 403）；新票仍 `iretcode=0`、81~185 ms 回 2 条播放地址。
+   远程中继 10:26 健康（curl 返回 1970 B 合法清单 0.24~0.74 s；分片直连 200：cctv1 2,019,308 B/0.23 s、cctv4 2,555,296 B/0.42 s），
+   10:37~10:51:20 及 10:56~10:57 轮询均为 `200` + 中文错误句（"主、备用 CDN 均不可用 … 403"）。
+3. 熔断生效（release 重编后 `tools\smoke\tauri-win.ps1 -Exe …\release\nemo.exe -Url …/ysp/cctv1.m3u8 -SwitchUrl …/ysp/cctv6.m3u8 -WaitSec 26`，**PASS**）：
+   - `[ysp] 远程中继预热完成 · HTTP 200 · 1650ms`（启动预热，不再等第一次请求才握手）
+   - `[ysp] cctv6 买票后清单仍 403，疑似上游风控 → 冷却 5 分钟（本频道内不再撞本地）`
+   - `[ysp] 清单 cctv1 本地刷新失败 · 本地路径 296ms · 票#1 错误=清单 HTTP 403`
+   - `[ysp] 本地路径连续被 403 拒绝 → 熔断 90 秒，期间清单直接走远程中继（不再取票）`
+   - 之后 cctv1/cctv6 的清单请求不再出现「本地刷新」行（熔断期内 0 取票）；远程回的是中文错误句 → `已拒绝透传` → mpv `Failed to open`。
+   - 冒烟整体 PASS 靠网页播放器的备用源兜底：`[mpv] 首帧 3840x2160（wid 自渲染），loadfile 后 1811ms`；截图两张 2160×1350 非纯色。
+4. 安装版复核（11:23，pid 21072，`_tools\shots\smoke-ysp-installed2\tick-new.log`，日志为安装版首次启动的现场）：
+   - `[ysp] 远程中继预热完成 · HTTP 200 · 667ms`（启动预热）
+   - 页面自动起播 cctv3：`[ysp] 清单 cctv3 本地刷新失败 · 本地路径 324ms · 票#1 错误=清单 HTTP 403` → `cctv3 远程中继回的不是媒体清单…已拒绝透传` → 502
+   - `[smoke] play cctv1`：`买票后清单仍 403 …冷却 5 分钟` + `本地路径连续被 403 拒绝 → 熔断 90 秒，期间清单直接走远程中继（不再取票）`（本地路径 318ms，票#1）
+   - `[smoke] switch cctv6`：**没有取票、也没有「本地刷新」行**，直接 `cctv6 远程中继回的不是媒体清单…已拒绝透传` → 502（熔断期内换台 0 取票，符合预期）
+   - 冒烟判 FAIL 仅因两条路都被上游拒（本次网页没回退到备用源，缺 `[mpv] 首帧`）；熔断行为本身与设计一致。
+5. 未闭环：验证窗口内上游连远程中继也拒（见 2），所以「熔断到点 → 探测成功 → `熔断解除` 回本地优先」与恢复后的换台耗时**没有真机读数**，
+   由 4 个新单测覆盖（`breaker_opens_after_two_403_and_recovers` 等）；上游放行后由 90 s 半开探测自动恢复，无需重启。
 
 ### 9.6 图标尺寸 / 图标切换 / 托盘菜单真机验证（2026-12-18）
 
