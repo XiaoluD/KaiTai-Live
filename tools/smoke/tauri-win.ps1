@@ -20,7 +20,8 @@
        visible=true）、[boot] 内嵌播放内核已就绪
        —— 「首帧已上屏 + visible=true」是「有声音没画面」回归的唯一日志判据
     2. 截图存在、平均亮度 > 6（不是全黑）、亮度标准差 > 2（不是纯色块）
-    3. 进程能正常结束，结束后无同名残留进程
+    3. 进程能正常结束，结束后无同名残留进程；tick.log 新增行包含 [close] 关闭按钮 → 退出应用
+       —— 收尾的 WM_CLOSE 会弹「隐藏到托盘 / 退出小丑鱼」确认框，脚本点「退出小丑鱼」走正常退出
     4. 图标与托盘菜单：tick.log 新增行包含 [icon] … 来源=启动默认（窗口=已设置 · 托盘尚未创建）、
        [tray] 托盘图标已创建（右键菜单待 menu::install 挂载）、[tray] 托盘右键菜单已挂载（完整应用菜单）、
        [icon] … 来源=主题下发 … 窗口=已设置 · 托盘已更新
@@ -29,6 +30,9 @@
   说明：
     · 脚本把 NEMO_SMOKE_* 写进 %APPDATA%\top.wusi321.nemo\smoke.env（GUI 子系统进程
       从父 shell 继承不到环境变量，main.rs 的 smoke_param 会读这个文件）。
+    · 跑之前先关掉已运行的小丑鱼（安装版 / 调试版都算）：单实例锁下第二次启动只会把旧窗口
+      提前然后退出，脚本既抓不到新进程，tick.log 增量里也没有 [boot]/[icon]/[close] 行。
+    · 脚本结束（含中途报错）会删掉 smoke.env：留着它，下次正常启动会被探针拉去播测试源。
     · 进程必须由 explorer.exe 拉起（`Start-Process explorer.exe '<exe>'`）：从控制台
       作业/服务会话直接 Start-Process 时 WebView2 控制器创建会挂住（窗口永不出现）。
       拉起后按 exe 路径找 pid。
@@ -53,6 +57,7 @@ Add-Type -AssemblyName System.Windows.Forms
 
 Add-Type @"
 using System;
+using System.Text;
 using System.Runtime.InteropServices;
 public static class WinSmoke {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -60,10 +65,26 @@ public static class WinSmoke {
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wp, IntPtr lp);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wp, IntPtr lp);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   public delegate bool EnumProc(IntPtr h, IntPtr l);
+  // visible top-level TaskDialog (#32770) owned by pid: the close confirmation (win_close.rs)
+  public static IntPtr FindTaskDialog(int pid) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      uint wp; GetWindowThreadProcessId(h, out wp);
+      if (wp != (uint)pid || !IsWindowVisible(h)) return true;
+      var sb = new StringBuilder(64); GetClassName(h, sb, 64);
+      if (sb.ToString() == "#32770") { found = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+  // TDM_CLICK_BUTTON = WM_USER + 102; wParam = button id (TaskDialog buttons live in DirectUIHWND, GetDlgCtrlID == 0)
+  public static void TdmClick(IntPtr dlg, int id) { SendMessage(dlg, 0x0400 + 102, (IntPtr)id, IntPtr.Zero); }
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   // 取该进程可见顶层窗口里客户区最大的那个。
@@ -116,10 +137,24 @@ if ($Pip) {
 $envLines | Set-Content -Path $smokeEnv -Encoding ASCII
 Write-Host "[smoke] wrote $smokeEnv"
 
+# 收尾（含中途报错退出）都删掉 smoke.env：留着它，下一次正常启动会被探针拉去播 lavfi 测试源。
+trap {
+  Remove-Item $smokeEnv -Force -ErrorAction SilentlyContinue
+  Write-Host "[smoke] aborted: $($_.Exception.Message)"
+  exit 1
+}
+
 # ---- tick.log 偏移：只看本次启动新增的行 ----
 $tick = Join-Path $appData 'tick.log'
 $offset = 0
 if (Test-Path $tick) { $offset = (Get-Item $tick).Length }
+
+# 单实例锁：已有小丑鱼在跑时，explorer 拉起的第二个进程只会把旧窗口提前然后自己退出
+# （single-instance 插件 mutex），脚本抓到的会是旧进程、tick.log 增量也对不上 —— 先挡住。
+$running = @(Get-Process -Name 'nemo', ([string]([char]0x5C0F) + [char]0x4E11 + [char]0x9C7C) -ErrorAction SilentlyContinue)
+if ($running.Count -gt 0) {
+  Write-Error ("another 小丑鱼 is already running (pid " + (($running | ForEach-Object { $_.Id }) -join ', ') + "); close it first, then re-run the smoke")
+}
 
 # 由 explorer 拉起（见文件头说明）；再用 exe 路径把进程找回来。
 Start-Process explorer.exe -ArgumentList ('"' + $Exe + '"') | Out-Null
@@ -192,13 +227,20 @@ $ok2 = Save-WindowShot $shot2
 Write-Host "[smoke] shot2: $ok2 -> $shot2"
 
 # ---- 收尾：关进程（WM_CLOSE 让程序走正常退出：落盘 prefs / 清理宿主窗口）----
+# 关闭按钮现在先弹「隐藏到托盘 / 退出小丑鱼」确认框（win_close.rs）：等 #32770 出现后
+# 用 TDM_CLICK_BUTTON(101) 点「退出小丑鱼」→ 不写 closeAction 记忆，正常退出。
 try {
   if (-not $proc.HasExited) {
     $proc.Refresh()
     if ($proc.MainWindowHandle -ne [IntPtr]::Zero) {
       [void][WinSmoke]::PostMessage($proc.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+      for ($i = 0; $i -lt 12 -and -not $proc.HasExited; $i++) {
+        Start-Sleep -Milliseconds 150
+        $dlg = [WinSmoke]::FindTaskDialog($proc.Id)
+        if ($dlg -ne [IntPtr]::Zero) { [WinSmoke]::TdmClick($dlg, 101); break }
+      }
     }
-    for ($i = 0; $i -lt 16 -and -not $proc.HasExited; $i++) { Start-Sleep -Milliseconds 250 }
+    for ($i = 0; $i -lt 24 -and -not $proc.HasExited; $i++) { Start-Sleep -Milliseconds 250 }
   }
   if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
 } catch { }
@@ -208,6 +250,8 @@ if ($leftover) {
   Write-Warning "[smoke] leftover process pid=$($leftover.Id), stopping"
   Stop-Process -Id $leftover.Id -Force -ErrorAction SilentlyContinue
 }
+Remove-Item $smokeEnv -Force -ErrorAction SilentlyContinue
+Write-Host "[smoke] removed $smokeEnv"
 
 # ---- 读新增日志 ----
 $fail = @()
@@ -226,6 +270,10 @@ Write-Host "[smoke] tick.log delta -> $logOut ($($newLog.Length) chars)"
 $need = @('[mpv] 已加载', '[mpv] 首帧', '[mpv] 首帧已上屏', '[boot] 内嵌播放内核已就绪')
 foreach ($k in $need) {
   if ($newLog -notmatch [regex]::Escape($k)) { $fail += "missing log: $k" }
+}
+# 关闭确认（win_close.rs）：收尾 WM_CLOSE → 弹确认框 → 脚本点「退出小丑鱼」→ [close] 关闭按钮 → 退出应用
+if ($newLog -notmatch [regex]::Escape('[close] 关闭按钮 → 退出应用')) {
+  $fail += "missing log: [close] 关闭按钮 → 退出应用 (close confirmation not handled)"
 }
 # Windows 图标 / 托盘菜单（win_icon.rs · win_shell.rs · menu.rs）：
 #  · 启动先按 Windows 图标栅格装默认图稿（g1 浅色，与打包 ico 同源）；

@@ -69,10 +69,10 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 
 | 用途 | 命令 | 基线（v2.1.1，改动前） | 当前（feat/windows） |
 |---|---|---|---|
-| Rust 单测 | `cargo test --manifest-path src-tauri/Cargo.toml` | 63 passed / 0 failed / 15 ignored | 76 passed / 0 failed / 15 ignored |
+| Rust 单测 | `cargo test --manifest-path src-tauri/Cargo.toml` | 63 passed / 0 failed / 15 ignored | 92 passed / 0 failed / 15 ignored |
 | 编译全目标 | `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` | 通过 | 通过（EXIT=0） |
 | 静态闸门 + 单测 | `bash tools/test/run.sh` | 169 / 169 ok | 169 / 169 ok |
-| 文档契约 | `node docs/verify-nemo.mjs` | PASS 27 / FAIL 0 / SKIP 1 | PASS 27 / FAIL 0 / SKIP 1 |
+| 文档契约 | `node docs/verify-nemo.mjs` | PASS 27 / FAIL 0 / SKIP 1 | PASS 28 / FAIL 0 / SKIP 0 |
 | mac 交叉回归 | `cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin --all-targets` | 通过 | 通过（EXIT=0；做法见 §7） |
 | 配置 schema 校验 | `tauri info`（`@tauri-apps/cli@2.13.1`） | — | 无 schema 报错 |
 | 真机冒烟 | `pwsh tools/smoke/tauri-win.ps1 -Exe <nemo.exe>` | — | 通过（自动断言 tick.log 关键行 + 截图） |
@@ -354,6 +354,8 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 30 | 全屏（`body.fs-mode`）藏不掉最左 64px 图标轨 | `3732` 的 `body.fs-mode aside{display:none}` 只匹配 `<aside class=rail>`；`.rb-railbar` 是 `.layout` 的兄弟 `<nav>` 且双轨/影院各有更高特异性的 `display:flex` 规则。修法：在 DUAL-RAIL 媒体块 cinema 几何之后加 `html[data-layout=cinema] body.fs-mode .rb-railbar, html:is([data-layout=classic],[data-layout=focus]) body.fs-mode .rb-railbar{display:none}`（0,3,1 且靠后），并把影院播放条的 `left:64px` 在全屏撤回 `0`。改 `theme.css` 必须 `npm run build:all` 重编 `web/vendor/b-theme.css`（`b-vendor-fresh` 闸门） |
 | 31 | 中间栏（`.chans`）上下滑动发涩 | 三处叠加：① `.now-card::before` 顶沿扫光动 `left` → 每帧布局+重绘（改 `transform: translateX` + `will-change`）；② 滚动时指针不动、行从指针下穿过 → 每行都触发 `:hover` 各起 150ms `border-color` 过渡 + `color-mix` 重算，几十行叠加；③ 置顶卡 4 根声波等常驻动画持续占帧。修法：`19-railbar.js` 捕获阶段 passive 监听 `scroll`，`.rail-scrolling` 期间暂停装饰动画、关掉行/卡过渡并压住 hover 变色（停手 140ms 摘）；`.chans` 加 `overscroll-behavior:contain; will-change:scroll-position`；台标 `<img>` 加 `decoding="async" draggable="false"`。另：`startProgTicker` 每 30s 整表重算（`bumpSideRender`）仍会造成一次整列 patch，未改 |
 | 32 | 主窗口关闭按钮要「隐藏到托盘 / 退出应用」确认，且 Alt+F4、任务栏关闭也要覆盖 | 关闭动作发生在壳层，只能在原生拦：`main.rs` 的 `CloseRequested`（Windows、`main`）先 `win_rect::save` 再 `win_close::on_close_requested` → `api.prevent_close()` → 弹 `TaskDialogIndirect`（`windows-sys` 的 `BOOL` 在 `windows_sys::core::BOOL`，不在 `Win32::Foundation`；`TaskDialogIndirect` 第 4 参 `*mut BOOL` 回填勾选框）。`quit_app` 内 `app.exit(0)` 不走 `CloseRequested`，不会二次弹框；托盘/菜单退出不弹确认。`win_close` 必须 `#![cfg(windows)]`，共享逻辑放 `win_icon.rs`（`dialog_icon()` / `visible_main_hwnd()`）避免 mac 交叉编译报未定义 |
+| 33 | 自动化脚本「按控件 id 点不到 TaskDialog 按钮、勾不上『记住』」 | `TaskDialogIndirect` 把按钮画在 `DirectUIHWND` 里：`EnumChildWindows(dlg)` 拿到的 `Button` 句柄 `GetDlgCtrlID` 恒为 0（文案仍是「隐藏到托盘」「退出小丑鱼」），「记住」勾选框不是独立 HWND、枚举不到。修法：按钮用 `TDM_CLICK_BUTTON = WM_USER + 102`（`SendMessage(dlg, 0x0400+102, id, 0)`，`wParam` = `TASKDIALOG_BUTTON.nButtonID` 100/101）；勾选框用 UI Automation `TogglePattern`（`AutomationElement.FromHandle(dlg)` → `ControlType.CheckBox` → `Toggle()`）。另：`[close] 关闭确认框` 日志在 `TaskDialogIndirect` 返回后才打，弹框期间 tick.log 只有 `[win] 窗口几何已保存` |
+| 34 | 真机冒烟脚本与关闭确认/单实例的三处互相干扰（2026-12-18 补） | ① 已有小丑鱼在跑时，explorer 拉起的第二个进程做完单实例转发就 `process::exit(0)`，而脚本 `Get-Process \| Where Path -eq $Exe \| Select -First 1` 抓到的可能是**旧进程**、tick.log 增量只有新进程的半截启动（`[mpv] 已加载` + `[tick] rules=0`，无 `[boot]/[icon]`）→ 启动前先挡「已有 nemo/小丑鱼 进程」；`-Exe` 要传绝对路径（`$_.Path -eq $Exe` 是字符串全等，相对路径必报 `process did not start`）；② 收尾 `WM_CLOSE` 后要等 `#32770` 出现并 `TDM_CLICK_BUTTON(101)` 点「退出小丑鱼」，日志才有 `[close] 关闭按钮 → 退出应用`，否则弹框滞留被 `Stop-Process -Force` 强杀；③ `smoke.env` 不删会留在 `%APPDATA%\top.wusi321.nemo\`，下次正常启动被 `spawn_smoke_win` 读走拉去播 lavfi 测试源 → 脚本收尾（含 `trap`）必须删。PS 5.1 带中文的 `.ps1` 必须 UTF-8 BOM，工具编辑后要复查首 3 字节 |
 
 ## 6. 待决 / 待办（滚动更新）
 
@@ -651,7 +653,7 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 
 **环境备注**：本机为带触摸屏的 Windows，`03-bridge.js` 的 `IS_TOUCH`（`maxTouchPoints>0`）使安装版与无头 Chrome 都带 `body.touch`。真机点按测试时把 `%APPDATA%\top.wusi321.nemo\smoke.env` 临时写成只有 `NEMO_SMOKE_PLAY=av://lavfi:testsrc2=size=1280x720:rate=25` + `NEMO_SMOKE_PLAY_DELAY=2`（720p 软解，CPU 空），测完已删除；原 `smoke.env` 留在 `smoke.env.bak`（避免从开始菜单启动时误入 smoke 场景）。WebView2 localStorage 本轮清过一次（`nemo-last` 缓存），磁盘 `user-prefs.json` 的 `last` 现指向浙江卫视 4K（`ali-xwl.cztv.com`），重试/续播会拉起 4K 流并吃满一核。
 
-### 9.10 侧栏交互 / 托盘底部退出 / 关闭确认（2026-12-18 晚，工作树待提交）
+### 9.10 侧栏交互 / 托盘底部退出 / 关闭确认（2026-12-18 晚，`feat/windows` `4958170` + 真机复验补丁）
 
 | 闸门 | 命令 | 结果 |
 |---|---|---|
@@ -665,4 +667,10 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | L1 触摸态 | `rail-manage.js`（本机 Chrome，`body.touch`、`maxTouchPoints=10`，静态服务 127.0.0.2:39197） | 图钉 3 条断言全绿（「已钉住 → 取消钉住 → 重新钉住」）；仅剩 1 条与本次无关的基线差：列表底 840 vs 画面底 838（2px，Windows 行高/滚动条） |
 | L1 全屏 | 真页面 `window.__nemoWinFs(true/false)` + 切 `data-layout` 读计算样式 | classic/focus/cinema 非全屏 `.rb-railbar` = `flex`，`fs-mode` 下全部 `none`；影院播放条 `left` 372px（侧栏展开）→ 全屏 `0` |
 | L1 滚动 | 给 `#list` 派发 `scroll` 读 `#rail` class | `.rail-scrolling` 立即加上、约 150ms 后摘掉；`b-theme.css` 含 `nowEdgeScan` 的 transform 关键帧与 4 条 `.rail.rail-scrolling` 规则 |
-| 真机冒烟 | `tools/smoke/tauri-win.ps1 -Exe src-tauri\target\debug\nemo.exe` | **未跑成**：安装版 `%LOCALAPPDATA%\小丑鱼\nemo.exe`（pid 24536，19:48 起运行中，用户在用）持有单实例锁 —— 冒烟拉起的 debug 进程被单实例插件立即聚焦退出，tick.log 只落 3 行。托盘底部退出 / 关闭确认 / 滚动体感待安装版关闭后补跑或重出包后人工走查 |
+| 真机冒烟（用户关闭安装版后补跑） | `tauri-win.ps1 -Exe …\src-tauri\target\debug\nemo.exe -WaitSec 24`（pid 9492） | **PASS**；`tick-new.log` 6293 字符；`play-1.png` 2560×1528 mean=152.30 std=85.76、`play-2.png` mean=133.69 std=98.80；日志含 `[icon] … 来源=启动默认 … 窗口=已设置 · 托盘尚未创建`、`[tray] 托盘图标已创建（右键菜单待 menu::install 挂载）`、`[tray] 托盘右键菜单已挂载（完整应用菜单）`、`[icon] … 来源=主题下发 … 窗口=已设置 · 托盘已更新`、`[mpv] 首帧已上屏 … visible=true shown=true rect=(564,96,1978,1339) insets=(376,64,12,62) scale=1.50`；收尾走关闭确认：`[win] 窗口几何已保存` → `[close] 关闭确认框：按钮=101（退出应用）· 记住=否 · hr=0x00000000` → `[menu] 退出（托盘/弹窗菜单）` → `[close] 关闭按钮 → 退出应用`；无残留进程；跑完 `smoke.env` 已删除、`native-prefs.json` 未被写入 `closeAction` |
+| 真机关闭确认 A：隐藏到托盘 | `_tools/close-verify2.ps1`：WMI 拉起 debug exe（pid 5776，`native-prefs.json` 无 `closeAction`）→ `PostMessage(hwnd, WM_CLOSE)` | 约 0.6s 内弹顶层 `#32770 [关闭小丑鱼]`，按钮文案 `[隐藏到托盘][退出小丑鱼]`（整屏截图 `_tools/shots/close-dialog-a.png`）；`TDM_CLICK_BUTTON(100)` 后：弹框关闭、进程存活、主窗 `IsWindowVisible=false`；日志 `[close] 关闭确认框：按钮=100（隐藏到托盘）· 记住=否 · hr=0x00000000` → `[win] 隐藏主窗口（托盘 / 菜单 / 关闭确认）` → `[close] 关闭按钮 → 隐藏到托盘（播放继续）` |
+| 真机关闭确认 B：勾「记住」+ 退出小丑鱼 | 同脚本：`ShowWindow(hwnd, 5)` 拉回（`IsWindowVisible=true`）→ `WM_CLOSE` → UIA `TogglePattern` 勾「记住我的选择，下次不再询问」（`Off -> On`）→ `TDM_CLICK_BUTTON(101)` | 进程退出（`HasExited=true`）；日志 `[close] 关闭确认框：按钮=101（退出应用）· 记住=是 · hr=0x00000000` → `[close] 已记住关闭选择：quit（写入 prefs 键 closeAction）` → `[close] 关闭按钮 → 退出应用`；`native-prefs.json` 变成 `{"closeAction":"quit","winRect":{…}}` |
+| 真机关闭确认 C：已记住 → 不再询问 | 同脚本：重新拉起（pid 16700）→ `WM_CLOSE` | 不弹框（900ms 时无 `#32770`）、直接退出；日志 `[close] 关闭按钮 → 已记住「退出应用」，不再询问` → `[close] 关闭按钮 → 退出应用`。脚本 `finally` 逐字节还原 `native-prefs.json`（复验后仍只有 `winRect`、101 字节）并杀掉测试进程 |
+| 冒烟脚本收尾补丁 | `tools/smoke/tauri-win.ps1` | ① 启动前挡「已有 nemo/小丑鱼进程」（单实例锁，见 §5 坑 34）；② 收尾 `WM_CLOSE` 后等 `#32770` 出现并 `TDM_CLICK_BUTTON(101)` 点「退出小丑鱼」，断言新增日志 `[close] 关闭按钮 → 退出应用`（不再弹框滞留被 `Stop-Process` 强杀）；③ 结束（含 `trap` 中途报错）删 `smoke.env`；旧 `smoke.env` / `smoke.env.bak` 已从 `%APPDATA%` 清掉（§9.9 环境备注里的 `.bak` 不再保留） |
+
+备注：关闭确认框按钮的点击与勾选框的自动化方式见 §5 坑 33（`DirectUIHWND` 子句柄 `GetDlgCtrlID` 恒 0 → `TDM_CLICK_BUTTON` + UIA `TogglePattern`）。托盘右键菜单底部「退出小丑鱼」（`tray-quit`，`menu.rs` 托盘树 `[…, &about, &sep2, &tray_quit]`）无日志出口（`[menu] 结构=` 只打弹窗树），由 `menu-native` / `menu-wiring` 静态闸门 + 真机冒烟 `[tray] 托盘右键菜单已挂载（完整应用菜单）` 覆盖，菜单观感仍待人工右击托盘确认。
