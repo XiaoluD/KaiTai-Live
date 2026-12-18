@@ -88,6 +88,8 @@ function onError() {
     alt=""
     :class="{ wide }"
     loading="lazy"
+    decoding="async"
+    draggable="false"
     referrerpolicy="no-referrer"
     :src="src || null"
     :style="{ visibility: ready ? 'visible' : 'hidden' }"

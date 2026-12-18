@@ -12,9 +12,10 @@
 //!     （原生项进 `menu::handle_native`，其余发 `menu` 事件给网页），这里**不再单独
 //!     挂 on_menu_event**（挂了也是同一次点击收到两遍）；
 //!   · 「暂停 / 继续」在原生侧直切内核（`handle_menu_event`，与媒体键同路，原因见下）；
-//!   · **默认不做「关闭即最小化到托盘」**——点窗口右上角关闭仍然是退出（与 macOS
-//!     一致），托盘只是多一个入口，不想用的人可以完全无视它；
-//!   · 退出（`小丑鱼 → 退出小丑鱼`）前先把窗口几何落盘（与主窗口 CloseRequested 同一条
+//!   · 点主窗口关闭按钮**不直接退出**：`CloseRequested` 在 main.rs 拦下后交给 `win_close.rs`，
+//!     弹「隐藏到托盘 / 退出小丑鱼」确认（可勾选记住；见 win_close.rs 头注释）。
+//!     托盘/弹窗菜单里的「退出小丑鱼」（`win-quit` / `tray-quit`）是显式退出，不弹确认；
+//!   · 退出（菜单或关闭确认选「退出应用」）前先把窗口几何落盘（与主窗口 CloseRequested 同一条
 //!     `win_rect::save`），否则从托盘退出会丢窗口位置。
 //!
 //! ## 媒体键
@@ -96,7 +97,7 @@ pub fn hide_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
     }
-    log(app, "[menu] 隐藏主窗口（托盘/弹窗菜单）");
+    log(app, "[win] 隐藏主窗口（托盘 / 菜单 / 关闭确认）");
 }
 
 /// 菜单「退出小丑鱼」：先把窗口几何落盘（与主窗口 CloseRequested 同一条 `win_rect::save`），

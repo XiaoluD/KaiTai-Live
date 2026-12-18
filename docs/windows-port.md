@@ -285,6 +285,38 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 - `tools/smoke/tauri-win.ps1`：真机断言加 4 条图标/托盘日志（`[icon] … 来源=启动默认 … 托盘尚未创建`、`[tray] 托盘图标已创建（右键菜单待 menu::install 挂载）`、
   `[tray] 托盘右键菜单已挂载（完整应用菜单）`、`[icon] … 来源=主题下发 … 窗口=已设置 · 托盘已更新`），证明「初始图标 → 菜单挂上托盘 → theme 下发后窗口+托盘同步换图」整条链路走通。
 
+### 侧栏交互修复 + 托盘底部退出 + 关闭确认（2026-12-18 晚）
+
+用户五条反馈：① 中间栏图钉键点不动；② 全屏时最左 64px 图标轨不隐藏；③ 中间栏上下滑动发涩；④ 托盘右键菜单底部要放「退出应用」；
+⑤ 点主窗口关闭按钮要提示「关闭应用还是隐藏应用」（参考标准应用）。
+
+- ① `web/js/14-shell-mobile.js`：新增 `useTouchDrawer() = IS_TOUCH && (isNarrow() || IS_IOS)`。`setupRailManage` 里 `#railToggle → onRailPinClick`
+  的绑定条件由 `!IS_TOUCH` 改成 `!useTouchDrawer()`；`setupMobileUI` 的抽屉开合与 `#railScrim` 关闭只在 `useTouchDrawer()` 时绑定。
+  根因：本机带触摸屏 → `IS_TOUCH=true`（`body.touch`）→ 桌面钉住监听整条被跳过，点击被接到 `openRail/closeRail`（`body.rail-open` 宽屏无样式落点）= 点了没反应。
+- ② `web-next/src/theme/theme.css`：DUAL-RAIL 的 `@media (min-width:961px)` 块内、cinema 几何规则之后追加
+  `html[data-layout=cinema] body.fs-mode .rb-railbar, html:is([data-layout=classic],[data-layout=focus]) body.fs-mode .rb-railbar { display: none; }`
+  与 `html[data-layout=cinema] body.fs-mode .playbar { left: 0; }`（轨藏了播放条就不再让 64px）；`npm run build:all` 重编 `web/vendor/b-theme.css`。
+  根因：原 `body.fs-mode aside {display:none}` 不匹配 `.rb-railbar`（`.layout` 的兄弟节点），而双轨/影院各自的 `display:flex` 规则特异性更高。
+- ③ 滚动顺滑（`theme.css` + `ChanLogo.vue` + `web/js/19-railbar.js`）：
+  · `.now-card::before` 顶沿扫光原来动 `left`（每帧布局+重绘）→ 改 `transform: translateX(-100% → 294%)`（合成器动画，视觉等价）+ `will-change: transform`；
+  · `.chans` 加 `overscroll-behavior: contain; will-change: scroll-position;`；
+  · `19-railbar.js` 在 document 捕获阶段 passive 监听 `.chans` 的 `scroll`，滚动期间给 `#rail` 挂 `.rail-scrolling`、停手 140ms 摘掉；
+    CSS 在 `.rail.rail-scrolling` 下暂停置顶卡扫光与 4 根声波动画、关掉 `.chan`/`.now-card`/进度条/收藏星的过渡并压住行 hover 的边框变色；
+  · `ChanLogo.vue` 的 `<img>` 加 `decoding="async" draggable="false"`。
+- ④ `src-tauri/src/menu.rs`：托盘树在 6 组之后追加分隔线 + `tray-quit`「退出小丑鱼」（独立 id，不与「小丑鱼」子菜单的 `win-quit` 复用）；
+  `handle_native` 增 `"tray-quit" => win_shell::quit_app`。弹窗树不变（仍 6 组；`menu-native` / `menu-wiring` 绿）。
+- ⑤ 关闭确认（新 `src-tauri/src/win_close.rs`，`#![cfg(windows)]` + `main.rs` / `win_icon.rs` / `win_shell.rs`）：
+  · `main.rs` 的 Windows 主窗 `CloseRequested`（网页 `#winClose` → `plugin:window|close`、Alt+F4、任务栏关闭全覆盖）：先 `win_rect::save`，再 `win_close::on_close_requested`；
+  · `on_close_requested`：`api.prevent_close()` → 读 `native-prefs.json` 的 `closeAction`（`hide` / `quit`，记住过就直接执行、不再询问）→ 否则弹
+    `TaskDialogIndirect`：窗口标题「关闭小丑鱼」、主指令「要关闭小丑鱼，还是隐藏到托盘？」、正文说明两种后果、按钮「隐藏到托盘」/「退出小丑鱼」、
+    勾选框「记住我的选择，下次不再询问」、当前图标 HICON（`TDF_USE_HICON_MAIN`）、owner=可见主窗（`TDF_POSITION_RELATIVE_TO_WINDOW`）、
+    `TDF_ALLOW_DIALOG_CANCELLATION`（Esc / X = 取消，窗口保留）、默认按钮=隐藏到托盘；
+  · 选「隐藏到托盘」→ `win_shell::hide_main`（播放继续；mpv 宿主随 `view_win::sync` 隐藏）；选「退出小丑鱼」→ `win_shell::quit_app`（存几何 + `app.exit(0)`）；
+    勾选记住 → `prefs::set("closeAction", "hide"|"quit")`；
+  · `win_icon.rs` 新增 `dialog_icon()`（返回当前对话框 HICON + 组号/明暗）与 `visible_main_hwnd()`（仅可见时返回 owner）；
+    `win_shell::hide_main` 的日志改为 `[win] 隐藏主窗口（托盘 / 菜单 / 关闭确认）`；`win_close` 落 `[close] …` 日志（弹框结果 / 记住的选择 / 实际动作）；
+  · 托盘 / 菜单里的「退出小丑鱼」（`win-quit` / `tray-quit`）是显式退出，不弹确认；要恢复每次询问：删掉 `native-prefs.json` 的 `closeAction`。
+
 ## 5. 已知坑（Windows）
 
 | # | 坑 | 现状 / 对策 |
@@ -318,6 +350,10 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 27 | 托盘右键菜单与网页弹出菜单不能共用同一棵 `muda` 树；`on_menu_event` 会广播 | `menu::rebuild` 建两棵同源树（同一个 `build_menu`）：弹窗树存 `POPUP_MENU`，托盘树最前多 `tray-show` 后 `TrayIcon::set_menu`；`win_shell` **不注册**自己的 `on_menu_event`，全部由 main.rs 唯一的全局回调分发（`win_shell::handle_menu_event` 截 `pause` → `menu::handle_native` → `app.emit("menu")`）。另：`tools/test/menu-native.js` 的正则取源码里第一处 `Menu::with_items(app, &[...])` 数顶层组数 → 那一支必须排最前、正好 6 项，且它之前别写带 `&[...])` 的注释 |
 
 | 28 | 播放栏图标「全不生效」（点暂停 = 暂停又立刻恢复） | 不是原生/输入注入问题：网页里 `#pause` 的 click 处理器 `setPauseUI()` 重写自身 `innerHTML`，被点的 `<svg>` 脱离文档 → 冒泡到 `#screen` 时 `e.target.closest('.playbar')` 为 `null` → 被当成「点画面」再合成一次 `$('pause').click()` → 两次 toggle 抵消。`tick.log` 现场是同一毫秒 `pause=true` / `pause=false` 两条 `[mpv] pause=`。修法：`screenClickTarget` 改用派发时冻结的 `e.composedPath()` 判白名单（`50-bindings.js`）。L1 回归 `tools/smoke/playbar-click.js`（真鼠标点击：一次 = 一条 mpv pause；旧代码实测 2 条直接红） |
+| 29 | 带触摸屏的 Windows 上中间栏图钉键「点了没反应」 | `03-bridge.js` 的 `IS_TOUCH`（`maxTouchPoints>0`）为真时：`setupRailManage` 用 `!IS_TOUCH` 跳过了桌面钉住监听，`setupMobileUI` 把 `#railToggle` 接去 `openRail/closeRail`（`body.rail-open` 在宽屏没有任何 CSS 落点）。修法：用 `useTouchDrawer() = IS_TOUCH && (isNarrow() || IS_IOS)` 区分「手机/Pad 抽屉」与「触摸屏桌面钉住」；桌面照常绑 `onRailPinClick`。回归：`tools/smoke/rail-manage.js`（本机无头 Chrome `maxTouchPoints=10`、`body.touch` 下图钉 3 条断言全绿；旧代码这两条红） |
+| 30 | 全屏（`body.fs-mode`）藏不掉最左 64px 图标轨 | `3732` 的 `body.fs-mode aside{display:none}` 只匹配 `<aside class=rail>`；`.rb-railbar` 是 `.layout` 的兄弟 `<nav>` 且双轨/影院各有更高特异性的 `display:flex` 规则。修法：在 DUAL-RAIL 媒体块 cinema 几何之后加 `html[data-layout=cinema] body.fs-mode .rb-railbar, html:is([data-layout=classic],[data-layout=focus]) body.fs-mode .rb-railbar{display:none}`（0,3,1 且靠后），并把影院播放条的 `left:64px` 在全屏撤回 `0`。改 `theme.css` 必须 `npm run build:all` 重编 `web/vendor/b-theme.css`（`b-vendor-fresh` 闸门） |
+| 31 | 中间栏（`.chans`）上下滑动发涩 | 三处叠加：① `.now-card::before` 顶沿扫光动 `left` → 每帧布局+重绘（改 `transform: translateX` + `will-change`）；② 滚动时指针不动、行从指针下穿过 → 每行都触发 `:hover` 各起 150ms `border-color` 过渡 + `color-mix` 重算，几十行叠加；③ 置顶卡 4 根声波等常驻动画持续占帧。修法：`19-railbar.js` 捕获阶段 passive 监听 `scroll`，`.rail-scrolling` 期间暂停装饰动画、关掉行/卡过渡并压住 hover 变色（停手 140ms 摘）；`.chans` 加 `overscroll-behavior:contain; will-change:scroll-position`；台标 `<img>` 加 `decoding="async" draggable="false"`。另：`startProgTicker` 每 30s 整表重算（`bumpSideRender`）仍会造成一次整列 patch，未改 |
+| 32 | 主窗口关闭按钮要「隐藏到托盘 / 退出应用」确认，且 Alt+F4、任务栏关闭也要覆盖 | 关闭动作发生在壳层，只能在原生拦：`main.rs` 的 `CloseRequested`（Windows、`main`）先 `win_rect::save` 再 `win_close::on_close_requested` → `api.prevent_close()` → 弹 `TaskDialogIndirect`（`windows-sys` 的 `BOOL` 在 `windows_sys::core::BOOL`，不在 `Win32::Foundation`；`TaskDialogIndirect` 第 4 参 `*mut BOOL` 回填勾选框）。`quit_app` 内 `app.exit(0)` 不走 `CloseRequested`，不会二次弹框；托盘/菜单退出不弹确认。`win_close` 必须 `#![cfg(windows)]`，共享逻辑放 `win_icon.rs`（`dialog_icon()` / `visible_main_hwnd()`）避免 mac 交叉编译报未定义 |
 
 ## 6. 待决 / 待办（滚动更新）
 
@@ -358,8 +394,9 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 无边框窗口 / 自绘标题栏按钮 | —（mac 原生红绿灯） | ✅ | `00-tauri-bridge.js` 的 `native-win` 块；真机 `[win] 标题栏按钮已安装` |
 | 窗口位置/最大化记忆 | ✅ | ✅ | `win_rect.rs` + 单测；真机 `[win] 已恢复窗口几何 rect=(114,114,2160,1350)` |
 | 快捷键（单键/方向键/⌘ 19 条） | ✅ `hotkeys.rs` + 网页 | ✅ | Windows 走网页 `keydown`（`90cbea9`）；媒体键走 `win_shell.rs` 的 `WM_APPCOMMAND` 子类：暂停/继续原生调 `Player::toggle_paused()` 再 `mpv ["paused",…]` 同步网页，上/下台走 `menu` 事件（真机 `[media] 媒体键已挂钩…`、`[mpv] pause=true（媒体键原生直切…）`） |
-| 托盘图标 / 托盘右键菜单 | —（mac 菜单栏） | ✅（菜单内容与 mac 菜单栏一致） | `win_shell.rs` + `menu.rs` 同源托盘树：左键显示主窗口，右键 = 显示主窗口 + 完整应用菜单（小丑鱼 / 播放 / 任务 / 外观 / 高级 / 关于，id 与弹窗菜单同一套）；图标按 Windows 栅格现渲染、随「应用图标」设置切换。真机 `[tray] 托盘图标已创建` → `[tray] 托盘右键菜单已挂载（完整应用菜单）`，`[menu] 顶层=小丑鱼/播放/任务/外观/高级/关于`；托盘菜单点击属人工走查 |
-| 菜单 / 关于 | ✅ 系统菜单栏 + About 面板 | ✅ | 弹窗菜单仍走 `menu_popup` + `#winMenu`（`menu-wiring`/`menu-native` 绿）；「关于小丑鱼」Windows 改 `TaskDialogIndirect` 中文 + 当前图标；`win-hide`/`win-quit` 走 `win_shell::{hide_main,quit_app}` |
+| 托盘图标 / 托盘右键菜单 | —（mac 菜单栏） | ✅（菜单内容与 mac 菜单栏一致，底部另加「退出小丑鱼」） | `win_shell.rs` + `menu.rs` 同源托盘树：左键显示主窗口，右键 = 显示主窗口 + 完整应用菜单（小丑鱼 / 播放 / 任务 / 外观 / 高级 / 关于）+ 分隔线 + `tray-quit`「退出小丑鱼」；图标按 Windows 栅格现渲染、随「应用图标」设置切换。真机 `[tray] 托盘图标已创建` → `[tray] 托盘右键菜单已挂载（完整应用菜单）`，`[menu] 顶层=小丑鱼/播放/任务/外观/高级/关于`；托盘菜单点击属人工走查（底部退出与子菜单 `win-quit` 同走 `quit_app`） |
+| 菜单 / 关于 | ✅ 系统菜单栏 + About 面板 | ✅ | 弹窗菜单仍走 `menu_popup` + `#winMenu`（`menu-wiring`/`menu-native` 绿）；「关于小丑鱼」Windows 改 `TaskDialogIndirect` 中文 + 当前图标；`win-hide`/`win-quit`/`tray-quit` 走 `win_shell::{hide_main,quit_app}`；主窗关闭（关闭按钮 / Alt+F4 / 任务栏）走 `win_close.rs` 的「隐藏到托盘 / 退出小丑鱼」确认（可记住选择），见 §4 |
+| 侧栏（中间频道库） | ✅ | ✅（图钉 / 全屏隐藏 / 滚动） | 图钉：`useTouchDrawer()` 区分手机抽屉与触摸屏桌面，桌面 `#railToggle` 始终绑 `onRailPinClick`（无头 Chrome `body.touch` 下 `rail-manage` 图钉 3 条绿）；全屏 `body.fs-mode` 隐藏 `.rb-railbar`（classic/focus/cinema 实测 `display:none`）且影院播放条 `left:0`；滚动：`.rail-scrolling` 期间暂停装饰动画 / 关行 hover 过渡，顶沿扫光改 `transform` |
 | 应用图标切换（设置 › 外观 › 应用图标，4 组 × 浅/深） | ✅ `dock.rs` → Dock | ✅ | `win_icon.rs`：任务栏/Alt-Tab（ICON_BIG 48px@150%）、标题栏与类图标（24px）、托盘（24px）、关于框（72px）同步更新；真机 `[icon] … 来源=主题下发 … 窗口=已设置 · 托盘已更新` + 图标句柄回读 `ICON_BIG=48x48 ICON_SMALL=24x24`（§9.6） |
 | 频道/源/收藏/EPG/预约/录制/AI 管家/一起看 | ✅ | ⚠️ | 复用 `web/` + `bridge.rs`；`run.sh`/`verify-nemo`/`cargo test` 绿；IPTV 源可播性依赖上游。央视频（ysp）中继本地路径加 403 熔断 / 换票限频 / 远程预热（`40c8db6`，见 §4）；风控窗口内换台耗时仍受上游放行情况影响 |
 | 录制 | ✅ mp4 转封装 | ✅ | 默认 `视频\小丑鱼`；选 mp4 走 `remux_win.rs` 纯 Rust 转封装（真机 2 条成功 + libmpv 解码校验）；压缩开关降级为无损并备注 |
@@ -613,3 +650,19 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 **已修（2026-12-18 下午）**：`hq` 从 off 切到 std 时 mpv 曾连打 7 条 `[mpv/error] Failed mapping filter function 'ewa_lanczossoft', no libplacebo analog?` —— 预设里 `cscale: 'ewa_lanczossoft'` 不被随包的 shinchiro mpv-2.dll 接受。现已改为 `cscale: 'ewa_lanczos'`（`web/js/10-mpv-pip.js:280`）。
 
 **环境备注**：本机为带触摸屏的 Windows，`03-bridge.js` 的 `IS_TOUCH`（`maxTouchPoints>0`）使安装版与无头 Chrome 都带 `body.touch`。真机点按测试时把 `%APPDATA%\top.wusi321.nemo\smoke.env` 临时写成只有 `NEMO_SMOKE_PLAY=av://lavfi:testsrc2=size=1280x720:rate=25` + `NEMO_SMOKE_PLAY_DELAY=2`（720p 软解，CPU 空），测完已删除；原 `smoke.env` 留在 `smoke.env.bak`（避免从开始菜单启动时误入 smoke 场景）。WebView2 localStorage 本轮清过一次（`nemo-last` 缓存），磁盘 `user-prefs.json` 的 `last` 现指向浙江卫视 4K（`ali-xwl.cztv.com`），重试/续播会拉起 4K 流并吃满一核。
+
+### 9.10 侧栏交互 / 托盘底部退出 / 关闭确认（2026-12-18 晚，工作树待提交）
+
+| 闸门 | 命令 | 结果 |
+|---|---|---|
+| 语法 | `node --check web/js/14-shell-mobile.js web/js/19-railbar.js` | OK |
+| Rust 编译 | `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` | 通过（EXIT=0，改动文件 0 warning） |
+| Rust 单测 | `cargo test --manifest-path src-tauri/Cargo.toml` | 92 passed / 0 failed / 15 ignored |
+| 静态闸门 + 单测 | `bash tools/test/run.sh` | 全绿（含 `menu-native` 顶层 6 组、`menu-wiring`、`b-vendor-fresh`） |
+| 文档契约 | `node docs/verify-nemo.mjs` | PASS 28 · FAIL 0 · SKIP 0 |
+| mac 交叉回归 | `cargo check --target aarch64-apple-darwin --all-targets`（§7 做法） | 通过（EXIT=0） |
+| Web 产物 | `cd web-next && npm run build:all` | `b-sidebar.js`（`ChanLogo` 加 `decoding="async" draggable="false"`）/ `b-theme.css` / `b-manifest.json` 已更新 |
+| L1 触摸态 | `rail-manage.js`（本机 Chrome，`body.touch`、`maxTouchPoints=10`，静态服务 127.0.0.2:39197） | 图钉 3 条断言全绿（「已钉住 → 取消钉住 → 重新钉住」）；仅剩 1 条与本次无关的基线差：列表底 840 vs 画面底 838（2px，Windows 行高/滚动条） |
+| L1 全屏 | 真页面 `window.__nemoWinFs(true/false)` + 切 `data-layout` 读计算样式 | classic/focus/cinema 非全屏 `.rb-railbar` = `flex`，`fs-mode` 下全部 `none`；影院播放条 `left` 372px（侧栏展开）→ 全屏 `0` |
+| L1 滚动 | 给 `#list` 派发 `scroll` 读 `#rail` class | `.rail-scrolling` 立即加上、约 150ms 后摘掉；`b-theme.css` 含 `nowEdgeScan` 的 transform 关键帧与 4 条 `.rail.rail-scrolling` 规则 |
+| 真机冒烟 | `tools/smoke/tauri-win.ps1 -Exe src-tauri\target\debug\nemo.exe` | **未跑成**：安装版 `%LOCALAPPDATA%\小丑鱼\nemo.exe`（pid 24536，19:48 起运行中，用户在用）持有单实例锁 —— 冒烟拉起的 debug 进程被单实例插件立即聚焦退出，tick.log 只落 3 行。托盘底部退出 / 关闭确认 / 滚动体感待安装版关闭后补跑或重出包后人工走查 |

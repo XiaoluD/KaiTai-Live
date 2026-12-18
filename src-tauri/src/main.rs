@@ -32,6 +32,8 @@ mod web_stretch;
 mod win_zoom;
 // Windows：主窗口几何记忆（prefs 的 winRect 键；替代 macOS 的 setFrameAutosaveName）
 #[cfg(windows)]
+mod win_close;
+#[cfg(windows)]
 mod win_rect;
 #[cfg(windows)]
 mod win_shell;
@@ -308,10 +310,14 @@ fn main() {
                             crate::win_rect::note_geometry(&w);
                         }
                     }
-                    tauri::WindowEvent::CloseRequested { .. } => {
-                        if let Some(w) = window.app_handle().get_webview_window("main") {
-                            crate::win_rect::save(&window.app_handle().clone(), &w);
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        let app = window.app_handle().clone();
+                        if let Some(w) = app.get_webview_window("main") {
+                            crate::win_rect::save(&app, &w);
                         }
+                        // Windows：关闭按钮（网页 #winClose / Alt+F4 / 任务栏关闭）统一走「隐藏到托盘
+                        // 还是退出应用」确认（win_close::on_close_requested 内部先 prevent_close）。
+                        crate::win_close::on_close_requested(&app, api);
                     }
                     _ => {}
                 }

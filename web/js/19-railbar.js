@@ -245,9 +245,31 @@ function syncRailbar() {
   if (recBtn) recBtn.classList.toggle('on', cat === (typeof HIS_CAT === 'string' ? HIS_CAT : '最近观看'));
 }
 
+/* 2026-12-19 滚动顺滑：滚动 #list 期间给侧栏挂 .rail-scrolling（CSS 暂停轨道里的装饰动画、
+   关掉频道行 hover 的边框过渡），停手 140ms 摘掉。scroll 不冒泡 → 在 document 捕获阶段接；
+   passive 不拦原生滚轮/触摸手势。滚动容器的类名 .chans 由 Sidebar.vue 模板写死。 */
+let railScrollTimer = 0;
+function setupRailScrollIdle() {
+  if (window.__railScrollIdle) return;
+  window.__railScrollIdle = true;
+  document.addEventListener('scroll', function (e) {
+    const t = e.target;
+    if (!t || !t.classList || !t.classList.contains('chans')) return;
+    const rail = document.getElementById('rail');
+    if (!rail) return;
+    rail.classList.add('rail-scrolling');
+    clearTimeout(railScrollTimer);
+    railScrollTimer = setTimeout(function () {
+      const r = document.getElementById('rail');
+      if (r) r.classList.remove('rail-scrolling');
+    }, 140);
+  }, { capture: true, passive: true });
+}
+
 let rbSideSubscribed = false;
 function setupRailbar() {
   try {
+    setupRailScrollIdle();
     /* 侧栏每次重算（分类切换 / 收藏变化 / 搜索）都同步一遍图标轨：
        徽标数、收藏/最近的高亮都长在侧栏模型上，不订阅就只能等下一次 DOM 变动。 */
     if (!rbSideSubscribed && typeof onSideRender === 'function') {

@@ -99,6 +99,29 @@ pub fn current_tray_image() -> Option<Image<'static>> {
         .map(|c| Image::new_owned(c.tray_rgba.clone(), c.tray_px, c.tray_px))
 }
 
+/// 当前「对话框尺寸」HICON（关于对话框、关闭确认框共用；0 = 还没装过图标）。
+/// 顺带返回图稿组号与明暗，给调用方写日志用。
+pub fn dialog_icon() -> (isize, usize, bool) {
+    match CURRENT.lock() {
+        Ok(g) => match g.as_ref() {
+            Some(c) => (c.hicon_dialog, c.pick, c.dark),
+            None => (0, DEFAULT_PICK, false),
+        },
+        Err(_) => (0, DEFAULT_PICK, false),
+    }
+}
+
+/// 主窗口 HWND，**仅当可见时**返回（否则 0）。模态对话框（TaskDialog）的 owner 用它：
+/// 主窗可见时对话框跟随居中；主窗隐藏时不给 owner，否则对话框可能被隐藏的 owner 连带藏掉。
+pub fn visible_main_hwnd() -> isize {
+    let h = MAIN_HWND.load(Ordering::SeqCst);
+    if h != 0 && unsafe { IsWindowVisible(h as HWND) } != 0 {
+        h
+    } else {
+        0
+    }
+}
+
 fn install(app: &AppHandle, dark: bool, pick: usize, from: &str) {
     let (pick, bytes) = pick_bytes(dark, pick);
     let hwnd = MAIN_HWND.load(Ordering::SeqCst);

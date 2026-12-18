@@ -433,11 +433,16 @@ fn build_menu(app: &AppHandle, f: &Flags, with_tray_show: bool) -> tauri::Result
     if !with_tray_show {
         return Menu::with_items(app, &[&app_menu, &play, &task, &appear, &adv, &about]);
     }
-    // Windows 托盘菜单 =「显示主窗口」+ 分隔线 + 同样的 6 组。托盘与弹窗各自独立建树，
-    // 不共用子菜单句柄（同一个 HMENU 挂两个父菜单不是 Win32 支持的用法）。
+    // Windows 托盘菜单 =「显示主窗口」+ 分隔线 + 同样的 6 组 + 末尾分隔线 +「退出小丑鱼」。
+    // 托盘与弹窗各自独立建树，不共用子菜单句柄（同一个 HMENU 挂两个父菜单不是 Win32 支持的用法）。
+    // 2026-12-19 用户要求「托盘栏图标，右击菜单底部放退出应用按钮」：底栏这颗是独立 id
+    // `tray-quit`（不与「小丑鱼」子菜单里的 `win-quit` 共用 —— 同 id 在托盘树里会出现两次，
+    // 事件回传按 id 路由分不清是哪一颗）；两者都走 win_shell::quit_app（存几何 + app.exit）。
     let show = MenuItem::with_id(app, "tray-show", "显示主窗口", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    Menu::with_items(app, &[&show, &sep, &app_menu, &play, &task, &appear, &adv, &about])
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let tray_quit = MenuItem::with_id(app, "tray-quit", "退出小丑鱼", true, None::<&str>)?;
+    Menu::with_items(app, &[&show, &sep, &app_menu, &play, &task, &appear, &adv, &about, &sep2, &tray_quit])
 }
 
 pub fn rebuild(app: &AppHandle, state: &Value) -> tauri::Result<()> {
@@ -525,6 +530,11 @@ pub fn handle_native(app: &AppHandle, id: &str) -> bool {
         }
         #[cfg(windows)]
         "win-quit" => {
+            crate::win_shell::quit_app(app);
+            true
+        }
+        #[cfg(windows)]
+        "tray-quit" => {
             crate::win_shell::quit_app(app);
             true
         }

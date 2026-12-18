@@ -822,7 +822,24 @@ html[data-theme='dark'] .cat-sel { color-scheme: dark; }
   /* 2026-12-17 中间栏重排：行距 10 → 8，给分组吸顶小标题腾出呼吸（组头自己带内边距）。 */
   gap: 8px;
   padding: 2px 2px 10px;
+  /* 2026-12-19 滚动顺滑：滚到边不把滚动链甩给外层（整页跟着弹一下再回弹）；
+     scroll-position 提示让 WebView2 把滚动容器独立成层，滚动时不必重绘整条侧栏。 */
+  overscroll-behavior: contain;
+  will-change: scroll-position;
 }
+/* 滚动进行中（19-railbar 的 capture 监听给 .rail 挂 .rail-scrolling，停手 140ms 摘掉）：
+   把帧预算留给滚动本身 —— 暂停常驻装饰动画、关掉行 hover 的边框/底色过渡。
+   滚轮/触摸滑动时指针停在原地，卡片一行行从指针下穿过，每一行都会触发 :hover，
+   每行各起一段 150ms 的 border-color 过渡 + 文字变色，几十行叠在一起就是「发涩」；
+   置顶卡顶沿那条 nowEdgeScan 原来还在动 left（每帧布局+重绘），一并改成 transform。 */
+.rail.rail-scrolling .now-card::before,
+.rail.rail-scrolling .now-eq i { animation-play-state: paused; }
+.rail.rail-scrolling .chan,
+.rail.rail-scrolling .now-card,
+.rail.rail-scrolling .now-bar i,
+.rail.rail-scrolling .fav { transition: none; }
+.rail.rail-scrolling .chan:hover { border-color: var(--chan-edge); }
+.rail.rail-scrolling .chan.on:hover { border-color: var(--chan-on-edge); }
 
 /* ---------- 中间栏重排（2026-12-17 用户选型 12 分组吸顶 + 15 正在播放置顶卡）----------
    .now-card  钉在搜索行与 #list 之间的「正在播放」卡（flex:0 0 auto，不随列表滚动）
@@ -858,18 +875,22 @@ html[data-theme='dark'] .cat-sel { color-scheme: dark; }
   content: '';
   position: absolute;
   top: 0;
-  left: -34%;
+  left: 0;
   width: 34%;
   height: 2px;
   border-radius: 999px;
   background: linear-gradient(90deg, transparent, var(--color-brand-from) 40%, var(--color-brand-to) 70%, transparent);
   box-shadow: 0 0 9px 0 color-mix(in srgb, var(--color-brand-to) 55%, transparent);
+  /* 2026-12-19 滚动顺滑：原来动 left（-34% → 100%），每帧触发侧栏内的布局 + 重绘；
+     改走 transform（-100% → 294% 自身宽 = -34% → 100% 卡宽，视觉一致），只走合成器。 */
+  transform: translateX(-100%);
+  will-change: transform;
   animation: nowEdgeScan 2.4s linear infinite;
   pointer-events: none;
 }
 @keyframes nowEdgeScan {
-  0% { left: -34%; }
-  100% { left: 100%; }
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(294%); }
 }
 .now-card:hover { border-color: var(--color-brand); box-shadow: var(--shadow-card); }
 .now-card:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
@@ -6143,6 +6164,15 @@ details.adv .settings-section { border: 0; border-top: 1px solid var(--color-lin
 
   /* ---------- 影院：标签不显示（影院轨纯图标） ---------- */
   html[data-layout=cinema] .rb-railbar .rb-lb { display: none; }
+
+  /* ---------- 全屏（fs-mode）：最左 64px 图标轨一并隐藏 ----------
+     2026-12-19 用户反馈「全屏的话，最左侧边栏不隐藏」。上面 3732 的 fs-mode 规则只写了
+     aside，`.rb-railbar` 是 .layout 的兄弟节点没被匹配到；双轨/影院各自 display:flex 的
+     规则特异性又更高。这里用 body.fs-mode 再加一级（0,3,1）并排在两者之后压住；
+     影院播放条同时把 64px 让位撤回（轨没了，再让就留一条空带）。 */
+  html[data-layout=cinema] body.fs-mode .rb-railbar,
+  html:is([data-layout=classic],[data-layout=focus]) body.fs-mode .rb-railbar { display: none; }
+  html[data-layout=cinema] body.fs-mode .playbar { left: 0; }
 
   /* ---------- 双轨下精简库列里与图标轨重复的入口 ----------
      图标轨已经常驻显示：外观、提醒、收藏、最近观看、节目指南、一起看、设置。

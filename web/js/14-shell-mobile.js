@@ -24,6 +24,11 @@ function closeRail() {
 
 function isNarrow() { return window.matchMedia('(max-width: 640px)').matches; }
 
+/* 手机/Pad 触摸设备走「点图钉=开合抽屉」；带触摸屏的 Windows/mac 桌面（宽屏）仍走钉住语义。
+   2026-12-19：之前只用 IS_TOUCH 分流，触摸屏笔记本上 IS_TOUCH=true，桌面钉住监听整条被跳过，
+   setupMobileUI 又把点击接到没有样式落点的 openRail/closeRail 上 → 图钉键点了没反应。 */
+function useTouchDrawer() { return IS_TOUCH && (isNarrow() || IS_IOS); }
+
 /* ---------- 侧栏管理：宽度 / 收起（2026-12-12 四改） ----------
  * 用户要求「左侧边栏到顶，同色系，支持横向拉拽，并引入边栏管理」。
  * 这一块只管**状态落 DOM**：宽度写 `--rail-w`（侧栏本身、顶栏的左让位、舞台的左让位
@@ -139,7 +144,8 @@ function setupRailManage() {
        收起后的展开走图标轨「频道库」键（19-railbar 的 rb-list → toggleRailCollapse），
        这里不再绑第二颗。 */
     const t = $('railToggle');
-    if (t && !IS_TOUCH) t.addEventListener('click', onRailPinClick);
+    /* 触摸屏桌面也要能钉住：只有真正的手机/Pad 抽屉模式才把 #railToggle 让给 setupMobileUI */
+    if (t && !useTouchDrawer()) t.addEventListener('click', onRailPinClick);
     /* 提醒键（2026-12-12 十改）：预约 + 录制合成一个面板，铃铛是它唯一的网页入口
        （另外两条是 ⇧⌘T / 菜单「录制」与「预约」，都走 openNotifyDrawer(pane)）。
        挂在这里而不是 60-rec 或 62-book：那颗键同时属于两个功能域，谁挂谁都得反向依赖
@@ -189,10 +195,12 @@ function setupMobileUI() {
      setupEpgPanel / bindSettingsUI / applySettings / renderView 全不执行，
      表现为半死界面且没有任何日志线索。 */
   try {
-    $('railToggle').addEventListener('click', () => {
-      document.body.classList.contains('rail-open') ? closeRail() : openRail();
-    });
-    $('railScrim').addEventListener('click', closeRail);
+    if (useTouchDrawer()) {
+      $('railToggle').addEventListener('click', () => {
+        document.body.classList.contains('rail-open') ? closeRail() : openRail();
+      });
+      $('railScrim').addEventListener('click', closeRail);
+    }
     // 旋转/调窗口时从窄屏转宽屏，抽屉态复位
     window.addEventListener('resize', () => { if (!isNarrow()) closeRail(); });
 
