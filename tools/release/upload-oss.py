@@ -16,8 +16,7 @@
     2. releases/{tag}/nemo-full-arm64.zip.sha256   校验清单（幂等重传）
     3. latest.json                                  最后写 —— 这一笔落地前，客户端看不到新版本
 
-旧名兼容副本（moyutai-full-arm64.zip / kaitai-full-arm64.zip）只留在 GitHub Release，
-不往 OSS 传：它们只服务还没升级的旧客户端（旧客户端也还不认识 OSS）。
+只传 nemo 主资产与 .sha256；旧名兼容副本 v2.1.3 起已停发。
 
 环境变量：
     ALIYUN_OSS_AK / ALIYUN_OSS_SK   RAM 用户（自定义策略只授这个桶的 Get/Put/List）的密钥，

@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # 打 macOS 发行包（Tauri 2 外壳 + 内置 libmpv 内核）→ dist/nemo-full-arm64.zip + .sha256
-# （同一份内容另存两份旧名兼容副本：dist/moyutai-full-arm64.zip、dist/kaitai-full-arm64.zip
-#   + .sha256，给还没升级到 Nemo 的旧客户端兼容）
 #
 # 这是 2.0.0 起**唯一**的 macOS 发版路径：
 #   · CI：.github/workflows/release.yml 在推 v* tag 时调它；
@@ -16,9 +14,7 @@
 #
 # 与 App 自更新（src-tauri/src/updater.rs）绑定的三个硬约束，改之前先看那边：
 #   1. 主资产名固定 nemo-full-arm64.zip —— updater 按 variant 拼名（nemo-{full|lite}-arm64.zip），
-#      改名 = 所有人 404；同一个 Release 里还必须放两份同内容的旧名兼容副本
-#      （moyutai-full-arm64.zip、kaitai-full-arm64.zip）：还没升级到 Nemo 的旧客户端按旧名检查更新，
-#      少了它们旧客户端会 404；
+#      改名 = 所有人 404；
 #   2. Info.plist 的 CFBundleShortVersionString 必须等于发布 tag —— 入参 version 就是它；
 #   3. 每份资产必须各带同名 .sha256（只有哈希一行）—— 缺了客户端 fail-closed 拒绝安装。
 #
@@ -35,8 +31,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="小丑鱼"
 ASSET="nemo-full-arm64"         # 主资产名（updater 按 variant 拼）：勿改，见约束 1
-# 旧名兼容副本（与主资产逐字节相同，给旧客户端）：上一代「摸鱼台」与更早的「KaiTai」
-LEGACY_ASSETS=("moyutai-full-arm64" "kaitai-full-arm64")
 DIST="${DIST:-$ROOT/dist}"
 TAURI_CLI_VERSION="${TAURI_CLI_VERSION:-2.13.1}"
 
@@ -247,28 +241,19 @@ PY
 [ -f "$RES/web/index.html" ] || { echo "包内缺 Resources/web/index.html" >&2; exit 1; }
 echo "   主程序 $(du -h "$BIN" | cut -f1) · Frameworks $(du -sh "$FW" | cut -f1) · Resources $(du -sh "$RES" | cut -f1) · 整包 $(du -sh "$APP" | cut -f1)"
 
-echo "== 6/6 打包（主资产 $ASSET.zip + 旧名兼容 ${LEGACY_ASSETS[*]}.zip，与自更新契约绑定）"
+echo "== 6/6 打包（主资产 $ASSET.zip，与自更新契约绑定）"
 mkdir -p "$DIST"
 rm -f "$DIST/$ASSET.zip" "$DIST/$ASSET.zip.sha256"
-for la in "${LEGACY_ASSETS[@]}"; do rm -f "$DIST/$la.zip" "$DIST/$la.zip.sha256"; done
 ditto -c -k --keepParent "$APP" "$DIST/$ASSET.zip"
 H=$(shasum -a 256 "$DIST/$ASSET.zip" | awk '{print $1}')
 [ ${#H} -eq 64 ] || { echo ".sha256 内容异常：$H" >&2; exit 1; }
 printf '%s\n' "$H" > "$DIST/$ASSET.zip.sha256"
 [ "$H" = "$(cat "$DIST/$ASSET.zip.sha256")" ] || { echo ".sha256 写入异常" >&2; exit 1; }
 [ "$H" = "$(shasum -a 256 "$DIST/$ASSET.zip" | awk '{print $1}')" ] || { echo ".sha256 与 zip 不一致" >&2; exit 1; }
-# 旧名兼容副本：同一份字节直接 cp（不再 ditto 第二遍），保证与主资产逐字节相同、哈希一致
-for la in "${LEGACY_ASSETS[@]}"; do
-  cp "$DIST/$ASSET.zip" "$DIST/$la.zip"
-  printf '%s\n' "$H" > "$DIST/$la.zip.sha256"
-  [ "$H" = "$(cat "$DIST/$la.zip.sha256")" ] || { echo "旧名 $la .sha256 写入异常" >&2; exit 1; }
-  [ "$H" = "$(shasum -a 256 "$DIST/$la.zip" | awk '{print $1}')" ] || { echo "旧名兼容副本 $la.zip 与主资产不一致" >&2; exit 1; }
-done
 # 顶层目录必须就是 小丑鱼.app（自更新靠 find_app_bundle 找 .app，套不套父目录都行，但别改结构）
 echo
 echo "== 产出"
 ls -lh "$DIST/$ASSET.zip" "$DIST/$ASSET.zip.sha256"
-for la in "${LEGACY_ASSETS[@]}"; do ls -lh "$DIST/$la.zip" "$DIST/$la.zip.sha256"; done
 echo "SHA256 $H"
 echo "版本 $VER · 签名 $(codesign -dv --verbose=2 "$APP" 2>&1 | grep -E '^Signature' | sed 's/^Signature=//')"
 echo "安装提醒：未公证的包在新机上首次打开需右键 →「打开」，或 xattr -dr com.apple.quarantine \"/Applications/$APP_NAME.app\""

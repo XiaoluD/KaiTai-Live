@@ -62,7 +62,7 @@
 | 编号 | P | 前置与步骤 | 期望结果 | 自动化 |
 |---|---|---|---|---|
 | TC-ENV-01 | P0 | 查看仓库根 `src-tauri/tauri.conf.json`、`README.md` | `productName=小丑鱼`、`identifier=top.wusi321.nemo`、版本号 semver 且与 `git tag` 的 `v<ver>` 一致；LICENSE 为 GPL-2.0 | 自检 A1–A3 |
-| TC-ENV-02 | P0 | 下载 `nemo-full-arm64.zip` 与旧名兼容副本 `moyutai-full-arm64.zip`、`kaitai-full-arm64.zip`，各算 SHA-256 并对照同名 `.sha256` | 三个 zip 逐字节同内容；各自哈希与 `.sha256` 文件一致；文件非空 | 自检 A4（口径）+ 人工（L3 下载） |
+| TC-ENV-02 | P0 | 下载 `nemo-full-arm64.zip`，算 SHA-256 并对照同名 `.sha256` | 哈希与 `.sha256` 文件一致；文件非空；v2.1.3 起 Release 不再附旧名兼容副本 | 自检 A4（口径）+ 人工（L3 下载） |
 | TC-ENV-03 | P0 | macOS 新机首次双击「小丑鱼.app」→ 按提示被拦 → 右键 → 打开 → 再点打开 | 系统提示「无法验证开发者」属 adhoc 签名预期；右键流程后成功启动；`xattr -dr com.apple.quarantine` 方案同样有效 | 人工（L3） |
 | TC-ENV-04 | P1 | 解压后 `Contents/` 检查 | 存在 `Resources/web/`、`Frameworks/libmpv*.dylib`（含依赖链）、`Resources/LICENSE-GPL-2.0.txt`；`codesign --verify --deep --strict` 通过 | 人工（L3，发版包） |
 | TC-ENV-05 | P1 | 结束进程后冷启动（⌘Q 再开），录屏 / 观察窗口 | 1–2.4s 内显示启动页（标记 + 2px 循环光条 + 一行小字）；首帧上屏后约 180ms 淡出并从 DOM 移除；超过 2.6s 必有兜底，不永久锁死 | 人工（L3） |
@@ -281,7 +281,7 @@
 
 | 编号 | P | 前置与步骤 | 期望结果 | 自动化 |
 |---|---|---|---|---|
-| TC-REL-01 | P0 | `.github/workflows/release.yml` 核对 | tag `v*` 触发；产 `nemo-full-arm64.zip` + `.sha256`；另附同内容旧名兼容副本 `moyutai-full-arm64.zip`、`kaitai-full-arm64.zip` + 各自 `.sha256`；「出厂自检」逐个核对版本、哈希与 `.sha256` 后才发布 | 自检 A4 |
+| TC-REL-01 | P0 | `.github/workflows/release.yml` 核对 | tag `v*` 触发；产 `nemo-full-arm64.zip` + `.sha256`；「出厂自检」核对版本、哈希与 `.sha256` 后才发布；Release 正文由 `.changes/` 汇总生成 | 自检 A4 |
 | TC-REL-02 | P0 | 打包脚本核对 `scripts/package-macos.sh` | Info.plist 版本 == tag；逐库签名 + 整包签名 + `codesign --verify`；带 GPL 许可证与 web 资源、libmpv 依赖链 | 人工（代码核对） |
 | TC-REL-03 | P0 | 扫描仓库凭据与跟踪文件 | 源码无 `sk-...`/私钥；`.dev.vars`、`web/config.js`、`src-tauri/target/` 未被 git 跟踪 | 自检 E1、E2 |
 | TC-REL-04 | P0 | 文档齐全性 | README / DESIGN / AGENTS / CHANGELOG / docs 五件套 / tauri2-migration 均存在且非空；CHANGELOG 顶层 = 当前版本 v2.1.0；README 含改名声明、Gatekeeper、测试命令 | 自检 E3–E5 |
@@ -333,7 +333,7 @@
 8. Windows 已停止支持（2026-12-16 决定；`windows-app/` 与 Windows 专属代码、CI 均已移除）：v1.9.7 是最后 Windows 版本，之后无 Windows 包属预期，不是回归。
 9. `web/vendor/*` 是构建产物（`web-next` 构建而来），不要手改；改了 `web-next/src` 必须重建对应产物并重跑 L1。
 10. 无头浏览器验证不了 mpv 画面层 / 焦点 / 通知 / 真实下载安装——这些归 L2 / L3，不要用 L1 全绿代替真机验收。
-11. **改名兼容项是有意保留的旧名**，不是漏改：`LEGACY_STORE_KEYS` 里的 `kaitai-*` 键、旧 bundle id `top.wusi321.kaitai`、Swift 版磁盘文件名 `kaitai-*.m3u`、旧名兼容包 `moyutai-full-arm64.zip` / `kaitai-full-arm64.zip`、录制旧目录 `~/Movies/摸鱼台` / `~/Movies/KaiTai`，以及 README / CHANGELOG / 手册里的「曾用名」说明。
+11. **改名兼容项是有意保留的旧名**，不是漏改：`LEGACY_STORE_KEYS` 里的 `kaitai-*` 键、旧 bundle id `top.wusi321.kaitai`、Swift 版磁盘文件名 `kaitai-*.m3u`、录制旧目录 `~/Movies/摸鱼台` / `~/Movies/KaiTai`，以及 README / CHANGELOG / 手册里的「曾用名」说明。
 12. `docs/verify-nemo.mjs` 的 D3 依赖 `playwright-core`，仓库未安装时记 SKIP（PASS 27 / FAIL 0 / SKIP 1 属正常）；准备跑 L1 前先 `npm i --no-save playwright-core`。
 
 ---

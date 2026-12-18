@@ -33,12 +33,12 @@
 
 ### 2.1 下载资产（GitHub Releases）
 
-| 平台 | 主资产 | 兼容旧名副本 | 校验文件 |
-|---|---|---|---|
-| macOS（Apple Silicon，arm64） | `nemo-full-arm64.zip` | `moyutai-full-arm64.zip`、`kaitai-full-arm64.zip`（与主资产逐字节同内容） | 各自 `.sha256` |
-| Windows（x64） | ❌ 已停止支持，最后版本 v1.9.7（见 §2.3） | — | — |
+| 平台 | 主资产 | 校验文件 |
+|---|---|---|
+| macOS（Apple Silicon，arm64） | `nemo-full-arm64.zip` | `nemo-full-arm64.zip.sha256` |
+| Windows（x64） | ❌ 已停止支持，最后版本 v1.9.7（见 §2.3） | — |
 
-- 新旧名压缩包逐字节同内容；旧名副本供尚未升级的旧客户端自更新或旧下载链接兜底；应用内标识为 `top.wusi321.nemo`（旧名时期是 `top.wusi321.kaitai`）。
+- 旧名兼容副本（`moyutai-full-arm64.zip`、`kaitai-full-arm64.zip`）自 v2.1.3 起不再随 Release 提供；应用内标识为 `top.wusi321.nemo`（旧名时期是 `top.wusi321.kaitai`）。
 - 改名后首次启动会把旧标识名下的应用数据与 WebView 存储**只拷不删**复制到新目录（详见 §14.1），收藏、设置、观看记录、预约、AI 配置、自定义源原样沿用。
 - 解压即用（绿色版）；应用内「设置 › 数据与更新」支持检查更新与静默升级。
 
@@ -377,7 +377,7 @@
    - 签名完整性：`codesign --verify --deep --strict`（失败即拒装并清掉临时目录）；替换前 `mv` 备份，换包失败**自动回滚**原版本；
    - 改名兼容：旧名时期安装的应用升级时，换包脚本会把新包落到「小丑鱼.app」并清理旧名 `.app`（备份目录在新数据目录下）。
 5. 边界说明：哈希 + 签名校验挡的是传输与落盘污染，不挡「Release 整体被替换」；Developer ID + 公证已做成条件启用（配证书与密钥即走），当前公开发布仍为 adhoc 签名。
-6. 改名兼容：同一个 Release 同时提供 `nemo-full-arm64.zip`（新名）与 `moyutai-full-arm64.zip`、`kaitai-full-arm64.zip`（旧名兼容副本，逐字节同内容），尚未升级的旧客户端仍能按旧名检查到更新并升到新版。
+6. 旧名兼容副本：v2.1.2 及以前的 Release 同时提供 `nemo-full-arm64.zip` 与 `moyutai-full-arm64.zip`、`kaitai-full-arm64.zip`（逐字节同内容）；v2.1.3 起火旧客户端已不存在，Release 只发 `nemo-full-arm64.zip` 与 `.sha256`。
 
 ---
 
@@ -492,7 +492,7 @@ bash scripts/package-macos.sh 2.1.2         # 发版包：nemo-full-arm64.zip + 
 
 ### 17.3 v2.1.0 变更要点（摘要）
 
-- **更名「小丑鱼 / Nemo」**（曾用名：摸鱼台 MoYuTai、开台直播 KaiTai）：bundle id `top.wusi321.kaitai` → `top.wusi321.nemo`，首次启动自动复制旧版应用数据与 WebView 存储（只拷不删）；localStorage 键 `kaitai-*` → `nemo-*` 一次性迁移；录制默认 `~/Movies/小丑鱼`（旧目录存在则沿用）；主资产 `nemo-full-arm64.zip`，另附同内容旧名兼容包 `moyutai-full-arm64.zip`、`kaitai-full-arm64.zip`；「关于」徽记「摸」→「鱼」。
+- **更名「小丑鱼 / Nemo」**（曾用名：摸鱼台 MoYuTai、开台直播 KaiTai）：bundle id `top.wusi321.kaitai` → `top.wusi321.nemo`，首次启动自动复制旧版应用数据与 WebView 存储（只拷不删）；localStorage 键 `kaitai-*` → `nemo-*` 一次性迁移；录制默认 `~/Movies/小丑鱼`（旧目录存在则沿用）；主资产 `nemo-full-arm64.zip`（v2.1.0 时另附旧名兼容包 `moyutai-full-arm64.zip`、`kaitai-full-arm64.zip`，v2.1.3 起已停发）；「关于」徽记「摸」→「鱼」。
 - **双轨导航**：日常布局新增 64px 图标轨（频道库 ｜ 收藏 · 最近 ｜ 指南 · 一起看 · 提醒 + 设置沉底）；频道栏顶部改为「钉住」图钉键。
 - **主题四档**：原生 / 深色 / 影院 / TV（移除沉浸、卡片；旧配置自动落回原生）；五套原生配色全量校色（石墨改冷钢青强调色、宣纸补赭红渐变、青瓷 / 靛蓝浅色补白字等）。
 - **TV 模式（十尺）**：外观 › 主题新增「TV」——首页大预览台（左列频道卡 + 右预览窗，↑↓ 选台画面即时跟着切；按 ← 弹分组浮层换分组，→ 焦点进预览窗、预览窗里 ← 同样弹分组浮层、Esc 回左列），播放中（全屏）↑↓ 直接切上一台 / 下一台（不弹换台界面），回车或 ←→ 呼出左侧毛玻璃换台抽屉、抽屉里按 ← 弹分组浮层，按 M 弹四档主题面板随时切主题，首页 Esc 弹确认框再退出；3.2 秒无操作控制信息自动淡出；强制深色、隐藏顶栏与侧栏。

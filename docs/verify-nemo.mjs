@@ -78,12 +78,13 @@ check('A3', '许可证文件存在且为 GPL-2.0', () => {
   must(/GNU GENERAL PUBLIC LICENSE/.test(lic) && /Version 2/.test(lic), 'LICENSE 不是 GPL-2.0');
   return 'GPL-2.0';
 });
-check('A4', '发版工作流资产口径（nemo + 旧名兼容 + sha256 自检）', () => {
+check('A4', '发版工作流资产口径（nemo 主资产 + sha256 自检）', () => {
   const yml = read('.github/workflows/release.yml');
-  for (const key of ['nemo-full-arm64.zip', 'moyutai-full-arm64.zip', 'kaitai-full-arm64.zip', '.sha256', '出厂自检']) {
+  for (const key of ['nemo-full-arm64.zip', '.sha256', '出厂自检']) {
     must(yml.includes(key), `release.yml 缺 ${key}`);
   }
-  return '主资产 + 旧名副本 + 哈希出厂自检';
+  must(!yml.includes('moyutai-full-arm64') && !yml.includes('kaitai-full-arm64'), 'release.yml 不应再含旧名兼容副本');
+  return '主资产 + 哈希出厂自检';
 });
 
 /* ══════════════ B. 前端完整性 ══════════════ */

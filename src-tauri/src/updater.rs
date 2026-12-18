@@ -371,9 +371,7 @@ pub fn check(local_version: &str) -> Result<Option<serde_json::Value>, String> {
         return Ok(None);
     }
     // 资产名固定 ASCII：GitHub 上传中文资产名会丢前缀（v1.0.2 实测）
-    // 改名「小丑鱼 / Nemo」后主资产叫 nemo-full-arm64.zip；同一个 Release 里还放着
-    // 两份同内容的旧名兼容包（moyutai-full-arm64.zip、kaitai-full-arm64.zip），
-    // 给还没升级的旧客户端用（旧版 updater 按旧名拼 URL），别删。
+    // 改名「小丑鱼 / Nemo」后主资产叫 nemo-full-arm64.zip；旧名兼容副本 v2.1.3 起已停发。
     let zip_url = github_zip_url(variant(), &tag);
     Ok(Some(json!({ "tag": tag, "zipURL": zip_url, "version": tag.trim_start_matches('v') })))
 }
