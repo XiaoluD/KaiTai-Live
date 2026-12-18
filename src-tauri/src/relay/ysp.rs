@@ -67,6 +67,67 @@ const REMOTE_BACKOFF: Duration = Duration::from_secs(20);
 /// 远程中继地址前缀（用户自建 ECS 中继，频道 id 与本机一致）。
 const REMOTE_BASE: &str = "https://iptv.wusi321.top/akira/relay/ysp-";
 
+/// 本地路径熔断（2026-12-18，真机 tick.log 定位「换台 2~9 秒」）。
+///
+/// 上游按 IP/token 风控时，本地签出的清单会成片 403；这时远程中继反而是 40ms 正常
+/// 出清单、分片直连 CDN 也 200。但如果 403 只按频道各记各的 5 分钟冷却，每换到一个
+/// **新**频道都要先重走一遍「取票 → 403 → 冷却」：
+///   * 真机读数（同一进程内）：cctv5p 首开 2615ms、cctv6 首开 9736ms（其中 6s 是全局
+///     票池等位，见 acquire_ticket），而冷却过的频道再切回只要 599~998ms。
+/// 所以 403 改成进程级熔断：连续两次「买到票、清单仍 403」就熔断 90 秒，期间清单
+/// 直接走远程中继、不再取票（顺带省下每分钟 18 张的票池）；到点自动放行一次探测，
+/// 成功即恢复本地优先，仍 403 则立刻续熔断。非 403 的失败（接口拒绝、没节目）不熔断。
+const BREAKER_FAILS: u32 = 2;
+const BREAKER_OPEN: Duration = Duration::from_secs(90);
+
+/// 同一频道两次「分片全灭 → 换票」的最小间隔。
+///
+/// 不限的话 mpv 一次失败会连着要好几片，每片都换一张票：真机日志里 cctv4 一个频道
+/// 2 分钟烧掉 票#1→#15，加上别的台直接超过官方「每出口 IP 20 张/分钟」的额度 ——
+/// 额度一超就是整条本地路径成片 403（连正常的台也一起被拒）。冷却期间直接回 502，
+/// 让播放器下一轮清单/分片请求再来，票留给真正能救回来的那一次。
+const RETICKET_GAP: Duration = Duration::from_secs(4);
+
+#[derive(Default)]
+struct LocalPathBreaker {
+    fails: u32,
+    open_until: Option<Instant>,
+}
+
+impl LocalPathBreaker {
+    fn is_open(&self, now: Instant) -> bool {
+        matches!(self.open_until, Some(t) if now < t)
+    }
+
+    /// 记一次本地刷新结果。返回 (本次刚熔断, 本次刚从失败/熔断里恢复)。
+    fn record(&mut self, ok: bool, forbidden: bool, now: Instant) -> (bool, bool) {
+        if ok {
+            let recovered = self.fails > 0 || self.open_until.is_some();
+            self.fails = 0;
+            self.open_until = None;
+            return (false, recovered);
+        }
+        if forbidden {
+            self.fails = self.fails.saturating_add(1);
+            let was_open = self.is_open(now);
+            if self.fails >= BREAKER_FAILS {
+                self.open_until = Some(now + BREAKER_OPEN);
+                return (!was_open, false);
+            }
+        }
+        (false, false)
+    }
+}
+
+fn breaker() -> &'static Mutex<LocalPathBreaker> {
+    static B: OnceLock<Mutex<LocalPathBreaker>> = OnceLock::new();
+    B.get_or_init(|| Mutex::new(LocalPathBreaker::default()))
+}
+
+fn breaker_is_open() -> bool {
+    breaker().lock().map(|b| b.is_open(Instant::now())).unwrap_or(false)
+}
+
 struct Slot {
     manifest: String,
     manifest_at: Option<Instant>,
@@ -100,6 +161,8 @@ struct Slot {
     ok: u32,
     fail: u32,
     reticket: u32,
+    /// 上一次「分片全灭后换票」的时刻（换票限频用）。
+    last_reticket_at: Option<Instant>,
 }
 
 impl Default for Slot {
@@ -128,6 +191,7 @@ impl Default for Slot {
             ok: 0,
             fail: 0,
             reticket: 0,
+            last_reticket_at: None,
         }
     }
 }
@@ -162,8 +226,8 @@ pub fn manifest(id: &str) -> Response {
     let t0 = Instant::now();
     let mut st = arc.lock().unwrap_or_else(|e| e.into_inner());
 
-    // 播放器常在一秒内连打两三次清单，缓存期内直接给
-    if !st.manifest.is_empty() && age(st.manifest_at) < st.next_refresh_gap {
+    // 播放器常在一秒内连打两三次清单，缓存期内直接给（熔断期间本地清单不可信，不给）
+    if !st.manifest.is_empty() && age(st.manifest_at) < st.next_refresh_gap && !breaker_is_open() {
         return Response::m3u8(&st.manifest);
     }
 
@@ -173,24 +237,42 @@ pub fn manifest(id: &str) -> Response {
     // （见文件头的表：02 点远程 0 成功 / 本地 286 成功），而顺序写死之后，每次冷清单
     // 都要先等一趟远程的「200 + 一句中文错误」（实测最长 5.4 秒）才有机会走本地。
     //
-    // 这里同时保留了原版一个容易漏掉的细节（在下面「2.」）：本地刷新失败、但手里
-    // 还有 30 秒内的旧清单时，**连远程都不问**，直接拿旧清单顶着 —— 换台那一刻
-    // 「有画面」比「拿到最新窗口」重要得多。
-    let cooling = st.waf_cooldown_until.map(|t| Instant::now() < t).unwrap_or(false);
+    // 原版还有个细节：本地刷新失败、但手里还有 30 秒内的旧清单时，**连远程都不问**，
+    // 直接拿旧清单顶着。在上游健康时这是对的（远程可能只是回一句中文错误）；但在
+    // 2026-12-18 这种「本地成片 403」的时段它恰恰是慢的根源 —— 旧清单里的 sid 已被
+    // CDN 撤掉，播放器拿它要分片只会 502 → 换票 → 再 502，直到 30 秒保鲜期过了才轮到
+    // 远程。所以现在：本地**刚刷新失败**就先问远程，远程也不行才退回旧清单顶着。
+    let now = Instant::now();
+    let cooling = st.waf_cooldown_until.map(|t| now < t).unwrap_or(false);
     let throttled = age(st.last_attempt_at) < st.next_refresh_gap;
+    let breaker_open = breaker_is_open();
 
-    if !cooling && !throttled {
+    let mut local_failed = false;
+    if !cooling && !throttled && !breaker_open {
         st.last_attempt_at = Some(Instant::now());
         let ok = refresh(&mut st, ch);
         let local_ms = t0.elapsed().as_millis();
         // 节奏抖动：固定间隔的轮询是机器特征，下一次换个随机节奏（3.5~7 秒）
         st.next_refresh_gap = Duration::from_millis(3500 + (rand_u8() as u64) * 3500 / 255);
-        if !ok && st.last_error.contains("403") {
+        let forbidden = !ok && st.last_error.contains("403");
+        if forbidden {
             // 「票买到了、清单却 403」在上游正常时几乎不出现，连续出现就是按 token 风控
             st.waf_cooldown_until = Some(Instant::now() + Duration::from_secs(300));
             super::note(&format!(
                 "[ysp] {id} 买票后清单仍 403，疑似上游风控 → 冷却 5 分钟（本频道内不再撞本地）"
             ));
+        }
+        let (opened, recovered) = breaker()
+            .lock()
+            .map(|mut b| b.record(ok, forbidden, Instant::now()))
+            .unwrap_or((false, false));
+        if opened {
+            super::note(&format!(
+                "[ysp] 本地路径连续被 403 拒绝 → 熔断 {} 秒，期间清单直接走远程中继（不再取票）",
+                BREAKER_OPEN.as_secs()
+            ));
+        } else if recovered {
+            super::note("[ysp] 本地路径恢复可用 → 熔断解除，回到本地优先");
         }
         super::note(&format!(
             "[ysp] 清单 {id} 本地刷新{} · 本地路径 {local_ms}ms · 票#{} {}",
@@ -198,25 +280,28 @@ pub fn manifest(id: &str) -> Response {
             st.tickets,
             if ok { String::new() } else { format!("错误={}", st.last_error) }
         ));
+        local_failed = !ok;
     }
 
-    // ---- 2. 本地拿不出合适清单：先用 30 秒内的旧清单顶上 ----
-    //
-    // 注意这一段的顺序来自 Swift 版：`fresh` 判断在远程回退**之前**。
-    // 顺序颠倒（先问远程）的代价是——每次本地刷新失败都多付一趟远程，而结果往往
-    // 只是「远程也不行」，然后退回同一份旧清单。
+    // ---- 2. 本地清单可信（且不是刚失败/熔断）才直接用 ----
     let fresh = !st.manifest.is_empty() && age(st.manifest_at) < STALE_LIMIT;
-    if fresh {
+    let local_trusted = fresh && !local_failed && !breaker_open;
+    if local_trusted {
         return Response::m3u8(&st.manifest);
     }
 
-    // ---- 3. 本地彻底没有可用清单，才问远程中继 ----
+    // ---- 3. 问远程中继（本地刚失败 / 熔断中 / 本地没有 30 秒内的清单）----
     if let Some(remote) = fetch_remote(id, &mut st) {
         super::note(&format!(
             "[ysp] 清单 {id} 本地无可用清单 → 走远程中继（总 {}ms）",
             t0.elapsed().as_millis()
         ));
         return Response::m3u8(&remote);
+    }
+
+    // 远程也拿不到：旧清单还在 30 秒保鲜期内就顶上（好过黑屏）
+    if fresh {
+        return Response::m3u8(&st.manifest);
     }
 
     Response::text(
@@ -230,6 +315,20 @@ pub fn manifest(id: &str) -> Response {
             }
         ),
     )
+}
+
+/// 启动时预热远程中继的连接（DNS + TCP + TLS 握手）。
+///
+/// 真机日志：进程启动后**第一次**走远程中继的清单请求要 2042ms，之后都是 38~45ms ——
+/// 差的就是握手。本地路径健康时它白花 ~40ms；一旦上游 403 成片（熔断），它能把第一个台
+/// 的换台时间从 ~2.6s 压到 ~0.7s。
+pub fn warm_remote() {
+    let t0 = Instant::now();
+    let status = http_get(&format!("{REMOTE_BASE}cctv1.m3u8"), 4).map(|r| r.status).unwrap_or(0);
+    super::note(&format!(
+        "[ysp] 远程中继预热完成 · HTTP {status} · {}ms",
+        t0.elapsed().as_millis()
+    ));
 }
 
 /// 经远程中继（用户自建 ECS，`iptv.wusi321.top`）取一份清单。
@@ -334,6 +433,13 @@ pub fn segment(id: &str, sid: &str) -> Response {
     // 两轮全灭：这张票所在的 CDN 家族这一侧都不给这片。换一张票会落到另一家 CDN，
     // 目录 hash 也跟着变 —— 这是唯一能拿到「另一家那份拷贝」的办法。
     // 票据复用下 refresh 默认复用旧票，所以必须先显式弃票。
+    //
+    // 但换票要限频（见 RETICKET_GAP）：刚换过票还在冷却里就直接 502，不再烧一张。
+    if !reticket_allowed(st.last_reticket_at, Instant::now()) {
+        eprintln!("[ysp] 分片 {id}/{sid} 仍不可用（换票冷却中，不重复烧票）");
+        return Response::text(502, "segment unavailable");
+    }
+    st.last_reticket_at = Some(Instant::now());
     st.urls.clear();
     st.first_sid.clear();
     st.same_window = 0;
@@ -569,6 +675,14 @@ fn fetch_segment(st: &mut Slot, sid: &str, rounds: u32) -> Option<Vec<u8>> {
         }
     }
     None
+}
+
+/// 分片全灭后能不能立刻换票：距上次换票不足 RETICKET_GAP 就不换。
+fn reticket_allowed(last: Option<Instant>, now: Instant) -> bool {
+    match last {
+        Some(t) => now.duration_since(t) >= RETICKET_GAP,
+        None => true,
+    }
 }
 
 /// 候选分片地址：已知绝对地址 → 用当前目录拼 → 各自换 CDN 边；上一片成功过的主机排前面。
@@ -864,7 +978,9 @@ fn http_get_with(url: &str, timeout_secs: u64, headers: &[(&str, &str)]) -> Opti
 // MARK: - 预算（票池 / 限频）
 
 fn acquire_ticket() -> bool {
-    let deadline = Instant::now() + Duration::from_secs(6);
+    // 等位上限 1.8 秒（原 6 秒）：只够等过 TICKET_GAP。等票池「整分钟」腾位是亏的 ——
+    // 真机日志 cctv6 首开 9.7 秒里 6 秒耗在这；宁可这一次算失败，交给熔断/远程中继（40ms）。
+    let deadline = Instant::now() + Duration::from_millis(1800);
     loop {
         {
             let mut b = budget().lock().unwrap_or_else(|e| e.into_inner());
@@ -1520,5 +1636,55 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn breaker_opens_after_two_403_and_recovers() {
+        let mut b = LocalPathBreaker::default();
+        let t = Instant::now();
+        assert!(!b.is_open(t));
+        // 第 1 次 403：只计一次（本频道另有 5 分钟冷却）
+        assert_eq!(b.record(false, true, t), (false, false));
+        // 第 2 次：全进程熔断
+        assert_eq!(b.record(false, true, t), (true, false));
+        assert!(b.is_open(t));
+        assert!(b.is_open(t + BREAKER_OPEN - Duration::from_millis(1)));
+        // 到点放行探测
+        let after = t + BREAKER_OPEN + Duration::from_millis(1);
+        assert!(!b.is_open(after));
+        // 探测仍 403：立刻续熔断
+        assert_eq!(b.record(false, true, after), (true, false));
+        assert!(b.is_open(after));
+        // 再到期，这次成功：解除
+        let later = after + BREAKER_OPEN + Duration::from_millis(1);
+        assert_eq!(b.record(true, false, later), (false, true));
+        assert!(!b.is_open(later));
+        assert_eq!(b.fails, 0);
+    }
+
+    #[test]
+    fn breaker_ignores_failures_that_are_not_403() {
+        // 接口拒绝 / 没节目 / 票池满不是风控，不该熔断（本地路径可能还好好的）
+        let mut b = LocalPathBreaker::default();
+        let t = Instant::now();
+        for _ in 0..5 {
+            assert_eq!(b.record(false, false, t), (false, false));
+        }
+        assert!(!b.is_open(t));
+    }
+
+    #[test]
+    fn breaker_does_not_report_recovery_when_never_tripped() {
+        let mut b = LocalPathBreaker::default();
+        assert_eq!(b.record(true, false, Instant::now()), (false, false));
+    }
+
+    #[test]
+    fn reticket_is_rate_limited_per_channel() {
+        let t = Instant::now();
+        assert!(reticket_allowed(None, t)); // 第一次换票不拦
+        assert!(!reticket_allowed(Some(t), t));
+        assert!(!reticket_allowed(Some(t), t + RETICKET_GAP - Duration::from_millis(1)));
+        assert!(reticket_allowed(Some(t), t + RETICKET_GAP));
     }
 }
