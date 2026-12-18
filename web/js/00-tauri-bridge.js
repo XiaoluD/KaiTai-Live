@@ -378,7 +378,23 @@
         return invoke('plugin:window|' + method, { label: curLabel() });
       }
 
+      // ⚠️ 第一行：把全页的 `app-region` 一律压成 no-drag（干掉 WebView2 的「原生拖拽区域」）。
+      // 2026-12-18 真机根因（「有声音没图像」）：
+      //   theme.css 里给 .topbar / .rail / .rb-railbar 写了 `-webkit-app-region: drag`。WebView2
+      //   支持这个属性 = 它在**本进程 UI 线程**上维护一张「拖拽区命中图」：给主窗口塞几十个
+      //   WS_EX_TRANSPARENT 的 Chrome_WidgetWin_0 子窗口当命中格（真机数到 66 个，铺满客户区），
+      //   页面一有样式/布局变化就 UpdateDraggableRegions → 逐个 SetWindowPos 重排。本机
+      //   WebView2 159.0.4402.55 上这套东西失控成死循环：主线程 70~85% 内核态耗在
+      //   NtUserSetWindowPos（栈：embeddedbrowserwebview.dll → NtUserSetWindowPos），子窗口矩形
+      //   每秒都在变。后果是 WebView2 的帧提交与 IPC 被饿死：页面 JS 定时器从 60.0s 一路漂到
+      //   166s，原生发的 `mpv firstframe` 事件迟迟跑不到，`正在连接…` 覆盖层就一直盖在 mpv 上
+      //   → 用户看到的是「有声音没图像、一直正在连接」。
+      //   （同类事故：WebView2Feedback #5798、cc-switch #8321，后者同样以撤掉原生拖拽区收场。）
+      // 拖动不靠这个属性：Tauri 的 drag.js 按 `data-tauri-drag-region` 在 mousedown 里直接调
+      // `start_dragging`（见 00-tauri-bridge.js markDragRegion），与 CSS app-region 无关，
+      // 所以整页 no-drag 之后顶栏 / 侧栏 / 图标轨照旧能拖。只在 Windows 壳（html.native-win）生效。
       var CSS = [
+        'html.native-win,html.native-win *{-webkit-app-region:no-drag!important;app-region:no-drag!important}',
         'html.native-win #winCtl{position:fixed;top:0;right:0;z-index:950;display:flex;align-items:center;height:44px;user-select:none;-webkit-user-select:none}',
         'html.native-win #winCtl button{appearance:none;-webkit-appearance:none;border:0;outline:0;margin:0;padding:0;background:transparent;color:inherit;opacity:.82;width:46px;height:44px;display:grid;place-items:center;cursor:default;border-radius:0;box-shadow:none;transition:background .12s ease,opacity .12s ease}',
         'html.native-win #winCtl button:hover{background:rgba(128,128,128,.18);opacity:1}',
