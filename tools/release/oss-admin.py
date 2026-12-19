@@ -62,9 +62,7 @@ def manifest_for_tag(bucket, tag: str, base_url: str) -> dict:
     }
 
 
-def delete_prefix(bucket, prefix: str) -> int:
-    if not prefix.startswith("releases/") or ".." in prefix or not prefix.endswith("/"):
-        die(f"只允许删除 releases/ 下的目录前缀（形如 releases/v2.1.5/），收到 {prefix!r}")
+def list_keys(bucket, prefix: str) -> list:
     keys = []
     marker = ""
     while True:
@@ -73,14 +71,39 @@ def delete_prefix(bucket, prefix: str) -> int:
         if not res.is_truncated:
             break
         marker = res.next_marker
+    return keys
+
+
+def delete_prefix(bucket, prefix: str) -> int:
+    if not prefix.startswith("releases/") or ".." in prefix or not prefix.endswith("/"):
+        die(f"只允许删除 releases/ 下的目录前缀（形如 releases/v2.1.5/），收到 {prefix!r}")
+    import oss2
+
+    try:
+        keys = list_keys(bucket, prefix)
+    except oss2.exceptions.OssError as e:
+        # RAM 用户 NemoOssUpload 只授了对象读写、没有枚举桶的权限（2026-12-19 实测 403
+        # 「The bucket you access does not belong to you」）：退化为按发版约定的对象名删。
+        print(f"WARN 无权列举 {prefix}（{e.code}），改为按约定对象名删除", file=sys.stderr)
+        keys = [f"{prefix}{ASSET}", f"{prefix}{ASSET}.sha256"]
+    if not keys:
+        print(f"WARN {prefix} 下没有对象")
+        return 0
+
+    ok = 0
     for i in range(0, len(keys), 100):
         batch = keys[i : i + 100]
-        result = bucket.batch_delete_objects(batch)
+        try:
+            result = bucket.batch_delete_objects(batch)
+        except oss2.exceptions.OssError as e:
+            die(f"删除 {prefix} 失败（{e.code}）：{e.message}。RAM 用户可能没有 DeleteObject 权限，"
+                f"需在阿里云控制台删除这些对象：{batch}")
         deleted = set(result.deleted_keys)
         missing = [k for k in batch if k not in deleted]
         if missing:
             die(f"以下对象删除失败：{missing}")
-    return len(keys)
+        ok += len(batch)
+    return ok
 
 
 def main():
@@ -138,9 +161,15 @@ def main():
     if args.delete_prefix:
         n = delete_prefix(bucket, args.delete_prefix)
         print(f"OK  已删除 {args.delete_prefix} 下 {n} 个对象")
-        left = bucket.list_objects(prefix=args.delete_prefix, max_keys=10).object_list
-        if left:
-            die(f"删除后仍有残留：{[o.key for o in left]}")
+        try:
+            left = list_keys(bucket, args.delete_prefix)
+            if left:
+                die(f"删除后仍有残留：{left}")
+        except Exception as e:  # 无列举权限：逐个 HEAD 确认
+            for k in (f"{args.delete_prefix}{ASSET}", f"{args.delete_prefix}{ASSET}.sha256"):
+                if bucket.object_exists(k):
+                    die(f"删除后仍有残留：{k}")
+            print(f"（无权列举，已按对象名 HEAD 确认不存在）")
 
     # 3) 回读确认
     remote = json.loads(bucket.get_object("latest.json").read().decode("utf-8"))
