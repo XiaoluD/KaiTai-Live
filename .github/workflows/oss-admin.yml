@@ -2,8 +2,13 @@ name: oss-admin
 
 # 手动运维：回滚 OSS 更新源 latest.json / 清理某个 tag 的 OSS 对象。
 # 走 Actions 是为了使用仓库 Secrets 里的 ALIYUN_OSS_AK/SK（本地不留密钥）。
-# 用法：Actions → oss-admin → Run workflow（或 gh workflow run oss-admin.yml -f ...）。
 # 脚本见 tools/release/oss-admin.py。仅限 releases/ 下的对象可删，latest.json 不可删。
+#
+# 两种触发方式：
+#   1. workflow_dispatch（Actions → oss-admin → Run workflow，需要 Actions: write 的 token）
+#   2. push 到 main 且改动 .github/oss-admin/request.json（只需要 contents: write）：
+#      {"latest_tag": "v2.1.4", "delete_prefix": "releases/v2.1.5/"}
+#      跑完把 request.json 删掉即可（删除会再触发一次，因文件不存在直接 no-op 退出）。
 on:
   workflow_dispatch:
     inputs:
@@ -15,6 +20,10 @@ on:
         description: "删除该 OSS 前缀下所有对象（如 releases/v2.1.5/）；留空不删"
         required: false
         default: ""
+  push:
+    branches: [main]
+    paths:
+      - ".github/oss-admin/request.json"
 
 permissions:
   contents: read
@@ -39,6 +48,15 @@ jobs:
           LATEST_TAG: ${{ inputs.latest_tag }}
           DELETE_PREFIX: ${{ inputs.delete_prefix }}
         run: |
+          if [ -z "$LATEST_TAG" ] && [ -z "$DELETE_PREFIX" ]; then
+            if [ -f .github/oss-admin/request.json ]; then
+              LATEST_TAG=$(python3 -c "import json;print(json.load(open('.github/oss-admin/request.json')).get('latest_tag',''))")
+              DELETE_PREFIX=$(python3 -c "import json;print(json.load(open('.github/oss-admin/request.json')).get('delete_prefix',''))")
+            else
+              echo "没有请求文件，也没有 dispatch 参数：no-op"
+              exit 0
+            fi
+          fi
           args=()
           [ -n "$LATEST_TAG" ] && args+=(--latest "$LATEST_TAG")
           [ -n "$DELETE_PREFIX" ] && args+=(--delete-prefix "$DELETE_PREFIX")
