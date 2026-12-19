@@ -948,3 +948,13 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 3. 装后落盘：`HKCU\…\Uninstall\小丑鱼` `InstallLocation="C:\Users\seanw\AppData\Local\小丑鱼"`、`DisplayVersion 2.1.4`、`EstimatedSize 139667`、`UninstallString`/`DisplayIcon` 已指新目录；`HKCU\Software\wusi321\小丑鱼` 默认值更新；开始菜单 `小丑鱼.lnk` 1167 B（22:14:42）。旧空目录 `C:\Program Files\NemoTV` 仍在（需管理员手动删，安装器不动它）。
 
 **未决 / 待查（非阻塞）**：安装完成后 C4 截图内容区几乎全暗（多次重截、`InvalidateRect/UpdateWindow/RedrawWindow` 后仍暗，亮像素约 2.3–2.6k 集中在标题栏与底边），但按设计坐标点 (227,265)（`完成`）窗口正常关闭、进程退出 → 状态机在 `ST_DONE`，C4 是否绘制异常待查；本轮验证后桌面未见 `小丑鱼.lnk`（默认 `optDesk=1`，未查是桌面重定向还是选项状态）；`.onInstFailed → NemoWiz::Failed` 仍未接（`render_error` 仍不可达）；NSIS 内置错误框无法本地化，靠前置校验避免触发。**工具坑**：Git Bash 里 `./x.exe /S` 的 `/S` 被 MSYS 转成 `S:/` 路径（进程内存命令行 `full-x64-setup.exe S:/`），变成 GUI 模式；静默测试要 `MSYS_NO_PATHCONV=1` 或 `//S`。
+
+### 9.15 外部源里的央视频线路被本机中继截走 → 「播放失败」（2026-12-19 23:40，`feat/windows`，v2.1.4 重建）
+
+**现象**：用户添加外部源「WUSI321」（`http://101.132.78.110:10010/@WSX3edc4rfv/interface.m3u`，632 台）后点其中的 CCTV1综合，弹「播放失败：央视频线路暂时打不开。中继说：央视频中继暂不可用：本地路径 熔断冷却中」。用户口径「我现在用的外部源」。
+
+**日志链**（`%APPDATA%\top.wusi321.nemo\tick.log`）：23:32:14 加源（61 条地址是 `https://iptv.wusi321.top/@WSX3edc4rfv/relay/ysp-<台号>.m3u8`）→ 23:32:21 湖南卫视4K 直链正常起播 4K → 23:32:29 点 CCTV1 时本机中继清单/分片被 `live-dtocnc-cdn.ysp.cctv.cn` 403 → 23:32:30 闸门断开 240 秒（连续第 4 次失败）→ 23:33:35 点外部源 CCTV1，mpv 实际 loadfile `http://127.0.0.2:39107/ysp/cctv1.m3u8`（从未请求过 `iptv.wusi321.top/.../ysp-cctv1.m3u8`）→ 502 熔断 → 23:33:55 自愈放弃 → 播放失败提示。
+
+**根因**：`web/js/04-playurl.js` 的 `resolvePlayUrl()` 第二个分支对「路径以 `ysp-<台号>.m3u8` 结尾」的地址**不挑主机**一律改写成 `location.origin + '/ysp/<台号>.m3u8'`（注释写「历史自定义源里可能有旧写法」）。外部源自带的远程 relay 地址恰好是这个形状 → 被截到本机中继；本机中继被央视频 403 熔断期间，外部源的央视台全部失败。
+
+**修复（选 A：第三方主机的 ysp 形状地址原样放行）**：`resolvePlayUrl` 的 `ysp-<id>.m3u8$` 分支加同源判断 `new URL(url, location.href).origin === location.origin`，非同源直接返回原地址；内置源的相对 `/ysp/<台>.m3u8`（第一分支）与同源绝对地址仍走本机中继；网页端（无 `__yspRelay`）分支不变。新增单测 `tools/test/playurl-relay.test.js`（4 例：内置相对、外部远程 relay 原样、同源绝对/会员台/未收录台、网页端映射），`tools/test/run.sh` 173 pass / 0 fail，`verify-nemo` PASS 28/FAIL 0。同源判断用 `URL`（harness 沙箱已注入）。文档与 `.changes/playback-ysp-external-direct.md`（since v2.1.4，playback/fix）同步。影响面：旧自定义源里 `iptv.wusi321.top/akira/relay/ysp-*.m3u8` 从本机中继改为远程 akira 直连（与网页端一致）。

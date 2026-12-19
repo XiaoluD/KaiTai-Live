@@ -79,10 +79,13 @@ async function loadYspChannels() {
   } catch (e) { /* 中继没起来就当作不支持，播放仍走原地址 */ }
 }
 
-/* …/ysp-cctv1.m3u8 → http://127.0.0.1:<端口>/ysp/cctv1.m3u8
- * 按「ysp-<台号>.m3u8」结尾的形状匹配，不挑主机（历史自定义源里可能有旧写法）；
- * 内置清单用的是相对地址 /ysp/<台号>.m3u8，静态服务原生路由，这里只负责补全成
- * 绝对地址（mpv loadfile 不认相对路径）。两种形态都只接管 yspIds 里的台，
+/* …/ysp-<台号>.m3u8 → http://127.0.0.1:<端口>/ysp/<台号>.m3u8
+ * 只接管**本站**地址：内置源的相对 /ysp/<台>.m3u8，或同源的 …/ysp-<台号>.m3u8。
+ * 2026-12-19 晚以前这里「不挑主机」（为兼容历史自定义源的旧写法），后果是外部源
+ * 自带的远程中继地址（如 https://iptv.wusi321.top/@…/relay/ysp-cctv1.m3u8）也被
+ * 截到本机中继：本机中继一被央视频 403 熔断，外部源的央视台就「播放失败」，而且
+ * 根本没请求过外部地址。现在第三方主机上的 ysp-<台号>.m3u8 原样放行，按外部源
+ * 给的地址直连（走外部源自己的远程 relay）。两种形态都只接管 yspIds 里的台，
  * 会员台（ysp-vip-*）中继不做，改了反而播不了 */
 function resolvePlayUrl(url) {
   const path = String(url || '').split('?')[0];
@@ -102,6 +105,9 @@ function resolvePlayUrl(url) {
   if (m && yspIds.has(m[1])) return location.origin + path;
   m = /ysp-([a-z0-9]+)\.m3u8$/.exec(path);
   if (!m || !yspIds.has(m[1])) return url;
+  let sameOrigin = false;
+  try { sameOrigin = new URL(url, location.href).origin === location.origin; } catch (e) { sameOrigin = false; }
+  if (!sameOrigin) return url;
   return location.origin + '/ysp/' + m[1] + '.m3u8';
 }
 
