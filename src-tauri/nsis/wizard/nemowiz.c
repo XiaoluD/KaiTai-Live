@@ -112,6 +112,9 @@ typedef struct {
 
     int state;
     int modal_done;
+    int live;                   /* wizard owns the parent window (X is ours to handle) */
+    LONG_PTR origParentProc;    /* parent #32770 proc before our subclass hook */
+    int parentHooked;
     wchar_t action[32];
 
     int isZh;
@@ -119,6 +122,7 @@ typedef struct {
     wchar_t prevVer[64];
     wchar_t verKind[16];        /* "new" | "same" | "upgrade" | "downgrade" (from wizard.nsh) */
     wchar_t instDir[600];
+    wchar_t defaultDir[600];    /* per-user default folder offered when instDir is not writable */
     unsigned long long requiredBytes;
     wchar_t pkgSize[32];        /* e.g. "47.4 MB" */
 
@@ -145,7 +149,9 @@ typedef struct {
     int primaryId;
 
     /* gdi+ */
-    void *bits;
+    void *bits;                 /* render buffer: g_gfx + g_pix draw here */
+    void *front;                /* published frame: memcpy'd from bits when a */
+                                /* frame is complete; paint() only reads this */
     unsigned int *bg;
     GpBitmap *bmp;
     void *tmpbits;
@@ -159,6 +165,37 @@ typedef struct {
 } Wizard;
 
 static Wizard W;
+
+/* NSIS runs `Section Install` (which calls NemoWiz::Pump / NemoWiz::Stage
+ * after every extracted file and per phase) on a worker thread, while the
+ * overlay window - its 33 ms timer (on_timer) and all mouse/keyboard input -
+ * lives on the installer UI thread.  Both sides render: without a lock two
+ * threads draw into the same GpGraphics / back buffer at once and GDI+ emits
+ * patchy, half-cleared frames.  Every entry point that touches the frame
+ * (render_all, paint, hit-testing) serialises on this section, which is also
+ * recursive, so a handler re-entering on the owning thread keeps working. */
+static CRITICAL_SECTION g_cs;
+static LONG g_csState;   /* 0 = not created, 1 = creating, 2 = ready */
+
+static void wiz_lock(void)
+{
+    for (;;) {
+        LONG s = g_csState;
+        if (s == 2) break;
+        if (s == 0 && InterlockedCompareExchange(&g_csState, 1, 0) == 0) {
+            InitializeCriticalSection(&g_cs);
+            g_csState = 2;
+            break;
+        }
+        Sleep(0);
+    }
+    EnterCriticalSection(&g_cs);
+}
+
+static void wiz_unlock(void)
+{
+    LeaveCriticalSection(&g_cs);
+}
 
 /* ---------------------------------------------------------------------- */
 /* strings                                                                */
@@ -269,6 +306,42 @@ static int dir_writable(const wchar_t *dir)
     return 1;
 }
 
+/* Append src to dst (dst always stays NUL-terminated). */
+static void wcat(wchar_t *dst, int cap, const wchar_t *src)
+{
+    int n = wlen(dst), i = 0;
+    if (!src) return;
+    while (src[i] && n < cap - 1) dst[n++] = src[i++];
+    dst[n] = 0;
+}
+
+/* Nearest existing ancestor directory of "dir" (so the shell folder dialog
+ * opens somewhere that really exists instead of falling back to whatever
+ * folder it last remembered).  Empty when nothing exists. */
+static void existing_ancestor(const wchar_t *dir, wchar_t *out, int cap)
+{
+    wchar_t tmp[620];
+    int n;
+    out[0] = 0;
+    if (!dir || !dir[0]) return;
+    wcopy(tmp, 620, dir);
+    n = wlen(tmp);
+    while (n > 3 && tmp[n - 1] == L'\\') tmp[--n] = 0;
+    if (n == 2 && tmp[1] == L':') { tmp[2] = L'\\'; tmp[3] = 0; n = 3; }
+    while (n > 1) {
+        DWORD a = GetFileAttributesW(tmp);
+        if (a != INVALID_FILE_ATTRIBUTES) {
+            if (a & FILE_ATTRIBUTE_DIRECTORY) wcopy(out, cap, tmp);
+            return;
+        }
+        if (n <= 3) return;
+        n--;
+        while (n > 0 && tmp[n - 1] != L'\\') n--;
+        tmp[n] = 0;
+        if (n == 2 && tmp[1] == L':') { tmp[2] = L'\\'; tmp[3] = 0; n = 3; }
+    }
+}
+
 /* ---------------------------------------------------------------------- */
 /* back buffer                                                            */
 /* ---------------------------------------------------------------------- */
@@ -277,6 +350,7 @@ static void free_buffer(void)
 {
     if (W.bmp) { GdipDisposeImage((GpImage *)W.bmp); W.bmp = NULL; }
     if (W.bits) { GlobalFree(W.bits); W.bits = NULL; }
+    if (W.front) { GlobalFree(W.front); W.front = NULL; }
     if (W.tmpbmp) { GdipDisposeImage((GpImage *)W.tmpbmp); W.tmpbmp = NULL; }
     if (W.tmpbits) { GlobalFree(W.tmpbits); W.tmpbits = NULL; }
     if (W.tmpg) { GdipDeleteGraphics(W.tmpg); W.tmpg = NULL; }
@@ -314,12 +388,13 @@ static int make_buffer(void)
 {
     int pw = (int)(WIZ_W * W.scale + 0.5f), ph = (int)(WIZ_H * W.scale + 0.5f);
     if (pw <= 0 || ph <= 0) return 0;
-    if (W.bits && W.pw == pw && W.ph == ph && W.bmp) return 1;
+    if (W.bits && W.front && W.pw == pw && W.ph == ph && W.bmp) return 1;
     free_buffer();
     W.pw = pw; W.ph = ph;
     W.bits = GlobalAlloc(GPTR, (SIZE_T)pw * ph * 4);
+    W.front = GlobalAlloc(GPTR, (SIZE_T)pw * ph * 4);
     W.bg = (unsigned int *)GlobalAlloc(GPTR, (SIZE_T)pw * ph * 4);
-    if (!W.bits || !W.bg) return 0;
+    if (!W.bits || !W.front || !W.bg) return 0;
     g_pix = (unsigned int *)W.bits;
     g_bg = W.bg;
     g_pw = pw; g_ph = ph; g_scale = W.scale;
@@ -391,13 +466,15 @@ static const Item *find_item(int id)
 
 static int hit_item_xy(float dx, float dy)
 {
-    int i;
+    int i, hit = IT_NONE;
+    wiz_lock();
     for (i = W.nitems - 1; i >= 0; i--) {
         Item *it = &W.items[i];
         if (it->disabled) continue;
-        if (dx >= it->x && dx < it->x + it->w && dy >= it->y && dy < it->y + it->h) return it->id;
+        if (dx >= it->x && dx < it->x + it->w && dy >= it->y && dy < it->y + it->h) { hit = it->id; break; }
     }
-    return IT_NONE;
+    wiz_unlock();
+    return hit;
 }
 
 static int hit_item_screen(int sx, int sy)
@@ -819,11 +896,11 @@ static void render_options(void)
     /* inline notice when the chosen folder is not writable by this user */
     if (!W.dirWritable) {
         float wy = pillTop + pillH + 17.0f;
-        wtext(zh(L"\u25CF 这个文件夹当前无法写入（当前用户没有权限）。",
-                 L"\u25CF This folder is not writable for your user account."),
+        wtext(zh(L"\u25CF 这个文件夹无法写入（需要管理员权限，小丑鱼只装给当前用户）。",
+                 L"\u25CF This folder needs admin rights; Nemo installs per user."),
               x0, wy, 12.0f, 1, 0, ARGB_RGB(0xFF, 0x8A, 0x8A), 0);
-        wtext(zh(L"请点「更改…」换一个位置（如「文档」或 D 盘），不要选 C:\\Program Files。",
-                 L"Click Change\u2026 and pick another folder (e.g. Documents or D:), not C:\\Program Files."),
+        wtext(zh(L"点「开始安装」会自动改装到默认位置，或点「更改…」换一个文件夹。",
+                 L"Install switches to the default folder, or click Change\u2026 to pick another."),
               x0, wy + 19.0f, 11.5f, 0, 0, ARGB_RGB(0xE8, 0x9A, 0x8A), 0);
     }
 
@@ -840,9 +917,11 @@ static void render_options(void)
 
         float iw = primary_width(lblInstall);
         {
-            int cantInstall = (!W.spaceOk || !W.dirWritable) ? 1 : 0;
-            draw_primary(lblInstall, x1 - iw, footY, W.hot == IT_INSTALL, W.pressed == IT_INSTALL, W.kbd && W.focus == IT_INSTALL, cantInstall);
-            add_item(IT_INSTALL, x1 - iw, footY, iw, 38.0f, cantInstall);
+            /* Never a dead button: a folder that is not writable (or a full
+             * disk) is explained on click, with a one-click switch to the
+             * per-user default folder.  activate() does the checks. */
+            draw_primary(lblInstall, x1 - iw, footY, W.hot == IT_INSTALL, W.pressed == IT_INSTALL, W.kbd && W.focus == IT_INSTALL, 0);
+            add_item(IT_INSTALL, x1 - iw, footY, iw, 38.0f, 0);
         }
     }
 }
@@ -1065,6 +1144,10 @@ static void render_all(void)
 {
     int dotsActive = 0;
     if (!W.hwnd || !W.bmp) return;
+    /* NSIS runs Section Install (Pump/Stage) on a worker thread while the
+       window timer repaints from the UI thread: render and publish under the
+       lock so the two can never draw into the back buffer at the same time. */
+    wiz_lock();
     /* draw glows (manual pixel blending) after resetting to the cached background */
     reset_frame();
     GdipFlush(g_gfx, FlushIntentionSync);
@@ -1092,7 +1175,12 @@ static void render_all(void)
     default: break;
     }
     GdipFlush(g_gfx, FlushIntentionSync);
+    /* publish the finished frame: paint() (on-screen WM_PAINT as well as
+     * WM_PRINTCLIENT from PrintWindow) reads W.front, so it can never see a
+     * half-drawn buffer, no matter when the frame is snapshot. */
+    memcpy(W.front, W.bits, (size_t)W.pw * W.ph * 4);
     present();
+    wiz_unlock();
 }
 
 /* ---------------------------------------------------------------------- */
@@ -1101,14 +1189,24 @@ static void render_all(void)
 
 static void paint(HDC hdc)
 {
-    if (!W.bmp) return;
-    GpGraphics *hg = NULL;
-    if (GdipCreateFromHDC(hdc, &hg) == Ok) {
-        GdipSetInterpolationMode(hg, InterpolationModeNearestNeighbor);
-        GdipSetPixelOffsetMode(hg, PixelOffsetModeNone);
-        GdipDrawImageRectI(hg, (GpImage *)W.bmp, 0, 0, W.pw, W.ph);
-        GdipDeleteGraphics(hg);
+    /* Blit the published frame with plain GDI (SetDIBitsToDevice): W.front is
+     * only written by the memcpy at the end of render_all(), so every snapshot
+     * is a complete frame; reading the pixels directly also keeps GDI+ image
+     * state (a scan0-backed bitmap that g_gfx draws into) out of the way. */
+    BITMAPINFOHEADER bi;
+    wiz_lock();
+    if (W.front && W.pw > 0 && W.ph > 0) {
+        ZeroMemory(&bi, sizeof(bi));
+        bi.biSize = sizeof(BITMAPINFOHEADER);
+        bi.biWidth = W.pw;
+        bi.biHeight = -W.ph;          /* negative height = top-down rows */
+        bi.biPlanes = 1;
+        bi.biBitCount = 32;
+        bi.biCompression = BI_RGB;
+        SetDIBitsToDevice(hdc, 0, 0, (DWORD)W.pw, (DWORD)W.ph, 0, 0, 0, (UINT)W.ph,
+                          W.front, (BITMAPINFO *)&bi, DIB_RGB_COLORS);
     }
+    wiz_unlock();
 }
 
 /* ---------------------------------------------------------------------- */
@@ -1211,7 +1309,15 @@ static int pick_folder(wchar_t *out, int cap)
         dlg->lpVtbl->SetOptions(dlg, opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
         dlg->lpVtbl->SetTitle(dlg, zh(L"选择安装位置", L"Choose install location"));
         IShellItem *item = NULL;
-        if (SUCCEEDED(SHCreateItemFromParsingName(W.instDir, NULL, &IID_IShellItem, (void **)&item)) && item) {
+        /* Open at the current target folder, or at its nearest existing parent
+         * on a fresh install (the target does not exist yet).  Without this the
+         * dialog silently opens at whatever folder it last remembered (e.g. an
+         * old "C:\Program Files\NemoTV" left over from an earlier install),
+         * and one click on "Select Folder" lands in a folder this user cannot
+         * write to. */
+        wchar_t startDir[620];
+        existing_ancestor(W.instDir, startDir, 620);
+        if (startDir[0] && SUCCEEDED(SHCreateItemFromParsingName(startDir, NULL, &IID_IShellItem, (void **)&item)) && item) {
             dlg->lpVtbl->SetFolder(dlg, item);
             item->lpVtbl->Release(item);
         }
@@ -1247,6 +1353,94 @@ static void apply_new_dir(const wchar_t *dir)
     W.dirWritable = dir_writable(W.instDir);
 }
 
+/* Ask before dropping an install that is already running.  Used by the
+ * "取消安装" link, Esc and the window close button during C3. */
+static void prompt_cancel_install(void)
+{
+    int r = MessageBoxW(W.hwnd, zh(L"要取消安装吗？\n已复制的文件会保留，重新运行安装程序即可覆盖修复。",
+                                   L"Cancel the installation?\nFiles already copied are kept; run the installer again to repair them."),
+                        zh(L"取消安装", L"Cancel setup"), MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2);
+    if (r == IDYES) {
+        W.pressed = IT_NONE; W.hot = IT_NONE;
+        /* NSIS disables its own Cancel button on the instfiles page and a
+         * posted IDCANCEL leaves setup hanging halfway through a file, so end
+         * the message loop directly: yes really stops the install and closes
+         * the process.  Files already copied stay (the prompt says so) and
+         * running setup again repairs them. */
+        W.live = 0;
+        PostQuitMessage(1);
+    }
+}
+
+/* The close button (X), Alt+F4 or the system menu "Close": quit the wizard
+ * the way the user expects instead of leaving the process running. */
+static void request_close(void)
+{
+    if (W.state == ST_INSTALL) { prompt_cancel_install(); return; }
+    if (W.state == ST_ERROR) { click_nsis_button(2); return; }
+    if (W.state == ST_DONE) wcopy(W.action, 32, L"done");
+    else wcopy(W.action, 32, L"cancel");
+    W.modal_done = 1;
+}
+
+/* X / Alt+F4 on the NSIS parent window.  While one of our page callbacks runs,
+ * the modal loop in run_modal() catches these before dispatch; but on the
+ * instfiles page (C3 "installing") NSIS runs its own message pump, which simply
+ * swallows WM_CLOSE / SC_CLOSE.  Subclassing the parent lets X work there too. */
+static LRESULT CALLBACK parent_wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (W.live && W.hwnd && IsWindow(W.hwnd)) {
+        if (m == WM_CLOSE || (m == WM_SYSCOMMAND && (w & 0xFFF0) == SC_CLOSE)) {
+            request_close();
+            return 0;
+        }
+    }
+    return CallWindowProcW((WNDPROC)W.origParentProc, h, m, w, l);
+}
+
+/* The close button (X) is a message to the NSIS parent window; NSIS's own
+ * dialog procedure cannot act on it while it is blocked inside our page
+ * callback, so the modal loop below has to recognise it. */
+static int is_parent_close(const MSG *m)
+{
+    if (!W.parent || m->hwnd != W.parent) return 0;
+    if (m->message == WM_CLOSE) return 1;
+    if (m->message == WM_SYSCOMMAND && (m->wParam & 0xFFF0) == SC_CLOSE) return 1;
+    if (m->message == WM_COMMAND && LOWORD(m->wParam) == IDCANCEL) return 1;
+    return 0;
+}
+
+/* One-click way out of a folder this user cannot write: offer the per-user
+ * default folder and continue installing when accepted. */
+static void offer_default_dir(void)
+{
+    wchar_t msg[1600];
+    int r;
+    msg[0] = 0;
+    wcat(msg, 1600, zh(L"无法安装到这个文件夹：\n", L"Cannot install to this folder:\n"));
+    wcat(msg, 1600, W.instDir);
+    if (W.defaultDir[0] && lstrcmpW(W.defaultDir, W.instDir) != 0 && dir_writable(W.defaultDir)) {
+        wcat(msg, 1600, zh(L"\n\n这个文件夹需要管理员权限才能写入；小丑鱼只装给当前用户，不需要管理员权限。\n\n要改为安装到默认位置吗？\n",
+                           L"\n\nThis folder needs administrator rights; Nemo installs for the current user only and never elevates.\n\nInstall to the default folder instead?\n"));
+        wcat(msg, 1600, W.defaultDir);
+        wcat(msg, 1600, zh(L"\n\n「是」：改装到默认位置并继续安装\n「否」：返回，可点「更改…」另选文件夹",
+                           L"\n\nYes: switch to the default folder and continue\nNo: go back and pick another folder"));
+        r = MessageBoxW(W.hwnd, msg, zh(L"这个文件夹无法写入", L"Folder not writable"),
+                        MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON1);
+        if (r == IDYES) {
+            wcopy(W.instDir, 600, W.defaultDir);
+            update_space();
+            W.dirWritable = dir_writable(W.instDir);
+            render_all(); render_and_update();
+            if (W.dirWritable && W.spaceOk) { wcopy(W.action, 32, L"install"); W.modal_done = 1; }
+        }
+        return;
+    }
+    wcat(msg, 1600, zh(L"\n\n这个文件夹需要管理员权限才能写入；小丑鱼只装给当前用户，不需要管理员权限。\n\n请点「更改…」换一个你能写入的文件夹（如「文档」）。",
+                       L"\n\nThis folder needs administrator rights; Nemo installs for the current user only and never elevates.\n\nClick Change\u2026 and pick a folder you can write to (e.g. Documents)."));
+    MessageBoxW(W.hwnd, msg, zh(L"这个文件夹无法写入", L"Folder not writable"), MB_ICONWARNING | MB_OK);
+}
+
 static void activate(int id)
 {
     /* language switch works on every page and never touches the flow */
@@ -1276,12 +1470,24 @@ static void activate(int id)
         else if (id == IT_PILL_START) { W.optStart = !W.optStart; render_all(); render_and_update(); }
         else if (id == IT_PILL_RUN) { W.optRun = !W.optRun; render_all(); render_and_update(); }
         else if (id == IT_INSTALL) {
-            if (!W.spaceOk) return;
-            /* never hand a non-writable folder to Section Install: NSIS would
-             * answer every failed File with its stock Abort/Retry/Ignore box */
+            if (!W.spaceOk) {
+                wchar_t msg[900];
+                msg[0] = 0;
+                wcat(msg, 900, zh(L"磁盘空间不足，无法安装到：\n", L"Not enough disk space to install to:\n"));
+                wcat(msg, 900, W.instDir);
+                wcat(msg, 900, zh(L"\n\n请清理磁盘，或点「更改…」换到别的磁盘或文件夹。",
+                                  L"\n\nFree some space, or click Change\u2026 to pick another drive or folder."));
+                MessageBoxW(W.hwnd, msg, zh(L"空间不足", L"Not enough space"), MB_ICONWARNING | MB_OK);
+                return;
+            }
+            /* Never hand a non-writable folder to Section Install: NSIS would
+             * answer every failed File with its stock Abort/Retry/Ignore box.
+             * Explain it and offer the per-user default instead of leaving a
+             * dead button on the page. */
             if (!dir_writable(W.instDir)) {
                 W.dirWritable = 0;
                 render_all(); render_and_update();
+                offer_default_dir();
                 return;
             }
             W.dirWritable = 1;
@@ -1289,15 +1495,7 @@ static void activate(int id)
             W.modal_done = 1;
         }
     } else if (W.state == ST_INSTALL) {
-        if (id == IT_CANCEL_INSTALL) {
-            int r = MessageBoxW(W.hwnd, zh(L"要取消安装吗？\n已复制的文件会保留，重新运行安装程序即可覆盖修复。",
-                                           L"Cancel the installation?\nFiles already copied are kept; run the installer again to repair them."),
-                                zh(L"取消安装", L"Cancel setup"), MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2);
-            if (r == IDYES) {
-                W.pressed = IT_NONE; W.hot = IT_NONE;
-                click_nsis_button(2);
-            }
-        }
+        if (id == IT_CANCEL_INSTALL) prompt_cancel_install();
     } else if (W.state == ST_ERROR) {
         if (id == IT_CLOSE_ERR) click_nsis_button(2);
     } else if (W.state == ST_DONE) {
@@ -1327,7 +1525,11 @@ static void key_down(WPARAM vk)
     if (vk == VK_RETURN) {
         int target = W.focus ? W.focus : W.primaryId;
         if (W.state == ST_INSTALL) return; /* Enter must not cancel an install */
-        if (W.state == ST_OPTIONS && target == IT_INSTALL && (!W.spaceOk || !W.dirWritable)) return;
+        /* Enter is the page's default action: clicking a pill with the mouse
+         * leaves keyboard focus on that pill, and Enter must not just flip
+         * the pill back (native dialogs send Enter to the default button). */
+        if (W.state == ST_OPTIONS && (target == IT_PILL_DESK || target == IT_PILL_START || target == IT_PILL_RUN))
+            target = W.primaryId ? W.primaryId : IT_INSTALL;
         activate(target);
         return;
     }
@@ -1369,6 +1571,18 @@ static LRESULT CALLBACK overlay_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_GETDLGCODE: return DLGC_WANTALLKEYS | DLGC_WANTCHARS | DLGC_WANTARROWS | DLGC_WANTTAB;
+    case WM_PRINTCLIENT:
+        /* let PrintWindow / WM_PRINT render the current published frame into the
+           caller's DC (only the test harness uses this path; on screen the frame
+           is painted via WM_PAINT/BeginPaint). */
+        if (w) paint((HDC)w);
+        return 0;
+    case WM_SYSCOMMAND:
+        if ((w & 0xFFF0) == SC_CLOSE) { request_close(); return 0; }
+        break;
+    case WM_CLOSE:
+        request_close();
+        return 0;
     case WM_TIMER:
         on_timer();
         return 0;
@@ -1544,6 +1758,10 @@ static int ensure_window(HWND parent)
     }
     hide_siblings_and_raise();
     SetTimer(W.hwnd, 1, 33, NULL);
+    if (!W.parentHooked) {
+        LONG_PTR op = SetWindowLongPtrW(parent, GWLP_WNDPROC, (LONG_PTR)parent_wnd_proc);
+        if (op) { W.origParentProc = op; W.parentHooked = 1; }
+    }
     return 1;
 }
 
@@ -1573,6 +1791,9 @@ static const wchar_t *run_modal(int entering_state)
         MSG msg;
         BOOL r = GetMessageW(&msg, NULL, 0, 0);
         if (r <= 0) break;
+        /* X / Alt+F4 / system-menu Close arrive at the NSIS parent window; do
+         * not let NSIS swallow them while it waits inside our page callback */
+        if (is_parent_close(&msg)) { request_close(); continue; }
         if (msg.message == WM_TIMER && msg.hwnd == W.hwnd) {
             /* keep NSIS's own controls hidden underneath us */
             hide_siblings_and_raise();
@@ -1590,23 +1811,25 @@ static const wchar_t *run_modal(int entering_state)
 /* exported NSIS plugin functions                                         */
 /* ---------------------------------------------------------------------- */
 
-/* NemoWiz::Page1 existingVersion appVersion instDir estimatedKB language versionKind */
+/* NemoWiz::Page1 existingVersion appVersion instDir estimatedKB language versionKind defaultDir */
 __declspec(dllexport) void Page1(HWND parent, int sz, wchar_t *vars, void *top, void *extra)
 {
     (void)sz; (void)vars;
     keep_loaded(extra);
-    wchar_t sPrev[96], sVer[48], sDir[600], sKb[32], sLang[16], sKind[16];
+    wchar_t sPrev[96], sVer[48], sDir[600], sKb[32], sLang[16], sKind[16], sDefDir[600];
     pop_str(top, sPrev, 96);
     pop_str(top, sVer, 48);
     pop_str(top, sDir, 600);
     pop_str(top, sKb, 32);
     pop_str(top, sLang, 16);
     pop_str(top, sKind, 16);
+    pop_str(top, sDefDir, 600);
 
     wcopy(W.prevVer, 64, sPrev);
     wcopy(W.verKind, 16, sKind);
     wcopy(W.appVer, 40, sVer);
     wcopy(W.instDir, 600, sDir);
+    wcopy(W.defaultDir, 600, sDefDir);
     /* Simplified Chinese by default; only an explicit English language id
        starts in English.  The [中文][English] switch flips it at runtime. */
     W.isZh = 1;
@@ -1640,7 +1863,11 @@ __declspec(dllexport) void Page1(HWND parent, int sz, wchar_t *vars, void *top, 
     W.dirWritable = dir_writable(W.instDir);
 
     if (!ensure_window(parent)) { push_str(top, L"cancel"); return; }
+    W.live = 1;
     const wchar_t *act = run_modal(ST_WELCOME);
+    /* only while the install itself runs does the hook stay armed; every other
+     * outcome returns to NSIS, which must be able to close its own window */
+    if (lstrcmpW(act, L"install") != 0) W.live = 0;
     push_str(top, act);
 }
 
@@ -1688,6 +1915,7 @@ __declspec(dllexport) void Pump(HWND parent, int sz, wchar_t *vars, void *top, v
         int guard = 0;
         while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) { PostQuitMessage((int)msg.wParam); break; }
+            if (is_parent_close(&msg)) { request_close(); continue; }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
             if (++guard > 400) break;
@@ -1773,6 +2001,7 @@ __declspec(dllexport) void Done(HWND parent, int sz, wchar_t *vars, void *top, v
     if (!W.hwnd) { push_str(top, L"done"); return; }
     W.shownPct = 100.0; W.targetPct = 100.0;
     const wchar_t *act = run_modal(ST_DONE);
+    W.live = 0;
     push_str(top, act);
 }
 

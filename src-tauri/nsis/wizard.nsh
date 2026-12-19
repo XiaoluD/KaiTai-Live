@@ -67,8 +67,10 @@ Function NemoWizardPage
   ; The plugin shows a [Chinese][English] switch on every page to flip it.
   StrCpy $LANGUAGE 2052
 
-  ; existingVersion appVersion installDir estimatedKB language versionKind
-  NemoWiz::Page1 "$WizPrevVersion" "${VERSION}" "$INSTDIR" "${ESTIMATEDSIZE}" "$LANGUAGE" "$WizVersionKind"
+  ; existingVersion appVersion installDir estimatedKB language versionKind defaultDir
+  ; defaultDir = the per-user folder the wizard may switch to when the user picks
+  ; a folder this account cannot write to (see offer_default_dir in nemowiz.c).
+  NemoWiz::Page1 "$WizPrevVersion" "${VERSION}" "$INSTDIR" "${ESTIMATEDSIZE}" "$LANGUAGE" "$WizVersionKind" "$LOCALAPPDATA\${PRODUCTNAME}"
   Pop $WizResult
   ${If} $WizResult != "install"
     ; "Cancel" on C1 (or the window was closed): leave without installing.
