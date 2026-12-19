@@ -41,6 +41,15 @@ import re
 import sys
 from pathlib import Path
 
+# Windows CI（pwsh 管道默认 cp1252）打印中文会抛 UnicodeEncodeError：
+# 2026-12-19 实测上传三步都成功、脚本末尾打印「完成：…」时崩掉 → 整个步骤判失败。
+# 这里把 stdout/stderr 统一切 UTF-8（errors=replace 兜底，任何环境下都不会因输出颜色/字符崩）。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 DEFAULT_BUCKET = "xiaochouyu-nemo"
 DEFAULT_ENDPOINT = "https://oss-cn-shanghai.aliyuncs.com"
 ASSET = "nemo-full-x64.zip"

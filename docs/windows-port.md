@@ -478,6 +478,7 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 - 安装单飞：`bridge.rs` 加 `UPDATE_INSTALLING` 原子锁 + `[upd]` 日志（开始 / 忽略重复 / 失败）；`web/js/18-app-update.js` 加 `updState.checking / installing` 互斥；关于页与版本行文案改为「更新源：阿里云 OSS」。
 - 本机未跑 `cargo check/test`：这台机器没有 MSVC Build Tools（`cl.exe` 缺失，`ring` / `vswhom-sys` 的 build script 起不来），以 `windows.yml`（windows-latest）与 `verify-nemo` / `tools/test/run.sh` 结果为准（后者本地已跑绿）。
 - 发布链路（2026-12-19 晚补）：`windows.yml` 在推 `v*` tag、或手动 `workflow_dispatch` 填 `publish_tag` 时——① 给该 tag 的 GitHub Release 附 `nemo-full-x64-setup.exe` / `nemo-full-x64.zip` + 各自 `.sha256`（`softprops/action-gh-release@v2`，正文用 `build-notes.mjs` 从 `.changes/` 生成，与 Mac 同源）；② `upload-oss-win.py` 传 OSS（`releases/{tag}/nemo-full-x64.zip` + `.sha256` → `latest-win.json`）。分支 push 只跑校验与打包，不发布。
+- 首次真跑（run 50489825458，2026-12-19 21:0x）：步骤 6-15 全绿（cargo check/test、NSIS+zip 打包、产物断言、GitHub Release 发布成功）；步骤 16 OSS 上传的**对象本身已全部写好**（`latest-win.json` / zip / `.sha256` 均 200），但 `upload-oss-win.py` 末尾打印中文「完成：…」在 windows-latest 的 cp1252 stdout 下抛 `UnicodeEncodeError` → 步骤判红。已在脚本顶部把 stdout/stderr 统一 `reconfigure(encoding="utf-8", errors="replace")`。
 - CI 修复（2026-12-19 晚）：新增 `.gitattributes`（`* text=auto eol=lf`，`.ps1` 与 NSIS 向导 `.c/.h` 保持 `eol=crlf`）——此前 windows-latest 检出时 `core.autocrlf=true` 把 LF 换 CRLF，`web/vendor/b-*` 与 `b-manifest.json` 的字节哈希对不上，`tools/test/run.sh` 前 8 次运行全红；加属性后本地 CRLF 克隆复测通过。
 
 **历史记录 · 选型前的实测与原型（2026-12-18）**
