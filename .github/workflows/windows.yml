@@ -1,10 +1,12 @@
 name: windows
 
 # Windows 移植（feat/windows）的滚动闸门 + NSIS 安装包构建 + 应用内更新包（zip）构建。
-# 与 release.yml（macOS 发版）完全独立：这里不推 tag、不发 Release、不碰 release.yml。
-#
-# 推 v* tag 时额外把 Windows 更新包传阿里云 OSS（应用内更新唯一源）：
-#   tools/release/upload-oss-win.py → releases/{tag}/nemo-full-x64.zip + .sha256 → latest-win.json
+# 与 release.yml（macOS 发版）各管各的：分支 push / PR 只做校验与打包；
+# **发布**（推 v* tag，或手动 workflow_dispatch 填 publish_tag）时两条链路同时落地：
+#   1) GitHub Release：附上 Windows 安装包 + 更新 zip（各自带 .sha256）供手动下载；
+#      发布正文由 tools/release/build-notes.mjs 从 .changes/ 生成（与 CHANGELOG 同源）。
+#   2) 阿里云 OSS（应用内更新唯一源）：tools/release/upload-oss-win.py →
+#      releases/{tag}/nemo-full-x64.zip + .sha256 → latest-win.json
 # 需要仓库 Secrets：ALIYUN_OSS_AK / ALIYUN_OSS_SK（与 mac 发版共用同一对 RAM 密钥）。
 #
 # 步骤与本地一致（同一批脚本，不在 YAML 里内联打包逻辑）：
@@ -38,6 +40,15 @@ on:
       - 'scripts/package-windows.ps1'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
+    inputs:
+      publish_tag:
+        description: '发布标签（如 v2.1.4）：给该 tag 发 GitHub Release（附 Windows 安装包/zip）并上传阿里云 OSS；留空只构建不发布'
+        required: false
+        default: ''
+
+# 发布 GitHub Release 需要写 contents（分支 push 不发布，不会用到）
+permissions:
+  contents: write
 
 concurrency:
   group: windows-${{ github.ref }}
@@ -50,6 +61,9 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # 发布标签：推 v* tag 用 tag 名；手动 workflow_dispatch 用输入的 publish_tag；否则空（只构建）
+      REL_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.publish_tag || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -108,15 +122,44 @@ jobs:
           Assert-Artifact 'dist/nemo-full-x64-setup.exe' 5MB
           Assert-Artifact 'dist/nemo-full-x64.zip' 10MB
 
-      - name: 上传阿里云 OSS（仅 v* tag）
-        if: startsWith(github.ref, 'refs/tags/v')
+      # 发布正文取自 .changes/（与 CHANGELOG 同源，取法与 release.yml 一致）：
+      # build-notes 先往 stdout 打一行提示，正文在 "---- GitHub Release 正文 ----" 分隔线之后。
+      - name: 生成 Release 正文（仅发布时）
+        if: env.REL_TAG != ''
+        run: |
+          set -euo pipefail
+          node tools/release/build-notes.mjs "$REL_TAG" > dist/release-notes.raw
+          sed '1,/^---- GitHub Release 正文 ----$/d' dist/release-notes.raw > dist/release-notes.md
+          test -s dist/release-notes.md
+          rm -f dist/release-notes.raw
+          cat dist/release-notes.md
+
+      # GitHub Release 留一份手动下载的安装包 + 更新 zip（各自带 .sha256）。
+      # 应用内更新仍只走阿里云 OSS（不回退 GitHub），这里只是给用户一个手装入口。
+      # tag 已有 Release 时 softprops 会把文件补挂上去、正文以 .changes 生成的为准。
+      - name: 发布 GitHub Release（仅发布时）
+        if: env.REL_TAG != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.REL_TAG }}
+          name: ${{ env.REL_TAG }}
+          body_path: dist/release-notes.md
+          files: |
+            dist/nemo-full-x64-setup.exe
+            dist/nemo-full-x64-setup.exe.sha256
+            dist/nemo-full-x64.zip
+            dist/nemo-full-x64.zip.sha256
+
+      # 阿里云 OSS（应用内更新唯一源）：排在 Release 之后，手动下载链路先落地
+      - name: 上传阿里云 OSS（仅发布时）
+        if: env.REL_TAG != ''
         shell: pwsh
         env:
           ALIYUN_OSS_AK: ${{ secrets.ALIYUN_OSS_AK }}
           ALIYUN_OSS_SK: ${{ secrets.ALIYUN_OSS_SK }}
         run: |
-          python -m pip install 'oss2==2.19.1'
-          python tools/release/upload-oss-win.py "$env:GITHUB_REF_NAME"
+          python -m pip install --quiet 'oss2==2.19.1'
+          python tools/release/upload-oss-win.py "$env:REL_TAG"
 
       - uses: actions/upload-artifact@v4
         with:

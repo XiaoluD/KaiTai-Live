@@ -9,7 +9,7 @@
 | 项 | 值 |
 |---|---|
 | 基线 | tag `v2.1.1` = commit `70b1052`（= `origin/main`） |
-| 开发分支 | `feat/windows`（只推这一支；不推 `main`、不打 tag、不发 Release） |
+| 开发分支 | `feat/windows`（只推这一支；不推 `main`；`v*` tag 或手动触发才发 Release 并上传 OSS，分支 push 只校验打包） |
 | 不改 | `web-next/`（除非改 vendor 并 `npm run build:all`）；`web/vendor/*` 与 `b-manifest.json` 除非 `web-next` 有改动；`tools/test/fixtures/*` 的期望值；`.github/workflows/release.yml` |
 | 构建三件套 | Rust stable `x86_64-pc-windows-msvc` + VS 2022 Build Tools（C++ 桌面开发）+ Node ≥ 22 + `@tauri-apps/cli@2.13.1`（与 `release.yml` 对齐） |
 | libmpv | 放 `third_party/mpv-win64/`（gitignore），由 `scripts/setup-mpv-win.ps1` 按固定版本 + sha256 拉取 |
@@ -477,6 +477,8 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 - 全屏（`body.fs-mode`）补齐 `--vrail-w: 0px` 与 `.topbar` / `.rb-railbar` / `.rail` 隐藏两条规则，重建 `web/vendor/b-theme.css` + `b-manifest.json`。
 - 安装单飞：`bridge.rs` 加 `UPDATE_INSTALLING` 原子锁 + `[upd]` 日志（开始 / 忽略重复 / 失败）；`web/js/18-app-update.js` 加 `updState.checking / installing` 互斥；关于页与版本行文案改为「更新源：阿里云 OSS」。
 - 本机未跑 `cargo check/test`：这台机器没有 MSVC Build Tools（`cl.exe` 缺失，`ring` / `vswhom-sys` 的 build script 起不来），以 `windows.yml`（windows-latest）与 `verify-nemo` / `tools/test/run.sh` 结果为准（后者本地已跑绿）。
+- 发布链路（2026-12-19 晚补）：`windows.yml` 在推 `v*` tag、或手动 `workflow_dispatch` 填 `publish_tag` 时——① 给该 tag 的 GitHub Release 附 `nemo-full-x64-setup.exe` / `nemo-full-x64.zip` + 各自 `.sha256`（`softprops/action-gh-release@v2`，正文用 `build-notes.mjs` 从 `.changes/` 生成，与 Mac 同源）；② `upload-oss-win.py` 传 OSS（`releases/{tag}/nemo-full-x64.zip` + `.sha256` → `latest-win.json`）。分支 push 只跑校验与打包，不发布。
+- CI 修复（2026-12-19 晚）：新增 `.gitattributes`（`* text=auto eol=lf`，`.ps1` 与 NSIS 向导 `.c/.h` 保持 `eol=crlf`）——此前 windows-latest 检出时 `core.autocrlf=true` 把 LF 换 CRLF，`web/vendor/b-*` 与 `b-manifest.json` 的字节哈希对不上，`tools/test/run.sh` 前 8 次运行全红；加属性后本地 CRLF 克隆复测通过。
 
 **历史记录 · 选型前的实测与原型（2026-12-18）**
 
@@ -525,7 +527,7 @@ pwsh scripts/setup-mpv-win.ps1            # 拉 libmpv 到 third_party/mpv-win64
 | 录制 | ✅ mp4 转封装 | ✅ | 默认 `视频\小丑鱼`；选 mp4 走 `remux_win.rs` 纯 Rust 转封装（真机 2 条成功 + libmpv 解码校验）；压缩开关降级为无损并备注 |
 | 录制通知 | ✅ 系统通知 | ⚠️ | `tauri-plugin-notification`；WinRT toast 失败落日志 + 任务 `error` 文案 |
 | 画中画 | ✅ | ✅ | Windows「启动预建 + show/hide」：`precreate_pip_window`（setup、共享主窗 WebView2 环境）+ `pip_set_main`（置顶摆右上角、宿主 `retarget_view_now`）；真机进出两次 + 关窗守护 + DOM 点击进入，见 §9.4 |
-| 应用内更新 | ✅ | ✅（单测；端到端待远端发 Windows 资产） | `updater.rs`（v2.1.4）：只走阿里云 OSS —— GET `latest-win.json` 查版本（8 秒超时，不回退 GitHub）；下载候选只收 OSS 域名、同一源内 `Range` 断点续传（最多 3 次）、manifest/`.sha256` 校验 fail-closed；`install_windows` 解包 zip → 写 `apply-v<ver>.cmd`（等 PID 退出 → robocopy 覆盖 → 失败 xcopy 兜底 → 拉起新 exe → 清理临时目录，`swap_cmd` 单测）；安装单飞 `bridge.rs UPDATE_INSTALLING` + 前端 `updState.installing`；发版 `package-windows.ps1` 产出 `dist\nemo-full-x64.zip`、`windows.yml` 在 `v*` tag 上传 OSS（`tools/release/upload-oss-win.py` → `releases/{tag}/nemo-full-x64.zip` + `latest-win.json`） |
+| 应用内更新 | ✅ | ✅（单测；端到端待远端发 Windows 资产） | `updater.rs`（v2.1.4）：只走阿里云 OSS —— GET `latest-win.json` 查版本（8 秒超时，不回退 GitHub）；下载候选只收 OSS 域名、同一源内 `Range` 断点续传（最多 3 次）、manifest/`.sha256` 校验 fail-closed；`install_windows` 解包 zip → 写 `apply-v<ver>.cmd`（等 PID 退出 → robocopy 覆盖 → 失败 xcopy 兜底 → 拉起新 exe → 清理临时目录，`swap_cmd` 单测）；安装单飞 `bridge.rs UPDATE_INSTALLING` + 前端 `updState.installing`；发版 `package-windows.ps1` 产出 `dist\nemo-full-x64.zip`、`windows.yml` 在 `v*` tag 上传 OSS（`tools/release/upload-oss-win.py` → `releases/{tag}/nemo-full-x64.zip` + `latest-win.json`）；同名 GitHub Release 同时附 `nemo-full-x64-setup.exe` / `nemo-full-x64.zip`（各带 `.sha256`）供手动下载 |
 | 路径安全 `safe_join` | ✅ | ✅（单测） | Windows 单测覆盖遍历/盘符/UNC/ADS/保留名/尾点尾空格/junction 逃逸 |
 | 数据目录与旧版接管 | ✅ | ✅ | 录制根 `Videos\小丑鱼`；`adopt_legacy_win_shell()` 只拷不删 + `.legacy-adopted-win` 标记 |
 | 单实例 | ✅ | ✅ | 插件沿用；真机再启动一次：第二个进程约 1 s 内退出、第一个继续在跑（`tasklist` 只剩一个 `nemo.exe`），聚焦置前未单独观测 |

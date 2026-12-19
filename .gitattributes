@@ -1,0 +1,17 @@
+# 换行符统一约定（2026-12-19 加）：
+# 本仓库有多处「按字节算哈希」的闸门（web/vendor/b-* 与 b-manifest.json 记载的产物/输入 sha256），
+# Windows 上 git 默认 core.autocrlf=true 会在检出时把 LF 改成 CRLF，字节一变哈希全错
+# —— windows-latest CI 的「静态/单测（tools/test/run.sh）」此前 8 次运行全红就是这个原因。
+# 所以文本一律按仓库里的 LF 检出，个别本就以 CRLF 存档的文件保持 CRLF。
+* text=auto eol=lf
+*.ps1 text eol=crlf
+src-tauri/nsis/wizard/*.c text eol=crlf
+src-tauri/nsis/wizard/*.h text eol=crlf
+*.ico binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.woff2 binary
+*.woff binary
+*.ttf binary
+*.zst binary
