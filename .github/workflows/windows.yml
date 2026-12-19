@@ -65,7 +65,12 @@ jobs:
       # 发布标签：推 v* tag 用 tag 名；手动 workflow_dispatch 用输入的 publish_tag；否则空（只构建）
       REL_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.publish_tag || '' }}
     steps:
+      # verify-nemo 的 A2 要核对「已打 tag 里有 v<version>」；v2.1.4 这类 tag 不在当前分支历史上，
+      # 默认浅克隆不取 tag 会导致 A2 误红 → 拉全历史与 tag（仓库不大）
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/setup-node@v4
         with:
