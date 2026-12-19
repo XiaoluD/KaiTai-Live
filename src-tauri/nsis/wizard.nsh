@@ -23,6 +23,7 @@ Var WizStartMenu
 Var WizPrevVersion
 Var WizVersionKind
 Var WizLang
+Var NemoDirWritable
 
 ; C1 welcome -> C2 location / options. Blocks inside the plugin until the user
 ; clicks "Install", "Cancel" or closes the window.
@@ -47,6 +48,19 @@ Function NemoWizardPage
     ${Else}
       StrCpy $WizVersionKind "same"
     ${EndIf}
+  ${EndIf}
+
+  ; The installer runs as the current user.  If the recorded install folder
+  ; (e.g. C:\Program Files\... from an older or manual pick) is not writable
+  ; for this account, fall back to the per-user default and treat the run as a
+  ; fresh install; otherwise every File would pop NSIS's stock Abort/Retry/
+  ; Ignore error box and the install would end up "succeeding" with 0 files.
+  NemoWiz::DirWritable "$INSTDIR"
+  Pop $NemoDirWritable
+  ${If} $NemoDirWritable != "1"
+    StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCTNAME}"
+    StrCpy $WizPrevVersion ""
+    StrCpy $WizVersionKind "new"
   ${EndIf}
 
   ; Prefer Simplified Chinese by default, regardless of the system UI language.

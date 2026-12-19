@@ -374,6 +374,23 @@ Section Install
 
   NemoWiz::Stage "0"
 
+  ; Fail fast when the target folder is not writable for this user (the
+  ; installer runs with the caller's token, never elevated).  Without this
+  ; guard a folder such as C:\Program Files\Nemo makes every File instruction
+  ; pop NSIS's stock Abort/Retry/Ignore box, and ignoring them all still ends
+  ; with registry entries + shortcuts pointing at an empty folder.  The wizard
+  ; already blocks this on C2; this also covers silent / passive installs and
+  ; race conditions.
+  NemoWiz::DirWritable "$INSTDIR"
+  Pop $NemoDirWritable
+  ${If} $NemoDirWritable != "1"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP|MB_OK "Cannot write to the installation folder:$\n$INSTDIR$\n$\nRun setup again and choose a folder your user account can write to (for example Documents or D:), not C:\Program Files."
+    ${EndIf}
+    SetErrorLevel 5
+    Abort
+  ${EndIf}
+
   SetOutPath $INSTDIR
 
   !ifmacrodef NSIS_HOOK_PREINSTALL

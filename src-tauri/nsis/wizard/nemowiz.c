@@ -125,6 +125,7 @@ typedef struct {
     int optDesk, optStart, optRun;
     unsigned long long freeBytes;
     int spaceOk;
+    int dirWritable;            /* 1 when this user can create/write W.instDir */
 
     /* installing */
     int filesDone;
@@ -224,6 +225,48 @@ static void update_space(void)
         }
     }
     W.spaceOk = (W.freeBytes >= W.requiredBytes + 8ULL * 1024ULL * 1024ULL);
+}
+
+/* Can this (non-elevated) user create files in "dir"?  The per-user installer
+ * runs with the caller's token, so a folder such as C:\Program Files\Nemo can
+ * be picked in the folder dialog and still refuse every write.  Probe the
+ * closest existing ancestor with a temp file + a temp sub folder instead of
+ * letting NSIS discover it one stock "Error opening file for writing" box per
+ * extracted file.  Never leaves anything behind. */
+static int dir_writable(const wchar_t *dir)
+{
+    wchar_t base[620], probe[700], sub[700];
+    DWORD pid = GetCurrentProcessId();
+    DWORD attr;
+    HANDLE h;
+    int n;
+    if (!dir || !dir[0]) return 0;
+    wcopy(base, 620, dir);
+    n = wlen(base);
+    while (n > 3 && base[n - 1] == L'\\') base[--n] = 0;
+    if (n == 2 && base[1] == L':') { base[2] = L'\\'; base[3] = 0; n = 3; }
+    while (n > 0) {
+        attr = GetFileAttributesW(base);
+        if (attr != INVALID_FILE_ATTRIBUTES) {
+            if (!(attr & FILE_ATTRIBUTE_DIRECTORY)) return 0;  /* a file occupies the folder path */
+            break;
+        }
+        if (n <= 3) return 0;
+        n--;
+        while (n > 0 && base[n - 1] != L'\\') n--;
+        base[n] = 0;
+    }
+    if (n == 0) return 0;
+    if (base[n - 1] != L'\\') { base[n] = L'\\'; base[n + 1] = 0; }
+    wsprintfW(probe, L"%s.nemo-write-probe-%lu.tmp", base, (unsigned long)pid);
+    h = CreateFileW(probe, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    CloseHandle(h);
+    DeleteFileW(probe);
+    wsprintfW(sub, L"%s.nemo-write-probe-%lu.d", base, (unsigned long)pid);
+    if (!CreateDirectoryW(sub, NULL)) return 0;
+    RemoveDirectoryW(sub);
+    return 1;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -773,6 +816,17 @@ static void render_options(void)
         }
     }
 
+    /* inline notice when the chosen folder is not writable by this user */
+    if (!W.dirWritable) {
+        float wy = pillTop + pillH + 17.0f;
+        wtext(zh(L"\u25CF 这个文件夹当前无法写入（当前用户没有权限）。",
+                 L"\u25CF This folder is not writable for your user account."),
+              x0, wy, 12.0f, 1, 0, ARGB_RGB(0xFF, 0x8A, 0x8A), 0);
+        wtext(zh(L"请点「更改…」换一个位置（如「文档」或 D 盘），不要选 C:\\Program Files。",
+                 L"Click Change\u2026 and pick another folder (e.g. Documents or D:), not C:\\Program Files."),
+              x0, wy + 19.0f, 11.5f, 0, 0, ARGB_RGB(0xE8, 0x9A, 0x8A), 0);
+    }
+
     /* foot pinned to bottom: content bottom = 370 - 20 = 350, buttons h 38 */
     float footY = 350.0f - 38.0f;
     {
@@ -785,8 +839,11 @@ static void render_options(void)
         add_item(IT_BACK, x0 - 8.0f, footY, tw + 16.0f, 38.0f, 0);
 
         float iw = primary_width(lblInstall);
-        draw_primary(lblInstall, x1 - iw, footY, W.hot == IT_INSTALL, W.pressed == IT_INSTALL, W.kbd && W.focus == IT_INSTALL, !W.spaceOk);
-        add_item(IT_INSTALL, x1 - iw, footY, iw, 38.0f, !W.spaceOk);
+        {
+            int cantInstall = (!W.spaceOk || !W.dirWritable) ? 1 : 0;
+            draw_primary(lblInstall, x1 - iw, footY, W.hot == IT_INSTALL, W.pressed == IT_INSTALL, W.kbd && W.focus == IT_INSTALL, cantInstall);
+            add_item(IT_INSTALL, x1 - iw, footY, iw, 38.0f, cantInstall);
+        }
     }
 }
 
@@ -1187,6 +1244,7 @@ static void apply_new_dir(const wchar_t *dir)
     if (tmp[1] == L':' && tmp[2] == L'\\' && wlen(tmp) == 3) return;
     wcopy(W.instDir, 600, tmp);
     update_space();
+    W.dirWritable = dir_writable(W.instDir);
 }
 
 static void activate(int id)
@@ -1201,7 +1259,7 @@ static void activate(int id)
         return;
     }
     if (W.state == ST_WELCOME) {
-        if (id == IT_NEXT) { enter_state(ST_OPTIONS); render_all(); render_and_update(); }
+        if (id == IT_NEXT) { W.dirWritable = dir_writable(W.instDir); enter_state(ST_OPTIONS); render_all(); render_and_update(); }
         else if (id == IT_CANCEL) { wcopy(W.action, 32, L"cancel"); W.modal_done = 1; }
     } else if (W.state == ST_OPTIONS) {
         if (id == IT_BACK) { enter_state(ST_WELCOME); render_all(); render_and_update(); }
@@ -1219,6 +1277,14 @@ static void activate(int id)
         else if (id == IT_PILL_RUN) { W.optRun = !W.optRun; render_all(); render_and_update(); }
         else if (id == IT_INSTALL) {
             if (!W.spaceOk) return;
+            /* never hand a non-writable folder to Section Install: NSIS would
+             * answer every failed File with its stock Abort/Retry/Ignore box */
+            if (!dir_writable(W.instDir)) {
+                W.dirWritable = 0;
+                render_all(); render_and_update();
+                return;
+            }
+            W.dirWritable = 1;
             wcopy(W.action, 32, L"install");
             W.modal_done = 1;
         }
@@ -1261,7 +1327,7 @@ static void key_down(WPARAM vk)
     if (vk == VK_RETURN) {
         int target = W.focus ? W.focus : W.primaryId;
         if (W.state == ST_INSTALL) return; /* Enter must not cancel an install */
-        if (W.state == ST_OPTIONS && target == IT_INSTALL && !W.spaceOk) return;
+        if (W.state == ST_OPTIONS && target == IT_INSTALL && (!W.spaceOk || !W.dirWritable)) return;
         activate(target);
         return;
     }
@@ -1571,6 +1637,7 @@ __declspec(dllexport) void Page1(HWND parent, int sz, wchar_t *vars, void *top, 
     }
     W.optDesk = 1; W.optStart = 1; W.optRun = 1;
     update_space();
+    W.dirWritable = dir_writable(W.instDir);
 
     if (!ensure_window(parent)) { push_str(top, L"cancel"); return; }
     const wchar_t *act = run_modal(ST_WELCOME);
@@ -1719,4 +1786,15 @@ __declspec(dllexport) void GetOption(HWND parent, int sz, wchar_t *vars, void *t
     if (lstrcmpW(key, L"desktop") == 0) push_str(top, W.optDesk ? L"1" : L"0");
     else if (lstrcmpW(key, L"startmenu") == 0) push_str(top, W.optStart ? L"1" : L"0");
     else push_str(top, L"");
+}
+
+/* NemoWiz::DirWritable <dir> -> "1" when this user can create/write <dir>, "0" otherwise.
+ * Usable without the overlay window (wizard.nsh pre-flight + silent-install guard). */
+__declspec(dllexport) void DirWritable(HWND parent, int sz, wchar_t *vars, void *top, void *extra)
+{
+    (void)parent; (void)sz; (void)vars; (void)extra;
+    wchar_t dir[600];
+    dir[0] = 0;
+    pop_str(top, dir, 600);
+    push_str(top, dir_writable(dir) ? L"1" : L"0");
 }
