@@ -1,0 +1,49 @@
+name: oss-admin
+
+# 手动运维：回滚 OSS 更新源 latest.json / 清理某个 tag 的 OSS 对象。
+# 走 Actions 是为了使用仓库 Secrets 里的 ALIYUN_OSS_AK/SK（本地不留密钥）。
+# 用法：Actions → oss-admin → Run workflow（或 gh workflow run oss-admin.yml -f ...）。
+# 脚本见 tools/release/oss-admin.py。仅限 releases/ 下的对象可删，latest.json 不可删。
+on:
+  workflow_dispatch:
+    inputs:
+      latest_tag:
+        description: "把 latest.json 指回这个 tag（如 v2.1.4）；留空不动"
+        required: false
+        default: ""
+      delete_prefix:
+        description: "删除该 OSS 前缀下所有对象（如 releases/v2.1.5/）；留空不删"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  oss-admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装 oss2
+        run: python3 -m pip install --quiet 'oss2==2.19.1'
+
+      - name: 执行 OSS 运维
+        env:
+          ALIYUN_OSS_AK: ${{ secrets.ALIYUN_OSS_AK }}
+          ALIYUN_OSS_SK: ${{ secrets.ALIYUN_OSS_SK }}
+          LATEST_TAG: ${{ inputs.latest_tag }}
+          DELETE_PREFIX: ${{ inputs.delete_prefix }}
+        run: |
+          args=()
+          [ -n "$LATEST_TAG" ] && args+=(--latest "$LATEST_TAG")
+          [ -n "$DELETE_PREFIX" ] && args+=(--delete-prefix "$DELETE_PREFIX")
+          if [ ${#args[@]} -eq 0 ]; then
+            echo "没有给 latest_tag 或 delete_prefix" >&2
+            exit 1
+          fi
+          python3 tools/release/oss-admin.py "${args[@]}"
